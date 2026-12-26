@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::{
     ChangeUses, Entry, KEEP_DAYS, MAX_QUOTA, MIN_QUOTA, Mailbox, MailboxAccess, MailboxError,
-    MailboxStatus, MailboxUses, Mailboxes, SendingBlock,
+    MailboxKind, MailboxStatus, MailboxUses, Mailboxes, SendingBlock,
     address::{Address, Owner, Place, lock_customer, parse_aliases, place, reserve},
     invalid,
     limits::{Limits, wrong_aliases, wrong_quota},
@@ -40,6 +40,7 @@ pub struct Changes {
 
 #[derive(Clone, Debug, Default)]
 pub struct MailboxFilter {
+    pub kind: Option<MailboxKind>,
     pub status: Option<MailboxStatus>,
     pub customer: Option<Uuid>,
     /// Its customers and those of all resellers below it.
@@ -85,6 +86,7 @@ struct Row {
     block_password_changed: bool,
     password_lost_at: Option<OffsetDateTime>,
     customer_sending_blocked_at: Option<OffsetDateTime>,
+    kind: String,
 }
 
 impl Row {
@@ -147,7 +149,9 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, Mailbox
                (SELECT d.moving_since IS NOT NULL FROM mail.domains d
                 WHERE d.id = domain_id) AS "moving!",
                (SELECT c.name FROM customer.customers c
-                WHERE c.id = customer_id) AS "customer_name!"
+                WHERE c.id = customer_id) AS "customer_name!",
+               (SELECT b.kind FROM mail.mailboxes b
+                WHERE b.id = mailbox_details.id) AS "kind!"
            FROM mail.mailbox_details
            WHERE id = $4 AND ($1 OR customer_id = $3 OR customer_id IN (
                SELECT c.id FROM customer.customers c
@@ -216,6 +220,7 @@ async fn select(
 ) -> Result<Vec<Row>, sqlx::Error> {
     let scope = tx.scope().filter();
     let status = filter.status.map(MailboxStatus::as_str);
+    let kind = filter.kind.map(MailboxKind::as_str);
     if scope.all && filter.customer.is_none() && filter.reseller.is_none() {
         return sqlx::query_as!(
             Row,
@@ -231,13 +236,17 @@ async fn select(
                (SELECT d.moving_since IS NOT NULL FROM mail.domains d
                 WHERE d.id = domain_id) AS "moving!",
                (SELECT c.name FROM customer.customers c
-                WHERE c.id = customer_id) AS "customer_name!"
+                WHERE c.id = customer_id) AS "customer_name!",
+               (SELECT b.kind FROM mail.mailboxes b
+                WHERE b.id = mailbox_details.id) AS "kind!"
                FROM mail.mailbox_details
                WHERE ($1::text IS NULL OR state = $1)
                  AND ($2::uuid IS NULL OR domain_id = $2)
                  AND ($3::uuid IS NULL OR import_id = $3)
                  AND ($4::text IS NULL OR strpos(address, lower($4)) > 0)
                  AND ($5::uuid IS NULL OR id < $5)
+                 AND ($9::text IS NULL OR EXISTS (SELECT 1 FROM mail.mailboxes b
+                      WHERE b.id = mailbox_details.id AND b.kind = $9))
                  AND (NOT $7 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 9)
                  AND ($8::date IS NULL OR state = 'active'
                       AND created_at < $8::timestamp AT TIME ZONE 'Asia/Kolkata'
@@ -255,6 +264,7 @@ async fn select(
             page.limit + 1,
             filter.nearly_full,
             filter.unused_since,
+            kind,
         )
         .fetch_all(tx.conn())
         .await;
@@ -283,7 +293,9 @@ async fn select(
                (SELECT d.moving_since IS NOT NULL FROM mail.domains d
                 WHERE d.id = domain_id) AS "moving!",
                (SELECT c.name FROM customer.customers c
-                WHERE c.id = customer_id) AS "customer_name!"
+                WHERE c.id = customer_id) AS "customer_name!",
+               (SELECT b.kind FROM mail.mailboxes b
+                WHERE b.id = found.id) AS "kind!"
         FROM (SELECT m.* FROM customers t CROSS JOIN LATERAL (
                   SELECT * FROM mail.mailbox_details
                   WHERE customer_id = t.id
@@ -292,6 +304,8 @@ async fn select(
                     AND ($7::uuid IS NULL OR import_id = $7)
                     AND ($8::text IS NULL OR strpos(address, lower($8)) > 0)
                     AND ($9::uuid IS NULL OR id < $9)
+                    AND ($14::text IS NULL OR EXISTS (SELECT 1 FROM mail.mailboxes b
+                         WHERE b.id = mailbox_details.id AND b.kind = $14))
                     AND (NOT $12 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 9)
                     AND ($13::date IS NULL OR state = 'active'
                          AND created_at < $13::timestamp AT TIME ZONE 'Asia/Kolkata'
@@ -316,6 +330,7 @@ async fn select(
         filter.reseller,
         filter.nearly_full,
         filter.unused_since,
+        kind,
     )
     .fetch_all(tx.conn())
     .await
@@ -564,6 +579,7 @@ impl Mailboxes {
         let mut file = CsvFile::new(&[
             "Address",
             "Name",
+            "Kind",
             "Customer",
             "State",
             "Aliases",
@@ -589,6 +605,7 @@ impl Mailboxes {
                 file.line([
                     row.address.as_str(),
                     row.display_name.as_deref().unwrap_or(""),
+                    MailboxKind::parse(&row.kind)?.word(),
                     &row.customer_name,
                     &row.state,
                     &row.aliases.join(" "),
@@ -610,7 +627,8 @@ impl Mailboxes {
             resource: actor.tenant.as_resource(),
             tenant: actor.tenant,
             client: Some(client),
-            detail: json!({"lines": file.lines(), "status": filter.status.map(MailboxStatus::as_str),
+            detail: json!({"lines": file.lines(), "kind": filter.kind,
+                "status": filter.status.map(MailboxStatus::as_str),
                 "customer": filter.customer, "reseller": filter.reseller, "domain": filter.domain,
                 "import": filter.import, "search": filter.search,
                 "nearly_full": filter.nearly_full,

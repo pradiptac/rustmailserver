@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id!\", customer_id AS \"customer_id!\", domain_id AS \"domain_id!\",\n               address AS \"address!\", display_name, state AS \"state!\", suspension_reason, purge_at,\n               quota_bytes AS \"quota_bytes!\", used_bytes, checked_at, missing_since, import_id,\n               created_at AS \"created_at!\", server_work AS \"server_work!\", last_error,\n               domain_suspended AS \"domain_suspended!\", access AS \"access!\", aliases AS \"aliases!\",\n               allow_imap AS \"allow_imap!\", allow_pop3 AS \"allow_pop3!\",\n               allow_manage_sieve AS \"allow_manage_sieve!\", allow_sending AS \"allow_sending!\",\n               two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,\n               block_password_changed AS \"block_password_changed!\",\n               (SELECT d.moving_since IS NOT NULL FROM mail.domains d\n                WHERE d.id = domain_id) AS \"moving!\",\n               (SELECT c.name FROM customer.customers c\n                WHERE c.id = customer_id) AS \"customer_name!\"\n           FROM mail.mailbox_details\n           WHERE id = $4 AND ($1 OR customer_id = $3 OR customer_id IN (\n               SELECT c.id FROM customer.customers c\n               JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n               WHERE h.ancestor_id = $2))",
+  "query": "SELECT id AS \"id!\", customer_id AS \"customer_id!\", domain_id AS \"domain_id!\",\n               address AS \"address!\", display_name, state AS \"state!\", suspension_reason, purge_at,\n               quota_bytes AS \"quota_bytes!\", used_bytes, checked_at, missing_since, import_id,\n               created_at AS \"created_at!\", server_work AS \"server_work!\", last_error,\n               domain_suspended AS \"domain_suspended!\", access AS \"access!\", aliases AS \"aliases!\",\n               allow_imap AS \"allow_imap!\", allow_pop3 AS \"allow_pop3!\",\n               allow_manage_sieve AS \"allow_manage_sieve!\", allow_sending AS \"allow_sending!\",\n               two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,\n               block_password_changed AS \"block_password_changed!\",\n               (SELECT d.moving_since IS NOT NULL FROM mail.domains d\n                WHERE d.id = domain_id) AS \"moving!\",\n               (SELECT c.name FROM customer.customers c\n                WHERE c.id = customer_id) AS \"customer_name!\",\n               (SELECT b.kind FROM mail.mailboxes b\n                WHERE b.id = mailbox_details.id) AS \"kind!\"\n               FROM mail.mailbox_details\n               WHERE ($1::text IS NULL OR state = $1)\n                 AND ($2::uuid IS NULL OR domain_id = $2)\n                 AND ($3::uuid IS NULL OR import_id = $3)\n                 AND ($4::text IS NULL OR strpos(address, lower($4)) > 0)\n                 AND ($5::uuid IS NULL OR id < $5)\n                 AND ($9::text IS NULL OR EXISTS (SELECT 1 FROM mail.mailboxes b\n                      WHERE b.id = mailbox_details.id AND b.kind = $9))\n                 AND (NOT $7 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 9)\n                 AND ($8::date IS NULL OR state = 'active'\n                      AND created_at < $8::timestamp AT TIME ZONE 'Asia/Kolkata'\n                      AND EXISTS (SELECT 1 FROM mail.mailboxes b\n                                  WHERE b.id = mailbox_details.id AND b.kind = 'person')\n                      AND NOT EXISTS (SELECT 1 FROM trace.last_sign_ins l\n                                      WHERE l.mailbox_id = mailbox_details.id\n                                        AND l.at >= $8::timestamp AT TIME ZONE 'Asia/Kolkata'))\n               ORDER BY id DESC LIMIT $6",
   "describe": {
     "columns": [
       {
@@ -322,14 +322,25 @@
         "name": "customer_name!",
         "type_info": "Text",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 30,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Int8",
         "Bool",
-        "Uuid",
-        "Uuid",
-        "Uuid"
+        "Date",
+        "Text"
       ]
     },
     "nullable": [
@@ -362,8 +373,9 @@
       true,
       true,
       null,
+      null,
       null
     ]
   },
-  "hash": "e5a653a17f784765971c08537fc95bc3ee1c57bee9ad9f2cf4ceb1615bda9156"
+  "hash": "b2c2e54b6fa11c970d26fee74f72dbb0fd63a1f46cc95b53cfb3cf8309cd8871"
 }

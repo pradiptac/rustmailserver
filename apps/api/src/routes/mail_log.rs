@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::{
     app::AppState,
     error::{Failure, Result},
-    extract::{Caller, ClientInfo, Id, Params, page_request},
+    extract::{ClientInfo, Id, Params, SignedIn, page_request},
     limits,
 };
 
@@ -100,7 +100,7 @@ impl axum::response::IntoResponse for MailLogPage {
               (status = 422, body = ApiError), (status = 429, body = ApiError)))]
 pub async fn search(
     State(state): State<AppState>,
-    Caller(actor): Caller,
+    SignedIn(actor): SignedIn,
     ClientInfo(client): ClientInfo,
     Params(params): Params<SearchParams>,
 ) -> Result<MailLogPage> {
@@ -140,7 +140,7 @@ pub async fn search(
               (status = 429, body = ApiError)))]
 pub async fn sign_ins(
     State(state): State<AppState>,
-    Caller(actor): Caller,
+    SignedIn(actor): SignedIn,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
     Params(params): Params<PeriodParams>,
@@ -162,7 +162,7 @@ pub async fn sign_ins(
               (status = 429, body = ApiError)))]
 pub async fn unknown_recipients(
     State(state): State<AppState>,
-    Caller(actor): Caller,
+    SignedIn(actor): SignedIn,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
     Params(params): Params<PeriodParams>,

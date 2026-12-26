@@ -150,6 +150,38 @@ impl MailboxStatus {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum MailboxKind {
+    #[default]
+    Person,
+    /// Belongs to nobody. Its members open it with their own sign-in.
+    Shared,
+}
+
+impl MailboxKind {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Person => "person",
+            Self::Shared => "shared",
+        }
+    }
+    fn parse(text: &str) -> Result<Self, MailboxError> {
+        match text {
+            "person" => Ok(Self::Person),
+            "shared" => Ok(Self::Shared),
+            _ => Err(MailboxError::Data("kind of a mailbox")),
+        }
+    }
+    /// For people.
+    const fn word(self) -> &'static str {
+        match self {
+            Self::Person => "Person",
+            Self::Shared => "Shared",
+        }
+    }
+}
+
 /// What a mailbox may do, from its own suspension, the state of its customer and
 /// the DNS records of its domain. A suspended domain stops everything besides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]

@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# The mail log with 30 days of 10,000 mailboxes, 13.5 million rows: how long searches take, and
+# The mail log with 30 days of 10,000 mailboxes with 45 messages a day, 13.5 million rows: how long searches take, and
 # whether 800 reports a second are taken in. In a database of its own, which needs 10 GB for a
 # quarter of an hour. Compare with docs/18-load.md.
 #   scripts/test-mail-log-load.sh
 # TEST_NAME and TEST_PG_PORT as for scripts/test-db.sh. LOAD_CPUS (2) and LOAD_MEMORY (2g)
-# limit the database.
+# limit the database. LOAD_MESSAGES (450000) are those of one day.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 name="${TEST_NAME:-resellermail-test}-log-load" port="${TEST_PG_PORT:-15470}"
 free="$(df --output=avail -BG "$(docker info -f '{{.DockerRootDir}}')" | tail -1 | tr -dc 0-9)"
-((free >= 12)) || { echo "Only $free GB are free, and this needs 12." >&2; exit 1; }
+export LOAD_MESSAGES="${LOAD_MESSAGES:-450000}"
+needs=$((LOAD_MESSAGES * 30 / 1350000 + 2))
+((free >= needs)) || { echo "Only $free GB are free, and this needs $needs." >&2; exit 1; }
 stop() { docker rm -fv "$name" >/dev/null 2>&1 || true; }
 trap stop EXIT
 stop

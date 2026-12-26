@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT t.name AS \"name!\", a.forwarder_id, m.id AS \"mailbox?\", m.customer_id AS \"customer?\",\n                  m.domain_id AS \"domain?\"\n           FROM unnest($1::text[], $2::text[], $3::uuid[]) AS t (name, local, domain)\n           LEFT JOIN mail.addresses a ON a.domain_id = t.domain AND a.local_part = t.local\n           LEFT JOIN mail.domains d ON d.id = t.domain AND a.domain_id IS NULL\n           LEFT JOIN mail.mailboxes m ON m.id = coalesce(a.mailbox_id, d.catch_all_mailbox_id)",
+  "query": "SELECT t.name AS \"name!\", a.forwarder_id, m.id AS \"mailbox?\", m.customer_id AS \"customer?\",\n                  m.domain_id AS \"domain?\"\n           FROM unnest($1::text[], $2::text[], $3::uuid[]) AS t (name, local, domain)\n           LEFT JOIN mail.addresses a ON a.domain_id = t.domain AND a.local_part = t.local\n           LEFT JOIN mail.domains d ON d.id = t.domain AND a.domain_id IS NULL\n           LEFT JOIN mail.domains main ON main.id = d.main_domain_id\n           LEFT JOIN mail.mailboxes m\n               ON m.id = coalesce(a.mailbox_id, d.catch_all_mailbox_id, main.catch_all_mailbox_id)",
   "describe": {
     "columns": [
       {
@@ -69,5 +69,5 @@
       false
     ]
   },
-  "hash": "bd730559d2ea6ca54092c772bce8f8ee3e70636001e6792cd3227e20fc21ce14"
+  "hash": "f2c188d88f2a3cc0bd93e6e8bd54353a406dce124717d205604039b5ffabb1e6"
 }

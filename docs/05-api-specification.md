@@ -118,7 +118,7 @@ Paths are below `/api/v1`.
 | Endpoint | Notes |
 |---|---|
 | `GET /mailboxes` | Filters `status`, `customer`, `reseller`, `domain`, `import`, `search` (part of the address), `nearly_full=true` (90% or more), `unused_since` (a day in India: active mailboxes of persons, older than that day, that nobody has signed in to since. `422` if the mail log does not go back that far) |
-| `GET /mailboxes/export` | The same as [a file](#files) |
+| `GET /mailboxes/export` | The same as [a file](#files), also with `kind` (`person`, `shared`) |
 | `POST /mailboxes` | `202`. `address` and `password`; if needed `display_name`, `quota_bytes` (1 GiB if absent, at least 10 MiB, at most what the plan allows), `aliases` and `allowed`. The domain must be `active`. `409` if an address is taken, the customer, a reseller above it or the domain is suspended, or the subscription does not include another mailbox |
 | `GET`, `PATCH /mailboxes/{id}` | `PATCH` changes `display_name`, `quota_bytes`, not below what the mailbox holds, and `allowed` |
 | `DELETE /mailboxes/{id}` | `202`. Closed at once, destroyed after 30 days. `?permanent=true` destroys it now, also one that is already deleted |

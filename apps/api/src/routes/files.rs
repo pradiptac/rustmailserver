@@ -8,7 +8,7 @@ use axum::{
 };
 use resellermail_api_common::ApiError;
 use resellermail_audit::{Category, ExportError};
-use resellermail_mailboxes::{MailboxFilter, MailboxStatus};
+use resellermail_mailboxes::{MailboxFilter, MailboxKind, MailboxStatus};
 use resellermail_rbac::{Permission, RbacError};
 use resellermail_tenants::{CustomerFilter, TenantError, TenantStatus};
 use serde::Deserialize;
@@ -48,6 +48,8 @@ pub fn csv_file(name: &str, file: Vec<u8>) -> Response {
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct MailboxFileParams {
+    #[param(inline)]
+    kind: Option<MailboxKind>,
     status: Option<MailboxStatus>,
     customer: Option<Uuid>,
     /// Its customers and those of all resellers below it.
@@ -79,6 +81,7 @@ pub async fn mailboxes(
     let who = actor.user_id.to_string();
     state.limits.check(limits::LIST_EXPORT, &who).await?;
     let filter = MailboxFilter {
+        kind: params.kind,
         status: params.status,
         customer: params.customer,
         reseller: params.reseller,

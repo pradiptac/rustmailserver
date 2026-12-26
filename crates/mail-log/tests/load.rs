@@ -31,7 +31,7 @@ FROM (SELECT n - 1 AS m, engine, CASE WHEN n <= 1000 THEN 0 ELSE 1 + (n - 1001) 
       FROM unnest($1::text[]) WITH ORDINALITY u (engine, n)) new", "
 INSERT INTO mail.addresses (domain_id, customer_id, local_part, mailbox_id)
 SELECT domain_id, customer_id, local_part, id FROM mail.mailboxes WHERE engine_id = ANY ($1)"];
-/// 45 messages for each mailbox: 30 come in and 15 go out.
+/// Of the messages of a day, two of three come in and one goes out.
 const DAY: &str = "
 INSERT INTO trace.deliveries (day, id, mail_node_id, customer_id, holder_id, direction, sender, recipient, state,
                               changed_at, size, other_server, reason, code, answer)
@@ -43,11 +43,11 @@ SELECT (at AT TIME ZONE 'UTC')::date, (lpad(to_hex((((extract(epoch FROM at) * 1
        at + interval '2 seconds', (random() * 90000)::int, CASE WHEN sent THEN true END,
        CASE WHEN n % 50 = 0 AND sent THEN 'no_such_address' END, CASE WHEN sent THEN CASE WHEN n % 50 = 0 THEN 550 ELSE 250 END END,
        CASE WHEN sent THEN 'Queued mail for delivery as 4bXy7z2KQRz9sW1-' || n END
-FROM (SELECT n, m, c, n % 3 = 0 AS sent, $1::timestamptz + n * interval '190 ms' AS at,
+FROM (SELECT n, m, c, n % 3 = 0 AS sent, $1::timestamptz + n * interval '24 hours' / $2 AS at,
              'person' || m || '@company' || c || '.example' AS own,
              'someone' || (random() * 50000)::int || '@supplier' || (random() * 9000)::int || '.example.com' AS other
       FROM (SELECT n, m, CASE WHEN m < 1000 THEN 0 ELSE 1 + (m - 1000) / 20 END AS c
-            FROM (SELECT n, (random() * 9999)::int AS m FROM generate_series(1, 450000) n) a) b) d";
+            FROM (SELECT n, (random() * 9999)::int AS m FROM generate_series(1, $2::int) n) a) b) d";
 
 fn person(user: Uuid, customer: Uuid) -> Identity {
     Identity {
@@ -141,6 +141,7 @@ fn second(call: u64) -> Vec<u8> {
 async fn thirty_days_of_ten_thousand_mailboxes() {
     let url = |name: &str| std::env::var(name).expect("scripts/test-mail-log-load.sh sets it");
     let root = PgPool::connect(&url("LOAD_ADMIN_URL")).await.unwrap();
+    let a_day: i32 = url("LOAD_MESSAGES").parse().unwrap();
     let begun = Instant::now();
     sqlx::raw_sql(PEOPLE).execute(&root).await.unwrap();
     let accounts: Vec<String> = (1000..11_000).map(id_text).collect();
@@ -171,7 +172,12 @@ async fn thirty_days_of_ten_thousand_mailboxes() {
         } else {
             day
         };
-        sqlx::query(DAY).bind(start).execute(&root).await.unwrap();
+        sqlx::query(DAY)
+            .bind(start)
+            .bind(a_day)
+            .execute(&root)
+            .await
+            .unwrap();
     }
     sqlx::raw_sql("VACUUM ANALYZE; CHECKPOINT")
         .execute(&root)

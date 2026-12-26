@@ -2,8 +2,8 @@ use axum::{extract::State, http::StatusCode};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
 use resellermail_core::{CustomerId, DomainId, MailboxId};
 use resellermail_mailboxes::{
-    AppPasswords, ChangeUses, Changes, Import, ImportResult, Mailbox, MailboxFilter, MailboxStatus,
-    NewMailbox,
+    AppPasswords, ChangeUses, Changes, Import, ImportResult, Mailbox, MailboxFilter, MailboxKind,
+    MailboxStatus, NewMailbox,
 };
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
@@ -24,6 +24,8 @@ use crate::{
 pub struct ListParams {
     limit: Option<i64>,
     cursor: Option<Uuid>,
+    #[param(inline)]
+    kind: Option<MailboxKind>,
     status: Option<MailboxStatus>,
     customer: Option<Uuid>,
     /// Its customers and those of all resellers below it.
@@ -55,6 +57,7 @@ pub async fn list(
         .await?;
     let page = page_request(params.limit, params.cursor)?;
     let filter = MailboxFilter {
+        kind: params.kind,
         status: params.status,
         customer: params.customer,
         reseller: params.reseller,

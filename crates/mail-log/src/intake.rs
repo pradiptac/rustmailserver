@@ -267,7 +267,7 @@ async fn look_up(
         .collect();
     let names: Vec<String> = names.into_iter().map(str::to_owned).collect();
     let domains = sqlx::query!(
-        "SELECT id, name, customer_id, catch_all_mailbox_id FROM mail.domains
+        "SELECT id, name, customer_id FROM mail.domains
          WHERE name = ANY($2) AND mail_node_id = $1 AND status <> 'deleted'",
         node,
         &names
@@ -285,14 +285,17 @@ async fn look_up(
             asked.2.push(domain.id);
         }
     }
-    // Every row of an address counts: aliases, and names in a second domain.
+    // Every row of an address counts: aliases, and names in a second domain. That one follows
+    // its main domain also for names that nobody has.
     let found = sqlx::query!(
         r#"SELECT t.name AS "name!", a.forwarder_id, m.id AS "mailbox?", m.customer_id AS "customer?",
                   m.domain_id AS "domain?"
            FROM unnest($1::text[], $2::text[], $3::uuid[]) AS t (name, local, domain)
            LEFT JOIN mail.addresses a ON a.domain_id = t.domain AND a.local_part = t.local
            LEFT JOIN mail.domains d ON d.id = t.domain AND a.domain_id IS NULL
-           LEFT JOIN mail.mailboxes m ON m.id = coalesce(a.mailbox_id, d.catch_all_mailbox_id)"#,
+           LEFT JOIN mail.domains main ON main.id = d.main_domain_id
+           LEFT JOIN mail.mailboxes m
+               ON m.id = coalesce(a.mailbox_id, d.catch_all_mailbox_id, main.catch_all_mailbox_id)"#,
         &asked.0,
         &asked.1,
         &asked.2

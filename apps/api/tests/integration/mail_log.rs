@@ -32,7 +32,6 @@ struct Scene {
     one: Uuid,
     two: Uuid,
     anna: Uuid,
-    bob: Uuid,
     one_test: Uuid,
     platform: String,
     /// Of one.test.
@@ -210,7 +209,6 @@ impl Scene {
             one,
             two,
             anna,
-            bob,
             one_test,
             later,
         }
@@ -643,29 +641,25 @@ async fn mail_to_addresses_that_nobody_has() {
 #[ignore = "needs services"]
 async fn every_address_of_a_mailbox_leads_to_it() {
     let s = Scene::new().await;
-    let (second, rest) = (Uuid::now_v7(), Uuid::now_v7());
+    let second = Uuid::now_v7();
     for sql in [
+        "UPDATE mail.domains SET catch_all_mailbox_id = (SELECT id FROM mail.mailboxes
+             WHERE local_part = 'bob' AND $1 IS NOT NULL) WHERE name = 'one.test'",
+        // The second domain follows it.
         "INSERT INTO mail.domains (id, customer_id, name, status, verified_at, mail_node_id, engine_id,
-             engine_enabled, next_run_at)
+             engine_enabled, next_run_at, main_domain_id)
          SELECT $1, customer_id, 'second.test', 'active', now(), mail_node_id, 'x', true,
-                now() + interval '1 day' FROM mail.domains WHERE name = 'one.test' AND id <> $2",
-        "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes, status,
-             engine_id, applied_revision, next_run_at)
-         SELECT $2, id, $1, 'rest', 1000, 'active', 'yy', 1, now() + interval '1 day'
-         FROM customer.customers WHERE id = (SELECT customer_id FROM mail.domains WHERE id = $1)",
-        "INSERT INTO mail.addresses (domain_id, customer_id, local_part, mailbox_id)
-         SELECT $1, customer_id, 'rest', id FROM mail.mailboxes WHERE id = $2",
-        "UPDATE mail.domains SET catch_all_mailbox_id = $2 WHERE id = $1",
+                now() + interval '1 day', id FROM mail.domains WHERE name = 'one.test'",
         "INSERT INTO mail.addresses (domain_id, customer_id, local_part, mailbox_id, mirrored)
-         SELECT $1, customer_id, 'anna', id, true FROM mail.mailboxes WHERE id <> $2 AND local_part = 'anna'",
+         SELECT $1, customer_id, local_part, id, true FROM mail.mailboxes
+         WHERE local_part IN ('anna', 'bob')",
     ] {
-        sqlx::query(sql)
-            .bind(second)
-            .bind(rest)
-            .execute(&s.w.root)
-            .await
-            .unwrap();
+        sqlx::query(sql).bind(second).execute(&s.w.root).await.unwrap();
     }
+    let bob: Uuid = sqlx::query_scalar("SELECT id FROM mail.mailboxes WHERE local_part = 'bob'")
+        .fetch_one(&s.w.root)
+        .await
+        .unwrap();
     let at = OffsetDateTime::now_utc() - Duration::minutes(1);
     let ms = at.unix_timestamp() * 1000 - 1_632_280_000_000;
     let to = ["Anna+shop@second.test", "whatever@second.test"];
@@ -676,7 +670,8 @@ async fn every_address_of_a_mailbox_leads_to_it() {
     for (address, holder, written) in [
         ("anna@one.test", s.anna, "anna+shop@second.test"),
         ("anna@second.test", s.anna, "anna+shop@second.test"),
-        ("rest@second.test", rest, "whatever@second.test"),
+        ("bob@one.test", bob, "whatever@second.test"),
+        ("bob@second.test", bob, "whatever@second.test"),
     ] {
         let found = s.messages(&s.seller, &format!("&address={address}")).await;
         assert_eq!(found.len(), 1, "{address}");
@@ -946,7 +941,7 @@ async fn lists_as_files() {
     let mailboxes = file(&s, &s.seller, "mailboxes/export").await;
     assert_eq!(
         mailboxes[0],
-        "Address,Name,Customer,State,Aliases,Used (bytes),Allowed (bytes),Used (%),Last sign-in,Created"
+        "Address,Name,Kind,Customer,State,Aliases,Used (bytes),Allowed (bytes),Used (%),Last sign-in,Created"
     );
     assert_eq!(mailboxes.len(), 4);
     let anna = mailboxes
@@ -955,11 +950,36 @@ async fn lists_as_files() {
         .unwrap();
     let cells: Vec<&str> = anna.split(',').collect();
     assert_eq!(
-        [cells[1], cells[3], cells[4], cells[5], cells[6], cells[7]],
-        ["'=1+1", "active", "info@one.test", "950", "1000", "95"]
+        [
+            cells[1], cells[2], cells[4], cells[5], cells[6], cells[7], cells[8]
+        ],
+        [
+            "'=1+1",
+            "Person",
+            "active",
+            "info@one.test",
+            "950",
+            "1000",
+            "95"
+        ]
     );
-    assert_eq!(cells[8].len(), "2027-01-31 14:05:00".len(), "{anna}");
+    assert_eq!(cells[9].len(), "2027-01-31 14:05:00".len(), "{anna}");
     assert_eq!(file(&s, &s.other_seller, "mailboxes/export").await.len(), 3);
+    s.w.sql("UPDATE mail.mailboxes SET kind = 'shared' WHERE local_part = 'bob'")
+        .await;
+    for token in [&s.platform, &s.seller, &s.owner] {
+        let shared = file(&s, token, "mailboxes/export?kind=shared").await;
+        assert_eq!(shared.len(), 2);
+        assert!(shared[1].starts_with("bob@one.test,,Shared,"), "{shared:?}");
+        let list = s.get(token, "mailboxes?kind=shared").await.expect(200);
+        assert_eq!(list.data().as_array().unwrap().len(), 1);
+    }
+    let people = file(&s, &s.seller, "mailboxes/export?kind=person").await;
+    assert_eq!(people.len(), 3);
+    assert!(people.iter().all(|line| !line.starts_with("bob@")));
+    s.get(&s.seller, "mailboxes/export?kind=robot")
+        .await
+        .expect(422);
     assert_eq!(
         file(&s, &s.seller, "mailboxes/export?nearly_full=true")
             .await
@@ -986,7 +1006,7 @@ async fn lists_as_files() {
     );
     // Each file is noted for whoever took it.
     for (action, count) in [
-        ("mailbox.list_exported", 4),
+        ("mailbox.list_exported", 8),
         ("customer.list_exported", 1),
         ("audit_log.exported", 1),
     ] {
