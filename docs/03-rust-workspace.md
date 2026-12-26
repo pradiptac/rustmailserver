@@ -26,7 +26,8 @@ A crate is created when its phase starts, so that the tree never contains empty 
 | `payments` | 6 | `PaymentProvider` trait and Razorpay: links, notifications, refunds, disputes |
 | `brands` | 7 | Names, addresses, colours and logos of the portals, support contacts |
 | `mail-moves` | 8 | Moves of domains between mail servers: planning for the platform, the steps of the move worker, emails to customers |
-| `mail-imports` | 12 | Old mail from other providers: the steps of the import worker, its limits, emails to customers |
+| `mail-source` | 12 | Reads an old mailbox at a foreign server by IMAP or POP3, and never changes it; checks the address and the certificate; providers with their servers; sign-in at Microsoft. Knows no tenants and no database |
+| `mail-imports` | 12 | Old mail from other providers: managing it for users; the steps of the import worker, its limits, emails to customers |
 | `metrics` | 9 | The figures of a process, and the port that offers them |
 | `monitoring` | 9 | History of the alarms, figures from Prometheus for the admin portal, findings |
 | `abuse` | 9 | Counts the events of the mail servers, blocks sending, cases, complaints, DMARC reports, blocklists |
@@ -43,6 +44,15 @@ A crate is created when its phase starts, so that the tree never contains empty 
 - A new dependency needs a reason. `csv` (Phase 5): spreadsheets write quoted cells with commas and line breaks inside, which splitting at commas gets wrong.
 - `proptest` (Phase 10, MIT or Apache-2.0, tests only): makes up input for everything that reads what strangers write: domain names, imports, DNS answers, reports, events of the mail servers, payment notifications and `X-Forwarded-For`. It says how to repeat a failure and saves it in `proptest-regressions/`: commit that file with the repair.
 - `typst`, `typst-layout`, `typst-pdf` (Phase 7, Apache-2.0): tables over several pages and the letters of Indian scripts, which simple PDF libraries do not join. Pinned exactly, because the same document must become the same bytes. The template can reach no file, package or address, and gets customer text only as data. It brings about 200 crates, all with permissive licences, and 40 MB to the billing worker. `.cargo/audit.toml` and `deny.toml` ignore two advisories in its XML reader, which we never use. `pdf-extract` reads the text back, in tests only.
+- **Our own reader of IMAP in `mail-source` (Phase 12)**, an exception to the rule that we never build mail protocols ourselves. It is for old mailboxes only, and has only the commands `CAPABILITY`, `STARTTLS`, `LOGIN`, `AUTHENTICATE`, `LIST`, `EXAMINE`, `FETCH` and `LOGOUT`. We read the source of `async-imap` 0.12.0 first:
+  - When a server refuses a list or a message (`NO`, `BAD`), its streams just end. Mail that we did not get would look like mail that is not there.
+  - `INTERNALDATE NIL`, which servers send, ends the program with a panic.
+  - Its detailed log contains the line with the password.
+  - It keeps up to 512 MB of one answer in memory.
+  - It loses labels of Google that come as literals, and ends the connection at answers that it does not know.
+
+  Ours makes every refusal an error, counts what comes against what the server announced, and has a limit for every line, answer and folder. `proptest` sends it nonsense, and servers that misbehave in more than 30 ways are in `src/internet/tests`. POP3 is small, and no maintained library had what we need: limits, `UIDL` and reading only.
+- `webpki-roots` (Phase 12, CDLA-Permissive-2.0): the authorities that browsers trust, for the certificates of old mail servers. Part of the program, so that a release decides which ones count, and nobody can add one to a machine unnoticed.
 - `axe-core` (Phase 7, MPL-2.0, `frontend/package.json`): the rules of WCAG for the browser test of the portals. For development only; no portal contains it.
 - The fonts in `crates/documents-pdf/fonts` are Noto Sans (OFL) with fewer characters; `src/fonts.rs` says how they were made.
 - Secrets are `SecretString`, which prints as `[REDACTED]`.

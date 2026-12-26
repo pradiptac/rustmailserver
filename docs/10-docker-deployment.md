@@ -41,10 +41,22 @@ In development the first four are in `.env.move`. It also needs `RM__EMAILS__ENC
 | Setting in `.env` | Meaning |
 |---|---|
 | `IMPORTS_ENCRYPTION_KEYS` | Seals the passwords of old mailboxes. Only the API and the import worker have it |
-| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Optional: the app of the platform at Microsoft, for mailboxes at Microsoft 365. Register it once in the portal of Microsoft Entra as an app for several organisations, with the right `IMAP.AccessAsApp` of Office 365 Exchange Online and the address `https://<admin portal>/api/v1/microsoft/consented` to come back to. The API has the number only. **The secret ends**, after two years at most: put the day into your calendar. If it has ended, the alarm `ImportStandsStill` says so |
+| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Optional: the app of the platform at Microsoft, for mailboxes at Microsoft 365. See [below](#the-app-at-microsoft). The API has the number only. **The secret ends**, after two years at most: put the day into your calendar. If it has ended, the alarm `ImportStandsStill` says so |
 | `DEV_IMPORT_NETWORKS` | Development only: networks that are not public and may be contacted. Production refuses to start with it |
 
 To stop all imports, for example because a provider has blocked our address, use the switch of the platform; running ones wait and go on later. `docker compose stop import-worker` does no harm either.
+
+#### The app at Microsoft
+
+Microsoft 365 accepts no passwords for IMAP any more. Each customer who comes from there allows one app of yours to read mailboxes. You register it once, at no cost:
+
+1. In the [Microsoft Entra admin centre](https://entra.microsoft.com) open **App registrations** and choose **New registration**. Accounts: **in any organizational directory**. Redirect URI: type **Web**, address `https://<customer portal>/api/v1/microsoft/consented`, the portal being the one of `RM__PORTALS__CUSTOMER_URL`, never the address of a brand.
+2. **API permissions**, **Add a permission**, **APIs my organization uses**, **Office 365 Exchange Online**, **Application permissions**: `IMAP.AccessAsApp`. Remove all others.
+3. **Certificates & secrets**: a new client secret. Copy its **value**, which is shown once, into `MICROSOFT_CLIENT_SECRET`, and the **Application (client) ID** from the overview into `MICROSOFT_CLIENT_ID`. Then `scripts/deploy.sh apply`.
+
+A customer then does two things, and the portal shows both: an administrator of the company accepts the app, and runs a few lines of PowerShell that open the chosen mailboxes to it. Without the second step Microsoft gives us nothing. An import reads only addresses in domains that the customer has proven here, so nobody reaches the mail of another company by naming its number.
+
+Personal mailboxes at outlook.com and hotmail.com cannot be reached in this way.
 
 If `10.213.1.0` to `10.213.3.0` are in use on your machine, set `DOCKER_SUBNET` in `.env` before the first start.
 

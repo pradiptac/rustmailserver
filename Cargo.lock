@@ -3773,6 +3773,7 @@ dependencies = [
 name = "resellermail-mail-imports"
 version = "0.11.0"
 dependencies = [
+ "csv",
  "resellermail-audit",
  "resellermail-auth",
  "resellermail-config",
@@ -3782,6 +3783,7 @@ dependencies = [
  "resellermail-mail-source",
  "resellermail-notifications",
  "resellermail-rbac",
+ "resellermail-tenants",
  "secrecy",
  "serde",
  "serde_json",

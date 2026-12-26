@@ -166,6 +166,7 @@ actions! {
     MailImportStopped = "mail_import.stopped", "admin";
     MailImportEnded = "mail_import.ended", "admin";
     MicrosoftConsentGiven = "microsoft_consent.given", "security";
+    MicrosoftConsentRemoved = "microsoft_consent.removed", "security";
     // For the whole platform.
     MailImportsHalted = "mail_imports.halted", "admin";
     MailImportsResumed = "mail_imports.resumed", "admin";
