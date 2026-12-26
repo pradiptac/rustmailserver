@@ -97,11 +97,17 @@ actions! {
     MailboxMailRestoreStarted = "mailbox.mail_restore_started", "admin";
     MailboxMailRestored = "mailbox.mail_restored", "admin";
     MailboxMailRestoreFailed = "mailbox.mail_restore_failed", "admin";
+    MailboxMembersChanged = "mailbox.members_changed", "security";
     MailboxesImported = "mailbox.imported", "admin";
     ForwarderCreated = "forwarder.created", "admin";
     ForwarderChanged = "forwarder.changed", "admin";
     ForwarderDeletionRequested = "forwarder.deletion_requested", "admin";
     ForwarderDeleted = "forwarder.deleted", "admin";
+    ListCreated = "list.created", "admin";
+    ListChanged = "list.changed", "admin";
+    ListMembersChanged = "list.members_changed", "admin";
+    ListDeletionRequested = "list.deletion_requested", "admin";
+    ListDeleted = "list.deleted", "admin";
     PlanCreated = "plan.created", "admin";
     PlanChanged = "plan.changed", "admin";
     PriceSet = "price.set", "admin";

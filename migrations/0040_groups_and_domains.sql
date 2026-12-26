@@ -197,6 +197,22 @@ CREATE TRIGGER list_ends AFTER UPDATE OF status ON mail.mail_forwarders
     FOR EACH ROW WHEN (NEW.kind = 'list' AND NEW.status = 'deleted' AND OLD.status <> 'deleted')
     EXECUTE FUNCTION mail.list_ends();
 
+-- Only our own people write to such a list: those of all domains that the customer has now.
+CREATE FUNCTION mail.writers_follow() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM 1 FROM mail.mail_forwarders
+    WHERE customer_id = NEW.customer_id AND internal_only ORDER BY id FOR NO KEY UPDATE;
+    UPDATE mail.mail_forwarders SET revision = revision + 1, next_run_at = now()
+    WHERE customer_id = NEW.customer_id AND internal_only AND status = 'active';
+    RETURN NULL;
+END
+$$;
+-- The version before goes on: it has no lists.
+CREATE TRIGGER writers_follow AFTER UPDATE OF status ON mail.domains
+    FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status
+        AND 'active' IN (OLD.status, NEW.status))
+    EXECUTE FUNCTION mail.writers_follow();
+
 -- As in 0012 and 0010, but persons before shared mailboxes: whoever suspends a person holds
 -- that row and then waits for the shared ones.
 CREATE OR REPLACE FUNCTION mail.apply_customer_status() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -234,7 +250,9 @@ SELECT m.id, m.customer_id, m.domain_id, m.local_part || '@' || d.name AS addres
              WHERE a.mailbox_id = m.id AND a.alias ORDER BY a.local_part) AS aliases,
        m.allow_imap, m.allow_pop3, m.allow_manage_sieve, m.allow_sending, m.two_step,
        m.sending_blocked_at,
-       coalesce(m.password_changed_at > m.sending_blocked_at, false) AS block_password_changed,
+       -- A shared mailbox has no password that somebody else could know.
+       m.kind = 'shared' OR coalesce(m.password_changed_at > m.sending_blocked_at, false)
+           AS block_password_changed,
        CASE WHEN m.password_changed_at > m.password_lost_at THEN NULL
             ELSE m.password_lost_at END AS password_lost_at,
        c.sending_blocked_at AS customer_sending_blocked_at, m.kind,

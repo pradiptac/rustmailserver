@@ -3,9 +3,9 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use resellermail_audit::{Action, Event};
 use resellermail_core::CustomerId;
 use resellermail_mail_engine::{
-    AccountRef, AccountSettings, AccountState, AccountUses, CreateAccountRequest, DomainRef,
-    EngineDomainId, EngineForwarderId, ForwarderRequest, MailEngine, MailError, QueuedMessageId,
-    TwoStep, Unconfirmed,
+    AccountRef, AccountSettings, AccountState, AccountUses, CreateAccountRequest,
+    CreateGroupRequest, DomainRef, EngineDomainId, EngineForwarderId, ForwarderRequest,
+    ListWriters, MailEngine, MailError, QueuedMessageId, TwoStep, Unconfirmed,
 };
 use resellermail_nodes::Failure;
 use resellermail_rbac::{Db, SystemTx, Tenant};
@@ -14,7 +14,7 @@ use serde_json::json;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{AppPassword, MailboxAccess, MailboxError};
+use crate::{AppPassword, MailboxAccess, MailboxError, MailboxKind};
 
 const DAY: f64 = 24.0 * 3600.0;
 const HOUR: f64 = 3600.0;
@@ -113,6 +113,7 @@ fn backoff(failures: i16, error: &StepError, urgent: bool) -> f64 {
 
 struct Claimed {
     id: Uuid,
+    kind: String,
     domain_id: Uuid,
     customer_id: Uuid,
     address: String,
@@ -150,6 +151,9 @@ struct Claimed {
 }
 
 impl Claimed {
+    fn shared(&self) -> bool {
+        self.kind == MailboxKind::Shared.as_str()
+    }
     fn account(&self, id: &str) -> AccountRef {
         AccountRef {
             id: id.to_owned(),
@@ -162,10 +166,30 @@ impl Claimed {
     fn quota(&self) -> u64 {
         self.quota_bytes.unsigned_abs()
     }
+    fn settings(&self, access: MailboxAccess) -> AccountSettings {
+        AccountSettings {
+            display_name: self.display_name.clone(),
+            quota_bytes: self.quota(),
+            aliases: self.aliases.clone(),
+            mirrored: Vec::new(),
+            access: access.into(),
+            allowed: AccountUses {
+                imap: self.allow_imap,
+                pop3: self.allow_pop3,
+                manage_sieve: self.allow_manage_sieve,
+                sending: self.allow_sending,
+            },
+        }
+    }
 }
 
 struct ClaimedForwarder {
     id: Uuid,
+    is_list: bool,
+    /// Of a list: domains whose people may write to it, or `None` for everybody.
+    writers: Option<Vec<String>>,
+    /// Its addresses in second domains.
+    other_addresses: Vec<String>,
     domain_id: Uuid,
     customer_id: Uuid,
     address: String,
@@ -198,8 +222,10 @@ fn domain_ref(id: Uuid, engine_id: Option<&str>) -> Result<DomainRef, MailboxErr
 
 impl ClaimedForwarder {
     /// Whether the mail server should have it.
-    const fn wanted(&self) -> bool {
-        !self.deleting && !self.refused
+    ///
+    /// A list without anybody who gets the mail would swallow it.
+    fn wanted(&self) -> bool {
+        !self.deleting && !self.refused && !self.destinations.is_empty()
     }
 }
 
@@ -433,7 +459,7 @@ impl Worker {
                 sqlx::query_as!(
                     Claimed,
                     r#"
-                    SELECT m.id, m.domain_id, m.customer_id, v.address AS "address!", m.local_part,
+                    SELECT m.id, m.kind, m.domain_id, m.customer_id, v.address AS "address!", m.local_part,
                         m.display_name, m.quota_bytes,
                         ARRAY(SELECT a.local_part FROM mail.addresses a
                               WHERE a.mailbox_id = m.id AND a.alias ORDER BY 1) AS "aliases!",
@@ -476,6 +502,9 @@ impl Worker {
             return self.purge(mailbox).await;
         }
         let access = MailboxAccess::parse(&mailbox.access)?;
+        if mailbox.shared() {
+            return self.step_shared(mailbox, access).await;
+        }
         let mut hash = mailbox.password_hash.as_deref().map(SecretString::from);
         let account = match &mailbox.engine_id {
             Some(id) => mailbox.account(id),
@@ -499,19 +528,7 @@ impl Worker {
                 made.value
             }
         };
-        let settings = AccountSettings {
-            display_name: mailbox.display_name.clone(),
-            quota_bytes: mailbox.quota(),
-            aliases: mailbox.aliases.clone(),
-            mirrored: Vec::new(),
-            access: access.into(),
-            allowed: AccountUses {
-                imap: mailbox.allow_imap,
-                pop3: mailbox.allow_pop3,
-                manage_sieve: mailbox.allow_manage_sieve,
-                sending: mailbox.allow_sending,
-            },
-        };
+        let settings = mailbox.settings(access);
         // Nothing opens with an old password, and nothing delays blocking. That holds for
         // a new block of sending as well.
         let opens = matches!(access, MailboxAccess::Full | MailboxAccess::NoSending)
@@ -545,7 +562,75 @@ impl Worker {
             state.two_step &= !mailbox.remove_two_step;
             Ok(state)
         };
-        match work.await {
+        let done = work.await;
+        self.finish(mailbox, done).await
+    }
+
+    /// A shared mailbox and who can open it. While it is closed nobody can.
+    async fn step_shared(
+        &self,
+        mailbox: &Claimed,
+        access: MailboxAccess,
+    ) -> Result<f64, StepError> {
+        let account = match &mailbox.engine_id {
+            Some(id) => mailbox.account(id),
+            None => {
+                let request = CreateGroupRequest {
+                    domain: mailbox.domain()?,
+                    local_part: mailbox.local_part.clone(),
+                    owner_ref: mailbox.id,
+                    quota_bytes: mailbox.quota(),
+                };
+                let made = self.engine.create_group(request).await?;
+                self.store_account(mailbox, &made.value).await?;
+                made.value
+            }
+        };
+        let open = matches!(access, MailboxAccess::Full | MailboxAccess::NoSending);
+        let members = if open {
+            self.members_now(mailbox).await?
+        } else {
+            Vec::new()
+        };
+        let settings = mailbox.settings(access);
+        let work = async {
+            let mut state = self.engine.configure_account(&account, &settings).await?;
+            state.changed |= self.engine.set_members(&account, &members).await?;
+            Ok(state)
+        };
+        let done = work.await;
+        self.finish(mailbox, done).await
+    }
+
+    /// Those who are on the mail server and neither suspended nor deleted. A change after
+    /// the claim raises the revision of the shared mailbox, so the work comes back.
+    async fn members_now(&self, mailbox: &Claimed) -> Result<Vec<AccountRef>, StepError> {
+        let mut tx = self.result_of(mailbox).await?;
+        let members = sqlx::query!(
+            r#"SELECT m.engine_id AS "id!", m.local_part || '@' || d.name AS "address!"
+               FROM mail.mailbox_members s
+               JOIN mail.mailboxes m ON m.id = s.member_id
+               JOIN mail.domains d ON d.id = m.domain_id
+               WHERE s.mailbox_id = $1 AND m.state = 'active' AND m.engine_id IS NOT NULL
+               ORDER BY m.id"#,
+            mailbox.id
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        tx.commit().await?;
+        let members = members.into_iter().map(|member| AccountRef {
+            id: member.id,
+            address: member.address,
+        });
+        Ok(members.collect())
+    }
+
+    async fn finish(
+        &self,
+        mailbox: &Claimed,
+        done: Result<AccountState, MailError>,
+    ) -> Result<f64, StepError> {
+        match done {
             Ok(state) => {
                 mailbox.unconfirmed.settle(self.engine.refresh()).await?;
                 // Not before the server refuses new mail.
@@ -821,7 +906,24 @@ impl Worker {
                     ClaimedForwarder,
                     r#"
                     SELECT f.id, f.domain_id, f.customer_id, f.local_part || '@' || d.name AS "address!",
-                        d.name AS domain, f.local_part, f.destinations, f.status = 'deleting' AS "deleting!",
+                        f.kind = 'list' AS "is_list!",
+                        CASE WHEN f.internal_only THEN ARRAY(
+                            SELECT o.name FROM mail.domains o
+                            WHERE o.customer_id = f.customer_id AND o.status = 'active'
+                            ORDER BY 1) END AS writers,
+                        ARRAY(SELECT a.local_part || '@' || o.name FROM mail.addresses a
+                              JOIN mail.domains o ON o.id = a.domain_id
+                              WHERE a.forwarder_id = f.id AND a.mirrored
+                              ORDER BY 1) AS "other_addresses!",
+                        d.name AS domain, f.local_part,
+                        CASE WHEN f.kind = 'list' THEN f.destinations || ARRAY(
+                            SELECT m.local_part || '@' || d.name FROM mail.mailboxes m
+                            WHERE m.domain_id = f.domain_id AND m.state = 'active'
+                              AND CASE WHEN f.everyone THEN m.kind = 'person'
+                                       ELSE m.id IN (SELECT l.mailbox_id FROM mail.list_members l
+                                                     WHERE l.forwarder_id = f.id) END
+                            ORDER BY 1) ELSE f.destinations END AS "destinations!",
+                        f.status = 'deleting' AS "deleting!",
                         NOT mail.customer_forwards(c.status, c.suspension_reason, c.sending_blocked_at, f.automatic)
                             AS "refused!",
                         d.engine_id AS "domain_engine_id?", f.engine_id, f.on_server, f.revision,
@@ -853,6 +955,9 @@ impl Worker {
             // learn the ID, also of an address that has to go. That one gets a
             // destination that the server cannot refuse.
             self.store_forwarder(forwarder, None).await?;
+            if wanted {
+                self.set_writers(forwarder, true).await?;
+            }
             let request = ForwarderRequest {
                 domain: domain_ref(forwarder.domain_id, forwarder.domain_engine_id.as_deref())?,
                 local_part: forwarder.local_part.clone(),
@@ -883,6 +988,7 @@ impl Worker {
             let id = EngineForwarderId(id.clone());
             self.engine.delete_forwarder(&id, forwarder.id).await?;
         }
+        self.set_writers(forwarder, false).await?;
         forwarder.unconfirmed.settle(self.engine.refresh()).await?;
         if !forwarder.deleting {
             self.forwarder_applied(forwarder, false).await?;
@@ -906,18 +1012,40 @@ impl Worker {
             )
             .execute(tx.conn())
             .await?;
+            let action = if forwarder.is_list {
+                Action::ListDeleted
+            } else {
+                Action::ForwarderDeleted
+            };
             let resource = ("forwarder", forwarder.id);
             let (customer, address) = (forwarder.customer_id, &forwarder.address);
-            record(
-                &mut tx,
-                Action::ForwarderDeleted,
-                resource,
-                customer,
-                address,
-            )
-            .await?;
+            record(&mut tx, action, resource, customer, address).await?;
         }
         tx.commit().await?;
+        Ok(())
+    }
+
+    /// Who may write to a list. The mail server knows that before it has the list, and until
+    /// it no longer has it.
+    async fn set_writers(
+        &self,
+        forwarder: &ClaimedForwarder,
+        exists: bool,
+    ) -> Result<(), StepError> {
+        if !forwarder.is_list {
+            return Ok(());
+        }
+        let writers = match &forwarder.writers {
+            Some(domains) => ListWriters::Only(domains.iter().cloned().collect()),
+            None => ListWriters::Everybody,
+        };
+        for address in [&forwarder.address].into_iter().chain(&forwarder.other_addresses) {
+            match self.engine.set_list(address, exists.then_some(&writers)).await {
+                // A key from before there were lists: it has never made such an entry.
+                Err(MailError::Forbidden(_)) if !exists => {}
+                result => result?,
+            }
+        }
         Ok(())
     }
 
