@@ -4,7 +4,7 @@
 #   scripts/test-move-engine.sh [TEST...]   all tests, or those with these names
 #   scripts/test-move-engine.sh up|down     only starts or removes the servers
 # MOVE_PREFIX, MOVE_SUBNET and MOVE_PORTS allow a second one on this machine.
-# MOVE_CPUS limits each server, for measurements.
+# MOVE_CPUS and MOVE_MEMORY limit each server, for measurements and small machines.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 P="${MOVE_PREFIX:-move-engine-}" NET="${MOVE_SUBNET:-10.214.0}" PORTS="${MOVE_PORTS:-260}"
@@ -47,7 +47,7 @@ CREATE ROLE $name LOGIN PASSWORD '$database';
 CREATE DATABASE $name OWNER $name;
 SQL
     docker run -d --name "$P$name" --init --hostname "mail.$name.test" --network "${P}net" \
-      --ip "$NET.1$number" --memory 2g --cpus "${MOVE_CPUS:-2}" \
+      --ip "$NET.1$number" --memory "${MOVE_MEMORY:-2g}" --cpus "${MOVE_CPUS:-2}" \
       -e STALWART_DB_PASSWORD="$database" -e STALWART_RECOVERY_ADMIN="recovery:$password" \
       -v "$P$name-etc:/etc/stalwart" -v "$P$name-data:/var/lib/stalwart" \
       -p "127.0.0.1:${PORTS}8$number:8080" -p "127.0.0.1:${PORTS}2$number:25" \

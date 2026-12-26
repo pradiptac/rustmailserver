@@ -46,6 +46,8 @@ const DOMAIN_PROPERTIES: [&str; 4] = ["name", "enable", "description", "catchAll
 const ELSEWHERE: &str = "elsewhere";
 const QUIET: &str = "quiet-domains";
 const LISTS: &str = "lists";
+/// Lists of everybody in the domain.
+const EVERYONE: &str = "everyone";
 /// Instead of domains: everybody can write to the list.
 const EVERYBODY: &str = "*";
 const EMPTY: &str = "-";
@@ -134,9 +136,9 @@ impl RawAccount {
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct RawAlias {
-    name: String,
-    domain_id: String,
+pub(crate) struct RawAlias {
+    pub name: String,
+    pub domain_id: String,
     enable: bool,
 }
 
@@ -402,7 +404,7 @@ pub(crate) fn normalize_local_part(name: &str) -> Result<String, MailError> {
 }
 
 /// Stalwart encodes lists as objects keyed by position. Names, each with its domain.
-fn alias_list(names: &BTreeSet<(String, String)>) -> Value {
+pub(crate) fn alias_list(names: &BTreeSet<(String, String)>) -> Value {
     let aliases = names.iter().enumerate().map(|(index, (name, domain_id))| {
         let alias = json!({"name": name, "domainId": domain_id, "enable": true});
         (index.to_string(), alias)
@@ -652,6 +654,90 @@ impl StalwartEngine {
         }
         let action = json!({"@type": "ReloadLookupStores"});
         self.client.create("Action", action).await.map(drop)
+    }
+
+    /// Removes what the rules say about a domain that goes, and about its lists.
+    pub(crate) async fn forget_domain(&self, domain: &DomainRef) -> Result<(), MailError> {
+        let found = match self.name_of(domain).await {
+            Err(MailError::NotFound) => return Ok(()),
+            found => found?,
+        };
+        let mut gone = false;
+        for namespace in [ELSEWHERE, QUIET, LISTS, EVERYONE] {
+            for entry in self.entries(namespace).await? {
+                let at = entry.key.rsplit_once('@').map_or(&*entry.key, |(_, at)| at);
+                if at == found.name {
+                    let object = "MemoryLookupKeyValue";
+                    ignore_missing(self.client.destroy(object, &entry.id).await)?;
+                    gone = true;
+                }
+            }
+        }
+        if gone {
+            let action = json!({"@type": "ReloadLookupStores"});
+            self.client.create("Action", action).await?;
+        }
+        Ok(())
+    }
+
+    /// Takes the names in this domain from mailboxes and lists of other ones, for example
+    /// of its main domain. With `everything`, what belongs to it is destroyed; otherwise
+    /// that keeps the domain.
+    pub(crate) async fn empty_domain(
+        &self,
+        id: &EngineDomainId,
+        everything: bool,
+    ) -> Result<(), MailError> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Holder {
+            domain_id: String,
+            #[serde(default)]
+            aliases: BTreeMap<String, RawAlias>,
+        }
+        // The refusal names what is left in the domain, perhaps not everything.
+        loop {
+            let refused = match self.client.try_destroy("Domain", &id.0).await? {
+                Ok(()) => return Ok(()),
+                Err(refused) if refused.kind == "objectIsLinked" => refused,
+                Err(refused) => return ignore_missing(Err((*refused).into())),
+            };
+            let mut others = refused.linked_objects;
+            others.retain(|linked| linked.object != "DkimSignature");
+            if others.is_empty() {
+                return Ok(());
+            }
+            let mut progress = false;
+            for linked in others {
+                let object = linked.object.as_str();
+                if !matches!(object, "Account" | "MailingList") {
+                    return Err(MailError::InUse);
+                }
+                let properties = ["domainId", "aliases"];
+                let holder: Holder = match self.client.get(object, &linked.id, &properties).await {
+                    Err(MailError::NotFound) => continue,
+                    holder => holder?,
+                };
+                let done = if holder.domain_id == id.0 {
+                    if !everything {
+                        return Err(MailError::InUse);
+                    }
+                    self.client.destroy(object, &linked.id).await
+                } else {
+                    let kept = holder.aliases.into_values();
+                    let kept = kept
+                        .filter(|alias| alias.domain_id != id.0)
+                        .map(|alias| (alias.name, alias.domain_id));
+                    let patch = json!({"aliases": alias_list(&kept.collect())});
+                    self.client.update(object, &linked.id, patch).await
+                };
+                progress |= done.is_ok();
+                ignore_missing(done)?;
+            }
+            if !progress {
+                return Err(MailError::Busy);
+            }
+        }
     }
 
     async fn needs_rules(&self) -> Result<(), MailError> {

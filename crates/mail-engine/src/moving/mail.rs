@@ -837,7 +837,7 @@ impl StalwartMover {
         let mark = self.mark();
         // From then on nobody can change the source, and whatever else is at the
         // target was made by the filters of the owner, for mail that arrives.
-        let redirected = self.redirected().await?;
+        let redirected = self.redirected(self.domain(item.domain)?).await?;
         let mut end = None;
         loop {
             let mut changes = Changes::default();
@@ -967,7 +967,7 @@ impl StalwartMover {
         let mark = self.mark();
         let mut result = Comparison::default();
         let folders = compare_folders(&source, &target, &mut result).await?;
-        if self.redirected().await? {
+        if self.redirected(self.domain(item.domain)?).await? {
             // As in `copy_mail`.
             result.extra = 0;
         }

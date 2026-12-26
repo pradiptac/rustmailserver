@@ -469,13 +469,18 @@ impl World {
             movers: movers(),
             job: MoveJob {
                 move_id: Uuid::new_v4(),
-                domain_id,
-                domain,
                 source: "source".into(),
                 target: "target".into(),
-                source_domain: created.id,
-                target_domain: None,
-                deleted: false,
+                domains: vec![MoveDomain {
+                    id: domain_id,
+                    name: domain,
+                    source: created.id,
+                    target: None,
+                    deleted: false,
+                    catch_all: None,
+                    quiet: false,
+                    elsewhere: false,
+                }],
             },
             items: Vec::new(),
         };
@@ -504,6 +509,7 @@ impl World {
         engine.configure_account(&account, &open).await.unwrap();
         self.items.push(MoveItem {
             id,
+            domain: self.main().id,
             address: account.address,
             source_id: account.id,
             target_id: None,
@@ -511,15 +517,30 @@ impl World {
         });
     }
 
+    /// The domain that leads.
+    fn main(&self) -> &MoveDomain {
+        &self.job.domains[0]
+    }
+
     fn domain(&self, node: Node) -> DomainRef {
+        self.domain_at(node, 0)
+    }
+
+    fn domain_at(&self, node: Node, index: usize) -> DomainRef {
+        let domain = &self.job.domains[index];
         let id = match node {
-            Source => Some(self.job.source_domain.clone()),
-            Target => self.job.target_domain.clone(),
+            Source => Some(domain.source.clone()),
+            Target => domain.target.clone(),
         };
         DomainRef {
             id: id.unwrap(),
-            owner_ref: self.job.domain_id,
+            owner_ref: domain.id,
         }
+    }
+
+    fn domain_of(&self, item: &MoveItem) -> usize {
+        let mut domains = self.job.domains.iter();
+        domains.position(|domain| domain.id == item.domain).unwrap()
     }
 
     async fn open(&self) -> Box<dyn Mover> {
@@ -536,8 +557,9 @@ impl World {
 
     async fn prepare(&mut self) -> Box<dyn Mover> {
         let mover = self.open().await;
-        let id = mover.prepare_domain().await.unwrap();
-        self.job.target_domain = Some(id);
+        for domain in &mut self.job.domains {
+            domain.target = Some(mover.prepare_domain(domain.id).await.unwrap());
+        }
         for item in &mut self.items {
             assert_eq!(mover.check_item(item).await.unwrap(), None);
             item.target_id = Some(mover.prepare_item(item).await.unwrap());
@@ -572,13 +594,13 @@ impl World {
                 };
                 let Some(id) = id else { continue };
                 match item.what {
-                    MoveWhat::Mailbox(_) => {
+                    MoveWhat::Mailbox(_) | MoveWhat::Shared(_) => {
                         let account = AccountRef {
                             id,
                             address: item.address.clone(),
                         };
                         engine
-                            .delete_account(&self.domain(node), &account)
+                            .delete_account(&self.domain_at(node, self.domain_of(item)), &account)
                             .await
                             .unwrap();
                     }
@@ -590,8 +612,10 @@ impl World {
                     }
                 }
             }
-            if let Some(domain) = engine.find_domain(&self.job.domain).await.unwrap() {
-                engine.delete_domain(&domain.id).await.unwrap();
+            for domain in &self.job.domains {
+                if let Some(domain) = engine.find_domain(&domain.name).await.unwrap() {
+                    engine.delete_domain(&domain.id).await.unwrap();
+                }
             }
         }
         self.movers.tidy().await.unwrap();
@@ -1061,8 +1085,8 @@ async fn mail_that_goes_on_arriving_keeps_no_mailbox_closed() {
     world.copy(&*mover).await;
     world.check(&*mover).await;
     let wanted = inventory(Source, &a).await;
-    mover.switch_target(true).await.unwrap();
-    mover.redirect(false).await.unwrap();
+    mover.switch_target(world.main().id, true).await.unwrap();
+    mover.redirect(world.main().id, false).await.unwrap();
 
     let t = world.t(0).to_owned();
     let inbox = Target.folder(&t, "inbox").await;
@@ -1137,8 +1161,8 @@ async fn a_folder_that_a_filter_makes_later_is_no_difference() {
     let item = world.items[0].clone();
     world.copy(&*mover).await;
     world.check(&*mover).await;
-    mover.switch_target(true).await.unwrap();
-    mover.redirect(false).await.unwrap();
+    mover.switch_target(world.main().id, true).await.unwrap();
+    mover.redirect(world.main().id, false).await.unwrap();
     Source.deliver("x@outside.test", &item.address, &message("news"));
     eventually("passing on", || async {
         has(Target, world.t(0), "news").await == 1
@@ -1167,7 +1191,7 @@ async fn give_up(world: World) {
         .await;
     let entry = known["list"].as_array().unwrap().iter();
     let ids: Vec<&Value> = entry
-        .filter(|entry| entry["key"] == *world.job.domain)
+        .filter(|entry| entry["key"] == *world.main().name)
         .map(|entry| &entry["id"])
         .collect();
     let gone = json!({"destroy": ids});
@@ -1761,7 +1785,7 @@ async fn a_domain_moves_with_everything() {
 
     let mut world = World::new(&["anna"]).await;
     world.add("ben", &["info", "sales"]).await;
-    let domain = world.job.domain.clone();
+    let domain = world.main().name.clone();
     let (anna, ben) = (
         world.items[0].address.clone(),
         world.items[1].address.clone(),
@@ -1781,13 +1805,17 @@ async fn a_domain_moves_with_everything() {
         .unwrap();
     world.items.push(MoveItem {
         id: forwarder,
+        domain: world.main().id,
         address: format!("team@{domain}"),
         source_id: created.0,
         target_id: None,
-        what: MoveWhat::Forwarder(request.destinations),
+        what: MoveWhat::Forwarder(MoveForwarder {
+            destinations: request.destinations,
+            ..MoveForwarder::default()
+        }),
     });
     eventually("making signing keys", || async {
-        signing_keys(Source, &world.job.source_domain).await.len() == 2
+        signing_keys(Source, &world.main().source).await.len() == 2
     })
     .await;
     let a = world.s(0).to_owned();
@@ -1831,9 +1859,9 @@ async fn a_domain_moves_with_everything() {
     let mover = world.prepare().await;
     world.copy(&*mover).await;
     world.check(&*mover).await;
-    let target_domain = world.job.target_domain.clone().unwrap();
+    let target_domain = world.main().target.clone().unwrap();
     assert_eq!(
-        signing_keys(Source, &world.job.source_domain).await,
+        signing_keys(Source, &world.main().source).await,
         signing_keys(Target, &target_domain).await
     );
     assert!(!Target.signs_in(&anna, PASSWORD), "the target is closed");
@@ -1881,7 +1909,7 @@ async fn a_domain_moves_with_everything() {
     for refused in [
         mover.clean_item(&item).await,
         mover.clean_source().await,
-        mover.redirect(false).await,
+        mover.redirect(world.main().id, false).await,
         mover.leave_source().await,
     ] {
         assert!(
@@ -1914,9 +1942,9 @@ async fn a_domain_moves_with_everything() {
     .await;
     world.copy(&*mover).await;
     world.check(&*mover).await;
-    mover.switch_target(true).await.unwrap();
-    mover.redirect(false).await.unwrap();
-    mover.redirect(false).await.unwrap();
+    mover.switch_target(world.main().id, true).await.unwrap();
+    mover.redirect(world.main().id, false).await.unwrap();
+    mover.redirect(world.main().id, false).await.unwrap();
     mover.leave_source().await.unwrap();
     mover.leave_source().await.unwrap();
     eventually("settling", || async { mover.settled().await.unwrap() }).await;
@@ -2122,9 +2150,11 @@ async fn a_domain_moves_with_everything() {
             move_id: Uuid::new_v4(),
             source: "target".into(),
             target: "source".into(),
-            source_domain: target_domain,
-            target_domain: None,
-            ..world.job.clone()
+            domains: vec![MoveDomain {
+                source: target_domain,
+                target: None,
+                ..world.main().clone()
+            }],
         },
         items: world
             .items
@@ -2137,7 +2167,7 @@ async fn a_domain_moves_with_everything() {
             .collect(),
     };
     let mover = back.open().await;
-    let id = mover.prepare_domain().await.unwrap();
+    let id = mover.prepare_domain(back.main().id).await.unwrap();
     let mut item = back.items[0].clone();
     item.target_id = Some(mover.prepare_item(&item).await.unwrap());
     copy(&*mover, &item).await;
@@ -2161,7 +2191,7 @@ async fn a_domain_moves_with_everything() {
     assert_ne!(id.0, "");
     mover.end().await.unwrap();
 
-    world.job.source_domain = EngineDomainId("none".into());
+    world.job.domains[0].source = EngineDomainId("none".into());
     remove_target(&world).await;
     other.remove().await;
 }
@@ -2171,7 +2201,7 @@ async fn remove_target(world: &World) {
     for item in &world.items {
         let id = item.target_id.clone().unwrap();
         match item.what {
-            MoveWhat::Mailbox(_) => {
+            MoveWhat::Mailbox(_) | MoveWhat::Shared(_) => {
                 let address = item.address.clone();
                 engine
                     .delete_account(&world.domain(Target), &AccountRef { id, address })
@@ -2187,7 +2217,7 @@ async fn remove_target(world: &World) {
         }
     }
     let domain = engine
-        .find_domain(&world.job.domain)
+        .find_domain(&world.main().name)
         .await
         .unwrap()
         .unwrap();
@@ -2414,13 +2444,13 @@ async fn what_belongs_to_others_is_never_touched() {
     let target = Target.engine();
     // The domain exists at the target for somebody else.
     let foreign = CreateDomainRequest {
-        name: world.job.domain.clone(),
+        name: world.main().name.clone(),
         owner_ref: Uuid::new_v4(),
     };
     let foreign = target.create_domain(foreign).await.unwrap().value;
     for refused in [
-        mover.prepare_domain().await.map(drop),
-        mover.switch_target(true).await,
+        mover.prepare_domain(world.main().id).await.map(drop),
+        mover.switch_target(world.main().id, true).await,
         mover.drop_target().await,
     ] {
         assert!(
@@ -2430,7 +2460,7 @@ async fn what_belongs_to_others_is_never_touched() {
     }
     assert!(
         target
-            .find_domain(&world.job.domain)
+            .find_domain(&world.main().name)
             .await
             .unwrap()
             .is_some()
@@ -2438,20 +2468,20 @@ async fn what_belongs_to_others_is_never_touched() {
     target.delete_domain(&foreign.id).await.unwrap();
     // Or it is ours, but open: then it is no copy.
     let request = CreateDomainRequest {
-        name: world.job.domain.clone(),
-        owner_ref: world.job.domain_id,
+        name: world.main().name.clone(),
+        owner_ref: world.main().id,
     };
     let open = target.create_domain(request).await.unwrap().value;
-    let refused = mover.prepare_domain().await;
+    let refused = mover.prepare_domain(world.main().id).await;
     assert!(
         matches!(refused, Err(MailError::Conflict(_))),
         "{refused:?}"
     );
     target.delete_domain(&open.id).await.unwrap();
 
-    let id = mover.prepare_domain().await.unwrap();
-    assert_eq!(mover.prepare_domain().await.unwrap(), id);
-    world.job.target_domain = Some(id.clone());
+    let id = mover.prepare_domain(world.main().id).await.unwrap();
+    assert_eq!(mover.prepare_domain(world.main().id).await.unwrap(), id);
+    world.job.domains[0].target = Some(id.clone());
     let mover = world.open().await;
     // A mailbox with this address that another owner has made.
     let request = CreateAccountRequest {
@@ -2479,7 +2509,7 @@ async fn what_belongs_to_others_is_never_touched() {
         .unwrap();
     // The source gives a number of a deleted mailbox to somebody else.
     let mut gone = item.clone();
-    gone.address = format!("gone@{}", world.job.domain);
+    gone.address = format!("gone@{}", world.main().name);
     assert_eq!(
         mover.prepare_item(&gone).await.map(drop),
         Err(MailError::NotFound)
@@ -2487,6 +2517,564 @@ async fn what_belongs_to_others_is_never_touched() {
     assert_eq!(mover.count_source(&gone).await, Ok(0));
     mover.end().await.unwrap();
     world.remove().await;
+}
+
+// Shared mailboxes, lists and second domains --------------------------------------
+
+/// A main domain with two people, a shared mailbox and two lists, and a second domain in which
+/// all of them have a name and somebody has a mailbox of his own.
+struct Company {
+    world: World,
+    main: String,
+    second: String,
+}
+
+/// Places in `World::items`. The list `news` is the last one.
+const ANNA: usize = 0;
+const BEN: usize = 1;
+const SALES: usize = 2;
+const OWN: usize = 3;
+const STAFF: usize = 4;
+
+impl Company {
+    async fn new() -> Self {
+        let mut world = World::new(&[]).await;
+        let main = world.main().name.clone();
+        let second = format!("second-{main}");
+        let id = Uuid::new_v4();
+        let request = CreateDomainRequest {
+            name: second.clone(),
+            owner_ref: id,
+        };
+        let engine = Source.engine();
+        let created = engine.create_domain(request).await.unwrap().value;
+        world.job.domains.push(MoveDomain {
+            id,
+            name: second.clone(),
+            source: created.id,
+            catch_all: Some(format!("anna@{second}")),
+            ..world.main().clone()
+        });
+        world.job.domains[0].catch_all = Some(format!("anna@{main}"));
+        world.add("anna", &["office"]).await;
+        world.add("ben", &[]).await;
+        let id = Uuid::new_v4();
+        let request = CreateGroupRequest {
+            domain: world.domain(Source),
+            local_part: "sales".into(),
+            owner_ref: id,
+            quota_bytes: 100_000 * MIB,
+        };
+        let sales = engine.create_group(request).await.unwrap().value;
+        world.items.push(MoveItem {
+            id,
+            domain: world.main().id,
+            address: sales.address.clone(),
+            source_id: sales.id,
+            target_id: None,
+            what: MoveWhat::Shared(AccountSettings {
+                display_name: Some("Sales".into()),
+                ..settings(&["orders"])
+            }),
+        });
+        let mut company = Self {
+            world,
+            main,
+            second,
+        };
+        for (index, names) in [
+            (ANNA, &["anna", "office"][..]),
+            (BEN, &["ben"]),
+            (SALES, &["sales", "orders"]),
+        ] {
+            let mirrored = company.mirrored(names);
+            let (MoveWhat::Mailbox(settings) | MoveWhat::Shared(settings)) =
+                &mut company.world.items[index].what
+            else {
+                panic!()
+            };
+            settings.mirrored = mirrored;
+        }
+        company.configure(Source, AccountAccess::Full).await;
+        company.set_members(Source, &[ANNA, BEN]).await;
+
+        let id = Uuid::new_v4();
+        let request = CreateAccountRequest {
+            domain: company.world.domain_at(Source, 1),
+            local_part: "own".into(),
+            owner_ref: id,
+            password: PASSWORD.into(),
+            quota_bytes: 100_000 * MIB,
+        };
+        let own = engine.create_account(request).await.unwrap().value;
+        company.world.items.push(MoveItem {
+            id,
+            domain: company.world.job.domains[1].id,
+            address: own.address,
+            source_id: own.id,
+            target_id: None,
+            what: MoveWhat::Mailbox(settings(&[])),
+        });
+        let ours = BTreeSet::from([company.main.clone(), company.second.clone()]);
+        company.add_list("staff", ListWriters::Only(ours)).await;
+        company.add_list("news", ListWriters::Everybody).await;
+        for index in 0..2 {
+            let address = company.world.job.domains[index].catch_all.clone();
+            let domain = company.world.domain_at(Source, index);
+            engine
+                .set_catch_all(&domain, address.as_deref())
+                .await
+                .unwrap();
+        }
+        company
+    }
+
+    fn mirrored(&self, names: &[&str]) -> Vec<MirroredName> {
+        let name = |name: &&str| MirroredName {
+            local_part: (*name).to_owned(),
+            domain: self.world.domain_at(Source, 1),
+        };
+        names.iter().map(name).collect()
+    }
+
+    /// Anna and somebody outside.
+    async fn add_list(&mut self, name: &str, writers: ListWriters) {
+        let what = MoveForwarder {
+            destinations: vec![format!("anna@{}", self.main), "x@outside.test".into()],
+            mirrored: self.mirrored(&[name]),
+            writers: Some(writers),
+        };
+        let engine = Source.engine();
+        for at in [&self.main, &self.second] {
+            let address = format!("{name}@{at}");
+            engine
+                .set_list(&address, what.writers.as_ref())
+                .await
+                .unwrap();
+        }
+        let id = Uuid::new_v4();
+        let request = ForwarderRequest {
+            domain: self.world.domain(Source),
+            local_part: name.into(),
+            owner_ref: id,
+            destinations: what.destinations.clone(),
+            mirrored: what.mirrored.clone(),
+        };
+        let created = engine.provide_forwarder(request).await.unwrap();
+        self.world.items.push(MoveItem {
+            id,
+            domain: self.world.main().id,
+            address: format!("{name}@{}", self.main),
+            source_id: created.0,
+            target_id: None,
+            what: MoveWhat::Forwarder(what),
+        });
+    }
+
+    fn account(&self, node: Node, index: usize) -> AccountRef {
+        let id = match node {
+            Source => self.world.s(index),
+            Target => self.world.t(index),
+        };
+        AccountRef {
+            id: id.to_owned(),
+            address: self.world.items[index].address.clone(),
+        }
+    }
+
+    /// What the provisioning worker does.
+    async fn configure(&self, node: Node, access: AccountAccess) {
+        for (index, item) in self.world.items.iter().enumerate() {
+            let Some(wanted) = item.what.settings() else {
+                continue;
+            };
+            let mut wanted = AccountSettings {
+                access,
+                ..wanted.clone()
+            };
+            if index == OWN || node == Target {
+                for name in &mut wanted.mirrored {
+                    name.domain = self.world.domain_at(node, 1);
+                }
+            }
+            let account = self.account(node, index);
+            let engine = node.engine();
+            engine.configure_account(&account, &wanted).await.unwrap();
+        }
+    }
+
+    async fn set_members(&self, node: Node, members: &[usize]) {
+        let members: Vec<_> = members.iter().map(|m| self.account(node, *m)).collect();
+        let sales = self.account(node, SALES);
+        node.engine().set_members(&sales, &members).await.unwrap();
+    }
+
+    async fn take_over(&self, mover: &dyn Mover) {
+        mover.prepare_rules().await.unwrap();
+        for domain in &self.world.job.domains {
+            mover.switch_target(domain.id, true).await.unwrap();
+            mover.redirect(domain.id, false).await.unwrap();
+        }
+        mover.leave_source().await.unwrap();
+        mover.leave_source().await.unwrap();
+        mover.refresh().await.unwrap();
+        eventually("settling", || async { mover.settled().await.unwrap() }).await;
+    }
+
+    /// Mail from outside arrives at both servers for each of these.
+    async fn arrives(&self, to: &str, index: usize) {
+        for node in [Source, Target] {
+            let subject = format!("{to} by {node:?}");
+            assert_eq!(
+                node.deliver("y@outside.test", to, &message(&subject)),
+                "250",
+                "{to}"
+            );
+            eventually(&subject, || async {
+                has(Target, self.world.t(index), &subject).await == 1
+            })
+            .await;
+        }
+    }
+}
+
+/// Opens this folder over IMAP as this person.
+fn opens(node: Node, user: &str, folder: &str) -> bool {
+    node.imap(user, PASSWORD, &[format!("SELECT \"{folder}\"")])
+}
+
+#[tokio::test]
+#[ignore = "needs two running servers; use scripts/test-move-engine.sh"]
+async fn a_company_moves_with_shared_mailboxes_lists_and_second_names() {
+    let mut company = Company::new().await;
+    let (main, second) = (company.main.clone(), company.second.clone());
+    let sales = company.world.s(SALES).to_owned();
+    // In the shared mailbox: folders, flags, a signature under its second name, a share.
+    let inbox = Source.folder(&sales, "inbox").await;
+    let offers = Source
+        .create("Mailbox", &sales, json!({"name": "Offers"}))
+        .await;
+    let mut mails: Vec<Mail> = (0..60)
+        .map(|i| {
+            mail(
+                &format!("order {i}"),
+                if i % 2 == 0 { &inbox } else { &offers },
+            )
+        })
+        .collect();
+    mails[1].keywords = vec!["$seen", "$flagged", "work"];
+    Source.store(&sales, &mails).await;
+    let own = company.world.s(OWN).to_owned();
+    let folder = Source.folder(&own, "inbox").await;
+    Source.store(&own, &[mail("mine", &folder)]).await;
+    let signature = json!({"name": "Sales", "email": format!("orders@{second}"),
+        "textSignature": "Your sales team"});
+    Source.create("Identity", &sales, signature).await;
+    let rights = json!({own.clone(): {"mayReadItems": true}});
+    Source
+        .update("Mailbox", &sales, &offers, json!({"shareWith": rights}))
+        .await;
+    let shared = format!("Shared Folders/sales@{main}/INBOX");
+    assert!(opens(Source, &format!("anna@{main}"), &shared));
+
+    let mover = company.world.prepare().await;
+    company.world.copy(&*mover).await;
+    company.world.check(&*mover).await;
+    let wanted = inventory(Source, &sales).await;
+    assert_eq!(wanted.len(), 60);
+    assert_same(&wanted, &inventory(Target, company.world.t(SALES)).await);
+    let identities = Target.get("Identity", company.world.t(SALES)).await;
+    assert!(json!(identities).to_string().contains("Your sales team"));
+
+    // The comparison finds a rule that is missing and a name that nobody has any more.
+    let staff = company.world.items[STAFF].clone();
+    let address = format!("staff@{second}");
+    Target
+        .engine()
+        .set_list(&address, Some(&ListWriters::Everybody))
+        .await
+        .unwrap();
+    assert_eq!(mover.compare(&staff).await.unwrap().different, 1);
+    mover.prepare_item(&staff).await.unwrap();
+    assert!(mover.compare(&staff).await.unwrap().agrees());
+    Source.engine().set_list(&address, None).await.unwrap();
+    assert_eq!(mover.compare(&staff).await.unwrap().different, 1);
+    let ours = BTreeSet::from([main.clone(), second.clone()]);
+    Source
+        .engine()
+        .set_list(&address, Some(&ListWriters::Only(ours)))
+        .await
+        .unwrap();
+
+    // Closed, as the provisioning worker does it.
+    company.configure(Source, AccountAccess::Blocked).await;
+    company.set_members(Source, &[]).await;
+    for item in &company.world.items {
+        mover.silence(item, true).await.unwrap();
+        mover.prepare_item(item).await.unwrap();
+    }
+    company.world.copy(&*mover).await;
+    company.world.check(&*mover).await;
+    company.take_over(&*mover).await;
+    for at in [&main, &second] {
+        for (name, index) in [
+            ("anna", ANNA),
+            ("office", ANNA),
+            ("nobody-has-this", ANNA),
+            ("ben", BEN),
+            ("sales", SALES),
+            ("orders", SALES),
+            ("news", ANNA),
+        ] {
+            company.arrives(&format!("{name}@{at}"), index).await;
+        }
+        // Only its own people write to this list.
+        for node in [Source, Target] {
+            let to = format!("staff@{at}");
+            let answer = node.deliver("y@outside.test", &to, &message("no"));
+            assert!(answer.starts_with("550 5.7.1"), "{node:?} {to}: {answer}");
+        }
+    }
+    company.arrives(&format!("own@{second}"), OWN).await;
+    assert_same(&wanted, &inventory(Source, &sales).await);
+
+    company.world.copy(&*mover).await;
+    company.world.check(&*mover).await;
+    for item in &company.world.items {
+        mover.finish_item(item).await.unwrap();
+        mover.finish_item(item).await.unwrap();
+    }
+    company.configure(Target, AccountAccess::Full).await;
+    assert!(
+        !opens(Target, &format!("anna@{main}"), &shared),
+        "no member yet"
+    );
+    company.set_members(Target, &[ANNA, BEN]).await;
+    for person in [format!("anna@{main}"), format!("ben@{main}")] {
+        assert!(opens(Target, &person, &shared), "{person}");
+    }
+    let offers = format!("Shared Folders/sales@{main}/Offers");
+    assert!(
+        opens(Target, &format!("own@{second}"), &offers),
+        "the share"
+    );
+    assert!(!opens(Target, &format!("own@{second}"), &shared));
+
+    // The old copy goes, each domain by itself, the second one first.
+    let world = &company.world;
+    for index in [1, 0] {
+        let job = MoveJob {
+            domains: vec![world.job.domains[index].clone()],
+            ..world.job.clone()
+        };
+        let mover = world.movers.open(&job).await.unwrap();
+        assert!(mover.drained().await.unwrap());
+        for item in world
+            .items
+            .iter()
+            .filter(|item| item.domain == job.domains[0].id)
+        {
+            mover.clean_item(item).await.unwrap();
+        }
+        mover.clean_source().await.unwrap();
+        mover.clean_source().await.unwrap();
+        mover.end().await.unwrap();
+    }
+    let left = Source.engine().lookups().await.unwrap();
+    assert!(
+        !left.lists.keys().any(|address| address.ends_with(&main)),
+        "{left:?}"
+    );
+    assert!(
+        Source
+            .engine()
+            .find_domain(&second)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        Target
+            .engine()
+            .lookups()
+            .await
+            .unwrap()
+            .lists
+            .keys()
+            .filter(|address| address.ends_with(&main))
+            .count(),
+        4
+    );
+    mover.end().await.unwrap();
+    company.remove().await;
+}
+
+impl Company {
+    /// Members first, or the shared mailbox stays.
+    async fn remove(mut self) {
+        for node in [Source, Target] {
+            let is_there = node
+                .engine()
+                .find_domain(&self.main)
+                .await
+                .unwrap()
+                .is_some();
+            if is_there && (node == Source || self.world.items[SALES].target_id.is_some()) {
+                self.set_members(node, &[]).await;
+            }
+            for name in ["staff", "news"] {
+                for at in [&self.main, &self.second] {
+                    let address = format!("{name}@{at}");
+                    node.engine().set_list(&address, None).await.unwrap();
+                }
+            }
+        }
+        if Source
+            .engine()
+            .find_domain(&self.main)
+            .await
+            .unwrap()
+            .is_none()
+        {
+            for item in &mut self.world.items {
+                if let Some(id) = &item.target_id {
+                    let engine = Target.engine();
+                    if item.what.settings().is_some() {
+                        let account = AccountRef {
+                            id: id.clone(),
+                            address: item.address.clone(),
+                        };
+                        let index = self
+                            .world
+                            .job
+                            .domains
+                            .iter()
+                            .position(|d| d.id == item.domain);
+                        let domain = &self.world.job.domains[index.unwrap()];
+                        let domain = DomainRef {
+                            id: domain.target.clone().unwrap(),
+                            owner_ref: domain.id,
+                        };
+                        engine.delete_account(&domain, &account).await.unwrap();
+                    } else {
+                        engine
+                            .delete_forwarder(&EngineForwarderId(id.clone()), item.id)
+                            .await
+                            .unwrap();
+                    }
+                }
+            }
+            self.world.items.clear();
+        }
+        self.world.remove().await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs two running servers; use scripts/test-move-engine.sh"]
+async fn a_second_domain_can_be_taken_out_of_a_copy() {
+    let mut company = Company::new().await;
+    let mover = company.world.prepare().await;
+    mover.end().await.unwrap();
+    // Only the second one is given up: whoever has his mailbox in the main one keeps it.
+    let world = &company.world;
+    let one = |index: usize| MoveJob {
+        domains: vec![world.job.domains[index].clone()],
+        ..world.job.clone()
+    };
+    let mover = world.movers.open(&one(1)).await.unwrap();
+    mover.drop_target().await.unwrap();
+    mover.drop_target().await.unwrap();
+    mover.end().await.unwrap();
+    let engine = Target.engine();
+    assert!(engine.find_domain(&company.second).await.unwrap().is_none());
+    let accounts = Target
+        .admin("x:Account/get", json!({"ids": null}))
+        .await
+        .to_string();
+    for name in ["anna", "ben", "sales"] {
+        assert!(
+            accounts.contains(&format!("{name}@{}", company.main)),
+            "{name}"
+        );
+    }
+    let lists = engine.lookups().await.unwrap().lists;
+    assert!(lists.contains_key(&format!("staff@{}", company.main)));
+    assert!(!lists.contains_key(&format!("staff@{}", company.second)));
+    // And then everything.
+    let mover = world.movers.open(&one(0)).await.unwrap();
+    mover.drop_target().await.unwrap();
+    mover.end().await.unwrap();
+    assert!(engine.find_domain(&company.main).await.unwrap().is_none());
+    let lists = engine.lookups().await.unwrap().lists;
+    assert!(!lists.keys().any(|address| address.ends_with(&company.main)));
+    for item in &mut company.world.items {
+        item.target_id = None;
+    }
+    company.remove().await;
+}
+
+#[tokio::test]
+#[ignore = "needs two running servers; use scripts/test-move-engine.sh"]
+async fn a_domain_with_its_mx_somewhere_else_moves_as_well() {
+    let mut world = World::new(&["here"]).await;
+    let name = world.main().name.clone();
+    let source = Source.engine();
+    source
+        .set_elsewhere(&world.domain(Source), true)
+        .await
+        .unwrap();
+    source.refresh().await.unwrap();
+    let unknown = format!("there@{name}");
+    let refused = Source.deliver("y@outside.test", &unknown, &message("no"));
+    assert!(refused.starts_with("550"), "{refused}");
+    world.job.domains[0].elsewhere = true;
+    let mover = world.prepare().await;
+    world.copy(&*mover).await;
+    world.check(&*mover).await;
+    mover.prepare_rules().await.unwrap();
+    mover.switch_target(world.main().id, true).await.unwrap();
+    mover.redirect(world.main().id, false).await.unwrap();
+    mover.leave_source().await.unwrap();
+    mover.refresh().await.unwrap();
+    // Moved and elsewhere at once: a mailbox gets its mail whichever server it reaches.
+    let here = world.items[0].address.clone();
+    for node in [Source, Target] {
+        let subject = format!("by {node:?}");
+        assert_eq!(
+            node.deliver("y@outside.test", &here, &message(&subject)),
+            "250"
+        );
+        eventually(&subject, || async {
+            has(Target, world.t(0), &subject).await == 1
+        })
+        .await;
+    }
+    assert!(!source.lookups().await.unwrap().elsewhere.contains(&name));
+    assert!(
+        Target
+            .engine()
+            .lookups()
+            .await
+            .unwrap()
+            .elsewhere
+            .contains(&name)
+    );
+    // Nobody has this name here, and it must not go round in circles.
+    let refused = Target.deliver("y@outside.test", &unknown, &message("no"));
+    assert!(refused.starts_with("550"), "{refused}");
+    Source.deliver("y@outside.test", &unknown, &message("no"));
+    eventually("the end of the queue", || async {
+        mover.drained().await.unwrap()
+    })
+    .await;
+    mover.end().await.unwrap();
+    Target
+        .engine()
+        .set_elsewhere(&world.domain(Target), false)
+        .await
+        .unwrap();
+    give_up(world).await;
 }
 
 // Speed -------------------------------------------------------------------------

@@ -480,3 +480,83 @@ LANGUAGE sql STABLE AS $$
                ELSE f.automatic AND f.status = 'active'
                     AND f.destinations IS DISTINCT FROM ARRAY[m.address] END
 $$;
+
+-- Moves to another mail server --------------------------------------------------------------
+
+-- A main domain moves together with all its second domains. Each of them has a row of its own,
+-- so whoever asks about the move of a domain finds it, and `main_move_id` names the one that
+-- leads. Only that one is worked on until the domains are open on the new server. After that
+-- the old copy of each domain is deleted by itself.
+ALTER TABLE infrastructure.mail_moves ADD COLUMN main_move_id uuid;
+-- The version before goes on: the ID alone is unique already.
+ALTER TABLE infrastructure.mail_moves
+    ADD CONSTRAINT mail_moves_way UNIQUE (id, customer_id, source_node_id, target_node_id);
+-- The same customer and the same way, whatever the code does.
+-- The version before goes on: it leaves the new column empty.
+ALTER TABLE infrastructure.mail_moves
+    ADD CONSTRAINT moves_with_main FOREIGN KEY (main_move_id, customer_id, source_node_id, target_node_id)
+        REFERENCES infrastructure.mail_moves (id, customer_id, source_node_id, target_node_id),
+    ADD CONSTRAINT leads_or_follows CHECK (main_move_id <> id);
+CREATE INDEX ON infrastructure.mail_moves (main_move_id) WHERE main_move_id IS NOT NULL;
+
+-- A main domain and its second ones close and open in one transaction, or not at all. That also
+-- keeps a worker of the version before, which knows nothing of them, from half a move.
+CREATE FUNCTION infrastructure.move_together() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    leading record;
+BEGIN
+    IF NEW.main_move_id IS NOT NULL THEN
+        SELECT m.main_move_id, m.status, m.opened_at INTO leading FROM infrastructure.mail_moves m
+        WHERE m.id = NEW.main_move_id;
+        IF leading.main_move_id IS NOT NULL THEN
+            RAISE EXCEPTION 'the leading move follows another one' USING ERRCODE = 'check_violation';
+        END IF;
+        IF NEW.status IN ('closing', 'redirecting', 'opened') AND leading.opened_at IS NULL
+            AND leading.status IS DISTINCT FROM NEW.status THEN
+            RAISE EXCEPTION 'a second domain moves only together with its main domain'
+                USING ERRCODE = 'check_violation';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF TG_OP = 'INSERT' OR NEW.status NOT IN ('closing', 'opened') OR NEW.status = OLD.status THEN
+        RETURN NEW;
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM mail.domains d
+        LEFT JOIN infrastructure.mail_moves v ON v.domain_id = d.id AND v.main_move_id = NEW.id
+            AND v.ended_at IS NULL
+        WHERE (d.main_domain_id = NEW.domain_id AND d.status = 'active' OR v.id IS NOT NULL)
+          AND CASE NEW.status WHEN 'closing' THEN v.target_engine_id IS NULL OR d.moving_since IS NULL
+                              ELSE d.mail_node_id IS DISTINCT FROM NEW.target_node_id END) THEN
+        RAISE EXCEPTION 'the second domains have to move as well' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END
+$$;
+-- The version before goes on: it plans no move of a main domain, and is kept away from ours.
+CREATE TRIGGER move_together BEFORE INSERT OR UPDATE OF status, main_move_id
+    ON infrastructure.mail_moves
+    FOR EACH ROW EXECUTE FUNCTION infrastructure.move_together();
+
+-- Not `held_since`: after a restore a person decides about each domain, and the leading move
+-- goes on only when none of them is held.
+CREATE FUNCTION infrastructure.move_leads() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE infrastructure.mail_moves
+    SET status = NEW.status, close_at = NEW.close_at, short_notice = NEW.short_notice,
+        closed_at = NEW.closed_at, redirected_at = NEW.redirected_at, opened_at = NEW.opened_at,
+        clean_at = NEW.clean_at, ended_at = NEW.ended_at, cancel_reason = NEW.cancel_reason,
+        cancel_requested_at = NEW.cancel_requested_at, next_run_at = NEW.next_run_at,
+        -- Says whether a worker may have touched the servers.
+        lease_id = CASE WHEN NEW.lease_id IS NOT NULL THEN gen_random_uuid() END
+    WHERE main_move_id = NEW.id AND opened_at IS NULL AND ended_at IS NULL AND held_since IS NULL;
+    RETURN NULL;
+END
+$$;
+-- The version before goes on: none of its moves leads another one.
+CREATE TRIGGER move_leads AFTER UPDATE OF status, close_at, short_notice, redirected_at
+    ON infrastructure.mail_moves
+    FOR EACH ROW WHEN (NEW.main_move_id IS NULL AND OLD.opened_at IS NULL AND OLD.ended_at IS NULL
+        AND (OLD.status, OLD.close_at, OLD.short_notice, OLD.redirected_at)
+            IS DISTINCT FROM (NEW.status, NEW.close_at, NEW.short_notice, NEW.redirected_at))
+    EXECUTE FUNCTION infrastructure.move_leads();

@@ -1,6 +1,9 @@
 //! The domain on both servers, and the way of its mail.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -12,7 +15,7 @@ use super::{
     secrets::{MASK, act},
 };
 use crate::{
-    DomainRef, EngineDomainId, MailEngine, MailError, PassOn,
+    DomainRef, EngineDomainId, MailEngine, MailError, MoveDomain, PassOn, RULES,
     client::{JmapClient, ignore_missing},
     stalwart::{RawDomain, normalize_domain, owner_marker},
 };
@@ -280,26 +283,35 @@ async fn pass(way: &PassOn, to: &Passing, from: &[Passing]) -> Result<(), MailEr
     Ok(())
 }
 
-impl StalwartMover {
-    fn is_ours(&self, domain: &RawDomain) -> bool {
-        domain.name == self.job.domain
-            && domain.description.as_deref() == Some(&owner_marker(self.job.domain_id))
-    }
+fn is_ours(of: &MoveDomain, found: &RawDomain) -> bool {
+    found.name == of.name && found.description.as_deref() == Some(&owner_marker(of.id))
+}
 
-    pub(super) fn owned(&self, domain: &RawDomain) -> DomainRef {
+impl StalwartMover {
+    fn owned(of: &MoveDomain, found: &RawDomain) -> DomainRef {
         DomainRef {
-            id: EngineDomainId(domain.id.clone()),
-            owner_ref: self.job.domain_id,
+            id: EngineDomainId(found.id.clone()),
+            owner_ref: of.id,
         }
     }
 
+    /// At the target.
+    pub(super) async fn own_target(&self, of: &MoveDomain) -> Result<DomainRef, MailError> {
+        let found = self.target_domain(of).await?.ok_or(MailError::NotFound)?;
+        Ok(Self::owned(of, &found))
+    }
+
+    pub(super) async fn id_at_target(&self, of: &MoveDomain) -> Result<Option<String>, MailError> {
+        Ok(self.target_domain(of).await?.map(|found| found.id))
+    }
+
     async fn domain_by_id(
-        &self,
+        of: &MoveDomain,
         client: &JmapClient,
         id: &EngineDomainId,
     ) -> Result<Option<RawDomain>, MailError> {
         match client.get::<RawDomain>("Domain", &id.0, &DOMAIN).await {
-            Ok(found) if self.is_ours(&found) => Ok(Some(found)),
+            Ok(found) if is_ours(of, &found) => Ok(Some(found)),
             // The server has given the number to another domain.
             Ok(_) => Err(conflict("the domain belongs to another owner")),
             Err(MailError::NotFound) => Ok(None),
@@ -307,31 +319,36 @@ impl StalwartMover {
         }
     }
 
-    pub(super) async fn source_domain(&self) -> Result<Option<RawDomain>, MailError> {
-        self.domain_by_id(&self.source.engine.client, &self.job.source_domain)
-            .await
+    pub(super) async fn source_domain(
+        &self,
+        of: &MoveDomain,
+    ) -> Result<Option<RawDomain>, MailError> {
+        Self::domain_by_id(of, &self.source.engine.client, &of.source).await
     }
 
-    pub(super) async fn target_domain(&self) -> Result<Option<RawDomain>, MailError> {
-        if let Some(id) = &self.job.target_domain {
-            return self.domain_by_id(&self.target.engine.client, id).await;
+    pub(super) async fn target_domain(
+        &self,
+        of: &MoveDomain,
+    ) -> Result<Option<RawDomain>, MailError> {
+        if let Some(id) = &of.target {
+            return Self::domain_by_id(of, &self.target.engine.client, id).await;
         }
-        match self.target.engine.lookup_domain(&self.job.domain).await? {
-            Some(found) if self.is_ours(&found) => Ok(Some(found)),
+        match self.target.engine.lookup_domain(&of.name).await? {
+            Some(found) if is_ours(of, &found) => Ok(Some(found)),
             Some(_) => Err(conflict("the domain belongs to another owner")),
             None => Ok(None),
         }
     }
 
     /// The name of the server to which `client` passes the domain on.
-    async fn moved_to(&self, client: &JmapClient) -> Result<Option<Lookup>, MailError> {
+    async fn moved_to(of: &MoveDomain, client: &JmapClient) -> Result<Option<Lookup>, MailError> {
         let all = all_moved(client).await?;
-        Ok(all.into_iter().find(|entry| entry.key == self.job.domain))
+        Ok(all.into_iter().find(|entry| entry.key == of.name))
     }
 
-    pub(super) async fn redirected(&self) -> Result<bool, MailError> {
+    pub(super) async fn redirected(&self, of: &MoveDomain) -> Result<bool, MailError> {
         let route = self.client(&self.source, Purpose::Route).await?;
-        match self.moved_to(&route).await? {
+        match Self::moved_to(of, &route).await? {
             Some(entry) if entry.value == self.target.name => Ok(true),
             Some(_) => Err(conflict(
                 "the source passes the domain on to another server",
@@ -341,32 +358,39 @@ impl StalwartMover {
     }
 
     /// Finds out at the beginning what would fail behind the point of no return.
-    async fn check_routes(&self) -> Result<(), MailError> {
+    async fn check_routes(&self, of: &MoveDomain) -> Result<(), MailError> {
         let source = self.client(&self.source, Purpose::Route).await?;
         check_way(&source, &self.target.name).await?;
-        self.redirected().await?;
+        self.redirected(of).await?;
         let target = self.client(&self.target, Purpose::Route).await?;
-        if self.moved_to(&target).await?.is_some() {
+        if Self::moved_to(of, &target).await?.is_some() {
             return Err(conflict("the target still passes the domain on"));
         }
         Ok(())
     }
 
-    pub(super) async fn prepare_domain_(&self) -> Result<EngineDomainId, MailError> {
-        if self.source_domain().await?.is_none() {
+    pub(super) async fn prepare_domain_(
+        &self,
+        of: &MoveDomain,
+    ) -> Result<EngineDomainId, MailError> {
+        if self.source_domain(of).await?.is_none() {
             return Err(MailError::NotFound);
         }
-        self.check_routes().await?;
-        let id = match self.target_domain().await? {
+        self.check_routes(of).await?;
+        // Without them it would refuse what a list or an unknown name gets.
+        if self.target.engine.rules().await? < RULES {
+            return Err(conflict("the target was set up by an older version"));
+        }
+        let id = match self.target_domain(of).await? {
             // From a move that does not know it, it can only be switched off.
-            Some(found) if found.enable && self.job.target_domain.is_none() => {
+            Some(found) if found.enable && of.target.is_none() => {
                 return Err(conflict("the target already uses the domain"));
             }
             Some(found) => found.id,
             None => {
                 let value = json!({
-                    "name": self.job.domain,
-                    "description": owner_marker(self.job.domain_id),
+                    "name": of.name,
+                    "description": owner_marker(of.id),
                     "enable": false,
                     "certificateManagement": {"@type": "Manual"},
                     "dnsManagement": {"@type": "Manual"},
@@ -376,13 +400,13 @@ impl StalwartMover {
                 self.target.engine.client.create("Domain", value).await?
             }
         };
-        self.copy_signing_keys(&id).await?;
+        self.copy_signing_keys(of, &id).await?;
         Ok(EngineDomainId(id))
     }
 
-    async fn copy_signing_keys(&self, target: &str) -> Result<(), MailError> {
+    async fn copy_signing_keys(&self, of: &MoveDomain, target: &str) -> Result<(), MailError> {
         let provisioning = &self.target.engine.client;
-        let source = signing_keys(&self.source.engine.client, &self.job.source_domain.0).await?;
+        let source = signing_keys(&self.source.engine.client, &of.source.0).await?;
         let mut same = 0;
         for key in signing_keys(provisioning, target).await? {
             let id = key["id"].as_str().unwrap_or_default();
@@ -401,7 +425,7 @@ impl StalwartMover {
             return Ok(());
         }
         let known: Vec<Value> = signing_keys(provisioning, target).await?;
-        let domain = self.job.source_domain.0.clone();
+        let domain = of.source.0.clone();
         let revealed = self
             .source
             .reveal(&self.keys.tag, move |client| async move {
@@ -444,26 +468,41 @@ impl StalwartMover {
         }
     }
 
-    pub(super) async fn switch_target_(&self, enabled: bool) -> Result<(), MailError> {
-        let domain = self.target_domain().await?.ok_or(MailError::NotFound)?;
+    pub(super) async fn prepare_rules_(&self) -> Result<(), MailError> {
+        let engine = &self.target.engine;
+        for of in &self.job.domains {
+            let own = self.own_target(of).await?;
+            engine.set_catch_all(&own, of.catch_all.as_deref()).await?;
+            engine.set_quiet(&own, of.quiet).await?;
+            engine.set_elsewhere(&own, of.elsewhere).await?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn switch_target_(
+        &self,
+        of: &MoveDomain,
+        enabled: bool,
+    ) -> Result<(), MailError> {
+        let domain = self.target_domain(of).await?.ok_or(MailError::NotFound)?;
         if domain.enable == enabled {
             return Ok(());
         }
         self.target
             .engine
-            .set_domain_enabled(&self.owned(&domain), enabled)
+            .set_domain_enabled(&Self::owned(of, &domain), enabled)
             .await
     }
 
-    pub(super) async fn redirect_(&self, refused: bool) -> Result<(), MailError> {
-        let target = self.target_domain().await?.ok_or(MailError::NotFound)?;
+    pub(super) async fn redirect_(&self, of: &MoveDomain, refused: bool) -> Result<(), MailError> {
+        let target = self.target_domain(of).await?.ok_or(MailError::NotFound)?;
         if !target.enable && !refused {
             return Err(conflict("the target does not accept the domain yet"));
         }
-        self.check_routes().await?;
+        self.check_routes(of).await?;
         let route = self.client(&self.source, Purpose::Route).await?;
-        if !self.redirected().await? {
-            add_moved(&route, &self.job.domain, &self.target.name).await?;
+        if !self.redirected(of).await? {
+            add_moved(&route, &of.name, &self.target.name).await?;
         }
         // Also if the entry was there: perhaps it never took effect.
         act(&route, "ReloadLookupStores").await
@@ -471,23 +510,42 @@ impl StalwartMover {
 
     pub(super) async fn leave_source_(&self) -> Result<(), MailError> {
         // Without the redirection the source would refuse all mail.
-        if !self.redirected().await? {
-            return Err(conflict("the domain is not redirected"));
-        }
-        match self.source_domain().await? {
-            Some(domain) if domain.enable => {
-                let own = self.owned(&domain);
-                self.source.engine.set_domain_enabled(&own, false).await
+        self.need_redirection().await?;
+        let engine = &self.source.engine;
+        for of in &self.job.domains {
+            let Some(domain) = self.source_domain(of).await? else {
+                continue;
+            };
+            let own = Self::owned(of, &domain);
+            // It refuses names of such a domain that it does not know, and soon it knows none.
+            if engine.lookups().await?.elsewhere.contains(&of.name) {
+                engine.set_elsewhere(&own, false).await?;
             }
-            _ => Ok(()),
+            if domain.enable {
+                engine.set_domain_enabled(&own, false).await?;
+            }
         }
+        Ok(())
     }
 
-    /// Messages in the queue of the source from or to the domain.
+    async fn need_redirection(&self) -> Result<(), MailError> {
+        for of in &self.job.domains {
+            if !self.redirected(of).await? {
+                return Err(conflict("the domain is not redirected"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Messages in the queue of the source from or to the domains.
     async fn waiting(&self) -> Result<Vec<Waiting>, MailError> {
         let route = self.client(&self.source, Purpose::Route).await?;
-        let filter = json!({"text": format!("@{}", self.job.domain)});
-        let ids = route.query_all("QueuedMessage", filter, 500).await?;
+        let mut ids = BTreeSet::new();
+        for of in &self.job.domains {
+            let filter = json!({"text": format!("@{}", of.name)});
+            ids.extend(route.query_all("QueuedMessage", filter, 500).await?);
+        }
+        let ids: Vec<String> = ids.into_iter().collect();
         let mut waiting = Vec::new();
         for ids in ids.chunks(500) {
             let properties = ["returnPath", "nextRetry", "recipients"];
@@ -506,15 +564,14 @@ impl StalwartMover {
     }
 
     fn is_in_domain(&self, address: &str) -> bool {
-        address
-            .rsplit_once('@')
-            .is_some_and(|(_, domain)| domain.eq_ignore_ascii_case(&self.job.domain))
+        address.rsplit_once('@').is_some_and(|(_, at)| {
+            let mut ours = self.job.domains.iter();
+            ours.any(|domain| at.eq_ignore_ascii_case(&domain.name))
+        })
     }
 
     pub(super) async fn settled_(&self) -> Result<bool, MailError> {
-        if !self.redirected().await? {
-            return Err(conflict("the domain is not redirected"));
-        }
+        self.need_redirection().await?;
         // The server decides at each attempt where a message goes. So only those
         // whose attempt is under way or due can still end up in a mailbox here.
         let soon = OffsetDateTime::now_utc() + time::Duration::seconds(5);
@@ -531,12 +588,10 @@ impl StalwartMover {
 
     /// Whatever is deleted at the source: only while it passes everything on to a
     /// target that accepts it.
-    pub(super) async fn check_replaced(&self) -> Result<(), MailError> {
-        let accepted = self
-            .target_domain()
-            .await?
-            .map_or(self.job.deleted, |domain| domain.enable);
-        if accepted && self.redirected().await? {
+    pub(super) async fn check_replaced(&self, of: &MoveDomain) -> Result<(), MailError> {
+        let found = self.target_domain(of).await?;
+        let accepted = found.map_or(of.deleted, |domain| domain.enable);
+        if accepted && self.redirected(of).await? {
             Ok(())
         } else {
             Err(conflict("the target has not replaced the source"))
@@ -544,20 +599,28 @@ impl StalwartMover {
     }
 
     pub(super) async fn clean_source_(&self) -> Result<(), MailError> {
-        if self.source_domain().await?.is_some() {
-            self.check_replaced().await?;
+        for of in &self.job.domains {
+            self.clean_one(of).await?;
+        }
+        Ok(())
+    }
+
+    async fn clean_one(&self, of: &MoveDomain) -> Result<(), MailError> {
+        let engine = &self.source.engine;
+        if let Some(domain) = self.source_domain(of).await? {
+            self.check_replaced(of).await?;
             if !self.drained_().await? {
                 return Err(MailError::Busy);
             }
-            self.source
-                .engine
-                .delete_domain(&self.job.source_domain)
-                .await?;
+            let own = Self::owned(of, &domain);
+            engine.forget_domain(&own).await?;
+            engine.empty_domain(&own.id, false).await?;
+            engine.delete_domain(&own.id).await?;
         }
         // Last, so that no mail is refused or kept here in between.
         let route = self.client(&self.source, Purpose::Route).await?;
-        if self.redirected().await?
-            && let Some(entry) = self.moved_to(&route).await?
+        if self.redirected(of).await?
+            && let Some(entry) = Self::moved_to(of, &route).await?
         {
             ignore_missing(route.destroy("MemoryLookupKeyValue", &entry.id).await)?;
         }
@@ -567,46 +630,25 @@ impl StalwartMover {
     }
 
     pub(super) async fn drop_target_(&self) -> Result<(), MailError> {
-        if self.redirected().await? {
-            return Err(conflict("the source already passes mail on to the target"));
+        for of in &self.job.domains {
+            if self.redirected(of).await? {
+                return Err(conflict("the source already passes mail on to the target"));
+            }
         }
-        let Some(domain) = self.target_domain().await? else {
-            return Ok(());
-        };
         let engine = &self.target.engine;
-        if domain.enable {
-            engine
-                .set_domain_enabled(&self.owned(&domain), false)
-                .await?;
-        }
-        let id = EngineDomainId(domain.id);
-        // The refusal names what is left in the domain, perhaps not everything.
-        loop {
-            let refused = match engine.client.try_destroy("Domain", &id.0).await? {
-                Ok(()) => return Ok(()),
-                Err(refused) if refused.kind == "objectIsLinked" => refused,
-                Err(refused) => return ignore_missing(Err((*refused).into())),
+        for of in &self.job.domains {
+            let Some(domain) = self.target_domain(of).await? else {
+                continue;
             };
-            let mut others = refused.linked_objects;
-            others.retain(|linked| linked.object != "DkimSignature");
-            if others.is_empty() {
-                return engine.delete_domain(&id).await;
+            let own = Self::owned(of, &domain);
+            if domain.enable {
+                engine.set_domain_enabled(&own, false).await?;
             }
-            let mut progress = false;
-            for linked in others {
-                if !matches!(linked.object.as_str(), "Account" | "MailingList") {
-                    return Err(MailError::InUse);
-                }
-                match engine.client.destroy(&linked.object, &linked.id).await {
-                    Ok(()) => progress = true,
-                    Err(MailError::NotFound) => {}
-                    Err(error) => return Err(error),
-                }
-            }
-            if !progress {
-                return Err(MailError::Busy);
-            }
+            engine.empty_domain(&own.id, true).await?;
+            engine.forget_domain(&own).await?;
+            engine.delete_domain(&own.id).await?;
         }
+        Ok(())
     }
 }
 
