@@ -18,7 +18,7 @@
 
 Each phase starts with a plan and ends with a report of changes, test results and open issues.
 
-**Status:** Phases 0 to 10 are approved. Phase 11 is built and waits for its acceptance.
+**Status:** Phases 0 to 11 are approved. Packages 1 to 5 of the comparison with Zoho Mail ([17](17-gap-audit-zoho-mail.md)) are being planned.
 
 **The acceptance test of Phase 4 is still open:** no real domain has been verified yet, because that needs a Cloudflare token. Shown for real so far: lookups at both DNS services, and Cloudflare refusing an invalid token. Everything else at Cloudflare is tested against a simulated server only.
 
