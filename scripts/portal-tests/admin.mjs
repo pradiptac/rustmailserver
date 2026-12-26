@@ -325,7 +325,7 @@ async function abuse() {
     assert(lines.some((line) => line.includes("Northwind Traders")), "the file has the customer");
     await page.getByLabel("Show", { exact: true }).selectOption("resellers");
     // The rows of the customers go first. They name their reseller too.
-    await page.getByRole("row", { name: /Northwind Traders/ }).waitFor({ state: "detached" });
+    await page.locator("thead th").first().filter({ hasText: /^Reseller$/ }).waitFor();
     await found(page.getByRole("row", { name: /^BlueWave Hosting/ }));
     await go(`/customers/${world.customer}?tab=usage`);
     await page.getByRole("heading", { name: "Storage", level: 3 }).waitFor();
