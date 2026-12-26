@@ -281,6 +281,12 @@ After a Stalwart upgrade that adds User permissions, the key must be reissued, o
 
 **Everything else** (contacts, calendars, files, identities, filters, holiday reply, blocked and safe senders, working hours, shares) is written again where it differs. No invitations are sent.
 
+**Several domains at once.** A job has the main domain and its second ones. All are prepared before anything in them, because an address in a second domain needs its ID, which is another one on each server. Deleting the copy of one takes the names in it away from mailboxes of the others, and nothing else of them.
+
+**Shared mailboxes** are groups. On Stalwart 1.3.2 a group has no password, no `x:AccountSettings` (encryption at rest) and no `x:CalendarSettings`, so these are neither read nor written.
+
+**Lists and rules:** the lookup entries of `lists` are written before the list and removed after it. Before the redirection `prepare_rules` sets the mailbox for unknown names and the entries in `quiet-domains` and `elsewhere`. `leave_source` takes the domain out of `elsewhere` at the source: it would win over `moved`. Nothing of the domain stays in the lookup lists when a copy is deleted.
+
 **The comparison** reads both servers: SHA-256 of each message, time, size, folders and flags; all folders; all other objects with the content of their files. A message never changes, so its content is compared only once per process.
 
 ### Access of the moving process
@@ -316,7 +322,7 @@ The domain, the mailboxes and the forwarding addresses are made with the provisi
 - **A message with only unknown headers** can be stored over IMAP, but the target refuses it. The error names its ID; the owner has to delete it.
 - **The spam filter of the target learns** from copied messages in the junk folder and from messages marked as junk or not junk, as if the owner had put them there. Inboxes teach it nothing. Junk there includes what only the filter of the source judged, so its mistakes are learned too. Learning starts after 100 messages of each kind, and both kinds count equally. Samples are kept for 180 days, also when the message is deleted.
 - **Alarms by email and incoming invitations** are off at the target until `finish_item`.
-- **Not copied:** app passwords, passkeys, booking pages, polls, and what others have set for folders shared with them. A share with a mailbox outside the domain is lost, and the log says so.
+- **Not copied:** app passwords, passkeys, booking pages, polls, and what others have set for folders shared with them, so members of a shared mailbox may have to subscribe to its folders again. A share with a mailbox outside the domain is lost, and the log says so.
 - **Conversations** are formed by each server itself. A difference is only a warning in the log.
 - **Changing only `isSubscribed` of a folder** with a key that acts for others changes the account of the key. Together with another property it is right.
 

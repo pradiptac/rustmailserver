@@ -855,8 +855,27 @@ go_back() { # version
   start_in_order && healthy || return 1
   put VERSION "$1"
 }
+# The version before does not know that a domain moves together with its second domains, and it
+# cannot copy shared mailboxes and lists. It would work on each row by itself and could delete
+# what belongs to the main domain. Read through JSON: after an upgrade that was cut off the
+# columns may be missing.
+moves_in_the_way() {
+  sql "SELECT string_agg(DISTINCT d.name, ', ') FROM infrastructure.mail_moves m
+    JOIN mail.domains d ON d.id = m.domain_id
+    WHERE m.status IN ('copying', 'closing', 'redirecting')
+      OR (m.status = 'planned' OR m.status = 'cancelled' AND m.clean_at IS NOT NULL) AND (
+        to_jsonb(m)->>'main_move_id' IS NOT NULL
+        OR to_jsonb(d)->>'catch_all_mailbox_id' IS NOT NULL
+        OR EXISTS (SELECT 1 FROM infrastructure.mail_moves f
+                   WHERE to_jsonb(f)->>'main_move_id' = m.id::text)
+        OR EXISTS (SELECT 1 FROM mail.domains o WHERE to_jsonb(o)->>'main_domain_id' = d.id::text)
+        OR EXISTS (SELECT 1 FROM mail.mailboxes b
+                   WHERE b.domain_id = d.id AND to_jsonb(b)->>'kind' = 'shared')
+        OR EXISTS (SELECT 1 FROM mail.mail_forwarders l
+                   WHERE l.domain_id = d.id AND to_jsonb(l)->>'kind' = 'list'))"
+}
 rollback() {
-  local to
+  local to moving
   [[ "$(id -u)" == 0 ]] || fail "Only root can do this."
   lock
   if [[ -s .upgrade ]]; then
@@ -867,6 +886,9 @@ rollback() {
   fi
   [[ -s "releases/$to/images.env" ]] || fail "The files of version $to are not here any more."
   not_restored
+  moving="$(moves_in_the_way)" || fail "The database did not say whether domains are being moved."
+  [[ -z "$moving" ]] || fail "Domains are on their way to another mail server, and version $to cannot finish that: $moving
+Cancel these moves in the portal under Moves, or wait until they are done. After a cancelled one its copy has to be deleted, which takes a few minutes. Then start this again."
   check_settings
   step "Back from $(setting VERSION) to $to"
   scripts/deploy.sh go-back "$to" || fail "Not everything works yet, see above and docker compose ps -a. Start this again when the cause is gone."

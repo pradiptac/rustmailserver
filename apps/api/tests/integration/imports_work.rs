@@ -132,7 +132,7 @@ impl Lab {
             passwords: sealer(),
             emails: sealer(),
             portals: portals(),
-            nodes: vec![NODE.into()],
+            nodes: vec![NODE.into(), "node02".into()],
         };
         Worker::new(self.w.auth.db().clone(), parts, pace)
     }
@@ -561,6 +561,85 @@ async fn killed_at_every_point_nothing_is_lost_or_double() {
     }
     println!("killed {kills} times");
     assert!(kills > 25, "{kills}");
+}
+
+/// The domain moves to another mail server while an import is under way, also with a batch that
+/// nobody knows the answer of. Its counts fit the copy, which has the same times and sizes.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_import_goes_on_at_the_new_server_wherever_it_was() {
+    let lab = Lab::new().await;
+    lab.w.sql("UPDATE imports.jobs SET hold_days = 0").await;
+    lab.w
+        .sql(
+            "INSERT INTO infrastructure.mail_nodes (id, name, hostname, status)
+             VALUES (uuidv7(), 'node02', 'mail2.test', 'active')",
+        )
+        .await;
+    lab.old(|old| {
+        for n in 0..12 {
+            old.mail("INBOX", &mail(n), lab.now - 30 * DAY + n as i64 / 5);
+        }
+    });
+    let mut batches = 0;
+    for point in 1.. {
+        lab.w
+            .sql(
+                "DELETE FROM imports.folders;
+                 UPDATE imports.mailboxes SET rounds = 0, round_started_at = NULL,
+                     round_done_at = NULL, next_run_at = now(), copied_messages = 0;
+                 UPDATE imports.jobs SET state = 'running'",
+            )
+            .await;
+        lab.both.new.lock().unwrap().mails.clear();
+        lab.both.points.die_after(point);
+        let worker = lab.worker(PATIENT);
+        let died = tokio::select! {
+            () = lab.both.points.stopped.notified() => true,
+            () = async { while worker.run_once().await.unwrap() {} } => false,
+        };
+        lab.both.points.live();
+        if !died {
+            break;
+        }
+        drop(worker);
+        let open: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM imports.batches WHERE done_at IS NULL")
+                .fetch_one(&lab.w.root)
+                .await
+                .unwrap();
+        batches += open;
+
+        // Closed: nobody brings anything.
+        lab.w
+            .sql("UPDATE mail.domains SET moving_since = now()")
+            .await;
+        let before = lab.texts();
+        lab.later().await;
+        lab.is("running", Some("domain_moving")).await;
+        assert_eq!(lab.texts(), before);
+        // The last copy, and the domain opens there, with other numbers.
+        let (node, account) = if point % 2 == 1 {
+            ("node02", format!("moved{point}"))
+        } else {
+            (NODE, format!("moved{point}"))
+        };
+        lab.both.new.lock().unwrap().mails.reverse();
+        lab.both.new.lock().unwrap().place = Some((node.into(), account.clone()));
+        lab.w
+            .sql_with(format!(
+                "UPDATE mail.mailboxes SET engine_id = '{account}';
+                 UPDATE mail.domains SET moving_since = NULL, engine_id = 'd{point}',
+                     mail_node_id = (SELECT id FROM infrastructure.mail_nodes
+                                     WHERE name = '{node}')"
+            ))
+            .await;
+        lab.later().await;
+        lab.later().await;
+        lab.assert_same();
+        assert_eq!(lab.number("copied_messages").await, 12, "moved at {point}");
+    }
+    assert!(batches > 3, "{batches}");
 }
 
 /// Everything at once, at random.

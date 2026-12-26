@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-use resellermail_mail_engine::{MoveNode, Movers, StalwartEngine, StalwartMovers};
+use resellermail_mail_engine::{MailEngine, MoveNode, Movers, StalwartEngine, StalwartMovers};
 use resellermail_mail_moves::{Pace, Worker};
 use secrecy::ExposeSecret;
 use serde_json::{Value, json};
@@ -127,7 +127,13 @@ impl Live {
 
     async fn status(&self) -> String {
         let status = self
-            .text("SELECT status FROM infrastructure.mail_moves")
+            // Finished once the old copies of all its domains are gone.
+            .text(
+                "SELECT CASE WHEN status = 'finished' AND EXISTS (
+                            SELECT 1 FROM infrastructure.mail_moves WHERE ended_at IS NULL)
+                        THEN 'opened' ELSE status END
+                 FROM infrastructure.mail_moves WHERE main_move_id IS NULL",
+            )
             .await;
         status.unwrap()
     }
@@ -763,6 +769,374 @@ async fn the_real_process_is_killed_in_every_step() {
     }
     eprintln!("killed: {killed_in:?}");
     for status in ["planned", "copying", "closing", "redirecting", "opened"] {
+        assert!(killed_in.contains_key(status), "{status}: {killed_in:?}");
+    }
+}
+
+// A company -----------------------------------------------------------------------
+
+/// A second domain, somebody else, a shared mailbox for both, which also gets the mail to
+/// unknown names, a list for our own people and one for everybody.
+struct Company {
+    live: Live,
+    second: String,
+    second_id: String,
+    /// Subjects by mailbox: `anna`, `ben` and `support`.
+    wanted: BTreeMap<&'static str, BTreeSet<String>>,
+    sent: usize,
+}
+
+const PEOPLE: [&str; 3] = ["anna", "ben", "support"];
+
+impl Company {
+    async fn new() -> Self {
+        let live = live().await;
+        let second = format!("second-{}", live.name);
+        let owner = live
+            .text("SELECT customer_id::text FROM mail.domains LIMIT 1")
+            .await;
+        let owner = owner.unwrap().parse().unwrap();
+        let token = crate::domains::admin_of(&live.w, owner).await;
+        let made = crate::domains::add(&live.w, &token, &second).await;
+        let made = made.expect(201);
+        live.w.internet.publish(&made.data()["records"][0]);
+        // Only the first server gives new domains a place here.
+        live.w
+            .sql("UPDATE infrastructure.mail_nodes SET status = 'draining' WHERE name = 'target'")
+            .await;
+        let second_id = id_of(made.data());
+        for _ in 0..50 {
+            live.provision().await;
+            if read(&live.w, &live.admin, &second_id).await["status"] == "active" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        live.w
+            .sql(
+                "UPDATE mail.domain_dns_records r SET state = 'verified', value = CASE purpose
+                     WHEN 'mx' THEN '10 ' || d.mail_code || '.names.test'
+                     ELSE 'v=spf1 include:_spf.names.test ~all' END
+                 FROM mail.domains d WHERE d.id = r.domain_id AND purpose IN ('mx', 'spf');
+                 UPDATE infrastructure.mail_nodes SET status = 'active'",
+            )
+            .await;
+        let shown = read(&live.w, &live.admin, &second_id).await;
+        assert_eq!(shown["status"], "active", "{shown}");
+        for record in shown["records"].as_array().unwrap() {
+            live.w.internet.publish(record);
+        }
+        let at = |name: &str| format!("{name}@{}", live.name);
+        let make = async |path: &str, body: Value| {
+            let made = live.send("POST", path, body).await.expect(202);
+            id_of(made.data())
+        };
+        let body = json!({"address": at("ben"), "password": PASSWORD});
+        let ben = make("/mailboxes", body).await;
+        let anna = live
+            .text("SELECT id::text FROM mail.mailboxes WHERE local_part = 'anna'")
+            .await;
+        let body = json!({"address": at("support"), "kind": "shared", "members": [anna, ben]});
+        let support = make("/mailboxes", body).await;
+        make("/lists", json!({"address": at("team"), "everyone": true})).await;
+        let body = json!({"address": at("news"), "members": [ben], "internal_only": false});
+        make("/lists", body).await;
+        live.provision().await;
+        for (path, body) in [
+            (
+                format!("/domains/{second_id}/main"),
+                json!({"main": live.domain}),
+            ),
+            (
+                format!("/domains/{}/catch-all", live.domain),
+                json!({"mailbox": support}),
+            ),
+        ] {
+            live.send("PUT", &path, body).await.expect(200);
+        }
+        live.provision().await;
+        live.provision().await;
+        Self {
+            live,
+            second,
+            second_id,
+            wanted: BTreeMap::new(),
+            sent: 0,
+        }
+    }
+
+    /// One letter from outside to every kind of address.
+    fn letters(&mut self, server: &str) {
+        for (name, of_second, wanted) in [
+            ("ben", false, &["ben"][..]),
+            ("anna", true, &["anna"]),
+            ("support", true, &["support"]),
+            ("news", true, &["ben"]),
+            ("nobody", false, &["support"]),
+            ("nobody", true, &["support"]),
+            ("team", false, &[]),
+            ("team", true, &[]),
+        ] {
+            let domain = if of_second {
+                &self.second
+            } else {
+                &self.live.name
+            };
+            let subject = format!("letter {} to {name}", self.sent);
+            self.sent += 1;
+            let taken = deliver(server, &format!("{name}@{domain}"), &subject);
+            // Outsiders cannot write to the list for our own people.
+            assert_eq!(taken, !wanted.is_empty(), "{name}@{domain} at {server}");
+            for person in wanted {
+                self.wanted
+                    .entry(person)
+                    .or_default()
+                    .insert(subject.clone());
+            }
+        }
+    }
+
+    async fn account(&self, name: &'static str) -> String {
+        let sql = "SELECT engine_id FROM mail.mailboxes WHERE local_part = $1";
+        let id = sqlx::query_scalar(sql).bind(name);
+        id.fetch_one(&self.live.w.root).await.unwrap()
+    }
+
+    /// Anna writes to the list for our own people, by its second name.
+    async fn anna_writes(&mut self, server: &str) {
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let account = self.account("anna").await;
+        let subject = format!("letter {} from Anna", self.sent);
+        self.sent += 1;
+        let call = async |calls: Value| -> Value {
+            let body = json!({"using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail",
+                "urn:ietf:params:jmap:submission"], "methodCalls": calls});
+            let reply = http
+                .post(format!("{}/jmap/", env(server, "URL")))
+                .basic_auth(self.live.anna(), Some(PASSWORD))
+                .header("content-type", "application/json")
+                .body(body.to_string());
+            let reply = reply.send().await.unwrap().text().await.unwrap();
+            serde_json::from_str(&reply).unwrap_or_else(|_| panic!("{reply}"))
+        };
+        let known = call(json!([
+            ["Identity/get", {"accountId": account}, "0"],
+            ["Mailbox/get", {"accountId": account, "properties": ["role"]}, "1"]
+        ]))
+        .await;
+        let first = |reply: &Value, index: usize, role: Option<&str>| {
+            let list = reply["methodResponses"][index][1]["list"].as_array();
+            let list = list.unwrap_or_else(|| panic!("{reply}"));
+            let mut fits = list.iter();
+            let found = fits.find(|one| role.is_none_or(|role| one["role"] == role));
+            found.unwrap_or_else(|| panic!("{reply}"))["id"].clone()
+        };
+        let sent = first(&known, 1, Some("sent"));
+        let to = format!("team@{}", self.second);
+        let reply = call(json!([
+            ["Email/set", {"accountId": account, "create": {"m": {
+                "mailboxIds": {sent.as_str().unwrap(): true}, "from": [{"email": self.live.anna()}],
+                "to": [{"email": to}], "subject": subject,
+                "bodyValues": {"t": {"value": "Hello"}},
+                "textBody": [{"partId": "t", "type": "text/plain"}]}}}, "0"],
+            ["EmailSubmission/set", {"accountId": account, "create": {"s": {
+                "emailId": "#m", "identityId": first(&known, 0, None)}}}, "1"]
+        ]))
+        .await;
+        let done = &reply["methodResponses"][1][1]["created"]["s"];
+        assert!(done.is_object(), "{reply}");
+        // Her own copy in `Sent`, and what the list brings to both.
+        for person in ["anna", "ben"] {
+            let mail = self.wanted.entry(person).or_default();
+            mail.insert(subject.clone());
+        }
+        self.live.accepted.insert(subject);
+    }
+
+    /// Everybody has each letter once, and both members see the shared mailbox.
+    async fn all_letters(&self, server: &str, case: &str) {
+        for person in PEOPLE {
+            let account = self.account(person).await;
+            let wanted: Vec<String> = self.wanted[person].iter().cloned().collect();
+            let readers = if person == "support" {
+                vec!["anna", "ben"]
+            } else {
+                vec![person]
+            };
+            for reader in readers {
+                let reader = format!("{reader}@{}", self.live.name);
+                let mut found = Vec::new();
+                for _ in 0..60 {
+                    found = subjects(server, &reader, &account).await.unwrap();
+                    if person == "anna" {
+                        // One is in `Sent`, the other one came by the list.
+                        let own = found.len();
+                        found.dedup();
+                        let twice = own - found.len();
+                        let written = wanted.iter().filter(|s| s.ends_with("from Anna"));
+                        if twice != written.count() {
+                            tokio::time::sleep(Duration::from_millis(500)).await;
+                            continue;
+                        }
+                    }
+                    if found.len() >= wanted.len() {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
+                assert_eq!(found, wanted, "{case}: {person} read by {reader}");
+            }
+        }
+    }
+
+    /// Rules on this server that name one of the domains.
+    async fn rules(&self, server: &str) -> Vec<String> {
+        let found = self.live.engine(server).lookups().await.unwrap();
+        let ours = |name: &str| name.ends_with(&self.live.name);
+        let mut all: Vec<String> = found
+            .lists
+            .iter()
+            .filter(|(address, _)| ours(address))
+            .map(|(address, writers)| format!("{address} {writers:?}"))
+            .collect();
+        all.extend(found.quiet.into_iter().filter(|name| ours(name)));
+        all.extend(found.elsewhere.into_iter().filter(|name| ours(name)));
+        for name in [&self.live.name, &self.second] {
+            let domain = self.live.engine(server).find_domain(name).await.unwrap();
+            if let Some(domain) = domain {
+                all.push(format!("{name}: {:?} {}", domain.catch_all, domain.enabled));
+            }
+        }
+        all
+    }
+}
+
+/// With the real process, killed at some request again and again, and once in peace.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs services"]
+async fn a_company_moves_between_real_servers() {
+    if std::env::var("MOVE_SOURCE_URL").is_err() {
+        eprintln!("no mail servers: scripts/test-moves.sh starts them");
+        return;
+    }
+    let mut killed_in = BTreeMap::<String, usize>::new();
+    for case in 0..4_i64 {
+        eprintln!("company {case}");
+        let mut company = Company::new().await;
+        company.letters("source");
+        company.anna_writes("source").await;
+        company.all_letters("source", "before").await;
+        let rules = company.rules("source").await;
+        // Two lists under two names, the quiet domain, and the two domains.
+        assert_eq!(rules.len(), 7, "{rules:?}");
+        company.live.plan().await;
+        let cut = Arc::new(Cut::default());
+        let urls = ["source", "target"].map(|name| cut.before(&env(name, "URL")));
+        let mut opened = false;
+        for run in 0.. {
+            assert!(
+                run < 120,
+                "{case}: {} {:?}",
+                company.live.status().await,
+                company
+                    .live
+                    .text("SELECT last_error FROM infrastructure.mail_moves WHERE main_move_id IS NULL")
+                    .await
+            );
+            let requests = if case == 0 {
+                1_000_000
+            } else {
+                5 + (13 * case + 41 * run) % 400
+            };
+            start(&company.live, &cut, &urls, requests, (run + case) % 2 == 1).await;
+            let begun = std::time::Instant::now();
+            let mut status = company.live.status().await;
+            let mut round = 0;
+            while !cut.has_ended() && status != "finished" {
+                assert!(begun.elapsed() < Duration::from_secs(240), "{status}");
+                company.live.provision().await;
+                if !opened && round % 20 == 0 && company.sent < 120 {
+                    // Outsiders find the old server until the end.
+                    company.letters("source");
+                }
+                round += 1;
+                if status == "opened" {
+                    if !opened {
+                        opened = true;
+                        company.live.provision().await;
+                        assert_eq!(company.rules("target").await, rules);
+                        company.letters("source");
+                        company.letters("target");
+                        company.anna_writes("target").await;
+                        company
+                            .all_letters("target", &format!("opened {case}"))
+                            .await;
+                    }
+                    company.live.week_is_over().await;
+                }
+                company
+                    .live
+                    .w
+                    .sql(
+                        "UPDATE infrastructure.mail_moves SET close_at = now(), copied_at = now()
+                         WHERE status = 'copying' AND copied_at IS NOT NULL;
+                         UPDATE infrastructure.mail_moves SET next_run_at = now()
+                         WHERE leased_until IS NULL AND next_run_at > now()",
+                    )
+                    .await;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                status = company.live.status().await;
+            }
+            if status == "finished" {
+                break;
+            }
+            assert!(cut.is_over(), "{status}: the process ended by itself");
+            let status = company.live.status().await;
+            assert_ne!(status, "cancelled");
+            *killed_in.entry(status).or_default() += 1;
+        }
+        cut.kill();
+        assert!(opened);
+        company.live.provision().await;
+        company.letters("target");
+        company
+            .all_letters("target", &format!("finished {case}"))
+            .await;
+        assert_eq!(company.rules("target").await, rules);
+        assert_eq!(company.rules("source").await, Vec::<String>::new());
+        for name in ["anna", "support", "team"] {
+            for domain in [&company.live.name, &company.second] {
+                assert!(!deliver(
+                    "source",
+                    &format!("{name}@{domain}"),
+                    "unknown there"
+                ));
+            }
+        }
+
+        // Second names first, then everything else.
+        let live = &company.live;
+        live.delete(&format!("/domains/{}/catch-all", live.domain))
+            .await;
+        live.delete(&format!("/domains/{}", company.second_id))
+            .await;
+        for kind in ["lists", "forwarders", "mailboxes?kind=shared", "mailboxes"] {
+            let all = live.send("GET", &format!("/{kind}"), Value::Null).await;
+            let all = all.expect(200).data().clone();
+            let kind = kind.split('?').next().unwrap();
+            for one in all.as_array().unwrap() {
+                let id = one["id"].as_str().unwrap();
+                live.delete(&format!("/{kind}/{id}?permanent=true")).await;
+            }
+            live.provision().await;
+        }
+        live.delete(&format!("/domains/{}", live.domain)).await;
+        live.provision().await;
+        live.provision().await;
+        assert_eq!(company.rules("target").await, Vec::<String>::new());
+    }
+    eprintln!("killed: {killed_in:?}");
+    for status in ["copying", "closing", "redirecting", "opened"] {
         assert!(killed_in.contains_key(status), "{status}: {killed_in:?}");
     }
 }

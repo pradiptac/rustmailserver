@@ -466,6 +466,7 @@ This starts the images and files of the version before. The databases stay, so n
 - **The mail server and PostgreSQL keep their new version:** they may have changed their own files, and the old one could not read them.
 - **Not to 0.9.** It has no production form. It also cannot read emails that wait under a key of their own (`EMAILS_ENCRYPTION_KEYS`), so they would never be sent.
 - It refuses while a restore is not finished.
+- **It refuses while a domain is on its way to another mail server.** The version before 0.12 does not know that second domains, shared mailboxes and lists move along: it would work on each domain by itself, and deleting the copy of one could delete mailboxes of the other. Cancel the moves under Moves, or wait until they are done. A domain that has opened on its new server is no obstacle, nor is a planned move of a domain without any of these.
 
 ### Ports and firewall
 

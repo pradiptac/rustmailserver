@@ -145,6 +145,8 @@ pub struct New {
     pub refuses: Vec<String>,
     /// Addresses of the mailbox that the server has under this number.
     pub address: String,
+    /// Server and number of the mailbox, if a move changes them.
+    pub place: Option<(String, String)>,
 }
 
 /// Points before and after each effect, at which the process can die.
@@ -344,6 +346,9 @@ impl Importers for NewServer {
         }
         if !place.addresses.contains(&new.address) {
             return Err(MailError::Conflict("another mailbox".into()));
+        }
+        if let Some((node, account)) = &new.place {
+            assert_eq!((&place.node, &place.account), (node, account));
         }
         Ok(Box::new(Here(self.0.clone())))
     }
