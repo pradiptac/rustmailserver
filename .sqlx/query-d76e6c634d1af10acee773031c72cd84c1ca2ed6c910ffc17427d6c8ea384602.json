@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT main_domain_id IS NOT NULL OR EXISTS (\n                      SELECT 1 FROM mail.domains s\n                      WHERE s.main_domain_id = d.id AND s.status <> 'deleted') AS \"second!\",\n                  catch_all_mailbox_id IS NOT NULL AS \"catch_all!\"\n           FROM mail.domains d WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "second!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "catch_all!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "d76e6c634d1af10acee773031c72cd84c1ca2ed6c910ffc17427d6c8ea384602"
+}

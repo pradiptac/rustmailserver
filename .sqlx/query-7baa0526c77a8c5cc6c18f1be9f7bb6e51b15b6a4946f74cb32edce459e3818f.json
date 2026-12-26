@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(DISTINCT mail_node_id) = 1 AS \"same!\" FROM mail.domains\n               WHERE id = $1 OR id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "same!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7baa0526c77a8c5cc6c18f1be9f7bb6e51b15b6a4946f74cb32edce459e3818f"
+}

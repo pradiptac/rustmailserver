@@ -71,6 +71,14 @@ A change locks the tenant itself first (a reseller `FOR UPDATE`, a customer `FOR
 | `mail.domains` | `id` is also the owner marker on the mail server. `status` is `pending`, `verified`, `active`, `deleting` or `deleted`; a suspension is stored beside it, and the generated column `state` shows both together. `next_run_at`, `leased_until`, `failures` and `last_error` are the worker's: no separate job table is needed. `engine_enabled` is empty while a call to the mail server is not confirmed; the generated `server_work` puts changes there first. `sending_since` is set once, when SPF and all DKIM keys were right; `unknown_mailboxes` and `mailboxes_compared_at` are the result of the daily comparison. Rows are never deleted. |
 | `mail.domain_dns_records` | One row per record to publish: value, `state`, what was found, last check, since when lookups fail. Before the proof its only row is the `ownership` record, which holds the token. `former_value` (`0019`) is what we asked for before. |
 
+`migrations/0040_groups_and_domains.sql` adds:
+
+- **`main_domain_id`:** this domain is a second name of that one. A trigger keeps it to one step, the foreign key to one customer. `suspended_with_main` marks a suspension that came from there.
+- **`catch_all_mailbox_id`,** and `mail.catch_all_address`, which says where unknown names go right now.
+- **`settings_revision` and `applied_settings`** for what the worker tells the mail server about both.
+- **`mx_elsewhere`** (found in DNS) and **`sent_elsewhere`** (told to the mail server, empty while unknown).
+- **`infrastructure.mail_nodes.rules_version`:** which rules the mail server has.
+
 - **Unique names:** one *proven* domain per name (`verified`, `active` or `deleting`) on the platform, and one claim per name and customer. Claims of different customers may overlap.
 - **Records belong to the customer of their domain,** enforced by a foreign key on `(domain_id, customer_id)`.
 - **Lock:** adding a domain locks the customer, so that parallel requests cannot pass the limit of 50 open claims.
@@ -82,7 +90,7 @@ A change locks the tenant itself first (a reseller `FOR UPDATE`, a customer `FOR
 | Table | Key points |
 |---|---|
 | `mail.mailboxes` | `status` is `provisioning`, `active`, `purging` or `deleted`. A suspension (`suspension_reason`, `suspension_rank`) and a deletion that can still be taken back (`purge_at`) are stored beside it, so restoring a mailbox brings its suspension back. The generated column `state` shows all together. `password_hash` is filled only until the mail server has it. `missing_since`: the mail server lost the mailbox. `allow_imap`, `allow_pop3`, `allow_manage_sieve` and `allow_sending` are the choice of the customer. `credentials` (descriptions and dates, no secrets) and `two_step` are what the worker saw last. `revoke_requested_at` and `remove_two_step` are wishes, which the worker clears when done. `password_lost_at` (`0032`): a restore took the last password away, and nobody can sign in until there is a new one. Rows are never deleted. |
-| `mail.addresses` | Every address in use: of a mailbox, an alias (`alias`) or a forwarding address. The primary key `(domain_id, local_part)` makes it unique across all three. `id` is for paging through aliases. The row of an alias goes at once when it is taken off the mailbox, the others when the mail server has removed the address. |
+| `mail.addresses` | Every address in use: of a mailbox, an alias (`alias`) or a forwarding address. The primary key `(domain_id, local_part)` makes it unique across all three. `mirrored` (`0040`) marks the name of a main domain in its second domain: written and removed by triggers only, never shown or counted. The main address of a mailbox is therefore the row with neither `alias` nor `mirrored`. `id` is for paging through aliases. The row of an alias goes at once when it is taken off the mailbox, the others when the mail server has removed the address. |
 | `mail.mail_forwarders` | One to five `destinations`. `on_server` is empty while a call to the mail server is not confirmed. `automatic` marks `postmaster` and `abuse` that the platform keeps (`0030_contact_addresses.sql`); the function `mail.wrong_contacts` lists what the worker has to change. Rows are never deleted. |
 | `mail.mailbox_members` | Who can open a shared mailbox (`mail.mailboxes.kind` is `shared`; it has no password). `0040_groups_and_domains.sql`. Both in one domain, which the foreign keys refuse otherwise |
 | `mail.list_members` | Mailboxes chosen for a list (`mail.mail_forwarders.kind` is `list`). With `everyone` they are kept but not used; `destinations` are up to five addresses elsewhere, and `internal_only` lets only own people write |

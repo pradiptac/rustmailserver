@@ -533,6 +533,7 @@ impl Work<'_> {
                 "UPDATE mail.domains SET status = 'deleting', deleted_at = NULL, name = $6,
                      verified_at = coalesce(verified_at, created_at),
                      mail_node_id = (SELECT id FROM infrastructure.mail_nodes WHERE name = $2),
+                     sent_elsewhere = NULL, applied_settings = 0,
                      engine_id = $3, engine_enabled = false, moving_since = NULL,
                      suspension_reason = coalesce(suspension_reason, 'admin'),
                      suspension_rank = coalesce(suspension_rank, $4),
@@ -602,6 +603,7 @@ impl Work<'_> {
         sqlx::query!(
             "UPDATE mail.domains SET status = 'verified', verified_at = now(), name_taken = false,
                  mail_node_id = (SELECT id FROM infrastructure.mail_nodes WHERE name = $2),
+                 sent_elsewhere = NULL, applied_settings = 0,
                  engine_id = $3, engine_enabled = $4,
                  suspension_reason = CASE WHEN $4 THEN suspension_reason ELSE 'admin' END,
                  suspension_rank = CASE WHEN $4 THEN suspension_rank ELSE $5 END,
@@ -839,7 +841,10 @@ impl Work<'_> {
                    (m.sending_blocked_at IS NOT NULL OR v.customer_sending_blocked_at IS NOT NULL)
                        AS "no_sending!",
                    m.revoke_requested_at IS NOT NULL AS "revoke!",
-                   m.cancel_mail_requested_at IS NOT NULL AS "cancel!", v.aliases AS "aliases!"
+                   m.cancel_mail_requested_at IS NOT NULL AS "cancel!",
+                   ARRAY(SELECT a.local_part || '@' || d.name FROM mail.addresses a
+                         JOIN mail.domains d ON d.id = a.domain_id
+                         WHERE a.mailbox_id = m.id AND (a.alias OR a.mirrored)) AS "aliases!"
                FROM mail.mailboxes m JOIN mail.mailbox_details v ON v.id = m.id
                WHERE m.domain_id = $1"#,
             domain.id
@@ -972,6 +977,7 @@ impl Work<'_> {
         }
         sqlx::query!(
             "UPDATE mail.domains SET engine_id = $2, engine_enabled = $3,
+                 sent_elsewhere = NULL, applied_settings = 0,
                  suspension_reason = CASE WHEN $4 THEN 'admin' ELSE suspension_reason END,
                  suspension_rank = CASE WHEN $4 THEN $5 ELSE suspension_rank END,
                  next_run_at = CASE WHEN status = 'deleting'

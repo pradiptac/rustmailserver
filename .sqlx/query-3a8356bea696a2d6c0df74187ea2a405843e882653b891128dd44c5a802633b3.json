@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT name FROM mail.domains WHERE name = ANY($1) AND status = 'active'",
+  "query": "SELECT name FROM mail.domains\n         WHERE name = ANY($1) AND status = 'active' AND sent_elsewhere IS NOT TRUE",
   "describe": {
     "columns": [
       {
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "f56eb1e17644d2c9b1933815af1a6e1c2578be78578544e01d853802cafa95fc"
+  "hash": "3a8356bea696a2d6c0df74187ea2a405843e882653b891128dd44c5a802633b3"
 }

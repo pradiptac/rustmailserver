@@ -90,6 +90,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(domains::suspend))
         .routes(routes!(domains::restore))
         .routes(routes!(domains::choose_mail_node))
+        .routes(routes!(domains::set_main, domains::end_main))
+        .routes(routes!(domains::set_catch_all, domains::end_catch_all))
         .routes(routes!(domains::cloudflare_preview))
         .routes(routes!(domains::cloudflare_apply))
         .routes(routes!(mailboxes::list, mailboxes::create))

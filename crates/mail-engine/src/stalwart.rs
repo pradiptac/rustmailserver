@@ -560,20 +560,24 @@ impl StalwartEngine {
         Ok(homes)
     }
 
-    /// Name and ID of the domain of each name, after a look at whose domain it is.
+    /// Name and ID of the domain of each name, after a look at whose domain it is. Those
+    /// that are there already need none, so nothing about them delays that a mailbox is
+    /// closed.
     async fn checked_names(
         &self,
         names: &[MirroredName],
+        there: &BTreeSet<(String, String)>,
     ) -> Result<BTreeSet<(String, String)>, MailError> {
         let mut checked: Vec<&DomainRef> = Vec::new();
         let mut found = BTreeSet::new();
         for name in names {
-            if !checked.contains(&&name.domain) {
+            let local_part = normalize_local_part(&name.local_part)?;
+            let name_there = (local_part, name.domain.id.0.clone());
+            if !there.contains(&name_there) && !checked.contains(&&name.domain) {
                 self.own_domain(&name.domain).await?;
                 checked.push(&name.domain);
             }
-            let local_part = normalize_local_part(&name.local_part)?;
-            found.insert((local_part, name.domain.id.0.clone()));
+            found.insert(name_there);
         }
         Ok(found)
     }
@@ -1077,14 +1081,14 @@ impl MailEngine for StalwartEngine {
             patch.insert("quotas/maxDiskQuota".into(), quota.into());
         }
         // Name and domain.
-        let mut wanted = self.checked_names(&settings.mirrored).await?;
-        for name in &settings.aliases {
-            wanted.insert((normalize_local_part(name)?, current.domain_id.clone()));
-        }
         let names = current.aliases.values();
         let existing: BTreeSet<(String, String)> = names
             .map(|alias| (alias.name.clone(), alias.domain_id.clone()))
             .collect();
+        let mut wanted = self.checked_names(&settings.mirrored, &existing).await?;
+        for name in &settings.aliases {
+            wanted.insert((normalize_local_part(name)?, current.domain_id.clone()));
+        }
         wanted.extend(existing.iter().filter(|(name, _)| is_masked(name)).cloned());
         if existing != wanted || !current.aliases.values().all(|alias| alias.enable) {
             patch.insert("aliases".into(), alias_list(&wanted));
@@ -1312,7 +1316,9 @@ impl MailEngine for StalwartEngine {
         let marker = owner_marker(request.owner_ref);
         let recipients = destination_set(&request.destinations)?;
         self.own_domain(&request.domain).await?;
-        let mirrored = self.checked_names(&request.mirrored).await?;
+        let mirrored = self
+            .checked_names(&request.mirrored, &BTreeSet::new())
+            .await?;
         let value = json!({
             "name": normalize_local_part(&request.local_part)?,
             "domainId": request.domain.id.0,

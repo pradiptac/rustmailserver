@@ -27,6 +27,29 @@ The API only writes what is wanted. `provisioning-worker` claims a due domain (`
 
 - **A result belongs to one server.** Every result is stored only if the domain is still on the same mail server with the same ID there. After a move, a late answer of the old server changes nothing; this also holds for mailboxes and forwarding addresses.
 
+### Mail before the MX changes
+
+- **The worker looks at the MX** with the other records and stores whether it is ours in `mx_elsewhere`. What the mail server was told last is in `sent_elsewhere`, empty while its answer is missing.
+- **Ours** is an MX that names one of our servers or our permanent names, also with others beside it. No MX, or one that refuses all mail, counts as ours too: nobody else would take the mail.
+- **A lookup that failed, or resolvers that differ, change nothing.** A new domain counts as elsewhere until its first lookup.
+- **`mail_arrives`** tells people: `here`, `elsewhere`, or `split` as a warning, when the mail server cannot send such mail on yet.
+
+### Second domains
+
+A domain can be a second name of another one of the same customer: every address of the main domain works there too.
+
+- **Mirrored addresses** are rows in `mail.addresses` with `mirrored`. Triggers write them in the same transaction as the address itself, so no way of adding one can forget them. A name that is in use in the second domain already stays with its owner; when it becomes free, the main domain gets it.
+- **One level only,** both domains on the same mail server. The second has its own DKIM keys and its own proof, and counts as a domain of the plan. New addresses are made in the main domain only.
+- **Sending** from it waits for its own SPF and DKIM records. Receiving does not.
+- **Suspension:** the main domain takes its second names with it, and brings back those that it took (`suspended_with_main`). Ending the connection does not lift a suspension.
+- **Deletion:** the main domain only without second names. A second name goes after its addresses have left the mailboxes on the mail server.
+
+### Mail to unknown names
+
+One active mailbox of the domain can take it (`catch_all_mailbox_id`). While that mailbox is suspended or waits for its deletion, unknown names are refused as usual; when it is destroyed, the choice ends. Second domains follow the main domain.
+
+**Planning a move** of a domain with any of these is refused for now (`not_yet_movable` in `crates/mail-moves/src/plan.rs`), and they cannot be set up while a move is planned.
+
 ### Choosing a mail server
 
 When the ownership is proven, any worker chooses the server in the same transaction that makes the domain `verified`. The worker of that server creates it there. The rows of all servers are locked meanwhile, so limits are exact with several workers.

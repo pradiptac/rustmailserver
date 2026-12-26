@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT d.id, d.customer_id, d.name, d.state AS \"state!\", d.name_taken,\n                      d.suspension_reason,\n                      (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified'\n                           AND coalesce(r.failing_since > now() - interval '24 hours', true))\n                       FROM mail.domain_dns_records r\n                       WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,\n                      d.created_at, d.verified_at, d.mail_node_id, d.wanted_node_id, d.last_error,\n                  d.sending_since, d.unknown_mailboxes AS \"unknown_mailboxes!\",\n                  d.moving_since IS NOT NULL AS \"moving!\",\n                  (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS \"customer_name!\",\n                  (SELECT count(*) FROM mail.mailboxes m\n                   WHERE m.domain_id = d.id AND m.status <> 'deleted') AS \"mailboxes!\"\n               FROM mail.domains d\n               WHERE d.status <> 'deleted' AND ($1::text IS NULL OR d.state = $1)\n                 AND ($2::text IS NULL OR strpos(d.name, lower($2)) > 0)\n                 AND ($3::uuid IS NULL OR d.id < $3)\n                 AND ($6::uuid IS NULL OR d.mail_node_id = $6)\n                 AND (NOT $7 OR (d.state = 'pending' AND NOT d.name_taken\n                                 AND d.last_error IS NOT DISTINCT FROM 'no_server'))\n                 AND (NOT $5 OR (d.state = 'active' AND EXISTS (\n                     SELECT 1 FROM mail.domain_dns_records r\n                     WHERE r.domain_id = d.id AND r.purpose <> 'ownership'\n                       AND (r.state IS DISTINCT FROM 'verified'\n                            OR r.failing_since <= now() - interval '24 hours'))))\n               ORDER BY d.id DESC LIMIT $4",
+  "query": "SELECT d.id, d.customer_id, d.name, d.state AS \"state!\", d.name_taken,\n                      d.suspension_reason,\n                      (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified'\n                           AND coalesce(r.failing_since > now() - interval '24 hours', true))\n                       FROM mail.domain_dns_records r\n                       WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,\n                      d.created_at, d.verified_at, d.mail_node_id, d.wanted_node_id, d.last_error,\n                  d.sending_since, d.unknown_mailboxes AS \"unknown_mailboxes!\",\n                  d.moving_since IS NOT NULL AS \"moving!\",\n                  d.main_domain_id, d.mx_elsewhere AS \"mx_elsewhere!\", d.sent_elsewhere,\n                  (SELECT o.name FROM mail.domains o WHERE o.id = d.main_domain_id) AS main_name,\n                  d.catch_all_mailbox_id,\n                  (SELECT m.local_part || '@' || d.name FROM mail.mailboxes m\n                   WHERE m.id = d.catch_all_mailbox_id) AS catch_all_address,\n                  mail.catch_all_address(d.id) IS NOT NULL AS \"catch_all_works!\",\n                  (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS \"customer_name!\",\n                  (SELECT count(*) FROM mail.mailboxes m\n                   WHERE m.domain_id = d.id AND m.status <> 'deleted') AS \"mailboxes!\"\n               FROM mail.domains d\n               WHERE d.status <> 'deleted' AND ($1::text IS NULL OR d.state = $1)\n                 AND ($2::text IS NULL OR strpos(d.name, lower($2)) > 0)\n                 AND ($3::uuid IS NULL OR d.id < $3)\n                 AND ($6::uuid IS NULL OR d.mail_node_id = $6)\n                 AND (NOT $7 OR (d.state = 'pending' AND NOT d.name_taken\n                                 AND d.last_error IS NOT DISTINCT FROM 'no_server'))\n                 AND (NOT $5 OR (d.state = 'active' AND EXISTS (\n                     SELECT 1 FROM mail.domain_dns_records r\n                     WHERE r.domain_id = d.id AND r.purpose <> 'ownership'\n                       AND (r.state IS DISTINCT FROM 'verified'\n                            OR r.failing_since <= now() - interval '24 hours'))))\n               ORDER BY d.id DESC LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -160,12 +160,74 @@
       },
       {
         "ordinal": 15,
+        "name": "main_domain_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "main_domain_id"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "mx_elsewhere!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "mx_elsewhere"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "sent_elsewhere",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "sent_elsewhere"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "main_name",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 19,
+        "name": "catch_all_mailbox_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "catch_all_mailbox_id"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "catch_all_address",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 21,
+        "name": "catch_all_works!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 22,
         "name": "customer_name!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 16,
+        "ordinal": 23,
         "name": "mailboxes!",
         "type_info": "Int8",
         "origin": "Expression"
@@ -198,9 +260,16 @@
       true,
       false,
       null,
+      true,
+      false,
+      true,
+      null,
+      true,
+      null,
+      null,
       null,
       null
     ]
   },
-  "hash": "ecfaea964485b7fcf9f55edc5298a26f87ca7fc730887d55b2e6d79f826ea93a"
+  "hash": "7e360634f6b36a98cf1d8efbb131bd2746563932c129a04215341c807932d590"
 }

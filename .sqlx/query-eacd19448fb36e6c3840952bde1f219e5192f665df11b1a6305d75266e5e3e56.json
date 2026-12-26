@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains\n             SET catch_all_mailbox_id = CASE WHEN id = $1 THEN $2 ELSE catch_all_mailbox_id END,\n                 settings_revision = settings_revision + 1, next_run_at = now()\n             WHERE id = $1 OR main_domain_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "eacd19448fb36e6c3840952bde1f219e5192f665df11b1a6305d75266e5e3e56"
+}

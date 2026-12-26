@@ -233,6 +233,115 @@ pub async fn choose_mail_node(
     Ok(ApiResponse { data })
 }
 
+#[derive(Deserialize, ToSchema)]
+pub struct SetMainDomain {
+    /// An active domain of the same customer.
+    main: Uuid,
+}
+
+/// Make a domain a second name of another one.
+///
+/// Every mailbox, alias, list and forwarding address of the main domain then exists here as
+/// well, also each that is made later. Names that are in use here already stay as they are.
+/// Until SPF and DKIM of this domain are right, nobody can send with its addresses.
+#[utoipa::path(put, path = "/api/v1/domains/{id}/main", tag = "domains",
+    params(("id" = Uuid, Path)), request_body = SetMainDomain, security(("access_token" = []), ("api_key" = [])),
+    responses((status = 200, body = ApiResponse<DomainDetail>), (status = 400, body = ApiError),
+              (status = 401, body = ApiError), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError), (status = 429, body = ApiError)))]
+pub async fn set_main(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<SetMainDomain>,
+) -> Result<ApiResponse<DomainDetail>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
+    let id = DomainId::from_uuid(id);
+    let data = state
+        .domains
+        .set_main(&actor, id, body.main, &client)
+        .await?;
+    Ok(ApiResponse { data })
+}
+
+/// End that a domain is a second name.
+///
+/// The names of the main domain no longer exist here. Mail that has arrived stays.
+#[utoipa::path(delete, path = "/api/v1/domains/{id}/main", tag = "domains",
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
+    responses((status = 200, body = ApiResponse<DomainDetail>), (status = 400, body = ApiError),
+              (status = 401, body = ApiError), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 429, body = ApiError)))]
+pub async fn end_main(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+) -> Result<ApiResponse<DomainDetail>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
+    let id = DomainId::from_uuid(id);
+    let data = state.domains.end_main(&actor, id, &client).await?;
+    Ok(ApiResponse { data })
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct SetCatchAll {
+    /// An active mailbox of this domain.
+    mailbox: Uuid,
+}
+
+/// Choose who gets the mail to names that nobody has.
+///
+/// That is mostly junk, and it counts towards the size of the mailbox. While the mailbox is
+/// suspended or deleted, unknown names are refused (`catch_all.works`).
+#[utoipa::path(put, path = "/api/v1/domains/{id}/catch-all", tag = "domains",
+    params(("id" = Uuid, Path)), request_body = SetCatchAll, security(("access_token" = []), ("api_key" = [])),
+    responses((status = 200, body = ApiResponse<DomainDetail>), (status = 400, body = ApiError),
+              (status = 401, body = ApiError), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError), (status = 429, body = ApiError)))]
+pub async fn set_catch_all(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<SetCatchAll>,
+) -> Result<ApiResponse<DomainDetail>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
+    let id = DomainId::from_uuid(id);
+    let data = state
+        .domains
+        .set_catch_all(&actor, id, body.mailbox, &client)
+        .await?;
+    Ok(ApiResponse { data })
+}
+
+/// Refuse mail to names that nobody has.
+#[utoipa::path(delete, path = "/api/v1/domains/{id}/catch-all", tag = "domains",
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
+    responses((status = 200, body = ApiResponse<DomainDetail>), (status = 400, body = ApiError),
+              (status = 401, body = ApiError), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 429, body = ApiError)))]
+pub async fn end_catch_all(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+) -> Result<ApiResponse<DomainDetail>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
+    let id = DomainId::from_uuid(id);
+    let data = state.domains.end_catch_all(&actor, id, &client).await?;
+    Ok(ApiResponse { data })
+}
+
 /// Longer than any token of Cloudflare; also keeps line breaks out of a header.
 fn valid_token(token: SecretString) -> Result<SecretString> {
     let text = token.expose_secret();

@@ -75,6 +75,8 @@ actions! {
     DomainMailNodeChosen = "domain.mail_node_chosen", "admin";
     DomainDeletionRequested = "domain.deletion_requested", "admin";
     DomainDeleted = "domain.deleted", "admin";
+    DomainMainChanged = "domain.main_changed", "admin";
+    DomainCatchAllChanged = "domain.catch_all_changed", "admin";
     // Written before Cloudflare is asked.
     DomainCloudflareRequested = "domain.cloudflare_requested", "admin";
     DomainCloudflareFailed = "domain.cloudflare_failed", "admin";

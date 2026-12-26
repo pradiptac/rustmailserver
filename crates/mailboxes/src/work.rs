@@ -5,7 +5,7 @@ use resellermail_core::CustomerId;
 use resellermail_mail_engine::{
     AccountRef, AccountSettings, AccountState, AccountUses, CreateAccountRequest,
     CreateGroupRequest, DomainRef, EngineDomainId, EngineForwarderId, ForwarderRequest,
-    ListWriters, MailEngine, MailError, QueuedMessageId, TwoStep, Unconfirmed,
+    ListWriters, MailEngine, MailError, MirroredName, QueuedMessageId, TwoStep, Unconfirmed,
 };
 use resellermail_nodes::Failure;
 use resellermail_rbac::{Db, SystemTx, Tenant};
@@ -166,12 +166,12 @@ impl Claimed {
     fn quota(&self) -> u64 {
         self.quota_bytes.unsigned_abs()
     }
-    fn settings(&self, access: MailboxAccess) -> AccountSettings {
+    fn settings(&self, access: MailboxAccess, mirrored: Vec<MirroredName>) -> AccountSettings {
         AccountSettings {
             display_name: self.display_name.clone(),
             quota_bytes: self.quota(),
             aliases: self.aliases.clone(),
-            mirrored: Vec::new(),
+            mirrored,
             access: access.into(),
             allowed: AccountUses {
                 imap: self.allow_imap,
@@ -496,6 +496,36 @@ impl Worker {
         Ok(claimed)
     }
 
+    /// The names of a mailbox or a list in second domains that the mail server has. A change
+    /// after the claim raises the revision, so that they are written once more.
+    async fn mirrored(
+        &self,
+        mailbox: Option<Uuid>,
+        forwarder: Option<Uuid>,
+    ) -> Result<Vec<MirroredName>, StepError> {
+        let mut tx = self.db.begin_system().await?;
+        let names = sqlx::query!(
+            r#"SELECT a.local_part, d.id, d.engine_id AS "engine_id!"
+               FROM mail.addresses a JOIN mail.domains d ON d.id = a.domain_id
+               WHERE a.mirrored AND (a.mailbox_id = $1 OR a.forwarder_id = $2)
+                 AND d.status = 'active' AND d.engine_id IS NOT NULL
+               ORDER BY d.id, a.local_part"#,
+            mailbox,
+            forwarder
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        tx.commit().await?;
+        let names = names.into_iter().map(|row| MirroredName {
+            local_part: row.local_part,
+            domain: DomainRef {
+                id: EngineDomainId(row.engine_id),
+                owner_ref: row.id,
+            },
+        });
+        Ok(names.collect())
+    }
+
     /// Returns the seconds until the next visit.
     async fn step(&self, mailbox: &Claimed) -> Result<f64, StepError> {
         if mailbox.purging || mailbox.seconds_left.is_some_and(|left| left <= 0.0) {
@@ -528,7 +558,8 @@ impl Worker {
                 made.value
             }
         };
-        let settings = mailbox.settings(access);
+        let mirrored = self.mirrored(Some(mailbox.id), None).await?;
+        let settings = mailbox.settings(access, mirrored);
         // Nothing opens with an old password, and nothing delays blocking. That holds for
         // a new block of sending as well.
         let opens = matches!(access, MailboxAccess::Full | MailboxAccess::NoSending)
@@ -592,7 +623,8 @@ impl Worker {
         } else {
             Vec::new()
         };
-        let settings = mailbox.settings(access);
+        let mirrored = self.mirrored(Some(mailbox.id), None).await?;
+        let settings = mailbox.settings(access, mirrored);
         let work = async {
             let mut state = self.engine.configure_account(&account, &settings).await?;
             state.changed |= self.engine.set_members(&account, &members).await?;
@@ -649,9 +681,17 @@ impl Worker {
     }
 
     async fn cancel_mail(&self, mailbox: &Claimed) -> Result<(), StepError> {
-        let domain = mailbox.address.rsplit_once('@').map_or("", |(_, d)| d);
-        let names = mailbox.aliases.iter().chain([&mailbox.local_part]);
-        let addresses: Vec<String> = names.map(|name| format!("{name}@{domain}")).collect();
+        // Also those in second domains.
+        let mut tx = self.db.begin_system().await?;
+        let addresses = sqlx::query_scalar!(
+            r#"SELECT a.local_part || '@' || d.name AS "address!"
+               FROM mail.addresses a JOIN mail.domains d ON d.id = a.domain_id
+               WHERE a.mailbox_id = $1 ORDER BY 1"#,
+            mailbox.id
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        tx.commit().await?;
         let at = (&*self.engine, &*self.node);
         match cancel_mail_of(&self.db, at, mailbox.id, &addresses).await {
             Ok(()) => Ok(()),
@@ -962,7 +1002,11 @@ impl Worker {
                     // Not a name that can be the address itself.
                     vec![format!("nobody@gone.{}", forwarder.domain)]
                 },
-                mirrored: Vec::new(),
+                mirrored: if wanted {
+                    self.mirrored(None, Some(forwarder.id)).await?
+                } else {
+                    Vec::new()
+                },
             };
             match self.engine.provide_forwarder(request).await {
                 Ok(id) => {

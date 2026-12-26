@@ -535,7 +535,8 @@ impl MailEngine for FakeEngine {
         Ok(())
     }
     async fn rules(&self) -> Result<u32, MailError> {
-        self.called("rules".into())?;
+        // Asked every few seconds, so it is not worth a note.
+        self.fails.lock().unwrap().clone().map_or(Ok(()), Err)?;
         Ok(self.needs_rules().map_or(0, |()| RULES))
     }
     async fn set_catch_all(

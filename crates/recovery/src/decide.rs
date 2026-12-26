@@ -341,6 +341,7 @@ impl AfterRestore {
             "UPDATE mail.domains SET
                  mail_node_id = (SELECT id FROM infrastructure.mail_nodes WHERE name = $2),
                  engine_id = $3, engine_enabled = $4, moving_since = NULL, next_run_at = now(),
+                 sent_elsewhere = NULL, applied_settings = 0,
                  leased_until = NULL, failures = 0, last_error = NULL, mailboxes_compared_at = NULL
              WHERE id = $1",
             domain,

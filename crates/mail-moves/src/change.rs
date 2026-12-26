@@ -54,7 +54,8 @@ pub(crate) async fn names_in_use(
 }
 
 /// Lists and shared mailboxes cannot move yet: the copy would know neither who can open the
-/// mailbox nor who gets the mail of the list. Only this keeps them where they are.
+/// mailbox nor who gets the mail of the list. Asked when a move is planned, and once more before
+/// the domain is closed, because they may be made in between.
 pub(crate) async fn has_groups(conn: &mut PgConnection, domain: Uuid) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM mail.mailboxes

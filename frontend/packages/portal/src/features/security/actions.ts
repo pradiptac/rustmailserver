@@ -62,6 +62,8 @@ const ACTIONS = {
     "domain.added": "Added a domain",
     "domain.verified": "Domain ownership proven",
     "domain.claim_expired": "Domain removed, never proven",
+    "domain.main_changed": "Changed whether a domain is a second name of another",
+    "domain.catch_all_changed": "Changed who gets mail to unknown names",
     "domain.suspended": "Suspended a domain",
     "domain.restored": "Restored a domain",
     "domain.deletion_requested": "Asked to delete a domain",

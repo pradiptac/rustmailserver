@@ -38,6 +38,7 @@ mod razorpay;
 mod recovery;
 mod redis_away;
 mod renewals;
+mod second_domains;
 mod sending;
 mod servers;
 mod sign_in;

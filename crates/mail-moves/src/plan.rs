@@ -118,6 +118,41 @@ async fn room(
     .await
 }
 
+/// What a move cannot bring along yet. The only place that decides it.
+async fn not_yet_movable(
+    conn: &mut PgConnection,
+    domain: Uuid,
+) -> Result<Option<&'static str>, sqlx::Error> {
+    let found = sqlx::query!(
+        r#"SELECT main_domain_id IS NOT NULL OR EXISTS (
+                      SELECT 1 FROM mail.domains s
+                      WHERE s.main_domain_id = d.id AND s.status <> 'deleted') AS "second!",
+                  catch_all_mailbox_id IS NOT NULL AS "catch_all!"
+           FROM mail.domains d WHERE id = $1"#,
+        domain
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(if change::has_groups(conn, domain).await? {
+        Some(
+            "This domain has shared mailboxes or lists, and these cannot move to another mail \
+             server yet. Leave the domain where it is for now.",
+        )
+    } else if found.second {
+        Some(
+            "A domain with a second name, or one that is a second name, cannot move yet. End that \
+             first.",
+        )
+    } else if found.catch_all {
+        Some(
+            "Mail to unknown names of this domain goes to a mailbox. A move cannot bring that \
+             along yet. Switch it off first.",
+        )
+    } else {
+        None
+    })
+}
+
 impl Moves {
     /// Checks everything that a move needs, stores it and tells the customer.
     pub async fn plan(
@@ -186,11 +221,8 @@ impl Moves {
         if domain.closed {
             return Err(conflict(HELD));
         }
-        if change::has_groups(tx.conn(), new.domain).await? {
-            return Err(conflict(
-                "This domain has shared mailboxes or lists, and these cannot move to another mail \
-                 server yet. Leave the domain where it is for now.",
-            ));
+        if let Some(reason) = not_yet_movable(tx.conn(), new.domain).await? {
+            return Err(conflict(reason));
         }
         if source == new.mail_node {
             return Err(conflict("The domain is on this mail server already."));

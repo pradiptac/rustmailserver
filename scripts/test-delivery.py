@@ -262,7 +262,7 @@ def web(address, path, body, kind="application/json"):
     return DIRECT.open(urllib.request.Request(url, body, headers), timeout=60)
 
 
-def send_from_webmail(address, account, sender, to, subject, headers=None):
+def send_from_webmail(address, account, sender, to, subject, headers=None, envelope=None):
     """"" or what the webmail is told."""
     boxes = as_user(address, [["Mailbox/get", {"accountId": account}, "0"],
                               ["Identity/get", {"accountId": account}, "1"]])
@@ -272,13 +272,25 @@ def send_from_webmail(address, account, sender, to, subject, headers=None):
         "subject": subject, "bodyStructure": {"type": "text/plain", "partId": "1"},
         "bodyValues": {"1": {"value": "Hello."}}, **(headers or {}),
     }
-    identity = next(entry["id"] for entry in boxes[1][1]["list"] if entry["email"] == address)
+    identity = next((entry["id"] for entry in boxes[1][1]["list"] if entry["email"] == (envelope or address)), None)
+    if not identity:
+        made = as_user(address, [["Identity/set", {
+            "accountId": account, "create": {"new": {"name": "x", "email": envelope}}}, "0"]])[0][1]
+        if not made.get("created"):
+            return "no identity: " + str(made["notCreated"]["new"].get("description"))
+        identity = made["created"]["new"]["id"]
     submission = {"emailId": "#mail", "identityId": identity}
     result = as_user(address, [
         ["Email/set", {"accountId": account, "create": {"mail": mail}}, "0"],
         ["EmailSubmission/set", {"accountId": account, "create": {"new": submission}}, "1"],
     ])[-1][1]
-    return result["notCreated"]["new"]["description"] if result.get("notCreated") else ""
+    if result.get("notCreated"):
+        return result["notCreated"]["new"]["description"]
+    # Refused recipients are no failure of the call.
+    status = as_user(address, [["EmailSubmission/get", {
+        "accountId": account, "ids": [result["created"]["new"]["id"]], "properties": ["deliveryStatus"]}, "0"]])
+    said = (status[0][1]["list"][0]["deliveryStatus"] or {}).values()
+    return " ".join(one["smtpReply"] for one in said if one["delivered"] == "no")
 
 
 def own_filter(address, account, script):
@@ -367,6 +379,253 @@ def senders():
           send(None, anna, text("someone@else.test", anna, f"stranger{RUN}"), "s@outside.test", 25), "")
 
 
+def listed(kind, **entries):
+    """Entries of a list that the control plane keeps; None takes one away."""
+    known = call("x:MemoryLookupKeyValue/get", {"ids": None})["list"]
+    for key, value in entries.items():
+        old = [entry["id"] for entry in known if (entry["namespace"], entry["key"]) == (kind, key)]
+        if old:
+            call("x:MemoryLookupKeyValue/set", {"destroy": old})
+        if value:
+            new = {"namespace": kind, "key": key, "value": value, "isGlobPattern": False}
+            call("x:MemoryLookupKeyValue/set", {"create": {"new": new}})
+    call("x:Action/set", {"create": {"new": {"@type": "ReloadLookupStores"}}})
+
+
+def change_domain(name, **change):
+    call("x:Domain/set", {"update": {domain(name): change}})
+
+
+def shared(address, aliases=(), **more):
+    """A mailbox that nobody signs in to."""
+    name, at = address.split("@")
+    names = {str(i): {"name": alias.split("@")[0], "domainId": domain(alias.split("@")[1])}
+             for i, alias in enumerate(aliases)}
+    new = {"@type": "Group", "name": name, "domainId": domain(at), "aliases": names, **more}
+    return call("x:Account/set", {"create": {"new": new}})["created"]["new"]["id"]
+
+
+OFF = lambda *names: {"@type": "Merge", "enabledPermissions": {}, "disabledPermissions": dict.fromkeys(names, True)}
+
+
+def more_senders():
+    """Shared mailboxes, second domains and catch-all: each case by SMTP and from the
+    webmail, each to somebody else, because of the limit for one recipient."""
+    print("\nWhose name may be used, with shared mailboxes, second domains and catch-all")
+    # Customers of their own, because of the limit for one mailbox.
+    for kind in ("nobody", "the shared mailbox", "oneself"):
+        owner = names_of_one(kind)
+    return owner
+
+
+def names_of_one(kind):
+    """`kind` gets the mail to unused names."""
+    main, second, quiet = (f"{name}{uuid.uuid4().hex[:6]}.example" for name in ("main", "second", "quiet"))
+    group, mute = f"support@{main}", f"mute@{main}"
+    group_id = shared(group, [f"help@{main}", f"support@{second}"])
+    mute_id = shared(mute, permissions=OFF("emailSend"))
+    owner = f"owner@{main}"
+    member = {"memberGroupIds": {group_id: True, mute_id: True}}
+    account = mailbox(owner, [f"info@{main}", f"owner@{second}", f"owner@{quiet}"], **member)
+    mailbox(f"ben@{main}", [f"ben@{second}"])
+    boss = f"boss@{TWO}"
+    mailbox(boss)
+    provide("MailingList", "all", {"domainId": domain(main), "recipients": {owner: True, f"ben@{main}": True}})
+    everyone = f"all@{main}"
+    listed("quiet-domains", **{quiet: "1"})
+
+    def matrix(cases):
+        for name, (wanted, sender, envelope, extra) in cases.items():
+            to = f"m{uuid.uuid4().hex[:12]}@outside.test"
+            said = send(owner, to, text(sender, to, RUN, extra), envelope)
+            check(f"catch-all to {kind}: {name} is {'sent' if wanted == '' else 'refused'}", said or "sent", wanted or "sent")
+
+    foreign = "not allowed to send from this address"
+    cases = {
+        "own address": ("", owner, owner, ""),
+        "the shared mailbox": ("", group, group, ""),
+        "the shared mailbox in capitals": ("", group.upper(), group, ""),
+        "its alias": ("", f"help@{main}", f"help@{main}", ""),
+        "its +x": ("", f"support+x@{main}", f"support+x@{main}", ""),
+        "its address in the second domain": ("", f"support@{second}", f"support@{second}", ""),
+        "own address in the second domain": ("", f"owner@{second}", f"owner@{second}", ""),
+        "the shared one with oneself as Sender": ("", group, group, f"Sender: {owner}\r\n"),
+        "the shared one with oneself as Resent-From": ("", group, group, f"Resent-From: {owner}\r\n"),
+        "oneself with the shared one as Resent-Sender, through it": ("", owner, group, f"Resent-Sender: {group}\r\n"),
+        "the shared one, but not in the envelope": (SENDER, group, owner, ""),
+        "the shared one as Sender, but not in the envelope": (SENDER, owner, owner, f"Sender: {group}\r\n"),
+        "a colleague as Sender of the shared one": (SENDER, group, group, f"Sender: ben@{main}\r\n"),
+        "a colleague": (SENDER, f"ben@{main}", owner, ""),
+        "a colleague in the envelope": (foreign, f"ben@{main}", f"ben@{main}", ""),
+        "a colleague in the second domain": (SENDER, f"ben@{second}", f"owner@{second}", ""),
+        "a shared mailbox that must not send": (SENDER, mute, mute, ""),
+        "oneself through one that must not send": (SENDER, owner, mute, ""),
+        "a list": (SENDER, everyone, owner, ""),
+        "a list in the envelope": (foreign, everyone, everyone, ""),
+        "an unused name": (SENDER, f"chef@{main}", owner, ""),
+        "an unused name of the second domain": (SENDER, f"chef@{second}", owner, ""),
+        "another customer": (SENDER, boss, owner, ""),
+        "an outside address": (SENDER, "boss@bank.test", owner, ""),
+        "two addresses, one shared": (SENDER, f"{group}, {owner}", group, ""),
+        "a domain that must not send yet": ("cannot be sent yet", f"owner@{quiet}", f"owner@{quiet}", ""),
+        "such a domain only in the header": ("cannot be sent yet", f"owner@{quiet}", owner, ""),
+        "such a domain only in the envelope": ("cannot be sent yet", owner, f"owner@{quiet}", ""),
+    }
+    if kind == "nobody":
+        return matrix(cases)
+    target = owner if kind == "oneself" else group
+    change_domain(main, catchAllAddress=target)
+    change_domain(second, catchAllAddress=target.replace(main, second))
+    matrix({**cases,
+        "an unused name through the shared one": (SENDER, f"chef@{main}", group, ""),
+        "an unused name in the envelope": (foreign, owner, f"chef@{main}", ""),
+        "an unused name as Sender": (SENDER, owner, owner, f"Sender: chef@{main}\r\n"),
+        "an unused name as Resent-From": (SENDER, owner, owner, f"Resent-From: chef@{main}\r\n"),
+        "an unused name as Resent-Sender": (SENDER, owner, owner, f"Resent-Sender: chef@{main}\r\n"),
+        "the address of the calendar": (SENDER, f"calendar-notification@{main}", owner, ""),
+    })
+    stranger = "stranger@outside.test"
+    check("mail to an unused name arrives",
+          send(None, f"whoever@{main}", text(stranger, "x", f"wild {kind}"), stranger, 25), "")
+    for number, (wanted, where, sender, envelope) in enumerate((
+            ("", account, owner, owner), ("", group_id, group, group), ("", account, f"owner@{second}", f"owner@{second}"),
+            ("", group_id, f"support@{second}", f"support@{second}"),
+            (SENDER, account, f"chef@{main}", owner), (SENDER, group_id, f"chef@{main}", group),
+            (SENDER, account, group, owner), (SENDER, account, boss, owner), (SENDER, account, everyone, owner),
+            (SENDER, mute_id, mute, mute), ("cannot be sent yet", account, f"owner@{quiet}", f"owner@{quiet}"))):
+        to = f"w{number}{uuid.uuid4().hex[:9]}@outside.test"
+        said = send_from_webmail(owner, where, sender, to, RUN, envelope=envelope)
+        print("      ", said) if "-v" in sys.argv else None
+        check(f"webmail, catch-all to {kind}: {sender} is {'refused' if wanted else 'sent'}", said or "sent", wanted or "sent")
+    if kind != "oneself":
+        return None
+    check("a wild name reached its owner", bool(until(lambda: arrived(owner, "wild oneself"))))
+    # The reminder comes from a name that nobody has, so it is the one of the catch-all.
+    change_domain(main, catchAllAddress=owner)
+    signed = f"signed{RUN}@outside.test"
+    for envelope in (f"owner@{second}", owner):
+        send(owner, signed, text(envelope, signed, RUN), envelope)
+    until(lambda: len(outside(signed)) == 2)
+    keys = sorted((field(raw, "From"), " ".join(re.findall(r"\bd=([^;\s]+)", field(raw, "DKIM-Signature") or "")))
+                  for raw in outside(signed))
+    check("each domain signs its own mail", keys, sorted([(f"owner@{second}", second), (owner, main)]))
+    return appointment(owner)
+
+
+def lists():
+    print("\nLists")
+    at, second = f"lists{RUN}.example", f"lists2{RUN}.example"
+    stranger = f"liststranger{RUN}@outside.test"
+    people = [f"p{i}@{at}" for i in range(3)]
+    for one in people:
+        mailbox(one, [one.replace(at, second)])
+    boss = f"boss@{TWO}"
+    account = mailbox(boss)
+    for name in ("inside", "open", "often"):
+        provide("MailingList", name + RUN, {
+            "domainId": domain(at), "recipients": dict.fromkeys(people, True),
+            "aliases": {"0": {"name": name + RUN, "domainId": domain(second)}}})
+    inside, public, often = (f"{name}{RUN}@{at}" for name in ("inside", "open", "often"))
+    ours = f"|{at}|{second}|"
+    listed("lists", **{inside: ours, inside.replace(at, second): ours, public: "*", often: "*"})
+    only = "550 5.7.1 Only people of this organisation can write"
+    note = lambda to, subject=RUN: text(stranger, to, subject)
+    check("a stranger cannot write to a list for own people", send(None, inside, note(inside), stranger, 25), only)
+    check("nor at its name in the second domain",
+          send(None, inside.replace(at, second), note(inside), stranger, 25), only)
+    check("nor in capitals", send(None, inside.upper(), note(inside), stranger, 25), only)
+    check("nor as one of the own people, without a sign-in",
+          send(None, inside, text(people[0], inside, RUN), people[0], 25), only)
+    check("nor somebody of another customer", send(boss, inside, text(boss, inside, RUN)), only)
+    check("nor he from the webmail", send_from_webmail(boss, account, boss, inside, RUN), only)
+    check("one of them can", send(people[0], inside, text(people[0], inside, "to all of us")), "")
+    second_name = people[1].replace(at, second)
+    check("also with the name of the second domain",
+          send(second_name, inside, text(second_name, inside, "from the second")), "")
+    check("everybody has it", bool(until(lambda: all(arrived(one, "to all of us") for one in people))))
+    for one in (public, inside):
+        check("a list has no +x", send(people[0], one.replace("@", "+x@"), text(people[0], one, RUN)), "550 5.1.1")
+    check("a stranger can write to a list for everybody", send(None, public, note(public, "public"), stranger, 25), "")
+    check("a person keeps +x", send(None, people[0].replace("@", "+x@"), note("x"), stranger, 25), "")
+    taken = 0
+    for _ in range(33):
+        said = send(people[2], often, text(people[2], often, "often"))
+        taken += not said
+    check(f"after 30 mails to one list the next waits: {taken}", taken in (30, 31), True)
+    check("the person is told to try later", said, "452 4.4.5")
+    check("other addresses still get mail", send(people[2], public, text(people[2], public, RUN)), "")
+
+
+def elsewhere():
+    """A domain that is set up here while its people still work with their old provider."""
+    print("\nA domain whose MX is not ours yet")
+    foreign = Foreign("plain")
+    at = foreign.domain = f"moving-in{RUN}.example"
+    here, colleague, gone = f"here@{at}", f"colleague@{at}", f"later@{at}"
+    boss, stranger = f"boss@{TWO}", f"mover{RUN}@outside.test"
+    account = mailbox(boss)
+    mailbox(here, [f"alias@{at}"])
+    mailbox(colleague)
+    route = {"host": GATEWAY, "port": foreign.port, "implicitTls": False, "allowInvalidCerts": False}
+    provide("MtaRoute", "old-provider", route, **{"@type": "Relay"})
+    current = call("x:MtaOutboundStrategy/get", {"ids": ["singleton"]})["list"][0]["route"]
+    # After the rule for "local": as with a real MX record.
+    rules = [*current["match"].values(), {"if": f"rcpt_domain == '{at}'", "then": "'old-provider'"}]
+    call("x:MtaOutboundStrategy/set", {"update": {"singleton": {"route": {
+        "match": {str(i): rule for i, rule in enumerate(rules)}, "else": current["else"]}}}})
+    reload()
+    old = lambda subject: sorted(to[0] for to, message in foreign.messages if subject.encode() in message)
+    check("before: mail of another customer stays here", send(boss, here, text(boss, here, "before")), "")
+    check("before: it arrives here", bool(until(lambda: arrived(here, "before"))))
+    check("before: a person without a mailbox is refused", send(boss, gone, text(boss, gone, RUN)), "550 5.1.1")
+    listed("elsewhere", **{at: "1"})
+    change_domain(at, allowRelaying=True)
+
+    for number, to in enumerate((here, f"alias@{at}", gone)):
+        check(f"another customer writes to {to}", send(boss, to, text(boss, to, "smtp-elsewhere")), "")
+    check("another customer writes from the webmail", send_from_webmail(boss, account, boss, here, "web-elsewhere"), "")
+    check("a colleague writes to one with a mailbox", send(colleague, here, text(colleague, here, "inside")), "")
+    check("and to one without", send(colleague, gone, text(colleague, gone, "colleague-elsewhere")), "")
+    until(lambda: len(old("elsewhere")) == 5)
+    check("the old provider has what others wrote", old("smtp-elsewhere"), sorted([here, f"alias@{at}", gone]))
+    check("also from the webmail", old("web-elsewhere"), [here])
+    check("and what a colleague wrote to somebody without a mailbox here", old("colleague-elsewhere"), [gone])
+    check("between two with a mailbox it stays here", bool(until(lambda: arrived(here, "inside"))) and old("inside"), [])
+    check("nothing of the others is in the mailbox here", arrived(here, "elsewhere"), [])
+
+    # What comes in is for us, whoever sent it: the MX may point to us by now.
+    check("a stranger reaches a mailbox here", send(None, here, text(stranger, here, "stranger"), stranger, 25), "")
+    check("so does our own mail that comes back", send(None, here, text(boss, here, "back"), boss, 25), "")
+    check("both arrive here", bool(until(lambda: arrived(here, "stranger") and arrived(here, "back"))))
+    check("a stranger is refused for a name without a mailbox",
+          send(None, gone, text(stranger, gone, "refused"), stranger, 25), "550 5.1.1 Mailbox does not exist")
+    check("so is our own mail that comes back", send(None, gone, text(boss, gone, "back"), boss, 25), "550 5.1.1")
+    check("a stranger reaches name+x", send(None, here.replace("@", "+x@"), text(stranger, here, "plus"), stranger, 25), "")
+    change_domain(at, catchAllAddress=here)
+    check("and the catch-all", send(None, gone, text(stranger, gone, "wild"), stranger, 25), "")
+    check("both arrive", bool(until(lambda: arrived(here, "plus") and arrived(here, "wild"))))
+    change_domain(at, catchAllAddress=None)
+    check("no relay for strangers", send(None, "x@outside.test", text(stranger, "x", RUN), stranger, 25), "550 5.7.1 Relay not allowed")
+    # An error about something that was sent from here belongs to who sent it.
+    refusing = f"someone@{FOREIGN['refuses'].domain}"
+    send(colleague, refusing, text(colleague, refusing, "bounce"))
+    check("an error message comes back here", bool(until(lambda: any(
+        "refuses.example" in mail.as_string() for mail in inbox(colleague)))))
+    # An absence message to somebody who still reads there.
+    away = f"away-moving{RUN}@{TWO}"
+    as_user(away, [["VacationResponse/set", {"accountId": mailbox(away), "update": {"singleton": {
+        "isEnabled": True, "subject": "absence-elsewhere", "textBody": "Back on Monday."}}}, "0"]])
+    send(None, away, text(here, away, "are you there"), here, 25)
+    check("an absence message goes there too", until(lambda: old("absence-elsewhere")) or [], [here])
+
+    change_domain(at, allowRelaying=False)
+    listed("elsewhere", **{at: None})
+    send(boss, here, text(boss, here, "after"))
+    check("after the change of the MX all is here", bool(until(lambda: arrived(here, "after"))) and old("after"), [])
+    check("and an unknown name is refused", send(boss, gone, text(boss, gone, RUN)), "550 5.1.1")
+    check("nothing circled", len(foreign.messages), 6)
+
+
 def one_limit():
     print("\nThe limit of a mailbox")
     many = f"many{RUN}@{ONE}"
@@ -448,8 +707,13 @@ def own_filters():
 
 def calendar():
     print("\nAppointments")
-    owner, guest = f"calendar@{ONE}", f"guest{RUN}@outside.test"
-    account = mailbox(owner)
+    owner = f"calendar@{ONE}"
+    mailbox(owner)
+    return appointment(owner)
+
+
+def appointment(owner):
+    guest = f"guest{uuid.uuid4().hex[:6]}@outside.test"
     start = time.gmtime(time.time() + 330)
     uid = uuid.uuid4().hex
     event = "\r\n".join([
@@ -473,7 +737,7 @@ def calendar():
 def reminder(owner):
     # The next one is due 30 seconds after the appointment was made.
     found = until(lambda: [mail for mail in inbox(owner) if "calendar-notification@" in str(mail["From"])], 90)
-    check("the reminder by email arrives", bool(found))
+    check(f"the reminder by email arrives at {owner}", bool(found))
 
 
 def recipients():
@@ -730,6 +994,9 @@ if __name__ == "__main__":
             "hangs-up-in-data", "hangs-up-after-data")}
         prepare()
         senders()
+        wild_owner = more_senders()
+        lists()
+        elsewhere()
         one_limit()
         owner = calendar()
         broken_rule()
@@ -741,6 +1008,7 @@ if __name__ == "__main__":
         foreign_servers()
         between_servers()
         reminder(owner)
+        reminder(wild_owner)
     finally:
         if ours:
             subprocess.run(["scripts/test-move-engine.sh", "down"], check=True)

@@ -335,6 +335,22 @@ fn routes() -> BTreeMap<&'static str, Access> {
             On(Domain, "mail-nodes:manage", json!({"mail_node": null})),
         ),
         (
+            "PUT /api/v1/domains/{id}/main",
+            On(Domain, "domains:manage", json!({"main": Uuid::nil()})),
+        ),
+        (
+            "DELETE /api/v1/domains/{id}/main",
+            On(Domain, "domains:manage", none.clone()),
+        ),
+        (
+            "PUT /api/v1/domains/{id}/catch-all",
+            On(Domain, "domains:manage", json!({"mailbox": Uuid::nil()})),
+        ),
+        (
+            "DELETE /api/v1/domains/{id}/catch-all",
+            On(Domain, "domains:manage", none.clone()),
+        ),
+        (
             "POST /api/v1/domains/{id}/cloudflare/preview",
             On(Domain, "domains:manage", json!({"token": TOKEN})),
         ),
@@ -1030,6 +1046,10 @@ const FOR_API_KEYS: &[&str] = &[
     "POST /api/v1/domains/{id}/check",
     "POST /api/v1/domains/{id}/suspend",
     "POST /api/v1/domains/{id}/restore",
+    "PUT /api/v1/domains/{id}/main",
+    "DELETE /api/v1/domains/{id}/main",
+    "PUT /api/v1/domains/{id}/catch-all",
+    "DELETE /api/v1/domains/{id}/catch-all",
     "POST /api/v1/domains/{id}/cloudflare/preview",
     "POST /api/v1/domains/{id}/cloudflare/apply",
     "GET /api/v1/mailboxes",
@@ -2694,6 +2714,40 @@ async fn the_same_requests_work_inside_the_scope() {
             };
             if let Some(sql) = prepare {
                 sqlx::query(sql).bind(id).execute(&w.root).await.unwrap();
+            }
+            let linked = async |sql: &'static str, other: Uuid| {
+                sqlx::query(sql)
+                    .bind(id)
+                    .bind(other)
+                    .execute(&w.root)
+                    .await
+                    .unwrap();
+            };
+            let mut body = body;
+            match route.split_once("/domains/{id}/") {
+                Some((method, "main")) => {
+                    let other = active_domain(&w, a.customer, scene.mail_node).await;
+                    if method.starts_with("DELETE") {
+                        let sql = "UPDATE mail.domains SET main_domain_id = $2 WHERE id = $1";
+                        linked(sql, other).await;
+                    } else {
+                        w.sql("UPDATE infrastructure.mail_nodes SET rules_version = 2")
+                            .await;
+                        body["main"] = json!(other);
+                    }
+                }
+                Some((method, "catch-all")) => {
+                    let mailbox = mail_in(&w, a.customer, id).await.mailbox;
+                    if method.starts_with("DELETE") {
+                        let sql = "UPDATE mail.domains SET catch_all_mailbox_id = $2 WHERE id = $1";
+                        linked(sql, mailbox).await;
+                    } else {
+                        w.sql("UPDATE infrastructure.mail_nodes SET rules_version = 2")
+                            .await;
+                        body["mailbox"] = json!(mailbox);
+                    }
+                }
+                _ => {}
             }
             let route = caller.fill(route);
             let body = match body {
