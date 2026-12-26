@@ -330,9 +330,10 @@ set_up_mail_server() {
 # Every time, so that a new password in .env needs nothing else. Those of the platform itself
 # are not among them: PLATFORM_APP_PASSWORD and PLATFORM_OWNER_PASSWORD are changed by hand.
 metrics_roles() {
-  up postgres mail-postgres
-  metrics_role postgres METRICS_DB_PASSWORD
-  metrics_role mail-postgres MAIL_METRICS_DB_PASSWORD
+  # With &&, because `apply` calls this where bash goes on after an error.
+  up postgres mail-postgres &&
+    metrics_role postgres METRICS_DB_PASSWORD &&
+    metrics_role mail-postgres MAIL_METRICS_DB_PASSWORD
 }
 metrics_role() { # service password
   METRICS_PASSWORD="$(setting "$2")" compose exec -T -e METRICS_PASSWORD -e PGOPTIONS=-cclient_min_messages=warning "$1" \

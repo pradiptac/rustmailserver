@@ -379,7 +379,7 @@ If it stops or is cut off, start the same command again. What is done stays done
 
 | Command | What it does |
 |---|---|
-| `scripts/deploy.sh status` | Version, services, certificates, backups, firewall, disk. Names every part that does not work, with the reason. Ends with an error if something is wrong, also when the disk is nearly full (80%) |
+| `scripts/deploy.sh status` | Version, services, certificates, backups, firewall, disk. Names every part that does not work, with the reason. Ends with an error if something is wrong, also when the disk is more than 80% full, or a backup is older than 26 hours |
 | `scripts/deploy.sh apply` | After a change in `.env`. It first checks the settings, and changes nothing if one cannot work. Only programs that use what has changed start again. Then it copies the settings to the backup storage |
 | `scripts/deploy.sh records` | The DNS records once more |
 | `scripts/deploy.sh mail` | Gives the mail server all its settings and new keys again. It is away for a minute |
@@ -572,7 +572,7 @@ For a production server. All names are those in `.env`. In [development](#replac
 As root in `/opt/resellermail`, one secret after the other:
 
 1. **Keep the old settings** until all works: `cp -p .env .env.before`
-2. **Make the new one:** `openssl rand -hex 24`. Take only letters and digits: other characters break the addresses that contain the password. `deploy.sh` refuses them before it changes anything. A secret of another company you get there.
+2. **Make the new one:** `openssl rand -hex 24`. Take only letters and digits, at least 16: other characters break the addresses that contain the password. `deploy.sh` refuses them before it changes anything. A secret of another company you get there.
 3. **Put it into `.env`** with an editor (`nano .env`). Never write a secret into a command, or it stays in the history of the shell.
 4. **Do what the tables below say.** Mostly it is `scripts/deploy.sh apply`: it writes the files of the secrets again, and starts only the programs that use them.
 5. **Look:** `scripts/deploy.sh status`, and the column "It worked if".
@@ -597,8 +597,8 @@ A new copy of the settings goes to the backup storage at once. If it says that t
 | `MAIL_DNS_TOKEN` | Mail server | The same. If a certificate could not be renewed: `scripts/deploy.sh certificate` | It ends without an error | Mail programs connect again | No |
 | `MAIL_NAMES_CLOUDFLARE_TOKEN` | Provisioning worker | `apply` | Nothing about Cloudflare in `docker compose logs --since 10m provisioning-worker` | Nothing | No |
 | `BACKUP_S3_KEY_ID`, `BACKUP_S3_KEY_SECRET` | The backup containers | `apply`. **Give the new key to the two people who keep the [offline key](15-monitoring-and-recovery.md#the-key-that-must-not-be-on-the-machine)** | `docker compose exec backup-platform backup.sh log_check` and `scripts/backup-secrets.sh now` end without an error | Nothing | No |
-| `METRICS_DB_PASSWORD`, `MAIL_METRICS_DB_PASSWORD` | The programs that read figures of the databases | `scripts/deploy.sh install`. It also gives them to the databases; `apply` does not | No alarm about a database within ten minutes | Nothing | No |
-| `BACKUP_REPORT_PASSWORD_...` | One backup container each | `scripts/deploy.sh install`, for the same reason | `docker compose exec backup-platform backup.sh report` ends without an error. The same with `backup-node01` | Nothing | No |
+| `METRICS_DB_PASSWORD`, `MAIL_METRICS_DB_PASSWORD` | The programs that read figures of the databases | `apply`. It also gives them to the databases | No alarm about a database within ten minutes | Nothing | No |
+| `BACKUP_REPORT_PASSWORD_...` | One backup container each | `apply`, the same | `docker compose exec backup-platform backup.sh report` ends without an error. The same with `backup-node01` | Nothing | No |
 
 `scripts/deploy.sh install` on a system that runs does no harm: it does only what is missing or has changed.
 
@@ -612,7 +612,6 @@ The database has to learn the password too. `\password` asks for it twice and sh
 | `PLATFORM_OWNER_PASSWORD` | `postgres` | `platform_owner` | `resellermail_platform` | The same | Yes |
 | `POSTGRES_PASSWORD` | `postgres` | `postgres` | `postgres` | The same | No |
 | `MAIL_POSTGRES_PASSWORD` | `mail-postgres` | `postgres` | `postgres` | Mail programs connect again | No |
-| `STALWART_DB_PASSWORD` | `mail-postgres` | `stalwart_node01` | `stalwart_mail_node01` | Mail programs connect again | No |
 
 1. Put the new one into `.env`, but do not start anything yet.
 2. Tell the database:
@@ -646,6 +645,7 @@ The database has to learn the password too. `\password` asks for it twice and sh
 | `AUTH_ENCRYPTION_KEYS`, `EMAILS_ENCRYPTION_KEYS` | API; the second also the notification, billing, monitoring and move worker | [Below](#encryption-keys) | Nothing | Yes |
 | `STALWART_API_KEY`, `STALWART_QUEUE_KEY`, `STALWART_MONITOR_KEY`, `STALWART_REPORTS_KEY`, and the keys in `.env.move` | One process each | `scripts/deploy.sh mail`. It makes new ones for all and puts them into `.env`; the old ones stop at once | Mail server and portals are away for about a minute. Work that waits goes on | Not in Phase 10 |
 | `STALWART_EVENT_SECRET`, `STALWART_METRICS_PASSWORD` | Mail server and monitoring worker; mail server and Prometheus | Remove the line from `.env`, then `scripts/deploy.sh mail` | The same | No |
+| `STALWART_DB_PASSWORD` | Mail server and its database | Put the new one into `.env`, then `scripts/deploy.sh mail`. It also gives it to the database | The same | No |
 | `GRAFANA_PASSWORD` | Grafana. It keeps the first one, so `.env` alone changes nothing | `docker compose exec grafana grafana cli admin reset-admin-password --password-from-stdin`. It shows what you type. Put the same into `.env` | Nothing | The command alone, on an empty Grafana |
 | Token for the registry | Docker on the server | `docker login ghcr.io` with a new token that can only read packages | Nothing | No |
 | `BACKUP_CIPHER_...` | One backup container each | **Never.** Older backups open only with the old one. After a leak: a new folder in the storage (`BACKUP_S3_PATH`) with a new passphrase, and a whole backup at once. Delete the old folder when the new one is old enough | Nothing. Meanwhile no restore to an earlier moment without the old passphrase | No |

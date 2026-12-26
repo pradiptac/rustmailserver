@@ -241,6 +241,22 @@ What held, among others:
 
 Not tried: the storage away for longer than the log fits on the disk; a clock that is wrong for one program only; erasing a customer while a domain moves or a mailbox is being restored.
 
+### Instructions only
+
+A reviewer who had never seen the system got only [16](16-production-runbook.md), [10](10-docker-deployment.md) and [15](15-monitoring-and-recovery.md), and a simulated server. With these it installed, restored both databases, upgraded, went back, saw a version that does not work go back by itself, and moved everything to a new machine. No mail was lost. It had 22 findings, all repaired or answered in the documents. Those that mattered most:
+
+| Finding | Severity | Now |
+|---|---|---|
+| `restore-mailbox.sh` worked on no production server | High | It does. `scripts/test-deploy.sh restore` |
+| A password with `/` in it stopped every program | High | The settings are checked before anything changes. `scripts/test-settings.sh` |
+| `deploy.sh status` named one of six broken parts | High | It names all, with their last errors |
+| `scripts/dev-up.sh` changed the settings of a production system | High | It refuses, and a release does not have it |
+| New keys were in the backup only a day later | High | At once |
+| After a restore of the platform, old alarms stayed open | Medium | They end with `after-restore.sh` |
+| Nothing led from the installation to the first customer, or said how to replace each secret in production | High | [16](16-production-runbook.md#3-before-the-first-customer), [10](10-docker-deployment.md#replacing-secrets) |
+
+The way to the first customer was then written from the code of the portals. Nobody has clicked through it in one go.
+
 ## How long records are kept
 
 The usage worker deletes old records every hour, a few thousand at a time. The application role cannot delete audit entries, sign-ins, reasons of support or cases itself. It can only call a function that belongs to the owner of the database and has the time written in it (`0034_old_records.sql`).
