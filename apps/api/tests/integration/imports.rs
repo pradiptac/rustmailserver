@@ -848,9 +848,12 @@ async fn microsoft_leads_back_to_the_portal_of_whoever_asked() {
     );
     // The brand of the customer's reseller.
     p.w.sql(
-        "INSERT INTO reseller.brands (reseller_id, name, name_key, color, subdomain)
-         SELECT reseller_id, 'Brand', 'brand', '#123456', 'brand' FROM customer.customers
-         WHERE reseller_id IS NOT NULL",
+        "WITH home AS (SELECT DISTINCT reseller_id FROM customer.customers
+                       WHERE reseller_id IS NOT NULL),
+              brand AS (INSERT INTO reseller.brands (reseller_id, name, name_key, color)
+                        SELECT reseller_id, 'Brand', 'brand', '#123456' FROM home)
+         INSERT INTO reseller.subdomains (name, name_key, reseller_id, current)
+         SELECT 'brand', 'brand', reseller_id, true FROM home",
     )
     .await;
     let state = state_in(&ask(&p.token, json!({})).await.expect(201).data()["url"]);
