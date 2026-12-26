@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id FROM mail.mailboxes WHERE domain_id = $1 AND engine_id = $2\n                 AND kind = 'shared' AND status = 'active'",
+  "query": "SELECT id FROM mail.mailboxes WHERE domain_id = $1 AND local_part = $2\n                     AND status IN ('provisioning', 'active') AND purge_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -25,5 +25,5 @@
       false
     ]
   },
-  "hash": "33812e2d9d61d3cb2ad098a998ff38e0e7ca08660f35fe1af38d0ffbbf7fed32"
+  "hash": "53704cea5fbb543f77edae5f9bbc653ae697e25deb852c6be06f151753501907"
 }

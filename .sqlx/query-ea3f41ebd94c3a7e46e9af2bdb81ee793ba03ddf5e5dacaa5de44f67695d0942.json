@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.local_part FROM mail.mailbox_members s\n             JOIN mail.mailboxes m ON m.id = s.member_id\n             WHERE s.mailbox_id = $1 AND ($3 OR NOT coalesce(m.engine_id = ANY($2), false))\n             ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "local_part",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "local_part"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ea3f41ebd94c3a7e46e9af2bdb81ee793ba03ddf5e5dacaa5de44f67695d0942"
+}

@@ -335,7 +335,7 @@ async fn an_older_platform_knows_again_who_is_in_a_list() {
 #[tokio::test]
 #[ignore = "needs services"]
 async fn an_unknown_domain_comes_back_with_its_list_and_catch_all() {
-    let lab = Lab::new().await;
+    let mut lab = Lab::new().await;
     let w = &lab.w;
     let engine = &w.engine;
     lab.create("anna").await;
@@ -360,6 +360,8 @@ async fn an_unknown_domain_comes_back_with_its_list_and_catch_all() {
     platform_was_restored(w).await;
     let went = Went::back(w, since);
     let told = went.finish(w).await;
+    // Every session has ended.
+    lab.boss = platform(w).await;
     told.about("example.net", "was a second name of example.com");
     let all = went.all(w);
     let adopted = all.adopt_domain("example.org", NODE, lab.customer).await;

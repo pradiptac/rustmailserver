@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The acceptance test of backup and recovery: real backups, databases that are destroyed
 # with their volumes, and what people find afterwards. Everything is its own and removed.
-#   scripts/test-recovery.sh [--at-once] [platform] [node] [both] [faults] [again] [moved]
-# Without names all six, one after another; --at-once needs about 3 GB of memory for each.
+#   scripts/test-recovery.sh [--at-once] [platform] [node] [both] [faults] [again] [moved] [groups]
+# Without names all seven, one after another; --at-once needs about 3 GB of memory for each.
 #   platform   the platform goes back, the mail servers do not
 #   node       one mail server goes back, the platform does not
 #   both       all go back to the same moment
@@ -11,6 +11,8 @@
 #              programs killed in the middle, a second restore, a new machine
 #   again      one restore after another, in the wrong order
 #   moved      a domain has moved, then its old server, the platform or both go back
+#   groups     a customer with a shared mailbox, lists, second domains, a catch-all and
+#              imports of old mail: four restores, in both directions
 # KEEP=1 leaves the environments running: target/test-recovery-NAME/.
 # RECOVERY_NAME, _SUBNET (two numbers), _PORTS (three digits), _IMAGE_TAG and
 # _POSTGRES_IMAGE (the whole name) allow a second one on this machine. The next part at the
@@ -23,11 +25,11 @@ at_once='' parts=()
 for word in "$@"; do
   case "$word" in
     --at-once) at_once=yes ;;
-    platform | node | both | faults | again | moved) parts+=("$word") ;;
-    *) sed -n '2,18p' "$0" >&2; exit 2 ;;
+    platform | node | both | faults | again | moved | groups) parts+=("$word") ;;
+    *) sed -n '2,20p' "$0" >&2; exit 2 ;;
   esac
 done
-((${#parts[@]})) || parts=(platform node both faults again moved)
+((${#parts[@]})) || parts=(platform node both faults again moved groups)
 for image in platform admin-portal reseller-portal customer-portal; do
   docker image inspect "resellermail/$image:$TAG" >/dev/null 2>&1 ||
     { echo "resellermail/$image:$TAG is missing: scripts/build-images.sh" >&2; exit 1; }
@@ -35,7 +37,7 @@ done
 
 remove() { # part
   local project="$NAME-$1" folder="target/$NAME-$1"
-  docker rm -f "$project-razorpay" >/dev/null 2>&1 || true
+  docker rm -f "$project-razorpay" "$project-old-mail" >/dev/null 2>&1 || true
   [[ ! -s "$folder/.env" ]] || (cd "$folder" && docker compose --profile '*' down -v --remove-orphans >/dev/null 2>&1) || true
   # And the second machine of the part `again`.
   docker ps -aq --filter "label=com.docker.compose.project=$project-new" | xargs -r docker rm -fv >/dev/null 2>&1 || true
@@ -66,6 +68,8 @@ one() { # part number
         printf 'DEV_%s_PORT=%s%02d\n' "$name" "$ports" "$i"
         i=$((i + 1))
       done
+      # The old mail provider of the part `groups` is a container.
+      echo "DEV_IMPORT_NETWORKS=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
       echo "RAZORPAY_KEY_ID=rzp_test_simulated"
       echo "RAZORPAY_KEY_SECRET=only-for-tests-0123456789"
       echo "RAZORPAY_WEBHOOK_SECRET=only-for-tests-webhook-secret"
@@ -81,6 +85,13 @@ one() { # part number
     sed -i -e "s|^    command: \[\"resellermail-billing-worker\"\]|&\n    volumes: [\"$PWD/ca.crt:/razorpay.crt:ro\"]|" \
       -e 's|^      RM__RAZORPAY__KEY_ID: .*|&\n      RM__RAZORPAY__API_URL: https://razorpay:3103/v1\n      SSL_CERT_FILE: /razorpay.crt|' \
       ../infrastructure/compose/base.yml
+    openssl req -x509 "${key[@]}" -subj "/CN=mail.old.test" -addext "subjectAltName=DNS:mail.old.test" \
+      -addext "basicConstraints=critical,CA:FALSE" -CA ca.crt -CAkey ca.key -keyout old.key -out old.crt 2>/dev/null
+    mkdir old && cat old.crt old.key >old/server.pem && chmod 755 old && chmod 644 old/server.pem
+    sed -i -e "s|^    command: \[\"resellermail-import-worker\"\]|&\n    volumes: [\"$PWD/ca.crt:/old.crt:ro\"]|" \
+      ../infrastructure/compose/base.yml
+    sed -i -e 's|^      RM__IMPORTS__ALLOWED_NETWORKS: .*|&\n      RM__IMPORTS__EXTRA_CA_PATH: /old.crt|' \
+      ../infrastructure/compose/dev.yml
   )
   local result=0
   (

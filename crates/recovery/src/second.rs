@@ -82,6 +82,8 @@ async fn look(
     rows: &[Row],
 ) -> Result<Seen, RecoveryError> {
     let mut seen = Seen::default();
+    let mut marks = servers.on(node).filter_map(|found| found.domain.owner_ref);
+    let unknown = marks.any(|id| !rows.iter().any(|row| row.id == id));
     for found in servers.on(node) {
         let Some(id) = found.domain.owner_ref else {
             continue;
@@ -93,7 +95,7 @@ async fn look(
         let row = rows.iter().find(|row| row.id == id);
         let several = row.is_some_and(|row| {
             let same = rows.iter().filter(|other| other.customer == row.customer);
-            same.count() > 1
+            unknown || same.count() > 1
         });
         if several {
             let accounts = all.engine(node)?.describe_accounts(&found.own(id)).await;

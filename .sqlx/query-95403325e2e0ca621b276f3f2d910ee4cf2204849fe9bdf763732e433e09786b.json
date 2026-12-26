@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n                    SELECT f.id, f.domain_id, f.customer_id, f.local_part || '@' || d.name AS \"address!\",\n                        f.kind = 'list' AS \"is_list!\",\n                        CASE WHEN f.internal_only THEN ARRAY(\n                            SELECT o.name FROM mail.domains o\n                            WHERE o.customer_id = f.customer_id AND o.status = 'active'\n                            ORDER BY 1) END AS writers,\n                        ARRAY(SELECT a.local_part || '@' || o.name FROM mail.addresses a\n                              JOIN mail.domains o ON o.id = a.domain_id\n                              WHERE a.forwarder_id = f.id AND a.mirrored\n                              ORDER BY 1) AS \"other_addresses!\",\n                        d.name AS domain, f.local_part,\n                        mail.recipients(f.id) AS \"destinations!\",\n                        f.status = 'deleting' AS \"deleting!\",\n                        NOT mail.customer_forwards(c.status, c.suspension_reason, c.sending_blocked_at, f.automatic)\n                            AS \"refused!\",\n                        d.engine_id AS \"domain_engine_id?\", f.engine_id, f.on_server, f.revision,\n                        f.failures, $3::boolean AS \"unconfirmed!\", f.next_run_at, f.leased_until AS \"leased_until!\"\n                    FROM mail.mail_forwarders f\n                    JOIN mail.domains d ON d.id = f.domain_id\n                    JOIN customer.customers c ON c.id = f.customer_id\n                    JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n                    WHERE f.id = $1 AND n.name = $2\n                    ",
+  "query": "\n                    SELECT f.id, f.domain_id, f.customer_id, f.local_part || '@' || d.name AS \"address!\",\n                        f.kind = 'list' AS \"is_list!\",\n                        CASE WHEN f.internal_only THEN ARRAY(\n                            SELECT o.name FROM mail.domains o\n                            WHERE o.customer_id = f.customer_id AND o.status = 'active'\n                            ORDER BY 1) END AS writers, f.everyone,\n                        ARRAY(SELECT a.local_part || '@' || o.name FROM mail.addresses a\n                              JOIN mail.domains o ON o.id = a.domain_id\n                              WHERE a.forwarder_id = f.id AND a.mirrored\n                              ORDER BY 1) AS \"other_addresses!\",\n                        d.name AS domain, f.local_part,\n                        mail.recipients(f.id) AS \"destinations!\",\n                        f.status = 'deleting' AS \"deleting!\",\n                        NOT mail.customer_forwards(c.status, c.suspension_reason, c.sending_blocked_at, f.automatic)\n                            AS \"refused!\",\n                        d.engine_id AS \"domain_engine_id?\", f.engine_id, f.on_server, f.revision,\n                        f.failures, $3::boolean AS \"unconfirmed!\", f.next_run_at, f.leased_until AS \"leased_until!\"\n                    FROM mail.mail_forwarders f\n                    JOIN mail.domains d ON d.id = f.domain_id\n                    JOIN customer.customers c ON c.id = f.customer_id\n                    JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n                    WHERE f.id = $1 AND n.name = $2\n                    ",
   "describe": {
     "columns": [
       {
@@ -56,12 +56,23 @@
       },
       {
         "ordinal": 6,
+        "name": "everyone",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "everyone"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
         "name": "other_addresses!",
         "type_info": "TextArray",
         "origin": "Expression"
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "domain",
         "type_info": "Text",
         "origin": {
@@ -72,7 +83,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "local_part",
         "type_info": "Text",
         "origin": {
@@ -83,25 +94,25 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "destinations!",
         "type_info": "TextArray",
         "origin": "Expression"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "deleting!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "refused!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "domain_engine_id?",
         "type_info": "Text",
         "origin": {
@@ -112,7 +123,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "engine_id",
         "type_info": "Text",
         "origin": {
@@ -123,7 +134,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "on_server",
         "type_info": "Bool",
         "origin": {
@@ -134,7 +145,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "revision",
         "type_info": "Int8",
         "origin": {
@@ -145,7 +156,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "failures",
         "type_info": "Int2",
         "origin": {
@@ -156,13 +167,13 @@
         }
       },
       {
-        "ordinal": 17,
+        "ordinal": 18,
         "name": "unconfirmed!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "next_run_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -173,7 +184,7 @@
         }
       },
       {
-        "ordinal": 19,
+        "ordinal": 20,
         "name": "leased_until!",
         "type_info": "Timestamptz",
         "origin": {
@@ -198,6 +209,7 @@
       null,
       null,
       null,
+      false,
       null,
       false,
       false,
@@ -214,5 +226,5 @@
       true
     ]
   },
-  "hash": "f2adadfeb73de5af12b9bd2cf333fb192a1440798ebd48534f6242172ffeb71d"
+  "hash": "95403325e2e0ca621b276f3f2d910ee4cf2204849fe9bdf763732e433e09786b"
 }

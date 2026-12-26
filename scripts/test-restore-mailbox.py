@@ -281,7 +281,15 @@ def main():
     info, other = f"info@{C}", f"other@{B}"
     ids = {address: make_mailbox(address) for address in (anna, carl, many, large, small, info, other)}
 
+    # A shared mailbox: its members open it with their own passwords.
+    desk, member = f"desk@{A}", f"member@{A}"
+    shared = f"Shared Folders/{desk}"
+    ids[member] = make_mailbox(member)
+    ids[desk] = make_mailbox(desk, kind="shared", password=None, members=[ids[member], ids[many]])
+
     # What the backup will know.
+    append(member, "for all", f"{shared}/INBOX", "\\Flagged")
+    append(member, "stays for all", f"{shared}/INBOX")
     for subject in ("keep", "read later", "move later", "gone"):
         append(anna, subject)
     append(anna, "gone work", "Work/2025", "\\Seen \\Flagged")
@@ -318,6 +326,10 @@ def main():
         server.close()
         expect("folder deleted", server.delete('"Old"')[0], "OK")
     append(anna, "new")
+    delete(member, "for all", f"{shared}/INBOX")
+    # Whoever left keeps out, whatever comes back.
+    call("PUT", f"/mailboxes/{ids[desk]}/members", {"members": [ids[member]]})
+    settled(ids[desk])
     for address, subject in ((many, "many"), (large, "large"), (small, "big")):
         delete(address, subject)
         expect(f"messages of {address}", everything(address), [])
@@ -397,6 +409,15 @@ def main():
     restore(small, *to)
     expect("a mailbox with room", len(restored(small)), 3)
     ok("a destroyed mailbox gets its mail back, and one that is too small stays as it is")
+
+    restore(desk, *to)
+    expect("a shared mailbox", [m[:3] for m in everything(member)], [
+        (f"{shared}/INBOX", "stays for all", ""), (f"{shared}/Restored/Inbox", "for all", "\\Flagged")])
+    expect("who opens it", [reads(address, ids[desk]) for address in (member, many)], [(True, True), (False, False)])
+    expect("signing in as the shared mailbox", inbox(desk), None)
+    text = restore(desk, *to)
+    expect("nothing", "Nothing was missing" in text, True)
+    ok("a shared mailbox gets its mail back, for its members of today only")
 
     # Everything is killed, as if the machine had stopped.
     amount = lambda: len(inbox(many, folder="Restored/Inbox") or [])

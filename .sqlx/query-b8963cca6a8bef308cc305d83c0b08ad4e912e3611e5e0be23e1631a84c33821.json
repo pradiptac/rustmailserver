@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mail.list_members l USING mail.mailboxes m, mail.mail_forwarders f\n         WHERE l.forwarder_id = $1 AND m.id = l.mailbox_id AND m.state = 'active'\n           AND NOT m.id = ANY($2) AND f.id = $1 AND NOT f.everyone",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b8963cca6a8bef308cc305d83c0b08ad4e912e3611e5e0be23e1631a84c33821"
+}

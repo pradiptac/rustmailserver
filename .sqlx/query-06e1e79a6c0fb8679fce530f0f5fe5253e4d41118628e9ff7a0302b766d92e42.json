@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT mail.catch_all_address($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "catch_all_address",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "06e1e79a6c0fb8679fce530f0f5fe5253e4d41118628e9ff7a0302b766d92e42"
+}

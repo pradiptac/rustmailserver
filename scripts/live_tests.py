@@ -184,6 +184,18 @@ def make_mailbox(address, **more):
     return mailbox
 
 
+def reads(address, mailbox):
+    """Whether somebody can open a shared mailbox now: by JMAP and by IMAP."""
+    account = sql(f"SELECT engine_id FROM mail.mailboxes WHERE id = '{mailbox}'")
+    name = call("GET", f"/mailboxes/{mailbox}")["address"]
+    by_jmap = "ids" in jmap(address, "Email/query", {"accountId": account})
+    try:
+        by_imap = inbox(address, folder=f"Shared Folders/{name}/INBOX") is not None
+    except imaplib.IMAP4.error:
+        by_imap = False
+    return by_jmap, by_imap
+
+
 def act(mailbox, action, body=None, status=200):
     call("POST", f"/mailboxes/{mailbox}/{action}", body, status)
     return settled(mailbox)

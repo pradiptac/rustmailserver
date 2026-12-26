@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The parts of scripts/test-recovery.sh, which starts an environment for each and runs
-this inside it: platform, node, both, faults, again, moved."""
+this inside it: platform, node, both, faults, again, moved, groups."""
 
 import collections, shutil, signal, threading
 import live_tests as live
@@ -1162,12 +1162,13 @@ def new_machine():
 
 # --- a domain that has moved to the other mail server --------------------
 
-def from_a_stranger(subject, node="node01"):
-    """A letter to anna on port 25. `taken`, or the code of the refusal, or `closed` if
+def from_a_stranger(subject, node="node01", to=None):
+    """A letter to anna, or `to`, on port 25. `taken`, or the code of the refusal, or `closed` if
     nobody answers: then the sender tries again later."""
     network = f"{PROJECT}_mail-edge"
+    to = to or f"anna@{A}"
     near = json.loads(compose_output("docker", "network", "inspect", network))[0]["IPAM"]["Config"][0]["Subnet"]
-    text = f"From: info@outside.test\r\nTo: anna@{A}\r\nSubject: {subject}\r\n"
+    text = f"From: info@outside.test\r\nTo: {to}\r\nSubject: {subject}\r\n"
     text += f"Message-ID: <{uuid.uuid4()}@outside.test>\r\nDate: {email.utils.formatdate()}\r\n\r\nHello.\r\n"
     near = near.rsplit(".", 1)[0]
     # SPF of outside.test allows this address.
@@ -1175,7 +1176,7 @@ def from_a_stranger(subject, node="node01"):
     done = subprocess.run(
         ["docker", "run", "--rm", "-i", "--network", network, "--ip", own, "--entrypoint", "curl",
          f"resellermail/platform:{setting('IMAGE_TAG')}", "-sS", "-m", "20", f"smtp://{address}/mail.outside.test",
-         "--mail-from", "info@outside.test", "--mail-rcpt", f"anna@{A}", "-T", "-"],
+         "--mail-from", "info@outside.test", "--mail-rcpt", to, "-T", "-"],
         input=text, capture_output=True, text=True)
     if done.returncode == 0:
         return "taken"
@@ -1323,10 +1324,247 @@ def moved_part():
     ok("both had forgotten the move: after the decision the old server passes the mail on")
 
 
+# --- a customer with a shared mailbox, lists, second domains, a catch-all and imports ---
+
+ONE, TWO = f"one{RUN}.example", f"two{RUN}.example"
+# What must be refused whenever `take` was the last change.
+CLOSED = {"team": f"team@{A}", "nobody": f"nobody@{A}", "old name": f"anna@{ONE}"}
+
+
+def written():
+    """Every mail server has the latest change of everything."""
+    waits = """SELECT (SELECT count(*) FROM mail.mailbox_details WHERE server_work)
+        + (SELECT count(*) FROM mail.mail_forwarders WHERE next_run_at <= now() + interval '1 minute'
+             AND status <> 'deleted')
+        + (SELECT count(*) FROM mail.domains WHERE status = 'active' AND applied_settings < settings_revision)"""
+    until("everything on the servers", lambda: sql(waits) == "0", 120)
+
+
+def give():
+    """Carl can open the shared mailbox and gets the list. Everybody may write to it. The first
+    domain has a second name, and a mailbox for unknown names."""
+    box = world["box"]
+    call("PUT", f"/mailboxes/{world['desk']}/members", {"members": [box["anna"], box["carl"]]})
+    call("PATCH", f"/lists/{world['team']}", {"members": [box["anna"], box["carl"]], "internal_only": False})
+    if sql(f"SELECT main_domain_id IS NOT NULL FROM mail.domains WHERE name = '{TWO}'") == "t":
+        call("DELETE", f"/domains/{world['two']}/main")
+    call("PUT", f"/domains/{world['one']}/main", {"main": world["a"]})
+    call("PUT", f"/domains/{world['a']}/catch-all", {"mailbox": box["carl"]})
+    written()
+    expect("what works", behaves(), ["open", "open", "taken", "taken", "taken", "refused"])
+
+
+def take():
+    """All that is taken away, and another domain is the second name."""
+    box = world["box"]
+    call("PUT", f"/mailboxes/{world['desk']}/members", {"members": [box["anna"]]})
+    call("PATCH", f"/lists/{world['team']}", {"members": [box["anna"]], "internal_only": True})
+    call("DELETE", f"/domains/{world['one']}/main")
+    call("PUT", f"/domains/{world['two']}/main", {"main": world["a"]})
+    call("DELETE", f"/domains/{world['a']}/catch-all")
+    written()
+    expect("what works", behaves(), RIGHT)
+
+
+RIGHT = ["open", "closed", "refused", "refused", "refused", "taken"]
+letters = 0
+
+
+def from_outside(to):
+    global letters
+    letters += 1
+    answer = from_a_stranger(f"letter {letters}", to=to)
+    return "refused" if answer.startswith("5") else answer
+
+
+def behaves():
+    """Anna and Carl at the shared mailbox, then letters from a stranger."""
+    can = [{(True, True): "open", (False, False): "closed"}.get(seen, seen)
+           for seen in (reads(f"{name}@{A}", world["desk"]) for name in ("anna", "carl"))]
+    return can + [from_outside(to) for to in (*CLOSED.values(), f"anna@{TWO}")]
+
+
+def restore_while_strangers_write(*servers):
+    """`servers` as pairs with the moment. Tries all the time what must stay closed, also in the
+    second in which the mail server opens. Returns the report."""
+    for server, _ in servers:
+        in_storage(server)
+    for server, then in servers:
+        back(server, "--to", then)
+    answers, over = [], threading.Event()
+
+    def tries():
+        while not over.is_set():
+            for what, to in CLOSED.items():
+                answers.append((what, from_outside(to)))
+    writer = threading.Thread(target=tries)
+    writer.start()
+    try:
+        report = script("scripts/after-restore.sh", "--yes")
+    finally:
+        over.set()
+        writer.join()
+    said = collections.Counter(answers)
+    print(f"              {dict(said)}", flush=True)
+    expect("what a stranger got through", [a for a in answers if a[1] == "taken"], [])
+    enter()
+    expect("what works after the restore", behaves(), RIGHT)
+    return report
+
+
+def old_provider():
+    """node02 is the old provider as well, under a name of its own."""
+    folder = f"{os.getcwd()}/razorpay/old"
+    open(f"{folder}/haproxy.cfg", "w").write("""
+defaults
+  mode tcp
+  timeout connect 5s
+  timeout client 5m
+  timeout server 5m
+frontend old
+  bind :993 ssl crt /old/server.pem
+  default_backend node02
+backend node02
+  server one stalwart2:993 ssl verify none
+""")
+    image = re.search(r"IMAGE_HAPROXY:-(\S+)}", open("infrastructure/compose/base.yml").read())[1]
+    name = f"{PROJECT}-old-mail"
+    subprocess.run(["docker", "run", "-d", "--name", name, "--network", f"{PROJECT}_mail-edge", "--sysctl",
+                    "net.ipv4.ip_unprivileged_port_start=0", "-v", f"{folder}:/old:ro", image, "haproxy", "-f",
+                    "/old/haproxy.cfg"], check=True, capture_output=True)
+    subprocess.run(["docker", "network", "connect", "--alias", "mail.old.test", f"{PROJECT}_import-out", name],
+                   check=True, capture_output=True)
+
+
+def old_letters(numbers, to="old"):
+    for number in numbers:
+        expect("old mail", send(f"ben@{B}", f"{to}@{B}", f"old {number}", node="node02"), True)
+        arrives(f"{to}@{B}", f"old {number}", node="node02")
+
+
+def begins_import(address, user):
+    made = call("POST", "/imports", {
+        "domain": world["a"], "provider": "imap", "recent_mail": "now",
+        "server": {"protocol": "imap", "host": "mail.old.test", "port": 993},
+        "mailboxes": [{"address": address, "source_user": user, "password": PASSWORD}]}, 202)["id"]
+    state = f"SELECT state || ' ' || coalesce(problem, last_error, '') FROM imports.mailboxes WHERE job_id = '{made}'"
+    until("the check", lambda: sql(state) == "ready ", 90, lambda: sql(state))
+    call("POST", f"/imports/{made}/start", {}, 202)
+    return made
+
+
+def old_mail_is_here(count, address="anna", again=True):
+    """Everything from the old provider, and once."""
+    if again:
+        sql("UPDATE imports.mailboxes SET next_run_at = now() WHERE ended_at IS NULL")
+    wanted = sorted(f"old {n}" for n in range(count))
+    got = lambda: sorted(s for s in inbox(f"{address}@{A}") or [] if s.startswith("old "))
+    until(f"{count} old letters at {address}", lambda: len(got()) >= count, 120, lambda: (got(), sql(
+        "SELECT json_agg(to_jsonb(m) - 'password_sealed') FROM imports.mailboxes m")))
+    # Another round, which finds nothing new.
+    rounds = "SELECT sum(rounds) FROM imports.mailboxes"
+    before = int(sql(rounds))
+    sql("UPDATE imports.mailboxes SET next_run_at = now() WHERE ended_at IS NULL")
+    until("another round", lambda: int(sql(rounds)) > before, 60)
+    expect(f"old letters at {address}", got(), wanted)
+
+
+def passwords():
+    return sql("SELECT count(*) FROM imports.mailboxes WHERE password_sealed IS NOT NULL")
+
+
+def groups_part():
+    global secret
+    secret = sign_in(ADMIN)
+    customer = call("POST", "/customers", {"name": f"Recovery {RUN}"}, 201)["id"]
+    chief = {"email": CHIEF, "display_name": "Chief", "role": "CUSTOMER_ADMIN",
+             "tenant": {"kind": "customer", "id": customer}}
+    call("POST", "/users", chief, 201)
+    sql(f"UPDATE identity.users SET status = 'active' WHERE email = '{CHIEF}'")
+    sql(f"UPDATE customer.customers SET billing_exempt = true WHERE id = '{customer}'")
+    world.update(customer=customer, a=make_domain(customer, A), one=make_domain(customer, ONE),
+                 two=make_domain(customer, TWO), b=make_domain(customer, B, "node02"))
+    sql(f"UPDATE mail.domains SET sending_since = now() WHERE customer_id = '{customer}'")
+    world["box"] = {name: make_mailbox(f"{name}@{A}") for name in ("anna", "carl", "dora")}
+    for name in ("ben", "old", "older"):
+        make_mailbox(f"{name}@{B}")
+    world["desk"] = make_mailbox(f"desk@{A}", kind="shared", members=[], password=None)
+    body = {"address": f"team@{A}", "members": [world["box"]["anna"]], "internal_only": True}
+    world["team"] = call("POST", "/lists", body, 202)["id"]
+    old_provider()
+    old_letters(range(5))
+    old_letters(range(3), to="older")
+    going = begins_import(f"anna@{A}", f"old@{B}")
+    ended = begins_import(f"dora@{A}", f"older@{B}")
+    old_mail_is_here(5)
+    old_mail_is_here(3, "dora")
+    # Long before what comes next, or it would count as lost with it.
+    sql("UPDATE imports.batches SET done_at = done_at - interval '1 hour'")
+    give()
+    arrives(f"carl@{A}", "letter 2")
+    back_up(["platform", "node01"])
+    ok("a shared mailbox, a list, a second domain, a catch-all and two imports work")
+
+    given = moment()
+    take()
+    old_letters(range(5, 8))
+    old_mail_is_here(8)
+    report = restore_while_strangers_write(("node01", given))
+    says(report, [f"anna@{A}", "copied once more"])
+    expect("passwords of the imports", passwords(), "2")
+    old_mail_is_here(8)
+    ok("the mail server went back: nobody got anything back, not even for a second, and old mail is there once")
+
+    give()
+    given = moment()
+    take()
+    call("POST", f"/imports/{ended}/stop")
+    expect("passwords of the imports", passwords(), "1")
+    everyone = {"address": f"all@{A}", "everyone": True, "internal_only": True}
+    call("POST", "/lists", everyone, 202)
+    old_letters(range(8, 10))
+    old_mail_is_here(10)
+    written()
+    report = restore_while_strangers_write(("platform", given))
+    says(report, [f"desk@{A}", "carl no longer can"], [f"team@{A}", "Taken over"],
+         [ONE, "no longer a second name"], [TWO, "a second name of"], [f"all@{A}", "Every mailbox is a member"],
+         ["passwords for these imports", f"anna@{A}", f"dora@{A}"])
+    lists = {one["address"]: one for one in call("GET", f"/lists?customer={customer}")}
+    expect("the lists", [(lists[f"{n}@{A}"]["everyone"], lists[f"{n}@{A}"]["internal_only"]) for n in ("team", "all")],
+           [(False, True), (True, True)])
+    expect("passwords of the imports", passwords(), "0")
+    until("the customer is told", lambda: mailpit("GET", "/search?query=" + urllib.request.quote(
+        f'to:{CHIEF} subject:"needs your help"') + "&limit=1")["messages_count"], 120)
+    one = sql(f"SELECT id FROM imports.mailboxes WHERE job_id = '{going}'")
+    old_letters(range(10, 12))
+    call("PATCH", f"/imports/{going}/mailboxes/{one}", {"password": PASSWORD}, 202)
+    old_mail_is_here(12)
+    expect("old mail of dora", [s for s in inbox(f"dora@{A}") if s.startswith("old ")], ["old 0", "old 1", "old 2"])
+    expect("mail to everybody", send(f"anna@{A}", f"all@{A}", "to all"), True)
+    arrives(f"dora@{A}", "to all")
+    ok("the platform went back: it learns what was taken away, no deleted password works again, "
+       "and nothing comes twice")
+
+    for title, late in (("mail server", "platform"), ("platform", "node01")):
+        give()
+        given = moment()
+        take()
+        taken_away = moment()
+        moments = {"platform": given, "node01": given, late: taken_away}
+        restore_while_strangers_write(*moments.items())
+        written()
+        expect("what works later", behaves(), RIGHT)
+        ok(f"both went back, the {title} further: nobody got anything back")
+    one = sql(f"SELECT id FROM imports.mailboxes WHERE job_id = '{going}'")
+    call("PATCH", f"/imports/{going}/mailboxes/{one}", {"password": PASSWORD}, 202)
+    old_mail_is_here(12)
+    ok("after four restores every old letter is there once")
+
+
 def main():
     print(f"      mail for {A} and {B}", flush=True)
     {"platform": platform_part, "node": node_part, "both": both_part, "faults": faults_part, "again": again_part,
-     "moved": moved_part}[PART]()
+     "moved": moved_part, "groups": groups_part}[PART]()
 
 
 main()

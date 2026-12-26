@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT o.name FROM mail.domains d JOIN mail.domains o ON o.id <> d.id\n             AND (o.id = d.main_domain_id OR coalesce(o.main_domain_id, o.id)\n                                             = coalesce(d.main_domain_id, d.id))\n         LEFT JOIN infrastructure.mail_nodes n ON n.id = o.mail_node_id\n         WHERE d.id = $1 AND o.status IN ('verified', 'active')\n           AND (n.name <> $2 OR o.next_run_at > now() + interval '1 year'\n                OR EXISTS (SELECT 1 FROM infrastructure.mail_moves m\n                           WHERE m.domain_id = o.id AND m.held_since IS NOT NULL)\n                OR (o.moving_since IS NOT NULL AND NOT EXISTS (\n                    SELECT 1 FROM infrastructure.mail_moves m WHERE m.domain_id = o.id\n                    AND m.status IN ('closing', 'redirecting'))))\n         ORDER BY o.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d9d6b1e191d730ad1b6b99e3ad6ce869b4da51845e5a9e03ab4d76470424c190"
+}
