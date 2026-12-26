@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests of copying between two mail servers, with containers of their own that
+# Tests of copying between two mail servers and of adding old mail, with containers of their own that
 # are removed at the end.
 #   scripts/test-move-engine.sh [TEST...]   all tests, or those with these names
 #   scripts/test-move-engine.sh up|down     only starts or removes the servers
@@ -90,5 +90,5 @@ set -a
 . "$STATE"
 set +a
 # One after another: the tests share the servers and stop them.
-cargo test --locked -p resellermail-mail-engine --test moving -- \
+cargo test --locked -p resellermail-mail-engine --test moving --test importing -- \
   --ignored --nocapture --test-threads 1 "$@"

@@ -42,7 +42,7 @@ const COMPARING: Duration = Duration::from_secs(7 * 60);
 
 /// One mailbox on one of the servers.
 #[derive(Clone)]
-pub(super) struct Side {
+pub(crate) struct Side {
     pub client: Arc<JmapClient>,
     pub account: String,
 }
@@ -61,7 +61,7 @@ pub(super) struct Message {
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Folder {
+pub(crate) struct Folder {
     pub id: String,
     pub name: String,
     pub parent_id: Option<String>,
@@ -181,7 +181,7 @@ impl Side {
         self.client.call("Email/query", arguments).await
     }
 
-    pub async fn list(&self) -> Result<Listing, MailError> {
+    pub(super) async fn list(&self) -> Result<Listing, MailError> {
         for _ in 0..5 {
             match self.try_list().await {
                 // The message at the end of a page was deleted meanwhile.
@@ -263,7 +263,7 @@ fn joined<T>(result: Result<Result<T, MailError>, tokio::task::JoinError>) -> Re
 }
 
 /// The texts of the server could repeat what the owner has written.
-pub(super) fn refusal(object: &str, refused: SetError) -> MailError {
+pub(crate) fn refusal(object: &str, refused: SetError) -> MailError {
     // For example because the server still works on what a cut-off copy had sent.
     let again = |text: &String| text.ends_with("please try again.");
     match refused.kind.as_str() {
@@ -277,7 +277,7 @@ pub(super) fn refusal(object: &str, refused: SetError) -> MailError {
     }
 }
 
-pub(super) fn created_id(object: &str, done: &SetResponse, key: &str) -> Result<String, MailError> {
+pub(crate) fn created_id(object: &str, done: &SetResponse, key: &str) -> Result<String, MailError> {
     done.created
         .get(key)
         .and_then(|created| created["id"].as_str())
@@ -589,7 +589,7 @@ pub(super) fn from_the_top(folders: Vec<Folder>) -> Result<Vec<Folder>, MailErro
 }
 
 /// The default of `x:Email.maxMailboxDepth`.
-pub(super) const DEEPEST: usize = 10;
+pub(crate) const DEEPEST: usize = 10;
 
 /// Whether the target would refuse to create some of the folders. They can only
 /// get so deep when one with others inside is moved.

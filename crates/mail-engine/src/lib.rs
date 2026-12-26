@@ -16,6 +16,9 @@
 //! [`LostMailbox`] brings lost mail back from a copy of the server, with keys that the
 //! same powerful ones make and that can only add.
 //!
+//! [`Importer`] adds old mail from other providers, with a key that can add and search mail,
+//! but not open, change or delete it.
+//!
 //! This crate knows nothing about resellers, customers or billing. Callers
 //! must check ownership before they call it.
 
@@ -23,6 +26,8 @@ mod client;
 mod dns;
 mod engine;
 mod error;
+mod importer;
+mod importing;
 mod lost;
 mod mover;
 mod moving;
@@ -34,6 +39,8 @@ mod unconfirmed;
 pub use dns::DnsRecord;
 pub use engine::*;
 pub use error::MailError;
+pub use importer::*;
+pub use importing::{ImportNode, StalwartImporters, fit_to_import};
 pub use lost::*;
 pub use mover::*;
 pub use moving::{MoveNode, StalwartLostMailbox, StalwartMovers};
