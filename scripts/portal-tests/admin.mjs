@@ -10,7 +10,8 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
-  accounts, API, assert, fits, latestEmail, menuEntries, open, settled, shoot, step, tooOften, totp, unique, walkMenu, freshCode,
+  accounts, API, assert, BUSY, ERROR, find, fits, freshCode, latestEmail, menuEntries, NOTICES, open, settled, shoot,
+  step, tooOften, totp, unique, walkMenu,
 } from "./common.mjs";
 import { FIGURES, manyServers, setZone, sql, ZONE } from "./servers.mjs";
 import { BLOCKLIST, caller, forgetGrants, signs, TICKET } from "./signs.mjs";
@@ -28,7 +29,7 @@ const test = await open(PORTAL);
 const { page, context, close } = await test.as("admin");
 const button = (name, exact = true) => page.getByRole("button", { name, exact });
 const dialog = page.getByRole("dialog");
-const notice = (text) => page.locator(".toast").getByText(text).waitFor();
+const notice = (text) => page.locator(NOTICES).getByText(text).waitFor();
 const go = async (address) => {
   await page.goto(PORTAL + address);
   await settled(page);
@@ -114,7 +115,7 @@ async function support() {
     const names = await on.locator("#content button:visible").allInnerTexts();
     const at = new URL(on.url());
     wrong.push(...names.map((name) => name.trim()).filter((name) => name && !allowed.test(name)).map((name) => `${at.pathname}${at.search}: “${name}”`));
-    wrong.push(...(await on.locator("#content .alert-error").allInnerTexts()).map((text) => `${at.pathname}${at.search}: ${text}`));
+    wrong.push(...(await on.locator(`#content ${ERROR}`).allInnerTexts()).map((text) => `${at.pathname}${at.search}: ${text}`));
   };
 
   const OUTSIDE = ["Dashboard", "Mail servers", "Monitoring", "Alarms", "Status", "Support access"];
@@ -276,7 +277,7 @@ async function abuse() {
       await dialog.getByLabel(/^What you found out/).fill("The owner had a virus, it is removed");
       await dialog.getByRole("button", { name: "Allow sending" }).click();
       const refused = dialog.getByRole("alert").filter({ hasText: /\w/ });
-      await page.locator(".toast").getByText("can send again.").or(refused).first().waitFor();
+      await page.locator(NOTICES).getByText("can send again.").or(refused).first().waitFor();
       if ((await dialog.count()) === 0) break;
       assert(i < 20, await refused.innerText());
       await page.keyboard.press("Escape");
@@ -462,8 +463,7 @@ async function tenants() {
   assert.equal(await fact("Reseller").innerText(), "Direct customer");
   step("the customer moves to another reseller, chosen with the keyboard, and to the platform");
 
-  await page.getByRole("searchbox", { name: /^Search resellers, customers/ }).fill(`customer ${id}`);
-  await page.getByRole("search").getByRole("link", { name: CUSTOMER }).click();
+  await (await find(page, `customer ${id}`)).getByRole("option", { name: CUSTOMER }).click();
   await page.waitForURL(`**/customers/${customer}`);
   step("the search at the top finds the customer");
 
@@ -507,7 +507,7 @@ async function refusals() {
   await go(`/resellers/${reseller.id}`);
   await button("Close").click();
   await dialog.getByRole("button", { name: "Close reseller" }).click();
-  await dialog.locator(".alert-error").getByText(/customers|resellers/).waitFor();
+  await dialog.locator(ERROR).getByText(/customers|resellers/).waitFor();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   assert.equal(await fact("Status").innerText(), "Active");
   await page.goto(`${PORTAL}/customers/${reseller.id}`);
@@ -525,12 +525,12 @@ async function keys() {
   await dialog.getByLabel("See customers").check();
   await dialog.getByLabel("Current password").fill(accounts().admin.password);
   const shown = page.getByRole("dialog", { name: /^Your key/ });
-  const refused = dialog.locator(".alert-error, .text-error");
+  const refused = dialog.locator(`${ERROR}, .text-destructive`);
   for (let attempt = 0; attempt < 4 && !(await shown.isVisible()); attempt++) {
     // Somebody else may have used the code of this half minute.
     await dialog.getByLabel("Code from your app").fill(await freshCode("admin"));
     await dialog.getByRole("button", { name: "Create key" }).click();
-    await dialog.locator(".btn .loading").waitFor({ state: "detached" });
+    await dialog.locator(`button ${BUSY}`).waitFor({ state: "detached" });
     await shown.or(refused).first().waitFor();
   }
   const key = await shown.locator("code", { hasText: /^rm_live_/ }).innerText();
@@ -763,7 +763,7 @@ async function several({ nodes, domains, moves }) {
   await dialog.getByText("Not possible now: node01").waitFor();
   await dialog.getByLabel("New mail server").selectOption({ label: "testeast, Kolkata" });
   await dialog.getByRole("button", { name: "Plan move" }).click();
-  await dialog.locator(".alert-error").getByText("The customer has not published the permanent mail names yet.").waitFor();
+  await dialog.locator(ERROR).getByText("The customer has not published the permanent mail names yet.").waitFor();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await go("/mail-moves");
   await fits(page);

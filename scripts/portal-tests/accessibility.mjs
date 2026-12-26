@@ -12,7 +12,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { assert, menuEntries, open, settled, step } from "./common.mjs";
+import { assert, BUSY, find, menuEntries, NOTICES, open, settled, step, WINDOW } from "./common.mjs";
 import { FIGURES, manyServers } from "./servers.mjs";
 import { caller, forgetGrants, signs, TICKET } from "./signs.mjs";
 
@@ -125,15 +125,15 @@ async function dialogs(page, place, seen) {
     if (!OPENERS.test(name) || seen.has(`${kind} ${name}`)) continue;
     seen.add(`${kind} ${name}`);
     await buttons.nth(index).click();
-    const dialog = page.locator("dialog.modal[open]");
+    const dialog = page.locator(WINDOW);
     // Some buttons of this name change the page instead.
     if (!(await dialog.waitFor({ timeout: 1500 }).then(() => true, () => false))) {
       await go(page, page.url());
       await settled(page);
       continue;
     }
-    await dialog.locator(".loading").first().waitFor({ state: "detached" });
-    await check(page, `${place} “${name}”`, "dialog.modal[open]");
+    await dialog.locator(BUSY).first().waitFor({ state: "detached" });
+    await check(page, `${place} “${name}”`, WINDOW);
     // The first one may only close a list of choices in the dialog.
     for (let i = 0; i < 3 && (await dialog.count()) > 0; i++) {
       await page.keyboard.press("Escape");
@@ -202,13 +202,13 @@ async function notice(page, name) {
   if (!first) return;
   await page.route("**/api/v1/customers", (route) =>
     route.request().method() === "POST" ? route.fulfill({ status: 201, json: { data: { id: first, name: "Nobody" } } }) : route.continue());
-  await page.evaluate(() => {
+  await page.evaluate(([notices, dialog]) => {
     new MutationObserver(() => {
-      if (window.behind === undefined && document.querySelector("#content .toast")?.textContent) {
-        window.behind = document.querySelector("dialog:modal") !== null;
+      if (window.behind === undefined && document.querySelector(notices)?.textContent) {
+        window.behind = document.querySelector(dialog) !== null;
       }
     }).observe(document.body, { childList: true, subtree: true });
-  });
+  }, [NOTICES, WINDOW]);
   await page.getByRole("button", { name: "New customer" }).click();
   await page.getByLabel("Name", { exact: true }).fill("Nobody");
   await page.getByRole("button", { name: "Create customer" }).click();
@@ -264,17 +264,15 @@ async function person(name, portal) {
   await menuFocus(page, name);
   await look(page, "light", 390);
   await page.getByRole("button", { name: "Open menu" }).click();
-  await check(page, `${name} menu on a phone`, "dialog.modal[open]");
+  await check(page, `${name} menu on a phone`, "[data-slot=sheet]");
   await page.keyboard.press("Escape");
-  await page.locator("header summary").click();
-  await check(page, `${name} account menu`, "header");
+  await page.locator("header [aria-haspopup=menu]").click();
+  await page.getByRole("menuitem", { name: "Sign out" }).waitFor();
+  await check(page, `${name} account menu`, "[data-slot=menu]");
   await page.keyboard.press("Escape");
-  const search = page.locator("header").getByRole("searchbox");
-  if (await search.count()) {
-    await search.fill("no");
-    await page.locator("header [role=search] > div").getByText("Searching").waitFor({ state: "detached" });
-    await check(page, `${name} search`, "header");
-  }
+  await find(page, "no");
+  await check(page, `${name} search`, WINDOW);
+  await page.keyboard.press("Escape");
 
   const entries = (await menuEntries(page)).map(([, address]) => address);
   const details = new Map();
@@ -313,7 +311,7 @@ async function person(name, portal) {
   }
   for (const link of [...details.values()].flat()) {
     await visit(link);
-    const tabs = await page.locator("#content nav.tabs a").evaluateAll((all) => all.slice(1).map((tab) => tab.getAttribute("href")));
+    const tabs = await page.locator("#content nav[data-slot=tabs] a").evaluateAll((all) => all.slice(1).map((tab) => tab.getAttribute("href")));
     for (const tab of tabs) await visit(tab);
   }
   if (name === "support") await oneCustomer(page);
@@ -330,9 +328,9 @@ async function oneCustomer(page) {
   await go(page, `${ADMIN}/support?search=Northwind`);
   await settled(page);
   await page.getByRole("button", { name: "Open customer Northwind Traders" }).click();
-  const box = page.locator("dialog.modal[open]");
+  const box = page.locator(WINDOW);
   await box.getByLabel("Why do you open it?").fill(`${TICKET} accessibility`);
-  await check(page, "support “Open customer”", "dialog.modal[open]");
+  await check(page, "support “Open customer”", WINDOW);
   await box.getByRole("button", { name: "Open customer" }).click();
   const banner = page.getByRole("region", { name: "Support access" });
   await banner.waitFor();

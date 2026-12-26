@@ -24,23 +24,23 @@ export function useOpenAlarms() {
 
 export function AlarmIcon({ severity }: { severity: AlertSeverity }) {
   return severity === "urgent"
-    ? <CircleX className="size-5 shrink-0 text-error" aria-hidden />
-    : <CircleAlert className="size-5 shrink-0 text-warning" aria-hidden />;
+    ? <CircleX className="size-5 shrink-0 text-destructive" aria-hidden />
+    : <CircleAlert className="size-5 shrink-0 text-warning-foreground" aria-hidden />;
 }
 
 export function OpenAlarms({ alarms }: { alarms: ServiceAlert[] }) {
   return (
-    <ul className="divide-y divide-base-300 rounded-box border border-base-300 bg-base-100">
+    <ul className="divide-y divide-border rounded-xl border border-border bg-card">
       {alarms.map((alarm) => (
         <li key={alarm.id} className="flex gap-3 p-4 sm:px-5">
           <AlarmIcon severity={alarm.severity} />
           <div className="min-w-0 flex-1 space-y-1">
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <Badge tone={SEVERITIES[alarm.severity][0]}>{SEVERITIES[alarm.severity][1]}</Badge>
-              <span className="text-sm text-base-content/75">Since {dateTime(alarm.started_at)}, {ago(alarm.started_at)}</span>
+              <span className="text-sm text-muted-foreground">Since {dateTime(alarm.started_at)}, {ago(alarm.started_at)}</span>
             </p>
             <p className="font-medium break-words">{alarm.summary}</p>
-            <p className="max-w-prose break-words"><span className="text-base-content/75">What to do first:</span> {alarm.action}</p>
+            <p className="max-w-prose break-words"><span className="text-muted-foreground">What to do first:</span> {alarm.action}</p>
           </div>
         </li>
       ))}

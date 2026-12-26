@@ -44,7 +44,7 @@ const KNOWN = PARTS.flatMap(([, figures]) => Object.keys(figures));
 function FigureChart({ figure, look, times }: { figure: Figure; look: Look | undefined; times: string[] }) {
   const percent = figure.unit === "percent";
   return (
-    <div className="rounded-box border border-base-300 bg-base-100 p-5">
+    <div className="rounded-xl border border-border bg-card p-5">
       <Chart
         title={look?.title ?? words(figure.name)}
         unit={[UNITS[figure.unit], look?.hint].filter(Boolean).join(", ")}

@@ -17,7 +17,7 @@ export async function readBrand(): Promise<Brand & { css: string | null }> {
   const tone = ({ color, text }: BrandTone) => {
     // They go into a style sheet, so nothing else may be in them.
     if (!COLOR.test(color) || !COLOR.test(text)) throw new Error("not a colour");
-    return `:root:root{--color-primary:${color};--color-primary-content:${text}}`;
+    return `:root:root{--brand:${color};--brand-ink:${text}}`;
   };
   return {
     name,

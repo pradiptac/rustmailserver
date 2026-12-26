@@ -168,7 +168,7 @@ function Comparison({ of, opened }: { of: MailMoveComparison; opened: boolean })
   const same = of.missing + of.different + of.extra === 0;
   return (
     <Card title="Comparison of both servers" action={same ? <Badge tone="success">Everything agrees</Badge> : <Badge tone="warning">Not equal yet</Badge>}>
-      <p className="mb-4 text-base-content/75">
+      <p className="mb-4 text-muted-foreground">
         {same
           ? opened ? "Every message, folder and mark was the same on both servers before the domain was opened." : "Everything that was compared is the same on both servers."
           : "What differs is copied again. The domain does not open before everything agrees."}

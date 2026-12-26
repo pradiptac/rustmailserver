@@ -144,7 +144,7 @@ export function Plans() {
       cell: (plan) => (
         <>
           {plan.name}
-          {plan.description && <span className="block text-sm font-normal text-base-content/75">{plan.description}</span>}
+          {plan.description && <span className="block text-sm font-normal text-muted-foreground">{plan.description}</span>}
         </>
       ),
     },
@@ -153,7 +153,7 @@ export function Plans() {
       cell: (plan) => (
         <>
           {includes(plan)}
-          <span className="block text-sm text-base-content/75">{includesMore(plan)}</span>
+          <span className="block text-sm text-muted-foreground">{includesMore(plan)}</span>
         </>
       ),
     },

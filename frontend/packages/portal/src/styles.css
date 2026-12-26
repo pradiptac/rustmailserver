@@ -1,89 +1,246 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 @source ".";
 
-/* Every colour in the portals comes from these daisyUI theme variables. White
-   labelling a reseller means supplying another theme, not other markup. */
+@font-face {
+  font-family: "Geist";
+  src: url("./fonts/geist-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+/* With the rupee sign. */
+@font-face {
+  font-family: "Geist";
+  src: url("./fonts/geist-latin-ext.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+100-113, U+116-12B, U+12E-130, U+132-137, U+139-13E, U+141-148, U+14A-14D, U+150-151, U+154-17E, U+18F, U+192, U+1A0-1A1, U+1AF-1B0, U+1CD-1CE, U+1E4-1E9, U+218-21B, U+237, U+259, U+2B9, U+2BC, U+2C7-2C8, U+2DD, U+300-301, U+303-304, U+308-309, U+323, U+1E20-1E21, U+1E80-1E85, U+1E9E, U+1EF2-1EF9, U+2020, U+20AA, U+20B1, U+20B4, U+20B9, U+20BD, U+A78B-A78C;
+}
+
+/*
+ * Every colour of the portals. A brand replaces only --brand and --brand-ink
+ * (server/branded.tsx); everything that has the colour of the brand derives
+ * from these two. A brand is sure to be seen on the page (3:1) and to carry
+ * --brand-ink (4.5:1), but not to be readable as text: use --brand-text for that.
+ * `x-foreground` is text in the colour of x on the page or on a light tint of x.
+ */
+:root {
+  color-scheme: light;
+  --brand: oklch(47% 0.1 215);
+  --brand-ink: oklch(99% 0.005 215);
+  --brand-text: color-mix(in oklab, var(--brand) 55%, black);
+  --radius: 0.625rem;
+  --background: oklch(98.4% 0.002 250);
+  --foreground: oklch(24% 0.025 240);
+  --card: oklch(100% 0 0);
+  --popover: oklch(100% 0 0);
+  --secondary: oklch(95.8% 0.006 230);
+  --secondary-foreground: oklch(28% 0.03 240);
+  --muted: oklch(96.2% 0.005 230);
+  --muted-foreground: oklch(46% 0.02 240);
+  --accent: color-mix(in oklab, var(--brand) 9%, white);
+  --accent-foreground: oklch(28% 0.04 240);
+  --destructive: oklch(50% 0.19 27);
+  --destructive-ink: oklch(100% 0 0);
+  --destructive-foreground: oklch(44% 0.17 27);
+  --success: oklch(52% 0.13 155);
+  --success-foreground: oklch(38% 0.09 155);
+  --warning: oklch(62% 0.14 65);
+  --warning-foreground: oklch(42% 0.09 60);
+  --info: oklch(52% 0.14 250);
+  --info-foreground: oklch(40% 0.12 250);
+  --line: oklch(91% 0.008 230);
+  --input: oklch(65% 0.012 235);
+  --chart-2: oklch(62% 0.14 65);
+  --chart-3: oklch(58% 0.12 285);
+  --sidebar: oklch(100% 0 0);
+  --sidebar-foreground: oklch(35% 0.025 240);
+  --sidebar-accent: color-mix(in oklab, var(--brand) 10%, white);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --brand: oklch(76% 0.1 210);
+    --brand-ink: oklch(20% 0.04 215);
+    --brand-text: color-mix(in oklab, var(--brand) 55%, white);
+    --background: oklch(17.5% 0.008 260);
+    --foreground: oklch(94% 0.008 230);
+    --card: oklch(21.5% 0.01 260);
+    --popover: oklch(24% 0.012 260);
+    --secondary: oklch(29% 0.018 240);
+    --secondary-foreground: oklch(94% 0.008 230);
+    --muted: oklch(27% 0.016 240);
+    --muted-foreground: oklch(73% 0.015 235);
+    --accent: color-mix(in oklab, var(--brand) 16%, oklch(24% 0.01 260));
+    --accent-foreground: oklch(95% 0.01 230);
+    --destructive: oklch(72% 0.16 25);
+    --destructive-ink: oklch(18% 0.05 27);
+    --destructive-foreground: oklch(82% 0.1 25);
+    --success: oklch(74% 0.14 155);
+    --success-foreground: oklch(85% 0.1 155);
+    --warning: oklch(80% 0.13 75);
+    --warning-foreground: oklch(88% 0.09 80);
+    --info: oklch(74% 0.11 250);
+    --info-foreground: oklch(86% 0.07 250);
+    --line: oklch(30% 0.01 260);
+    --input: oklch(53% 0.018 240);
+    --chart-2: oklch(80% 0.13 75);
+    --chart-3: oklch(74% 0.11 290);
+    --sidebar: oklch(20% 0.009 260);
+    --sidebar-foreground: oklch(84% 0.012 235);
+    --sidebar-accent: color-mix(in oklab, var(--brand) 17%, oklch(22% 0.01 260));
+  }
+}
+
+/* The two pictures on the page "Brand" show one theme each, whatever the device uses. */
+[data-brand="light"] {
+  color-scheme: light;
+  --background: oklch(98.4% 0.002 250);
+  --foreground: oklch(24% 0.025 240);
+  --card: oklch(100% 0 0);
+  --line: oklch(91% 0.008 230);
+  --input: oklch(65% 0.012 235);
+}
+[data-brand="dark"] {
+  color-scheme: dark;
+  --background: oklch(17.5% 0.008 260);
+  --foreground: oklch(94% 0.008 230);
+  --card: oklch(21.5% 0.01 260);
+  --line: oklch(30% 0.01 260);
+  --input: oklch(53% 0.018 240);
+}
+
+@theme inline {
+  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--brand);
+  --color-primary-foreground: var(--brand-ink);
+  --color-brand-text: var(--brand-text);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-ink: var(--destructive-ink);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-border: var(--line);
+  --color-input: var(--input);
+  --color-ring: var(--brand);
+  --color-chart-1: var(--brand);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+}
+
+@layer base {
+  * {
+    border-color: var(--line);
+  }
+  html {
+    /* The header stays at the top and must not cover what has the focus. */
+    scroll-padding-top: 5rem;
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    -webkit-font-smoothing: antialiased;
+  }
+  /* One look of the focus everywhere, also for people who do not see colours well. */
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+}
+
+/* A link in a text or a table. */
+@utility link {
+  font-weight: 500;
+  text-decoration-line: underline;
+  text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+  text-underline-offset: 4px;
+  &:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+/* Parts that open and close slide; browsers that cannot do it open them at once. */
+@utility slides {
+  interpolate-size: allow-keywords;
+  &::details-content {
+    height: 0;
+    overflow: clip;
+    transition:
+      height 0.2s ease,
+      content-visibility 0.2s allow-discrete;
+  }
+  &[open]::details-content {
+    height: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after,
+  ::details-content {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+  /* Standing still it would look broken. */
+  [data-slot="spinner"] {
+    animation: pulse 2s infinite !important;
+  }
+}
+
+/* Until the last page has the new look. */
 @plugin "daisyui" {
   themes: false;
   logs: false;
 }
-
-@plugin "daisyui/theme" {
-  name: "resellermail";
-  default: true;
-  color-scheme: light;
-  --color-base-100: oklch(100% 0 0);
-  --color-base-200: oklch(97% 0.006 230);
-  --color-base-300: oklch(91% 0.012 230);
-  --color-base-content: oklch(27% 0.03 240);
-  --color-primary: oklch(47% 0.1 215);
-  --color-primary-content: oklch(99% 0.005 215);
-  --color-secondary: oklch(45% 0.05 250);
-  --color-secondary-content: oklch(98% 0.005 250);
-  --color-accent: oklch(72% 0.14 65);
-  --color-accent-content: oklch(24% 0.05 65);
-  --color-neutral: oklch(30% 0.03 240);
-  --color-neutral-content: oklch(97% 0.006 230);
-  --color-info: oklch(48% 0.11 245);
-  --color-info-content: oklch(98% 0.01 245);
-  --color-success: oklch(46% 0.11 155);
-  --color-success-content: oklch(98% 0.01 155);
-  --color-warning: oklch(48% 0.1 70);
-  --color-warning-content: oklch(98% 0.01 80);
-  --color-error: oklch(50% 0.18 27);
-  --color-error-content: oklch(98% 0.01 27);
+:root {
+  --color-base-100: var(--card);
+  --color-base-200: var(--muted);
+  --color-base-300: var(--line);
+  --color-base-content: var(--foreground);
+  --color-primary-content: var(--brand-ink);
+  --color-neutral: var(--secondary);
+  --color-neutral-content: var(--secondary-foreground);
+  --color-error: var(--destructive);
+  --color-error-content: var(--destructive-ink);
+  --color-success-content: var(--card);
+  --color-warning-content: var(--card);
+  --color-info-content: var(--card);
   --radius-selector: 0.375rem;
-  --radius-field: 0.375rem;
-  --radius-box: 0.625rem;
+  --radius-field: 0.625rem;
+  --radius-box: 0.875rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
   --border: 1px;
   --depth: 0;
   --noise: 0;
-}
-
-@plugin "daisyui/theme" {
-  name: "resellermail-dark";
-  prefersdark: true;
-  color-scheme: dark;
-  --color-base-100: oklch(26% 0.02 240);
-  --color-base-200: oklch(21% 0.02 240);
-  --color-base-300: oklch(35% 0.022 240);
-  --color-base-content: oklch(93% 0.01 230);
-  --color-primary: oklch(76% 0.1 210);
-  --color-primary-content: oklch(22% 0.04 215);
-  --color-secondary: oklch(75% 0.05 250);
-  --color-secondary-content: oklch(22% 0.03 250);
-  --color-accent: oklch(78% 0.13 70);
-  --color-accent-content: oklch(24% 0.05 65);
-  --color-neutral: oklch(38% 0.02 240);
-  --color-neutral-content: oklch(96% 0.006 230);
-  --color-info: oklch(76% 0.1 240);
-  --color-info-content: oklch(22% 0.04 245);
-  --color-success: oklch(78% 0.13 155);
-  --color-success-content: oklch(22% 0.05 155);
-  --color-warning: oklch(83% 0.13 80);
-  --color-warning-content: oklch(27% 0.06 80);
-  --color-error: oklch(74% 0.14 25);
-  --color-error-content: oklch(22% 0.06 27);
-  --radius-selector: 0.375rem;
-  --radius-field: 0.375rem;
-  --radius-box: 0.625rem;
-  --border: 1px;
-  --depth: 0;
-  --noise: 0;
-}
-
-/* A button without a colour of its own has that of the page, so it needs an edge. */
-.btn:where(:not(.btn-primary, .btn-error, .btn-outline, .btn-ghost, .btn-link)) {
-  --btn-border: color-mix(in oklab, var(--color-base-content) 25%, transparent);
-}
-
-/* daisyUI marks the focus in a menu only with a grey that the current entry
-   covers. The gap keeps the line apart from the entry, whatever its colour. */
-.menu :is(a, button, summary):focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-}
-/* Would cut the line off. */
-.menu details {
-  overflow: visible;
 }

@@ -178,8 +178,8 @@ try {
     heading("System status"),
   ]);
   step("three tabs refresh at the same time");
-  await second.locator("header summary").click();
-  await button("Sign out", second).click();
+  await second.locator("header [aria-haspopup=menu]").click();
+  await second.getByRole("menuitem", { name: "Sign out" }).click();
   await Promise.all([heading("Sign in", second), heading("Sign in", third), heading("Sign in")]);
   await Promise.all([second.close(), third.close()]);
   step("signing out in one tab signs out the others");

@@ -16616,7 +16616,7 @@
           },
           "dark": {
             "$ref": "#/components/schemas/BrandTone",
-            "description": "Made lighter if needed: 3:1 against the page of the dark theme."
+            "description": "Made lighter if needed: 3:1 against everything in the dark theme."
           },
           "light": {
             "$ref": "#/components/schemas/BrandTone",

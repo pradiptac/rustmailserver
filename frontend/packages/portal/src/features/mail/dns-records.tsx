@@ -57,7 +57,7 @@ function Values({ record, domain }: { record: DomainRecord; domain: string }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <div>
-        <p className="text-sm text-base-content/75">Type</p>
+        <p className="text-sm text-muted-foreground">Type</p>
         <p className="mt-2 font-mono text-sm">{record.type}</p>
       </div>
       <CopyValue
@@ -85,15 +85,15 @@ export function DnsRecord({ record, domain }: { record: DomainRecord; domain: st
     </span>
   );
   const late = record.failing_since && record.state !== "provider_failure" && (
-    <p className="text-sm text-base-content/75">DNS does not answer at the moment, so this may be out of date.</p>
+    <p className="text-sm text-muted-foreground">DNS does not answer at the moment, so this may be out of date.</p>
   );
   // Nothing is left to do about these, so they only take a line.
   if (record.state === "verified") {
     return (
-      <details className="collapse-arrow collapse rounded-box border border-base-300">
+      <details className="collapse-arrow collapse rounded-xl border border-border">
         <summary className="collapse-title flex min-h-0 py-3">{head}</summary>
         <div className="collapse-content space-y-4">
-          <p className="text-base-content/75">{why}</p>
+          <p className="text-muted-foreground">{why}</p>
           <Values record={record} domain={domain} />
           {late}
         </div>
@@ -101,13 +101,13 @@ export function DnsRecord({ record, domain }: { record: DomainRecord; domain: st
     );
   }
   return (
-    <div className="space-y-4 rounded-box border border-base-300 p-4">
+    <div className="space-y-4 rounded-xl border border-border p-4">
       <h3 className="flex">{head}</h3>
-      <p className="text-base-content/75">{why}</p>
+      <p className="text-muted-foreground">{why}</p>
       {todo && <p>{todo}</p>}
       {record.state === "incorrect" && record.found.length > 0 && (
         <div>
-          <p className="text-sm text-base-content/75">What is there now</p>
+          <p className="text-sm text-muted-foreground">What is there now</p>
           <ul className="mt-1 space-y-1">
             {record.found.map((value) => (
               <li key={value}><code className="font-mono text-sm break-all">{value}</code></li>
@@ -133,7 +133,7 @@ export function RecommendedRecords({ records, domain }: { records: RecommendedRe
   if (records.length === 0) return null;
   const right = records.filter((record) => record.state === "verified").length;
   return (
-    <details className="collapse-arrow collapse rounded-box border border-base-300">
+    <details className="collapse-arrow collapse rounded-xl border border-border">
       <summary className="collapse-title flex min-h-0 py-3">
         <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
           <span className="font-medium">Recommended: help for mail programs</span>
@@ -141,7 +141,7 @@ export function RecommendedRecords({ records, domain }: { records: RecommendedRe
         </span>
       </summary>
       <div className="collapse-content space-y-5">
-        <p className="text-base-content/75">
+        <p className="text-muted-foreground">
           With these records, some mail programs find our servers by themselves. Mail works just as well without them. Where a website asks for
           “Service” and “Protocol”, the name is divided at the dot.
         </p>
@@ -149,7 +149,7 @@ export function RecommendedRecords({ records, domain }: { records: RecommendedRe
           const [priority, weight, port, server] = record.value.split(" ");
           const [tone, label] = record.state && record.state !== "missing" ? STATES[record.state] : (["neutral", "Not set"] as const);
           return (
-            <div key={record.name} className="space-y-4 border-t border-base-300 pt-4">
+            <div key={record.name} className="space-y-4 border-t border-border pt-4">
               <h3 className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-medium">{SERVICES[record.name.split(".")[0] ?? ""] ?? record.name}</span>
                 <Badge tone={tone}>{label}</Badge>

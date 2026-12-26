@@ -43,7 +43,7 @@ const available = (wallet: Pick<Wallet, "balance_minor" | "credit_limit_minor">)
   wallet.balance_minor + wallet.credit_limit_minor;
 
 function Balance({ value }: { value: number }) {
-  return <span className={value < 0 ? "text-error" : ""}>{money(value)}</span>;
+  return <span className={value < 0 ? "text-destructive" : ""}>{money(value)}</span>;
 }
 
 function WalletFacts({ wallet }: { wallet: Wallet }) {
@@ -68,7 +68,7 @@ function EntryTable({ list, takeBack }: { list: Entries; takeBack?: (entry: Wall
       cell: (row) => (
         <>
           {row.description || (KINDS[row.kind] ?? words(row.kind))}
-          <span className="block text-sm break-words text-base-content/75">
+          <span className="block text-sm break-words text-muted-foreground">
             {[
               row.description && row.description !== KINDS[row.kind] && (KINDS[row.kind] ?? words(row.kind)),
               ENTERED.has(row.kind) && !OWN_ID.test(row.reference) && row.reference,
@@ -83,7 +83,7 @@ function EntryTable({ list, takeBack }: { list: Entries; takeBack?: (entry: Wall
       right: true,
       cell: (row) =>
         row.credit_minor > 0 ? (
-          <span className="whitespace-nowrap font-medium text-success">+ {money(row.credit_minor)}</span>
+          <span className="whitespace-nowrap font-medium text-success-foreground">+ {money(row.credit_minor)}</span>
         ) : (
           <span className="whitespace-nowrap">− {money(row.debit_minor)}</span>
         ),

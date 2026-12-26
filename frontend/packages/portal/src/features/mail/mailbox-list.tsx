@@ -200,7 +200,7 @@ function CreateMailbox({ domains, domain, close, created }: {
               hint="Leave it empty for 1 GB. The subscription limits the size."
               error={fields.quota_bytes}
             />
-            <details className="collapse-arrow collapse rounded-box border border-base-300">
+            <details className="collapse-arrow collapse rounded-xl border border-border">
               <summary className="collapse-title min-h-0 py-3 font-medium">More settings</summary>
               <div className="collapse-content space-y-5">
                 <Field label="Aliases" name="aliases" placeholder="info orders" hint="Further names in the same domain, separated by spaces. Their mail arrives in this mailbox." error={fields.aliases} />

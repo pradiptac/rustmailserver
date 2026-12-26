@@ -125,7 +125,7 @@ function Details({ node, changed }: { node: MailNode; changed: (node: MailNode) 
             <Load label="Mailboxes" used={node.mailboxes} limit={node.max_mailboxes} />
             <Load label="Storage" used={node.used_bytes} limit={node.storage_bytes} show={bytes} />
           </div>
-          <p className="mt-4 text-sm text-base-content/75">
+          <p className="mt-4 text-sm text-muted-foreground">
             Storage is what the mailboxes use, against the capacity that was entered here. It is not measured on the disk of the server.
           </p>
         </Card>
@@ -265,16 +265,16 @@ function Checklist({ node, manage }: { node: MailNode; manage: boolean }) {
   ] as const;
   return (
     <Card title="Before you put it into use">
-      <p className="mb-4 text-base-content/75">
+      <p className="mb-4 text-muted-foreground">
         {manage ? "This server is new and takes no domains yet." : "This server is new and takes no domains yet. An administrator has to put it into use."}
       </p>
       <ul className="space-y-4">
         {seen.map(([right, title, text]) => (
           <li key={title} className="flex gap-3">
-            {right ? <CircleCheck className="size-5 shrink-0 text-success" role="img" aria-label="Done" /> : <CircleAlert className="size-5 shrink-0 text-warning" role="img" aria-label="Open" />}
+            {right ? <CircleCheck className="size-5 shrink-0 text-success-foreground" role="img" aria-label="Done" /> : <CircleAlert className="size-5 shrink-0 text-warning-foreground" role="img" aria-label="Open" />}
             <span>
               <span className="block font-medium">{title}</span>
-              <span className="block text-sm text-base-content/75">{text}</span>
+              <span className="block text-sm text-muted-foreground">{text}</span>
             </span>
           </li>
         ))}

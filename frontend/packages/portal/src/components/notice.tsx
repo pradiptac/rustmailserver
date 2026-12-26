@@ -1,5 +1,6 @@
 "use client";
 
+import { CircleCheck } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 type Say = {
@@ -42,7 +43,7 @@ export function Notices({ children }: { children: ReactNode }) {
         clearTimeout(timer);
         const show = () => {
           // Nothing outside an open dialog is read aloud, and it covers the message.
-          if (document.querySelector("dialog:modal")) {
+          if (document.querySelector("[data-slot=dialog]")) {
             timer = setTimeout(show, 50);
             return;
           }
@@ -74,8 +75,13 @@ export function Notices({ children }: { children: ReactNode }) {
     <SayContext value={say}>
       {children}
       <p role="status" className="sr-only">{progress}</p>
-      <div role="status" className="toast toast-center z-40 sm:toast-end">
-        {shown && <div key={shown.id} className="alert alert-success max-w-sm whitespace-normal">{shown.text}</div>}
+      <div role="status" data-slot="notices" className="pointer-events-none fixed inset-x-4 bottom-4 z-60 flex justify-center sm:justify-end">
+        {shown && (
+          <div key={shown.id} className="pointer-events-auto flex max-w-sm animate-in items-start gap-3 rounded-xl border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-lg fade-in-0 slide-in-from-bottom-2">
+            <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+            <span className="min-w-0 break-words">{shown.text}</span>
+          </div>
+        )}
       </div>
     </SayContext>
   );

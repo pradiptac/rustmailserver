@@ -97,7 +97,7 @@ export function Payments({ reseller, customer, section }: { reseller?: string; c
       cell: (row) => (
         <>
           {row.description ?? (row.purpose ? PURPOSE[row.purpose] : "Not known")}
-          <span className="block text-sm break-all text-base-content/75">{row.provider_payment_id}</span>
+          <span className="block text-sm break-all text-muted-foreground">{row.provider_payment_id}</span>
         </>
       ),
     },
@@ -108,7 +108,7 @@ export function Payments({ reseller, customer, section }: { reseller?: string; c
         <>
           {money(row.amount_minor)}
           {row.refunds.map((refund) => (
-            <span key={refund.id} className="block text-sm whitespace-nowrap text-base-content/75">
+            <span key={refund.id} className="block text-sm whitespace-nowrap text-muted-foreground">
               {money(refund.amount_minor)} {REFUND[refund.status]}
             </span>
           ))}
@@ -178,7 +178,7 @@ export function PaymentRequests() {
       cell: (row) => (
         <>
           {row.description}
-          {row.description !== PURPOSE[row.purpose] && <span className="block text-sm text-base-content/75">{PURPOSE[row.purpose]}</span>}
+          {row.description !== PURPOSE[row.purpose] && <span className="block text-sm text-muted-foreground">{PURPOSE[row.purpose]}</span>}
         </>
       ),
     },
@@ -189,7 +189,7 @@ export function PaymentRequests() {
         <>
           <StatusBadge value={row.status} map={REQUEST_STATUS} />
           {(row.status === "open" || row.paid_at) && (
-            <span className="block text-sm text-base-content/75">{row.paid_at ? dateTime(row.paid_at) : `until ${dateTime(row.expires_at)}`}</span>
+            <span className="block text-sm text-muted-foreground">{row.paid_at ? dateTime(row.paid_at) : `until ${dateTime(row.expires_at)}`}</span>
           )}
         </>
       ),

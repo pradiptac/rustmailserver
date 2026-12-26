@@ -137,12 +137,12 @@ function Mail({ figures: { mail_nodes: nodes, mail_moves: moves, mail_names: nam
     },
   ].filter((row) => !!row);
   return (
-    <ul className="list rounded-box border border-base-300 bg-base-100">
+    <ul className="list rounded-xl border border-border bg-card">
       {rows.map(({ name, href, text, badge }) => (
         <li key={name} className="list-row items-center">
           <div className="list-col-grow">
             <p className="font-medium"><Link href={href} className="link link-hover">{name}</Link></p>
-            <p className="text-sm text-base-content/75">{text}</p>
+            <p className="text-sm text-muted-foreground">{text}</p>
           </div>
           {badge && <span className={`badge badge-soft ${badge[0]}`}>{badge[1]}</span>}
         </li>
@@ -205,12 +205,12 @@ export function Status() {
         )}
       </div>
       {rows.length > 0 && (
-        <ul className="list rounded-box border border-base-300 bg-base-100">
+        <ul className="list rounded-xl border border-border bg-card">
           {rows.map(([id, status]) => (
             <li key={id} className="list-row items-center">
               <div className="list-col-grow">
                 <p className="font-medium">{COMPONENTS[id]?.name ?? id}</p>
-                <p className="text-sm text-base-content/75">{COMPONENTS[id]?.purpose}</p>
+                <p className="text-sm text-muted-foreground">{COMPONENTS[id]?.purpose}</p>
               </div>
               <StatusBadge status={status} />
             </li>

@@ -1,5 +1,6 @@
 import { Check } from "lucide-react";
 import Link from "next/link";
+import { buttonLook } from "../ui/button";
 import { Card } from "./ui";
 
 export type Step = {
@@ -23,17 +24,17 @@ export function FirstSteps({ steps, anyOrder }: {
         {steps.map(({ title, done, text, link }, index) => (
           <li key={title} className="flex gap-4" aria-current={index === current ? "step" : undefined}>
             <span
-              className={`flex size-8 shrink-0 items-center justify-center rounded-full font-medium ${
-                done ? "bg-success text-success-content" : index === current ? "bg-primary text-primary-content" : "bg-base-300"
+              className={`flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-medium ${
+                done ? "bg-success/15 text-success-foreground" : index === current ? "bg-primary text-primary-foreground" : "bg-secondary text-secondary-foreground"
               }`}
             >
               {done ? <Check className="size-4" role="img" aria-label="Done" /> : index + 1}
             </span>
             <div className="min-w-0 space-y-2 self-center">
               <p className="font-medium">{title}</p>
-              {!done && <p className="text-base-content/75">{text}</p>}
+              {!done && <p className="text-sm text-muted-foreground">{text}</p>}
               {link && !done && (index === current || anyOrder) && (
-                <Go link={link} look={`btn btn-sm ${index === current ? "btn-primary" : ""}`} />
+                <Go link={link} look={buttonLook({ size: "sm", variant: index === current ? "default" : "outline" })} />
               )}
             </div>
           </li>

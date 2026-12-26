@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { errorText } from "../lib/session";
+import { Input } from "../ui/input";
 
 export type Choice = { id: string; name: string; detail?: string | null };
 
@@ -83,9 +84,9 @@ export function Picker({ label, name, hint, error, required = true, initial, fin
   };
   const note = error ?? hint;
   return (
-    <div className="space-y-1">
+    <div className="space-y-1.5">
       <label htmlFor={id} className="block text-sm font-medium">{label}</label>
-      <input
+      <Input
         ref={input}
         id={id}
         role="combobox"
@@ -95,7 +96,6 @@ export function Picker({ label, name, hint, error, required = true, initial, fin
         aria-activedescendant={open && rows[active] ? `${id}-${active}` : undefined}
         aria-invalid={error ? true : undefined}
         aria-describedby={note ? `${id}-note` : undefined}
-        className={`input w-full ${error ? "input-error" : ""}`}
         autoComplete="off"
         placeholder="Type a part of the name"
         value={typed}
@@ -120,7 +120,7 @@ export function Picker({ label, name, hint, error, required = true, initial, fin
         id={`${id}-list`}
         role="listbox"
         aria-label={label}
-        className={open ? "max-h-56 overflow-y-auto rounded-box border border-base-300 bg-base-100 p-1" : "hidden"}
+        className={open ? "max-h-56 overflow-y-auto rounded-xl border bg-popover p-1 text-sm shadow-sm" : "hidden"}
       >
         {rows.map((row, index) => (
           <li
@@ -128,23 +128,23 @@ export function Picker({ label, name, hint, error, required = true, initial, fin
             id={`${id}-${index}`}
             role="option"
             aria-selected={index === active}
-            className={`flex cursor-pointer justify-between gap-4 rounded-field px-3 py-2 ${index === active ? "bg-base-200" : ""}`}
+            className={`flex cursor-pointer justify-between gap-4 rounded-lg px-3 py-2 ${index === active ? "bg-accent text-accent-foreground outline-2 -outline-offset-2 outline-ring" : ""}`}
             // Keeps the focus in the field.
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => choose(row)}
             onMouseEnter={() => setActive(index)}
           >
             <span className="min-w-0 break-words">{row.name}</span>
-            {row.detail && <span className="truncate text-base-content/75">{row.detail}</span>}
+            {row.detail && <span className="truncate text-muted-foreground">{row.detail}</span>}
           </li>
         ))}
       </ul>
       {open && (
-        <p role="status" className={rows.length > 0 ? "sr-only" : "px-1 text-sm text-base-content/75"}>
+        <p role="status" className={rows.length > 0 ? "sr-only" : "px-1 text-sm text-muted-foreground"}>
           {!result ? "Searching…" : (result.error ?? (rows.length > 0 ? `${rows.length} found` : "Nothing found."))}
         </p>
       )}
-      {note && <p id={`${id}-note`} className={`text-sm ${error ? "text-error" : "text-base-content/75"}`}>{note}</p>}
+      {note && <p id={`${id}-note`} className={`text-sm ${error ? "text-destructive" : "text-muted-foreground"}`}>{note}</p>}
     </div>
   );
 }

@@ -58,18 +58,18 @@ function Attention({ figures }: { figures: Figures }) {
     <Card title="Needs attention">
       {open.length === 0 ? (
         <p className="flex items-center gap-3">
-          <CircleCheck className="size-5 shrink-0 text-success" aria-hidden />
+          <CircleCheck className="size-5 shrink-0 text-success-foreground" aria-hidden />
           Nothing at the moment.
         </p>
       ) : (
-        <ul className="-my-2 divide-y divide-base-300">
+        <ul className="-my-2 divide-y divide-border">
           {open.map(({ bad, href, text, hint }) => (
             <li key={href}>
               <Link href={href} className="group flex items-center gap-3 py-3">
-                {bad ? <CircleX className="size-5 shrink-0 text-error" aria-hidden /> : <CircleAlert className="size-5 shrink-0 text-warning" aria-hidden />}
+                {bad ? <CircleX className="size-5 shrink-0 text-destructive" aria-hidden /> : <CircleAlert className="size-5 shrink-0 text-warning-foreground" aria-hidden />}
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium group-hover:underline">{text}</span>
-                  <span className="block text-sm text-base-content/75">{hint}</span>
+                  <span className="block text-sm text-muted-foreground">{hint}</span>
                 </span>
                 <ChevronRight className="size-5 shrink-0" aria-hidden />
               </Link>

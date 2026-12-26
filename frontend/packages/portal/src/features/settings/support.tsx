@@ -24,7 +24,7 @@ function Ways({ contact }: { contact: Contact }) {
       {ways.map(([Icon, label, value]) => (
         // Only one element may stand between the list and its entries.
         <div key={label} className="relative pl-8">
-          <dt className="text-sm text-base-content/75">
+          <dt className="text-sm text-muted-foreground">
             <Icon className="absolute top-0.5 left-0 size-5 text-primary" aria-hidden />
             {label}
           </dt>

@@ -13,9 +13,9 @@ export type ChartLine = {
 // Only colours of the theme. Lines also differ in their pattern, so nobody has to
 // see colours, and twelve of them can be told apart.
 const COLORS = [
-  "text-primary",
-  "text-[color-mix(in_oklab,var(--color-accent)_85%,var(--color-base-content))]",
-  "text-[color-mix(in_oklab,var(--color-base-content)_55%,var(--color-base-100))]",
+  "text-chart-1",
+  "text-chart-2",
+  "text-chart-3",
 ];
 const PATTERNS = [undefined, "7 4", "1 4", "10 4 1 4"];
 const color = (index: number) => COLORS[index % COLORS.length];
@@ -147,16 +147,16 @@ export function Chart({ title, unit, times, lines, kind = "line", max, format = 
       <figcaption className="flex flex-wrap items-baseline justify-between gap-x-4">
         <div>
           <h3 id={id} className="font-medium">{title}</h3>
-          {unit && <p className="text-sm text-base-content/75">{unit}</p>}
+          {unit && <p className="text-sm text-muted-foreground">{unit}</p>}
         </div>
         {latest && all.length === 1 && all[0] && measured.length > 0 && (
-          <p className="text-sm text-base-content/75">
-            <span className="text-lg font-semibold text-base-content">{valueAt(all[0], end) ?? "–"}</span> {latest}
+          <p className="text-sm text-muted-foreground">
+            <span className="text-lg font-semibold text-foreground">{valueAt(all[0], end) ?? "–"}</span> {latest}
           </p>
         )}
       </figcaption>
       {measured.length === 0 ? (
-        <p className="rounded-field bg-base-200 px-4 py-8 text-center text-sm">{lines ? empty : "This could not be read just now."}</p>
+        <p className="rounded-lg bg-muted px-4 py-8 text-center text-sm">{lines ? empty : "This could not be read just now."}</p>
       ) : (
         <>
           {all.length > 1 && (
@@ -164,13 +164,13 @@ export function Chart({ title, unit, times, lines, kind = "line", max, format = 
               {all.map((line, index) => (
                 <li key={nameOf(line)} className="flex min-w-0 items-center gap-1.5">
                   <Key index={index} bars={bars} />
-                  <span className="truncate text-base-content/75">{nameOf(line)}</span>
+                  <span className="truncate text-muted-foreground">{nameOf(line)}</span>
                   {latest && <span className="font-medium">{valueAt(line, end) ?? "–"} <span className="sr-only">{latest}</span></span>}
                 </li>
               ))}
             </ul>
           )}
-          <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs text-base-content/75">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs text-muted-foreground">
             <div className="flex h-32 flex-col justify-between text-right tabular-nums" aria-hidden>
               {[height, height / 2, 0].map((value) => <span key={value} className="-my-2 whitespace-nowrap">{format(value)}</span>)}
             </div>
@@ -182,7 +182,7 @@ export function Chart({ title, unit, times, lines, kind = "line", max, format = 
               aria-valuemax={end}
               aria-valuenow={now ?? end}
               aria-valuetext={said(now ?? end)}
-              className="relative h-32 touch-pan-y rounded-xs focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+              className="relative h-32 touch-pan-y rounded-xs focus-visible:outline-offset-4"
               onPointerMove={point}
               onPointerDown={point}
               onPointerLeave={(event) => event.pointerType !== "touch" && setAt(null)}
@@ -191,11 +191,11 @@ export function Chart({ title, unit, times, lines, kind = "line", max, format = 
               onKeyDown={press}
             >
               <svg className="absolute inset-0 size-full overflow-visible" aria-hidden>
-                {[0, 50, 100].map((place) => <line key={place} x2="100%" y1={`${place}%`} y2={`${place}%`} className="stroke-base-300" />)}
+                {[0, 50, 100].map((place) => <line key={place} x2="100%" y1={`${place}%`} y2={`${place}%`} className="stroke-border" />)}
                 {now !== null && (bars ? (
-                  <rect x={`${(now / times.length) * 100}%`} width={`${100 / times.length}%`} height="100%" className="fill-base-300" />
+                  <rect x={`${(now / times.length) * 100}%`} width={`${100 / times.length}%`} height="100%" className="fill-border" />
                 ) : (
-                  <line x1={`${x(now)}%`} x2={`${x(now)}%`} y2="100%" className="stroke-base-content/50" />
+                  <line x1={`${x(now)}%`} x2={`${x(now)}%`} y2="100%" className="stroke-muted-foreground" />
                 ))}
                 {bars && all.map((line, index) => {
                   const slot = 100 / times.length;
@@ -237,21 +237,21 @@ export function Chart({ title, unit, times, lines, kind = "line", max, format = 
                 {!bars && now !== null && all.map((line, index) => {
                   const value = line.values[now];
                   return value !== null && value !== undefined && (
-                    <circle key={nameOf(line)} cx={`${x(now)}%`} cy={`${y(value)}%`} r="4.5" fill="currentColor" strokeWidth="2" className={`stroke-base-100 ${color(index)}`} />
+                    <circle key={nameOf(line)} cx={`${x(now)}%`} cy={`${y(value)}%`} r="4.5" fill="currentColor" strokeWidth="2" className={`stroke-card ${color(index)}`} />
                   );
                 })}
               </svg>
               {now !== null && (
                 <div
-                  className="pointer-events-none absolute bottom-full z-10 mb-1 w-max max-w-56 rounded-field border border-base-300 bg-base-100 px-3 py-2 text-sm text-base-content shadow-md"
+                  className="pointer-events-none absolute bottom-full z-10 mb-1 w-max max-w-56 rounded-lg border border-border bg-popover px-3 py-2 text-sm text-popover-foreground shadow-md"
                   style={x(now) > 50 ? { right: `${100 - x(now)}%` } : { left: `${x(now)}%` }}
                 >
-                  <p className="text-xs text-base-content/75">{whole(times[now] ?? "")}</p>
+                  <p className="text-xs text-muted-foreground">{whole(times[now] ?? "")}</p>
                   {all.map((line, index) => (
                     <p key={nameOf(line)} className="flex items-center gap-1.5">
                       {all.length > 1 && <Key index={index} bars={bars} />}
                       <span className="font-semibold whitespace-nowrap">{valueAt(line, now) ?? "not measured"}</span>
-                      {all.length > 1 && <span className="truncate text-base-content/75">{nameOf(line)}</span>}
+                      {all.length > 1 && <span className="truncate text-muted-foreground">{nameOf(line)}</span>}
                     </p>
                   ))}
                 </div>
@@ -271,16 +271,16 @@ export function Chart({ title, unit, times, lines, kind = "line", max, format = 
             </div>
           </div>
           <details className="text-sm" onToggle={(event) => setTable(event.currentTarget.open)}>
-            <summary className="link link-hover w-fit text-base-content/75">
+            <summary className="w-fit list-none text-muted-foreground underline-offset-4 hover:underline">
               Values as a table<span className="sr-only">: {title}</span>
             </summary>
             {table && (
-              <div role="region" tabIndex={0} aria-label={`${title}, table`} className="mt-2 max-h-64 overflow-auto rounded-field border border-base-300 focus-visible:outline-2">
-                <table className="table table-xs table-pin-rows">
+              <div role="region" tabIndex={0} aria-label={`${title}, table`} className="mt-2 max-h-64 overflow-auto rounded-lg border border-border">
+                <table className="w-full text-xs [&_:is(td,th)]:px-3 [&_:is(td,th)]:py-1.5 [&_tbody_tr]:border-t [&_thead]:sticky [&_thead]:top-0 [&_thead]:bg-card [&_thead_th]:text-left [&_thead_th]:font-medium [&_thead_th.text-right]:text-right [&_tbody_th]:text-left">
                   <thead>
                     <tr>
-                      <th scope="col" className="text-base-content/75">{times[0] && isDay(times[0]) ? "Day" : "Time"}</th>
-                      {all.map((line) => <th key={nameOf(line)} scope="col" className="text-right text-base-content/75">{line.name ?? unit ?? title}</th>)}
+                      <th scope="col" className="text-muted-foreground">{times[0] && isDay(times[0]) ? "Day" : "Time"}</th>
+                      {all.map((line) => <th key={nameOf(line)} scope="col" className="text-right text-muted-foreground">{line.name ?? unit ?? title}</th>)}
                     </tr>
                   </thead>
                   <tbody>

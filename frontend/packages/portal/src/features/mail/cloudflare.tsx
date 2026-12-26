@@ -66,7 +66,7 @@ function Token({ domain, close, next }: {
         error={fields.token}
         required
       />
-      <p className="text-sm text-base-content/75">Next you see what would change. Nothing is written yet.</p>
+      <p className="text-sm text-muted-foreground">Next you see what would change. Nothing is written yet.</p>
       <div className="modal-action">
         <button type="button" className="btn" onClick={() => !pending && close()}>Cancel</button>
         <SubmitButton pending={pending} small>Show changes</SubmitButton>
@@ -100,7 +100,7 @@ function Confirm({ domain, token, plan, close, done }: {
       <ErrorAlert>{message}</ErrorAlert>
       <ul className="space-y-3">
         {plan.changes.map((change) => (
-          <li key={`${change.name} ${change.value}`} className="space-y-2 rounded-box border border-base-300 p-3">
+          <li key={`${change.name} ${change.value}`} className="space-y-2 rounded-xl border border-border p-3">
             <p className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-medium">{purposeTitle(change.purpose)}</span>
               <Badge tone={ACTIONS[change.action][0]}>{ACTIONS[change.action][1]}</Badge>
@@ -138,7 +138,7 @@ function Confirm({ domain, token, plan, close, done }: {
 function Line({ label, value }: { label: string; value: string }) {
   return (
     <p className="text-sm">
-      <span className="text-base-content/75">{label}: </span>
+      <span className="text-muted-foreground">{label}: </span>
       <code className="font-mono break-all">{value}</code>
     </p>
   );

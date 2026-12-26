@@ -195,7 +195,7 @@ function Figures({ of }: { of: AbuseCaseDetail }) {
           ["Failed sign-ins", String(failed)],
           ["Networks of mail programs, the latest first", of.networks.length > 0 ? of.networks.join(", ") : "None"],
         ]} />
-        <p className="text-sm text-base-content/75">Sign-ins to the webmail are not among them.</p>
+        <p className="text-sm text-muted-foreground">Sign-ins to the webmail are not among them.</p>
       </div>
     </Card>
   );
@@ -210,10 +210,10 @@ function History({ of, manage, changed }: { of: AbuseCaseDetail; manage: boolean
             const Icon = event.automatic ? Bot : UserRound;
             return (
               <li key={event.id} className="flex gap-3">
-                <Icon className="mt-0.5 size-5 shrink-0 text-base-content/75" aria-hidden />
+                <Icon className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden />
                 <div className="min-w-0">
                   <p className="font-medium">{eventText(event)}</p>
-                  <p className="text-sm text-base-content/75">
+                  <p className="text-sm text-muted-foreground">
                     {dateTime(event.at)}, {event.automatic ? "automatically" : (event.by ?? "the platform or somebody above you")}
                   </p>
                   {event.text && <p className="mt-1 break-words whitespace-pre-line">{event.text}</p>}
@@ -238,7 +238,7 @@ function AddNote({ id, changed }: { id: string; changed: (data: AbuseCaseDetail)
     notify("The note was added.");
   });
   return (
-    <form onSubmit={onSubmit} className="max-w-prose space-y-3 border-t border-base-300 pt-5">
+    <form onSubmit={onSubmit} className="max-w-prose space-y-3 border-t border-border pt-5">
       <TextArea label="New note" name="note" hint="Everybody who sees this case can read it. Customers cannot." error={fields.note} maxLength={2000} required />
       <ErrorAlert>{message}</ErrorAlert>
       <SubmitButton pending={pending} small>Add note</SubmitButton>

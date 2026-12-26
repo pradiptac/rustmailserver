@@ -36,12 +36,12 @@ export function Webmail({ children = "webmail" }: { children?: ReactNode }) {
 export function CopyValue({ label, value, hint }: { label: string; value: string; hint?: ReactNode }) {
   return (
     <div className="min-w-0">
-      <p className="text-sm text-base-content/75">{label}</p>
-      <div className="mt-1 flex items-center gap-1 rounded-field border border-base-300 bg-base-200 py-1 pr-1 pl-3">
+      <p className="text-sm text-muted-foreground">{label}</p>
+      <div className="mt-1 flex items-center gap-1 rounded-lg border border-border bg-muted py-1 pr-1 pl-3">
         <code className="min-w-0 flex-1 font-mono text-sm break-all">{value}</code>
         <CopyButton value={value} label={label.toLowerCase()} />
       </div>
-      {hint && <p className="mt-1 text-sm break-words text-base-content/75">{hint}</p>}
+      {hint && <p className="mt-1 text-sm break-words text-muted-foreground">{hint}</p>}
     </div>
   );
 }
@@ -89,7 +89,7 @@ function OwnPassword({ error }: { error?: string }) {
         required
         className={`input w-full ${error ? "input-error" : ""}`}
       />
-      <p id="own-password-note" className={`text-sm ${error ? "text-error" : "text-base-content/75"}`}>
+      <p id="own-password-note" className={`text-sm ${error ? "text-destructive" : "text-muted-foreground"}`}>
         {error ?? "At least 12 characters. Several unrelated words work well."}
       </p>
       <Checkbox label="Show what I type" checked={shown} onChange={(event) => setShown(event.target.checked)} />
@@ -172,7 +172,7 @@ export function AddressField({ label, domains, fixed, error }: {
           )}
         </div>
       )}
-      {error && <p id={id} className="text-sm text-error">{error}</p>}
+      {error && <p id={id} className="text-sm text-destructive">{error}</p>}
     </fieldset>
   );
 }

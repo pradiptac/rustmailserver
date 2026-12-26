@@ -1,8 +1,11 @@
 "use client";
 
-import { Search } from "lucide-react";
+import { Inbox, Search } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { useFilters } from "../lib/use-filters";
+import { Button } from "../ui/button";
+import { Input, NativeSelect } from "../ui/input";
+import { Spinner } from "../ui/spinner";
 import { LoadError, Loading } from "./ui";
 
 export type Column<R> = {
@@ -51,8 +54,11 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
   if (list.error && list.rows.length === 0) return <LoadError error={list.error} retry={list.reload} />;
   if (list.rows.length === 0) {
     return (
-      <div className="rounded-box border border-dashed border-base-300 bg-base-100 px-6 py-12 text-center text-base-content/75">
-        {empty}
+      <div data-slot="empty" className="flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card px-6 py-12 text-center text-sm text-muted-foreground">
+        <span className="grid size-10 place-items-center rounded-lg bg-muted text-foreground">
+          <Inbox className="size-5" aria-hidden />
+        </span>
+        <div className="max-w-prose text-balance">{empty}</div>
       </div>
     );
   }
@@ -60,16 +66,16 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
     <div className="space-y-4">
       {list.error ? <LoadError error={list.error} retry={list.reload} /> : null}
       <div
-        className="overflow-x-auto rounded-box border border-base-300 bg-base-100 focus-visible:outline-2"
+        className="overflow-x-auto rounded-xl border bg-card"
         role="region"
         aria-label={label}
         tabIndex={0}
       >
-        <table role="table" className="table max-sm:block">
-          <thead role="rowgroup" className="max-sm:sr-only">
+        <table role="table" className="w-full text-sm max-sm:block">
+          <thead role="rowgroup" className="bg-muted/60 max-sm:sr-only">
             <tr role="row">
               {columns.map((column) => (
-                <th key={column.header} role="columnheader" scope="col" className={`text-base-content/75 ${column.right ? "text-right" : ""}`}>
+                <th key={column.header} role="columnheader" scope="col" className={`h-10 border-b px-4 font-medium whitespace-nowrap text-muted-foreground ${column.right ? "text-right" : "text-left"}`}>
                   {column.actions ? <span className="sr-only">{column.header}</span> : column.header}
                 </th>
               ))}
@@ -77,16 +83,16 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
           </thead>
           <tbody ref={body} role="rowgroup" className="max-sm:block">
             {list.rows.map((row) => (
-              <tr key={row.id} role="row" className="max-sm:block max-sm:border-b max-sm:border-base-300 max-sm:px-1 max-sm:py-3 max-sm:last:border-0">
+              <tr key={row.id} role="row" className="border-b transition-colors last:border-0 hover:bg-muted/40 max-sm:block max-sm:px-4 max-sm:py-3">
                 {columns.map((column, index) => (
                   <td
                     key={column.header}
                     role="cell"
-                    className={`max-sm:flex max-sm:justify-between max-sm:gap-4 max-sm:border-0 max-sm:py-1 max-sm:text-right ${
+                    className={`px-4 py-3 align-middle max-sm:flex max-sm:items-start max-sm:justify-between max-sm:gap-4 max-sm:px-0 max-sm:py-1 max-sm:text-right ${
                       column.right || column.actions ? "text-right tabular-nums" : ""
                     } ${index === 0 ? "font-medium" : ""}`}
                   >
-                    <span aria-hidden className="shrink-0 font-normal text-base-content/75 sm:hidden">
+                    <span aria-hidden className="shrink-0 font-normal text-muted-foreground sm:hidden">
                       {column.actions ? "" : column.header}
                     </span>
                     <span className="min-w-0 break-words">{column.cell(row) ?? "–"}</span>
@@ -99,10 +105,10 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
       </div>
       {list.more && (
         <p className="text-center">
-          <button type="button" className="btn btn-sm" aria-disabled={list.loadingMore} onClick={() => !list.loadingMore && void showMore()}>
-            {list.loadingMore && <span className="loading loading-spinner loading-xs" aria-hidden />}
+          <Button variant="outline" size="sm" aria-disabled={list.loadingMore} onClick={() => !list.loadingMore && void showMore()}>
+            {list.loadingMore && <Spinner />}
             Show more
-          </button>
+          </Button>
         </p>
       )}
     </div>
@@ -113,7 +119,7 @@ type Filters = ReturnType<typeof useFilters>;
 
 /** Row of filters above a table. */
 export function FilterBar({ children }: { children: ReactNode }) {
-  return <div role="search" className="flex flex-wrap items-end gap-3">{children}</div>;
+  return <div role="search" className="flex flex-wrap items-end gap-2">{children}</div>;
 }
 
 export function SearchFilter({ filters, name = "search", label }: { filters: Filters; name?: string; label: string }) {
@@ -127,9 +133,9 @@ export function SearchFilter({ filters, name = "search", label }: { filters: Fil
     return () => clearTimeout(timer);
   }, [current, name, set, text]);
   return (
-    <label className="input input-sm w-full sm:w-64">
-      <Search className="size-4 opacity-75" aria-hidden />
-      <input type="search" value={text} placeholder={label} aria-label={label} onChange={(event) => setText(event.target.value)} />
+    <label className="relative w-full sm:w-72">
+      <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+      <Input look="sm" className="ps-9" type="search" value={text} placeholder={label} aria-label={label} onChange={(event) => setText(event.target.value)} />
     </label>
   );
 }
@@ -144,21 +150,21 @@ export function SelectFilter({ filters, name, label, options }: {
   return (
     <div>
       <label htmlFor={id} className="sr-only">{label}</label>
-      <select id={id} className="select select-sm w-auto" value={filters.get(name) ?? ""} onChange={(event) => filters.set(name, event.target.value)}>
+      <NativeSelect id={id} look="sm" className="w-auto max-w-full" value={filters.get(name) ?? ""} onChange={(event) => filters.set(name, event.target.value)}>
         <option value="">{label}: all</option>
         {options.map(([value, text]) => (
           <option key={value} value={value}>{text}</option>
         ))}
-      </select>
+      </NativeSelect>
     </div>
   );
 }
 
 export function DateFilter({ filters, name, label }: { filters: Filters; name: string; label: string }) {
   return (
-    <label className="input input-sm w-auto">
-      <span className="label text-base-content/75">{label}</span>
-      <input type="date" value={filters.get(name) ?? ""} onChange={(event) => filters.set(name, event.target.value)} />
+    <label className="flex items-center gap-2 text-sm">
+      <span className="text-muted-foreground">{label}</span>
+      <Input look="sm" className="w-auto" type="date" value={filters.get(name) ?? ""} onChange={(event) => filters.set(name, event.target.value)} />
     </label>
   );
 }

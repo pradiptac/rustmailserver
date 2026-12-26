@@ -24,7 +24,7 @@ function ContactForm({ tenant, saved }: { tenant: OwnTenant; saved: (tenant: Own
       <div>
         <p className="text-sm font-medium">Name</p>
         <p>{tenant.name}</p>
-        <p className="text-sm text-base-content/75">Only {tenant.direct ? "the platform" : "your provider"} can change it.</p>
+        <p className="text-sm text-muted-foreground">Only {tenant.direct ? "the platform" : "your provider"} can change it.</p>
       </div>
       <Field label="Contact email" name="contact_email" type="email" defaultValue={tenant.contact_email ?? ""} error={fields.contact_email} />
       <Field label="Contact phone" name="contact_phone" type="tel" defaultValue={tenant.contact_phone ?? ""} error={fields.contact_phone} />

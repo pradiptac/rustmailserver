@@ -74,7 +74,7 @@ function Prepare() {
           {COLUMNS.map(([name, what]) => (
             <div key={name} className="contents">
               <dt className="font-mono text-sm sm:py-0.5">{name}</dt>
-              <dd className="text-base-content/75 max-sm:mb-2">{what}</dd>
+              <dd className="text-muted-foreground max-sm:mb-2">{what}</dd>
             </div>
           ))}
         </dl>
@@ -82,7 +82,7 @@ function Prepare() {
           <Download className="size-4" aria-hidden />
           Download an example
         </button>
-        <p className="text-sm text-base-content/75">Then save it as “CSV UTF-8 (comma delimited)”. Semicolons work as well.</p>
+        <p className="text-sm text-muted-foreground">Then save it as “CSV UTF-8 (comma delimited)”. Semicolons work as well.</p>
       </div>
     </Card>
   );
@@ -114,7 +114,7 @@ function Upload({ done }: { done: (result: Result) => void }) {
       <form onSubmit={onSubmit} className="space-y-4">
         <ErrorAlert>{message ?? fields.csv ?? (cells.length > 0 && "Nothing was imported. Correct these cells and choose the file again.")}</ErrorAlert>
         {cells.length > 0 && (
-          <div className="overflow-x-auto rounded-box border border-base-300" role="region" aria-label="Errors in the file" tabIndex={0}>
+          <div className="overflow-x-auto rounded-xl border border-border" role="region" aria-label="Errors in the file" tabIndex={0}>
             <table className="table">
               <thead>
                 <tr><th scope="col">Row</th><th scope="col">Column</th><th scope="col">What is wrong</th></tr>
@@ -134,7 +134,7 @@ function Upload({ done }: { done: (result: Result) => void }) {
         <div className="space-y-1">
           <label htmlFor="import-file" className="block text-sm font-medium">CSV file</label>
           <input id="import-file" name="file" type="file" accept=".csv,text/csv" className="file-input w-full max-w-md" required aria-describedby="import-note" />
-          <p id="import-note" className="text-sm text-base-content/75">If one row has an error, nothing is created.</p>
+          <p id="import-note" className="text-sm text-muted-foreground">If one row has an error, nothing is created.</p>
         </div>
         <SubmitButton pending={pending} small>
           <FileUp className="size-4" aria-hidden />
@@ -154,7 +154,7 @@ function Passwords({ boxes, close }: { boxes: Result["mailboxes"]; close: () => 
         <Download className="size-4" aria-hidden />
         Download as a file
       </button>
-      <div className="max-h-64 overflow-auto rounded-box border border-base-300" role="region" aria-label="Passwords" tabIndex={0}>
+      <div className="max-h-64 overflow-auto rounded-xl border border-border" role="region" aria-label="Passwords" tabIndex={0}>
         <table className="table table-sm">
           <thead><tr><th scope="col">Address</th><th scope="col">Password</th></tr></thead>
           <tbody>

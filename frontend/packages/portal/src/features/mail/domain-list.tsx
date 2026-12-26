@@ -125,7 +125,7 @@ function AddDomain({ customer, close }: { customer?: string; close: () => void }
             error={fields.name}
             required
           />
-          <p className="text-sm text-base-content/75">
+          <p className="text-sm text-muted-foreground">
             Adding it changes nothing yet: a website and existing email go on as before.
           </p>
         </>

@@ -35,10 +35,10 @@ function Task({ href, bad, title, hint }: { href: string; bad: boolean; title: R
   return (
     <li>
       <Link href={href} className="group flex items-center gap-3 py-3">
-        {bad ? <CircleX className="size-5 shrink-0 text-error" aria-hidden /> : <CircleAlert className="size-5 shrink-0 text-warning" aria-hidden />}
+        {bad ? <CircleX className="size-5 shrink-0 text-destructive" aria-hidden /> : <CircleAlert className="size-5 shrink-0 text-warning-foreground" aria-hidden />}
         <span className="min-w-0 flex-1 break-words">
           <span className="block font-medium group-hover:underline">{title}</span>
-          <span className="block text-sm text-base-content/75">{hint}</span>
+          <span className="block text-sm text-muted-foreground">{hint}</span>
         </span>
         <ChevronRight className="size-5 shrink-0" aria-hidden />
       </Link>
@@ -58,12 +58,12 @@ function Attention({ figures }: { figures: Figures }) {
         // Without the alarms nobody can say that there is nothing.
         loading ? <Loading /> : (
           <p className="flex items-center gap-3">
-            <CircleCheck className="size-5 shrink-0 text-success" aria-hidden />
+            <CircleCheck className="size-5 shrink-0 text-success-foreground" aria-hidden />
             Nothing at the moment.
           </p>
         )
       ) : (
-        <ul className="-my-2 divide-y divide-base-300">
+        <ul className="-my-2 divide-y divide-border">
           {urgent.map(({ id, summary, action }) => <Task key={id} href="/alarms" bad title={summary} hint={action} />)}
           {unknown && <Task href="/alarms" bad={false} title="The alarms could not be read" hint="There may be more that is wrong." />}
           {others > 0 && <Task href="/alarms" bad={false} title={some(others, "important alarm is open", "important alarms are open")} hint="Not urgent, but to be solved soon." />}

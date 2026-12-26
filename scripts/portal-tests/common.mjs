@@ -15,6 +15,20 @@ export const API = process.env.API ?? "http://127.0.0.1:8000";
 const MAILPIT = process.env.MAILPIT ?? "http://127.0.0.1:8025";
 
 export { assert };
+// How the tests know parts of the portals that have no role of their own. behaviour.mjs
+// sees each of them appear, so that "there is no error" cannot pass because the mark is gone.
+export const ERROR = "[data-slot=alert][data-tone=error]";
+export const BUSY = "[data-slot=spinner]";
+export const WINDOW = "[data-slot=dialog]";
+export const NOTICES = "[data-slot=notices]";
+/** The search of the header: opens it, types, and gives the window with what it finds. */
+export async function find(page, text) {
+  await page.locator("header [data-slot=search]").click();
+  const box = page.getByRole("dialog", { name: "Search" });
+  await box.getByRole("combobox").fill(text);
+  await box.getByRole("status").getByText("Searching").waitFor({ state: "detached" });
+  return box;
+}
 export const accounts = () => JSON.parse(readFileSync(FILE, "utf8"));
 export const step = (text) => console.log(`ok    ${text}`);
 /** For names that no other run has. */
@@ -128,7 +142,7 @@ export async function open(portal) {
       await inside.or(code).first().waitFor({ timeout: 60_000 });
       if (await page.getByLabel("Code from the email").isVisible()) await setUp(page, name);
       else if (await code.isVisible()) {
-        const wrong = page.locator(".alert-error");
+        const wrong = page.locator(ERROR);
         for (let attempt = 0; ; attempt++) {
           await code.fill(await freshCode(name));
           await page.getByRole("button", { name: "Continue", exact: true }).click();
@@ -176,8 +190,8 @@ export async function settled(page) {
   }
   await title.waitFor();
   await page.waitForFunction(
-    () => !document.querySelector("#content .loading"),
-    undefined,
+    (busy) => !document.querySelector(`#content ${busy}`),
+    BUSY,
     { timeout: 30_000 },
   );
 }
@@ -224,7 +238,7 @@ export async function walkMenu(page, portal) {
     await settled(page);
     page.off("response", listen);
     assert.deepEqual(refused, [], `${name} (${address}) asks for something it does not get`);
-    const alerts = await page.locator("#content .alert-error").allInnerTexts();
+    const alerts = await page.locator(`#content ${ERROR}`).allInnerTexts();
     assert.deepEqual(alerts, [], `${name} (${address}) shows an error`);
     await fits(page);
   }

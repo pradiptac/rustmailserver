@@ -1,12 +1,20 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
-import { ErrorAlert, SubmitButton, useSubmit } from "./form";
+import { useRef, type ReactNode } from "react";
+import { Button } from "../ui/button";
+import { Dialog as Root, DialogPopup } from "../ui/dialog";
+import { Checkbox, ErrorAlert, SubmitButton, useSubmit } from "./form";
+
+/** The buttons at the end of a window. The one that does something stands last. */
+export function DialogActions({ children }: { children: ReactNode }) {
+  return <div data-slot="dialog-actions" className="flex flex-wrap justify-end gap-2 pt-2">{children}</div>;
+}
 
 /**
  * A dialog that is open while it is rendered, so that its content starts fresh
  * each time:  {open && <Dialog title="…" close={() => setOpen(false)}>…</Dialog>}
- * The browser keeps the focus inside and gives it back afterwards.
+ * It keeps the focus inside and gives it back afterwards. A click beside it does
+ * nothing: what somebody typed would be lost.
  */
 export function Dialog({ title, close, locked, children }: {
   title: string;
@@ -15,31 +23,19 @@ export function Dialog({ title, close, locked, children }: {
   locked?: boolean;
   children: ReactNode;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useId();
-  // Closed before it is taken off the page: only then the browser returns the focus.
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    if (element && !element.open) element.showModal();
-    return () => element?.close();
-  }, []);
+  const popup = useRef<HTMLDivElement>(null);
   return (
-    <dialog
-      ref={dialog}
-      className="modal"
-      aria-labelledby={heading}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!locked) close();
-      }}
-    >
-      <div className="modal-box space-y-4">
-        <h2 id={heading} className="text-lg font-semibold break-words">
-          {title}
-        </h2>
+    <Root.Root open disablePointerDismissal onOpenChange={(open) => !open && !locked && close()}>
+      <DialogPopup
+        ref={popup}
+        // On a phone the first field would open the keyboard over the window.
+        initialFocus={(how) => (how === "touch" ? popup.current : true)}
+        className="space-y-4 p-5 text-sm sm:p-6"
+      >
+        <Root.Title className="text-lg font-semibold tracking-tight break-words">{title}</Root.Title>
         {children}
-      </div>
-    </dialog>
+      </DialogPopup>
+    </Root.Root>
   );
 }
 
@@ -65,14 +61,14 @@ export function FormDialog({ title, submit, cancel = "Cancel", danger, close, ac
         {typeof children === "function" ? children(fields) : children}
         {/* Next to the button: in a long dialog nobody would see it at the top. */}
         <ErrorAlert>{message}</ErrorAlert>
-        <div className="modal-action">
-          <button type="button" className="btn" onClick={() => !pending && close()}>
+        <DialogActions>
+          <Button variant="outline" onClick={() => !pending && close()}>
             {cancel}
-          </button>
+          </Button>
           <SubmitButton pending={pending} danger={danger} small>
             {submit}
           </SubmitButton>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );
@@ -89,15 +85,12 @@ export function SecretDialog({ title, close, children }: {
     <Dialog title={title} close={close} locked>
       {children}
       <form onSubmit={onSubmit} className="space-y-4">
-        <label className="flex items-center gap-3">
-          <input type="checkbox" className="checkbox checkbox-primary" required />
-          I have saved it. It will not be shown again.
-        </label>
-        <div className="modal-action">
+        <Checkbox label="I have saved it. It will not be shown again." required />
+        <DialogActions>
           <SubmitButton pending={pending} small>
             Done
           </SubmitButton>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );

@@ -57,7 +57,7 @@ function CreateKey({ close, created }: { close: () => void; created: (key: Creat
             {FOR_KEYS.filter((permission) => me.permissions.includes(permission)).map((permission) => (
               <Checkbox key={permission} name={permission} label={PERMISSIONS[permission]} />
             ))}
-            {fields.permissions && <p role="alert" className="text-sm text-error">{fields.permissions}</p>}
+            {fields.permissions && <p role="alert" className="text-sm text-destructive">{fields.permissions}</p>}
           </fieldset>
           <Select label="Works for" name="days" defaultValue="90" error={fields.expires_at}>
             {VALID.map(([days, label]) => <option key={days} value={days}>{label}</option>)}
@@ -125,7 +125,7 @@ export function ApiKeys({ user }: { user?: string }) {
       {made && (
         <SecretDialog title={`Your key “${made.name}”`} close={() => setMade(null)}>
           <p>Send it as <code className="font-mono text-sm">Authorization: Bearer …</code>. Whoever has it can use it, so keep it like a password.</p>
-          <div className="flex items-center gap-2 rounded-box bg-base-200 p-4">
+          <div className="flex items-center gap-2 rounded-xl bg-muted p-4">
             <code className="min-w-0 flex-1 font-mono text-sm break-all">{made.key}</code>
             <CopyButton value={made.key} label="key" />
           </div>

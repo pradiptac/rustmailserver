@@ -70,7 +70,7 @@ export function NameEntries({ rows, list, byHand, label, empty = "" }: {
                 {row.state === "incorrect" && row.found.length > 0 && (
                   <span className="block text-sm break-all">There now: {row.found.join(", ")}</span>
                 )}
-                {row.checked_at && <span className="block text-sm text-base-content/75">Checked {ago(row.checked_at)}</span>}
+                {row.checked_at && <span className="block text-sm text-muted-foreground">Checked {ago(row.checked_at)}</span>}
               </>
             );
           },

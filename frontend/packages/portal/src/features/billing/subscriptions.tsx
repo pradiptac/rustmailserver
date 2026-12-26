@@ -56,7 +56,7 @@ export function Subscriptions({ customer, reseller, section, closed }: {
       cell: (row) => (
         <>
           <LinkTo to="subscription" id={row.id}>{row.plan.name}</LinkTo>
-          <span className="block text-sm font-normal text-base-content/75">{plural(mailboxesOf(row), "mailbox", "mailboxes")}</span>
+          <span className="block text-sm font-normal text-muted-foreground">{plural(mailboxesOf(row), "mailbox", "mailboxes")}</span>
         </>
       ),
     },
@@ -69,7 +69,7 @@ export function Subscriptions({ customer, reseller, section, closed }: {
         row.price && (
           <>
             {money(total(row.price, row.extra_mailboxes))}
-            <span className="block text-sm text-base-content/75">{per(row.interval)}</span>
+            <span className="block text-sm text-muted-foreground">{per(row.interval)}</span>
           </>
         ),
     },

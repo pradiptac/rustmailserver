@@ -60,8 +60,8 @@ export function MailNodes() {
             cell: (row) => (
               <>
                 <LinkTo to="mailNode" id={row.id}>{row.name}</LinkTo>
-                <span className="block font-normal wrap-break-word text-base-content/75">{row.hostname}</span>
-                {row.region && <span className="block font-normal text-base-content/75">{row.region}</span>}
+                <span className="block font-normal wrap-break-word text-muted-foreground">{row.hostname}</span>
+                {row.region && <span className="block font-normal text-muted-foreground">{row.region}</span>}
               </>
             ),
           },

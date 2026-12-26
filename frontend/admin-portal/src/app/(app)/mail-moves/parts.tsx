@@ -73,7 +73,7 @@ export function SecretsShown({ nodes, manage }: { nodes: MailNode[]; manage: boo
 /** Also without a move: it has to run once before the first one can be planned. */
 export function WorkerHelp() {
   return (
-    <details className="collapse-arrow collapse rounded-box border border-base-300 bg-base-100">
+    <details className="collapse-arrow collapse rounded-xl border border-border bg-card">
       <summary className="collapse-title font-medium">How to start the move worker</summary>
       <div className="collapse-content space-y-3">
         <p>The move worker does the moves. Start it once after its settings changed: before that, no move to a new server can be planned.</p>
@@ -156,5 +156,5 @@ export function useTargets(source: string | null | undefined) {
 
 export function Impossible({ reasons }: { reasons: string[] }) {
   if (reasons.length === 0) return null;
-  return <p className="text-sm text-base-content/75">Not possible now: {reasons.join("; ")}.</p>;
+  return <p className="text-sm text-muted-foreground">Not possible now: {reasons.join("; ")}.</p>;
 }

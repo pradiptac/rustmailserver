@@ -77,9 +77,9 @@ function onPage(color: Triple, page: Triple, step: number): BrandTone | null {
   return found;
 }
 
-// `oklch(26% 0.02 240)`, the page in the dark theme.
-const HUE = (240 * Math.PI) / 180;
-const DARK = toRgb([0.26, 0.02 * Math.cos(HUE), 0.02 * Math.sin(HUE)]);
+// `oklch(24% 0.012 260)`, the windows in the dark theme: --popover in styles.css. The rest is darker.
+const HUE = (260 * Math.PI) / 180;
+const DARK = toRgb([0.24, 0.012 * Math.cos(HUE), 0.012 * Math.sin(HUE)]);
 
 /** Null if it is no `#rrggbb`, or if neither black nor white can be read on it. */
 export function brandColors(text: string): BrandColors | null {

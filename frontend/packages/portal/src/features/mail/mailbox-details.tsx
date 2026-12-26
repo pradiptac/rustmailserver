@@ -87,7 +87,7 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
         </div>
       )}
       {box.pending && !box.moving && (
-        <p role="status" className="flex items-center gap-2 text-sm text-base-content/75">
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
           <span className="loading loading-spinner loading-xs" aria-hidden />
           The mail server is taking over the latest change. This usually takes a few seconds.
         </p>
@@ -201,7 +201,7 @@ function Usage({ box }: { box: Mailbox }) {
     <div className="space-y-2">
       <p className="flex flex-wrap justify-between gap-2">
         <span>{bytes(box.used_bytes)} of {bytes(box.quota_bytes)} used</span>
-        {box.checked_at && <span className="text-sm text-base-content/75">as of {dateTime(box.checked_at)}</span>}
+        {box.checked_at && <span className="text-sm text-muted-foreground">as of {dateTime(box.checked_at)}</span>}
       </p>
       <progress className={`progress w-full ${share >= 0.9 ? "progress-error" : "progress-primary"}`} value={share} max={1} aria-label="Used storage" />
       {share >= 0.9 && <p>Almost full. A full mailbox receives nothing: delete mail in <Webmail />, or make the mailbox larger.</p>}
@@ -225,7 +225,7 @@ function Allowed({ box, changed, readOnly }: Part & { readOnly: boolean }) {
           <legend className="sr-only">Allowed uses</legend>
           <AllowedFields allowed={box.allowed} />
         </fieldset>
-        <div className="space-y-2 text-sm text-base-content/75">
+        <div className="space-y-2 text-sm text-muted-foreground">
           <p>
             A mail program does not say that a use is switched off: with IMAP or POP3 off, it reports a wrong password or a fault of the
             network. Webmail needs none of the first three.
@@ -302,11 +302,11 @@ function Aliases({ box, changed, readOnly }: Part & { readOnly: boolean }) {
   return (
     <Card title="Aliases">
       <div className="space-y-4">
-        <p className="text-base-content/75">Further addresses of this mailbox. Mail to them arrives here, and the owner can send from them.</p>
+        <p className="text-muted-foreground">Further addresses of this mailbox. Mail to them arrives here, and the owner can send from them.</p>
         {box.aliases.length === 0 ? (
           <p>There is no alias yet.</p>
         ) : (
-          <ul className="divide-y divide-base-300 rounded-box border border-base-300">
+          <ul className="divide-y divide-border rounded-xl border border-border">
             {box.aliases.map((alias) => (
               <li key={alias} className="flex items-center justify-between gap-2 px-4 py-2">
                 <span className="min-w-0 break-words">{alias}</span>
@@ -392,7 +392,7 @@ function EditMailbox({ box, changed, close }: Part & { close: () => void }) {
         <>
           <Field label="Name" name="display_name" defaultValue={box.display_name ?? ""} hint="Receivers see it next to the address." error={fields.display_name} maxLength={200} />
           <Field label="Size in GB" name="size" type="number" min="0.01" step="0.01" inputMode="decimal" defaultValue={before} hint="Not less than what the mailbox holds already. The subscription limits the size." error={fields.quota_bytes} required />
-          <p className="text-sm text-base-content/75">The address itself cannot be changed. Add an alias, or create another mailbox.</p>
+          <p className="text-sm text-muted-foreground">The address itself cannot be changed. Add an alias, or create another mailbox.</p>
         </>
       )}
     </FormDialog>
@@ -505,7 +505,7 @@ function Delete({ box, deleted, changed, close }: Part & { deleted: boolean; clo
                 <input type="radio" name="how" className="radio radio-primary" checked={!permanent} onChange={() => setPermanent(false)} />
                 <span>
                   Delete, with 30 days to take it back
-                  <span className="block text-sm text-base-content/75">
+                  <span className="block text-sm text-muted-foreground">
                     Nobody can sign in, and new mail is refused at once. The mail is kept for 30 days. The mailbox counts in the subscription until then.
                   </span>
                 </span>
@@ -514,14 +514,14 @@ function Delete({ box, deleted, changed, close }: Part & { deleted: boolean; clo
                 <input type="radio" name="how" className="radio radio-primary" checked={permanent} onChange={() => setPermanent(true)} />
                 <span>
                   Destroy now
-                  <span className="block text-sm text-base-content/75">All mail is gone at once. Nobody can bring it back, not even your support.</span>
+                  <span className="block text-sm text-muted-foreground">All mail is gone at once. Nobody can bring it back, not even your support.</span>
                 </span>
               </label>
             </fieldset>
           )}
           {deleted && <p>All its mail is gone at once. Nobody can bring it back.</p>}
           {permanent && <Field label={`Type ${box.address} to confirm`} name="confirm" autoComplete="off" autoCapitalize="none" spellCheck={false} error={fields.confirm} required />}
-          {box.aliases.length > 0 && <p className="text-sm text-base-content/75">This also concerns its aliases: {box.aliases.join(", ")}.</p>}
+          {box.aliases.length > 0 && <p className="text-sm text-muted-foreground">This also concerns its aliases: {box.aliases.join(", ")}.</p>}
         </>
       )}
     </FormDialog>

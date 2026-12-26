@@ -154,7 +154,7 @@ export function ConfirmSetup({
       </p>
       <ErrorAlert>{message}</ErrorAlert>
       {/* Scanners need dark on light, whatever the theme is. */}
-      <div className="flex justify-center rounded-box border border-base-300 bg-white p-4">
+      <div className="flex justify-center rounded-xl border border-border bg-white p-4">
         <QRCodeSVG value={setup.otpauth_url} size={184} title="QR code for your app" />
       </div>
       <details className="text-sm">
@@ -198,7 +198,7 @@ function RecoveryCodes({ codes, done }: { codes: string[]; done: () => void }) {
       <p>
         They let you in if you lose your phone. Each works once. You will not see them again.
       </p>
-      <ul className="space-y-1 rounded-box bg-base-200 p-4 text-center font-mono text-sm">
+      <ul className="space-y-1 rounded-xl bg-muted p-4 text-center font-mono text-sm">
         {codes.map((code) => (
           <li key={code}>{code}</li>
         ))}

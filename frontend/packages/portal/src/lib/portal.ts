@@ -76,7 +76,8 @@ function around<T extends { href: string }>(items: readonly T[], pathname: strin
   return items.filter((item) => inside(item.href)).sort((a, b) => b.href.length - a.href.length)[0];
 }
 
-const itemsOf = (menu: readonly (MenuItem | MenuSection)[]) =>
+/** All entries that lead to a page of the portal. */
+export const itemsOf = (menu: readonly (MenuItem | MenuSection)[]) =>
   menu.flatMap((entry) => ("items" in entry ? entry.items : [entry])).filter((item) => !item.external);
 
 /** The entry of the menu that a page belongs to. */

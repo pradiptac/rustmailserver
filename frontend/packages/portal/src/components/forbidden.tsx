@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { ROLES } from "../lib/roles";
 import { isSupport, type Viewer } from "../lib/support";
+import { Alert } from "../ui/alert";
+import { buttonLook } from "../ui/button";
 import { PageHeader } from "./ui";
 
 /** In place of a page that the person may not open. The API would refuse all of it. */
@@ -14,7 +16,7 @@ export function Forbidden({ page, me, support }: {
   return (
     <>
       <PageHeader title={page.label} />
-      <div className="alert alert-soft block max-w-prose space-y-3">
+      <Alert className="max-w-prose">
         {me.opened ? (
           <p>Support staff cannot see this page. You see only what belongs to {me.opened.name}, the customer that you opened.</p>
         ) : page.opens && support ? (
@@ -23,7 +25,7 @@ export function Forbidden({ page, me, support }: {
               Support staff see data of a customer only after they opened it and gave a reason. If you just reloaded the page, or opened it
               in a new tab, open the customer once more.
             </p>
-            <p><Link href={support} className="btn btn-sm">Open a customer</Link></p>
+            <p><Link href={support} className={buttonLook({ variant: "outline", size: "sm" })}>Open a customer</Link></p>
           </>
         ) : staff ? (
           <p>
@@ -35,7 +37,7 @@ export function Forbidden({ page, me, support }: {
         ) : (
           <p>This page does not exist for {me.tenant_name ?? "your account"}. Your provider can tell you more, see “Support”.</p>
         )}
-      </div>
+      </Alert>
     </>
   );
 }

@@ -133,7 +133,7 @@ function Permissions({ user, done }: { user: User; done: () => unknown }) {
       {({ granted, grantable }) =>
         grantable.length === 0 && granted.length === 0 ? null : (
           <Card title="Permissions">
-            <p className="mb-4 max-w-prose text-base-content/75">
+            <p className="mb-4 max-w-prose text-muted-foreground">
               {grantable.length > 0 ? roleHint(user.role, me) : "Besides what the role includes, this person may:"}
             </p>
             {grantable.length === 0 ? (
@@ -172,7 +172,7 @@ function PermissionForm({ user, granted, grantable, done }: {
           <Checkbox key={permission} name={permission} label={PERMISSIONS[permission]} defaultChecked={granted.includes(permission)} />
         ))}
       </fieldset>
-      <p className="text-sm text-base-content/75">Whoever has at least one of them needs two-step sign-in.</p>
+      <p className="text-sm text-muted-foreground">Whoever has at least one of them needs two-step sign-in.</p>
       <SubmitButton pending={pending} small>Save permissions</SubmitButton>
     </form>
   );

@@ -16,7 +16,7 @@ import { call, person, PORTALS, rows, sql, start, until, worker } from "./billin
 
 const { SHOTS, ONLY } = process.env;
 const { razorpay, stop } = await start();
-const { assert, fits, open, settled, shoot, step, unique } = await import("./common.mjs");
+const { assert, ERROR, fits, open, settled, shoot, step, unique, WINDOW } = await import("./common.mjs");
 const id = unique();
 const one = (text) => rows(text)[0];
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
@@ -70,8 +70,8 @@ const go = async (page, address) => {
   await settled(page);
 };
 const button = (on, name) => on.getByRole("button", { name, exact: typeof name === "string" });
-const dialog = (page) => page.locator("dialog[open]").last();
-const gone = (page) => page.locator("dialog.modal[open]").waitFor({ state: "detached" });
+const dialog = (page) => page.locator(WINDOW).last();
+const gone = (page) => page.locator(WINDOW).waitFor({ state: "detached" });
 const content = async (page) => plain(await page.locator("#content").innerText());
 const sees = (page, text) => page.locator("#content").getByText(text).filter({ visible: true }).first().waitFor();
 const fact = async (page, label) =>
@@ -695,7 +695,7 @@ journeys.wallet = async () => {
   await sees(page, "by itself as soon as your wallet covers it");
   await go(boss, `/subscriptions/${subscription}`);
   await sees(boss, `by itself as soon as the wallet of BlueWave ${id} covers it`);
-  assert.equal(await boss.locator(".alert").getByRole("link", { name: "wallet" }).getAttribute("href"), `/wallets/${master}`);
+  assert.equal(await boss.locator("[data-slot=alert]").getByRole("link", { name: "wallet" }).getAttribute("href"), `/wallets/${master}`);
   await shoot(boss, SHOTS, "61a-admin-says-whose-wallet-pays");
   await shoot(page, SHOTS, "61-subscription-unpaid");
   await go(page, "/");
@@ -784,7 +784,7 @@ journeys.admin = async () => {
 
   for (const at of ["/payments", "/payment-requests", "/invoices", "/wallets", "/subscriptions", "/"]) {
     await go(page, at);
-    assert.equal(await page.locator("#content .alert-error").count(), 0, at);
+    assert.equal(await page.locator(`#content ${ERROR}`).count(), 0, at);
     await fits(page);
     await shoot(page, SHOTS, `73-admin${at === "/" ? "-dashboard" : at.replace("/", "-")}`);
   }

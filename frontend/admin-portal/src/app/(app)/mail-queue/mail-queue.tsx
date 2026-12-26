@@ -31,7 +31,7 @@ function Recipients({ message }: { message: QueuedMessage }) {
         <li key={recipient.address}>
           <span className="break-all">{recipient.address}</span>{" "}
           <StatusBadge value={recipient.status} map={DELIVERY} />
-          <span className="block text-sm text-base-content/75">
+          <span className="block text-sm text-muted-foreground">
             {recipient.attempts === 0 ? "Not tried yet" : recipient.attempts === 1 ? "Tried once" : `Tried ${number(recipient.attempts)} times`}
             {recipient.last_error && <span className="break-words">: {recipient.last_error}</span>}
           </span>
@@ -76,7 +76,7 @@ function Queue({ node }: { node: string }) {
             cell: (row) => (
               <>
                 <span className="break-all">{from(row)}</span>
-                <span className="block text-sm font-normal text-base-content/75">{bytes(row.size)}</span>
+                <span className="block text-sm font-normal text-muted-foreground">{bytes(row.size)}</span>
               </>
             ),
           },

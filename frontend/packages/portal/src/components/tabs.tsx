@@ -18,13 +18,13 @@ export function Tabs({ label, tabs }: { label: string; tabs: (Tab | false)[] }) 
   const current = shown.find((tab) => tab.id === wanted) ?? shown[0];
   return (
     <>
-      <nav aria-label={label} className="tabs tabs-border border-b border-base-300">
+      <nav aria-label={label} data-slot="tabs" className="-mx-1 flex gap-1 overflow-x-auto border-b px-1 pt-1 [scrollbar-width:none]">
         {shown.map((tab) => (
           <Link
             key={tab.id}
             href={tab === shown[0] ? pathname : `${pathname}?tab=${tab.id}`}
             scroll={false}
-            className={`tab ${tab === current ? "tab-active font-medium" : "text-base-content/75"}`}
+            className={`relative flex h-10 shrink-0 items-center px-3 text-sm whitespace-nowrap transition-colors after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full focus-visible:-outline-offset-2 ${tab === current ? "font-medium after:bg-primary" : "text-muted-foreground hover:text-foreground"}`}
             aria-current={tab === current ? "page" : undefined}
           >
             {tab.label}

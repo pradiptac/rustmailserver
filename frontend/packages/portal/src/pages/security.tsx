@@ -30,7 +30,7 @@ function Password() {
   return (
     <Card title="Password">
       <form id="change-password" onSubmit={onSubmit} className="max-w-md space-y-4">
-        <p className="text-sm text-base-content/75">
+        <p className="text-sm text-muted-foreground">
           A new password ends all other sessions and revokes your API keys.
         </p>
         <ErrorAlert>{message}</ErrorAlert>
@@ -136,7 +136,7 @@ function TwoStep() {
       {codes && (
         <SecretDialog title="Your new recovery codes" close={() => setCodes(null)}>
           <p>They let you in if you lose your phone. Each works once.</p>
-          <ul className="space-y-1 rounded-box bg-base-200 p-4 text-center font-mono text-sm">
+          <ul className="space-y-1 rounded-xl bg-muted p-4 text-center font-mono text-sm">
             {codes.map((code) => <li key={code}>{code}</li>)}
           </ul>
         </SecretDialog>

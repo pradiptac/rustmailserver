@@ -126,7 +126,7 @@ function Attention({ domains }: { domains: Domain[] }) {
   if (open.length === 0) return null;
   return (
     <Card title="Domains that need attention">
-      <ul className="divide-y divide-base-300">
+      <ul className="divide-y divide-border">
         {open.map((domain) => (
           <li key={domain.id} className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
             <Link href={`/domains/${domain.id}`} className="link link-hover min-w-0 font-medium break-all">{domain.name}</Link>

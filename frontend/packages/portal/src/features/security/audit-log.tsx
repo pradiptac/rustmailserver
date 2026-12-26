@@ -144,7 +144,7 @@ export function AuditLog({ customer, reseller, actor, section }: {
             cell: (row) => (
               <>
                 {actionText(row.action) ?? words(row.action)}
-                {reasonOf(row) && <span className="block max-w-md font-normal break-words text-base-content/75">Reason: {reasonOf(row)}</span>}
+                {reasonOf(row) && <span className="block max-w-md font-normal break-words text-muted-foreground">Reason: {reasonOf(row)}</span>}
               </>
             ),
           },

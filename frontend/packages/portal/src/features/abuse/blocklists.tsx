@@ -34,7 +34,7 @@ export function Blocklists() {
             cell: (row) => (
               <>
                 <State entry={row} />
-                {row.codes.length > 0 && <span className="mt-1 block text-sm break-all text-base-content/75">Codes: {row.codes.join(", ")}</span>}
+                {row.codes.length > 0 && <span className="mt-1 block text-sm break-all text-muted-foreground">Codes: {row.codes.join(", ")}</span>}
               </>
             ),
           },

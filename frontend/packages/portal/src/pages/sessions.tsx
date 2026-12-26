@@ -83,7 +83,7 @@ export function Sessions() {
         </div>
         {!sessions && !error && <Loading />}
         {sessions && (
-          <ul className="list rounded-box border border-base-300 bg-base-100">
+          <ul className="list rounded-xl border border-border bg-card">
             {sessions.map((session) => {
               const name = device(session.user_agent);
               return (
@@ -95,7 +95,7 @@ export function Sessions() {
                         <span className="badge badge-soft badge-success ml-2">This device</span>
                       )}
                     </p>
-                    <p className="text-sm text-base-content/75">
+                    <p className="text-sm text-muted-foreground">
                       {session.ip} · last used {dateTime(session.last_seen_at)}
                     </p>
                   </div>

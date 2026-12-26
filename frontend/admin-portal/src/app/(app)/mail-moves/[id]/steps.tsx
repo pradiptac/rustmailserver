@@ -50,14 +50,14 @@ export function Steps({ move }: { move: Move }) {
           <li key={title} className="flex gap-4" aria-current={now ? "step" : undefined}>
             <span
               className={`flex size-8 shrink-0 items-center justify-center rounded-full font-medium ${
-                done ? "bg-success text-success-content" : now ? "bg-primary text-primary-content" : "bg-base-300"
+                done ? "bg-success text-card" : now ? "bg-primary text-primary-foreground" : "bg-secondary"
               }`}
             >
               {done ? <Check className="size-4" role="img" aria-label="Done" /> : index + 1}
             </span>
             <div className="min-w-0 space-y-2 self-center">
               <p className="font-medium">{title}{now && <span className="font-normal"> ({move.status === "opened" ? "waiting" : "now"})</span>}</p>
-              {!done && <p className="text-base-content/75">{text}</p>}
+              {!done && <p className="text-muted-foreground">{text}</p>}
               {now && progress && <Progress move={move} />}
             </div>
           </li>

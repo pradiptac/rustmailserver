@@ -101,7 +101,7 @@ for (const path of ["/", "/mailboxes", "/subscription", "/support", "/account", 
 }
 const colour = () => page.evaluate(() => {
   const probe = document.body.appendChild(document.createElement("button"));
-  probe.className = "btn btn-primary";
+  probe.className = "bg-primary text-primary-foreground";
   const { backgroundColor, color } = getComputedStyle(probe);
   probe.remove();
   return `${backgroundColor} on ${color}`;
@@ -389,7 +389,7 @@ step("staff are invited, see and do what they may, and are blocked");
 
 const clerk = await browser.as("clerk");
 assert.deepEqual(await walkMenu(clerk.page, BRANDED), ["Dashboard", "Support"]);
-assert.equal(await clerk.page.getByRole("searchbox").count(), 0, "nothing to search for");
+assert(await clerk.page.getByRole("button", { name: "Search pages", exact: true }).isVisible(), "the search has only pages for them");
 await clerk.close();
 step("staff without permissions see the dashboard and support");
 

@@ -3,6 +3,10 @@
 import { useId, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ApiFailure, errorText } from "../lib/session";
+import { Alert } from "../ui/alert";
+import { Button } from "../ui/button";
+import { CheckboxInput, Input, NativeSelect, SwitchInput, Textarea } from "../ui/input";
+import { Spinner } from "../ui/spinner";
 
 type Around = { label: string; hint?: ReactNode; error?: string };
 
@@ -17,7 +21,7 @@ function Labelled({ label, hint, error, children }: Around & {
   const id = useId();
   const note = error ?? hint;
   return (
-    <div className="space-y-1">
+    <div className="space-y-1.5">
       <label htmlFor={id} className="block text-sm font-medium">
         {label}
       </label>
@@ -27,7 +31,7 @@ function Labelled({ label, hint, error, children }: Around & {
         "aria-describedby": note ? `${id}-note` : undefined,
       })}
       {note && (
-        <p id={`${id}-note`} className={`text-sm ${error ? "text-error" : "text-base-content/75"}`}>
+        <p id={`${id}-note`} className={`text-sm ${error ? "text-destructive" : "text-muted-foreground"}`}>
           {note}
         </p>
       )}
@@ -38,7 +42,7 @@ function Labelled({ label, hint, error, children }: Around & {
 export function Field({ label, hint, error, ...input }: Omit<ComponentProps<"input">, "id"> & Around) {
   return (
     <Labelled label={label} hint={hint} error={error}>
-      {(props) => <input {...props} className={`input w-full ${error ? "input-error" : ""}`} {...input} />}
+      {(props) => <Input {...props} {...input} />}
     </Labelled>
   );
 }
@@ -46,9 +50,7 @@ export function Field({ label, hint, error, ...input }: Omit<ComponentProps<"inp
 export function TextArea({ label, hint, error, ...input }: Omit<ComponentProps<"textarea">, "id"> & Around) {
   return (
     <Labelled label={label} hint={hint} error={error}>
-      {(props) => (
-        <textarea {...props} rows={3} className={`textarea w-full ${error ? "textarea-error" : ""}`} {...input} />
-      )}
+      {(props) => <Textarea {...props} rows={3} {...input} />}
     </Labelled>
   );
 }
@@ -57,9 +59,9 @@ export function Select({ label, hint, error, children, ...input }: Omit<Componen
   return (
     <Labelled label={label} hint={hint} error={error}>
       {(props) => (
-        <select {...props} className={`select w-full ${error ? "select-error" : ""}`} {...input}>
+        <NativeSelect {...props} {...input}>
           {children}
-        </select>
+        </NativeSelect>
       )}
     </Labelled>
   );
@@ -72,19 +74,14 @@ export function Checkbox({ label, hint, toggle, ...input }: Omit<ComponentProps<
   toggle?: boolean;
 }) {
   const id = useId();
+  const Box = toggle ? SwitchInput : CheckboxInput;
   return (
     <div className="flex items-start gap-3">
-      <input
-        id={id}
-        type="checkbox"
-        className={toggle ? "toggle toggle-primary" : "checkbox checkbox-primary"}
-        aria-describedby={hint ? `${id}-note` : undefined}
-        {...input}
-      />
-      <div>
-        <label htmlFor={id}>{label}</label>
+      <Box id={id} className="mt-0.5" aria-describedby={hint ? `${id}-note` : undefined} {...input} />
+      <div className="min-w-0 text-sm">
+        <label htmlFor={id} className="font-medium">{label}</label>
         {hint && (
-          <p id={`${id}-note`} className="text-sm text-base-content/75">
+          <p id={`${id}-note`} className="text-sm text-muted-foreground">
             {hint}
           </p>
         )}
@@ -133,11 +130,8 @@ export function useSubmit(action: (data: FormData) => Promise<unknown>) {
 }
 
 export function ErrorAlert({ children }: { children: ReactNode }) {
-  return (
-    <div role="alert" className={children ? "alert alert-soft alert-error" : "sr-only"}>
-      {children}
-    </div>
-  );
+  // Always there: screen readers only report changes of a region that they know.
+  return <div role="alert" className={children ? "" : "sr-only"}>{children && <Alert tone="error">{children}</Alert>}</div>;
 }
 
 export function SubmitButton({ pending, small, danger, children }: {
@@ -149,14 +143,10 @@ export function SubmitButton({ pending, small, danger, children }: {
 }) {
   return (
     // Not `disabled`: that would drop the keyboard focus.
-    <button
-      type="submit"
-      className={`btn ${danger ? "btn-error" : "btn-primary"} ${small ? "" : "w-full"}`}
-      aria-disabled={pending}
-    >
-      {pending && <span className="loading loading-spinner loading-sm" aria-hidden />}
+    <Button type="submit" variant={danger ? "danger" : "default"} size={small ? "default" : "lg"} className={small ? "" : "w-full"} aria-disabled={pending}>
+      {pending && <Spinner />}
       {children}
-    </button>
+    </Button>
   );
 }
 

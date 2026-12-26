@@ -9,12 +9,12 @@ const VERSION = `v${process.env.RESELLERMAIL_VERSION}`;
 export function Footer({ changes }: { changes?: string }) {
   const { name } = useBrand();
   return (
-    <footer className="border-t border-base-300 bg-base-100 px-4 py-3 text-xs text-base-content/75 sm:px-8">
+    <footer className="border-t px-4 py-3 text-xs text-muted-foreground sm:px-8">
       <div className="mx-auto flex max-w-6xl flex-wrap justify-between gap-x-6 gap-y-1">
         <p>
           <span suppressHydrationWarning>© {new Date().getFullYear()}</span> {name} ·{" "}
           {changes ? (
-            <Link href={changes} className="link link-hover" aria-label={`${VERSION}, list of changes`}>
+            <Link href={changes} className="underline-offset-4 hover:underline" aria-label={`${VERSION}, list of changes`}>
               {VERSION}
             </Link>
           ) : (
@@ -27,7 +27,7 @@ export function Footer({ changes }: { changes?: string }) {
             href="https://www.altisinfonet.com"
             target="_blank"
             rel="noopener"
-            className="link link-hover font-medium whitespace-nowrap text-base-content"
+            className="font-medium whitespace-nowrap text-foreground underline-offset-4 hover:underline"
           >
             Altis Infonet Private Limited
           </a>

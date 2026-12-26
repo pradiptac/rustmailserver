@@ -64,7 +64,7 @@ function PdfButton({ document: one, small }: { document: Document; small?: boole
         PDF
       </button>
       <span role="status" className={busy || error ? "max-w-56 text-right text-sm font-normal" : "sr-only"}>
-        {busy ? (one.pdf_ready ? "Loading…" : "The file is being written…") : error && <span className="text-error">{error}</span>}
+        {busy ? (one.pdf_ready ? "Loading…" : "The file is being written…") : error && <span className="text-destructive">{error}</span>}
       </span>
     </span>
   );
@@ -88,7 +88,7 @@ export function Invoices({ reseller, customer, section }: { reseller?: string; c
       cell: (row) => (
         <>
           <LinkTo to="invoice" id={row.id}>{row.number}</LinkTo>
-          <span className="block text-sm font-normal text-base-content/75">
+          <span className="block text-sm font-normal text-muted-foreground">
             {KINDS[row.kind]}
             {row.month && ` for ${monthName(row.month)}`}
             {row.corrects_number && ` for ${row.corrects_number}`}
@@ -192,7 +192,7 @@ export function InvoiceDetails({ id }: { id: string }) {
       cell: (one) => (
         <>
           {one.description}
-          <span className="block text-sm font-normal text-base-content/75">
+          <span className="block text-sm font-normal text-muted-foreground">
             {one.period_start && one.period_end && `${period(one.period_start, one.period_end)} · `}SAC {one.sac}
           </span>
         </>
@@ -278,7 +278,7 @@ export function InvoiceDetails({ id }: { id: string }) {
                       </div>
                     ),
                 )}
-                <div className="flex justify-between gap-4 border-t border-base-300 pt-1 text-lg font-semibold">
+                <div className="flex justify-between gap-4 border-t border-border pt-1 text-lg font-semibold">
                   <dt>Total</dt>
                   <dd>{money(document.total_minor)}</dd>
                 </div>

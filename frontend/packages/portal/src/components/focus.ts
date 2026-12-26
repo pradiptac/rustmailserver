@@ -12,8 +12,8 @@ function focusTitle(title: HTMLElement) {
  * Browsers drop the focus when the element that has it goes away: the button
  * "Block" after blocking, "Try again" after it worked, a link to another page.
  * People with a keyboard or a screen reader would then start at the top of the
- * page again. This gives the focus to the title of the part where it was, or of
- * the page if that is new.
+ * page again. This gives the focus to the title of the open window, of the
+ * part where it was, or of the page if that is new.
  */
 export function useKeptFocus() {
   useEffect(() => {
@@ -32,7 +32,10 @@ export function useKeptFocus() {
       if (document.activeElement && document.activeElement !== document.body) return;
       const content = document.getElementById("content");
       const part = last.find((element) => element.isConnected)?.closest("section");
+      // The page behind a window cannot be used.
+      const window = [...document.querySelectorAll<HTMLElement>("[data-slot=dialog]")].at(-1);
       const title =
+        window?.querySelector<HTMLElement>("h2") ||
         (part && content?.contains(part) && part.querySelector<HTMLElement>("h2")) ||
         content?.querySelector<HTMLElement>("h1");
       // Without a title yet, the next change is tried.

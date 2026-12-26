@@ -49,11 +49,11 @@ function QuoteFacts({ quote }: { quote: Quote }) {
 /** One or both prices next to a plan. */
 function Offers({ offers, chosen }: { offers: Offer[]; chosen: Interval }) {
   const offer = offers.find((one) => one.interval === chosen);
-  if (!offer) return <span className="text-sm text-base-content/75">Not sold {per(chosen)}</span>;
+  if (!offer) return <span className="text-sm text-muted-foreground">Not sold {per(chosen)}</span>;
   return (
     <span className="sm:text-right tabular-nums">
       {price(offer)}
-      <span className="block text-sm text-base-content/75">{per(chosen)}, without tax</span>
+      <span className="block text-sm text-muted-foreground">{per(chosen)}, without tax</span>
     </span>
   );
 }
@@ -145,7 +145,7 @@ export function OrderForm({ customer, change, payer, done, cancel }: {
                 return (
                   <label
                     key={one.id}
-                    className={`flex items-start gap-3 rounded-box border p-4 has-checked:border-primary ${sold ? "cursor-pointer border-base-300" : "border-dashed border-base-300"}`}
+                    className={`flex items-start gap-3 rounded-xl border p-4 has-checked:border-primary ${sold ? "cursor-pointer border-border" : "border-dashed border-border"}`}
                   >
                     <input
                       type="radio"
@@ -161,8 +161,8 @@ export function OrderForm({ customer, change, payer, done, cancel }: {
                       <span className="min-w-0">
                         <span className="font-medium">{one.name}</span>
                         {one.id === change?.plan.id && <span className="badge badge-soft badge-primary ml-2">Current</span>}
-                        <span className="block text-sm text-base-content/75">{includes(one)}</span>
-                        <span className="block text-sm text-base-content/75">{includesMore(one)}</span>
+                        <span className="block text-sm text-muted-foreground">{includes(one)}</span>
+                        <span className="block text-sm text-muted-foreground">{includesMore(one)}</span>
                       </span>
                       <Offers offers={offersOf(one)} chosen={interval} />
                     </span>

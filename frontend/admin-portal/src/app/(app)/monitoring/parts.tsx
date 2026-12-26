@@ -18,8 +18,8 @@ export function MonitoringOff() {
 /** `watched` is false if nobody would have noticed, and undefined while that is not known. */
 export function NoAlarm({ watched }: { watched: boolean | undefined }) {
   return (
-    <p className="flex items-center gap-3 rounded-box border border-base-300 bg-base-100 p-4 sm:px-5">
-      {watched ? <CircleCheck className="size-5 shrink-0 text-success" aria-hidden /> : <CircleAlert className="size-5 shrink-0" aria-hidden />}
+    <p className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 sm:px-5">
+      {watched ? <CircleCheck className="size-5 shrink-0 text-success-foreground" aria-hidden /> : <CircleAlert className="size-5 shrink-0" aria-hidden />}
       {watched === false ? "No alarm is known. That says little while the monitoring does not run." : "No alarm is open."}
     </p>
   );

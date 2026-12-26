@@ -4223,7 +4223,7 @@ export interface components {
         BrandColors: {
             /** @description As chosen. */
             color: string;
-            /** @description Made lighter if needed: 3:1 against the page of the dark theme. */
+            /** @description Made lighter if needed: 3:1 against everything in the dark theme. */
             dark: components["schemas"]["BrandTone"];
             /** @description The same colour, made darker if needed: 3:1 against a white page. */
             light: components["schemas"]["BrandTone"];

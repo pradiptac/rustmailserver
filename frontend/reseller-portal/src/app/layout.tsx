@@ -13,7 +13,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   await connection();
   return (
     <html lang="en">
-      <body className="bg-base-200 text-base-content">{children}</body>
+      <body>{children}</body>
     </html>
   );
 }

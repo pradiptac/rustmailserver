@@ -9,6 +9,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const root = path.join(import.meta.dirname, "..");
+const texts = path.join(root, "frontend/packages/portal/licences");
 const page = path.join(root, "frontend/packages/portal/src/lib/licences.json");
 
 /** They ask for nothing but their own text, which the page shows. */
@@ -28,6 +29,16 @@ const EXCEPTIONS = {
   "@img/sharp-libvips-linux-x64": "LGPL-3.0-or-later",
   "@img/sharp-libvips-linuxmusl-x64": "LGPL-3.0-or-later",
 };
+
+/** Parts whose source we copied into the portals, and the font. No package manager knows them. */
+const COPIED = [
+  // A font can be sold with a product, not by itself.
+  { file: "geist", name: "Geist", role: "Font", license: "OFL-1.1", homepage: "https://vercel.com/font" },
+  // MIT, but its parts cannot be sold by themselves. They are inside a product here.
+  { file: "react-bits", name: "React Bits", role: "Background of the sign-in", license: "MIT and Commons Clause", homepage: "https://reactbits.dev" },
+  { file: "reui", name: "ReUI", role: "Look of badges, notes and steps", license: "MIT", homepage: "https://reui.io" },
+  { file: "shadcn-ui", name: "shadcn/ui", role: "Look of buttons, fields, windows and menus", license: "MIT", homepage: "https://ui.shadcn.com" },
+];
 
 function packages(...options) {
   const answer = execFileSync("pnpm", ["licenses", "list", "--json", ...options], {
@@ -66,6 +77,7 @@ const bulwark = argument("infrastructure/webmail/Dockerfile", "BULWARK_VERSION")
 const current = `${JSON.stringify({
   mailServer: { version: argument(stalwart, "STALWART_VERSION").replace(/^v/, ""), commit: argument(stalwart, "STALWART_COMMIT") },
   webmail: { version: bulwark },
+  copied: COPIED.map(({ file, ...one }) => ({ ...one, text: readFileSync(path.join(texts, `${file}.txt`), "utf8").trim() })),
   packages: packages("--prod")
     .map(({ name, versions, paths, license, homepage }) => ({ name, versions, license, homepage: homepage ?? "", text: text(paths) }))
     .sort((a, b) => (a.name < b.name ? -1 : 1)),
@@ -76,8 +88,11 @@ const compose = readFileSync(path.join(root, "infrastructure/compose/base.yml"),
 const linked = compose.includes(`SOURCE_CODE_URL: https://github.com/bulwarkmail/webmail/tree/${bulwark}\n`);
 if (!linked) console.error("SOURCE_CODE_URL in base.yml is not the version of the webmail that we ship");
 
+const unnamed = readdirSync(texts).filter((file) => !COPIED.some((one) => file === `${one.file}.txt`));
+for (const file of unnamed) console.error(`${file} is a licence that the page does not name`);
+
 if (process.argv.includes("--write")) writeFileSync(page, current);
 const old = readFileSync(page, "utf8") !== current;
 if (old) console.error("The page is not current: node scripts/licences.mjs --write");
-if (refused.length || unused.length || !linked || old) process.exit(1);
+if (refused.length || unused.length || unnamed.length || !linked || old) process.exit(1);
 console.log(`${all.length} packages, all with a licence from the list`);

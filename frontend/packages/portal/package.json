@@ -12,7 +12,8 @@
     "./lib/links": "./src/lib/links.tsx",
     "./lib/*": "./src/lib/*.ts",
     "./server/branded": "./src/server/branded.tsx",
-    "./server/*": "./src/server/*.ts"
+    "./server/*": "./src/server/*.ts",
+    "./ui/*": "./src/ui/*.tsx"
   },
   "scripts": {
     "lint": "eslint --max-warnings 0 .",
@@ -21,12 +22,16 @@
     "api-types": "openapi-typescript openapi.json --root-types --root-types-no-schema-prefix --alphabetize -o src/lib/api-types.ts"
   },
   "dependencies": {
+    "@base-ui/react": "1.10.0",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
     "lucide-react": "1.96.0",
     "next": "catalog:",
     "qrcode.react": "4.2.0",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "server-only": "^0.0.1"
+    "server-only": "^0.0.1",
+    "tailwind-merge": "3.7.3"
   },
   "devDependencies": {
     "@types/node": "catalog:",
@@ -37,6 +42,7 @@
     "eslint-config-next": "catalog:",
     "openapi-typescript": "7.13.0",
     "tailwindcss": "catalog:",
+    "tw-animate-css": "catalog:",
     "typescript": "catalog:"
   }
 }

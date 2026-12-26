@@ -39,7 +39,7 @@ function Bar({ label, used, limit, show = number, note }: {
         max={Math.max(limit, 1)}
         aria-label={label}
       />
-      {note && <p className="text-sm text-base-content/75">{note}</p>}
+      {note && <p className="text-sm text-muted-foreground">{note}</p>}
     </div>
   );
 }

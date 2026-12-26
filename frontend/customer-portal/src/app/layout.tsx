@@ -15,7 +15,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body className="bg-base-200 text-base-content">
+      <body>
         <Branded>{children}</Branded>
       </body>
     </html>

@@ -16,7 +16,7 @@ const KIND = Object.keys(KINDS) as BackupKind[];
 const RESULT = Object.keys(RESULTS) as BackupResult[];
 
 const moment = (time: string | null | undefined) =>
-  time ? <>{dateTime(time)}<span className="block text-sm text-base-content/75">{ago(time)}</span></> : null;
+  time ? <>{dateTime(time)}<span className="block text-sm text-muted-foreground">{ago(time)}</span></> : null;
 
 function ServerCard({ server }: { server: BackupServer }) {
   const problems = problemsOf(server);
@@ -25,7 +25,7 @@ function ServerCard({ server }: { server: BackupServer }) {
   const tested = server.last_jobs.find(({ kind }) => kind === "test_restore");
   const worst = problems[0]?.bad;
   return (
-    <section className={`space-y-4 rounded-box border bg-base-100 p-5 sm:p-6 ${worst ? "border-error" : "border-base-300"}`}>
+    <section className={`space-y-4 rounded-xl border bg-card p-5 sm:p-6 ${worst ? "border-destructive" : "border-border"}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">{nameOf(server.server)}</h3>
         <Badge tone={worst ? "error" : problems.length > 0 ? "warning" : "success"}>
@@ -36,7 +36,7 @@ function ServerCard({ server }: { server: BackupServer }) {
         <ul className="space-y-2">
           {problems.map(({ bad, text }) => (
             <li key={text} className="flex gap-2">
-              {bad ? <CircleX className="mt-0.5 size-5 shrink-0 text-error" aria-hidden /> : <CircleAlert className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden />}
+              {bad ? <CircleX className="mt-0.5 size-5 shrink-0 text-destructive" aria-hidden /> : <CircleAlert className="mt-0.5 size-5 shrink-0 text-warning-foreground" aria-hidden />}
               <span className="min-w-0 max-w-prose break-words">{text}</span>
             </li>
           ))}
@@ -66,18 +66,18 @@ function Storage({ servers }: { servers: BackupServer[] }) {
   if (used === 0) return null;
   const part = size > 0 ? used / size : 0;
   return (
-    <div className="space-y-2 rounded-box border border-base-300 bg-base-100 p-5 sm:p-6">
+    <div className="space-y-2 rounded-xl border border-border bg-card p-5 sm:p-6">
       <h3 id={id} className="font-semibold">Storage of all databases</h3>
       {size > 0 ? (
         <>
           <p>{bytes(used)} of {bytes(size)} used, {number(Math.round(part * 100))}%.</p>
           <progress aria-labelledby={id} className={`progress ${part > 0.8 ? "progress-error" : "progress-primary"}`} value={Math.min(part, 1)} max={1} />
-          {part > 0.8 && <p className="flex gap-2"><CircleAlert className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden />It is nearly full. Buy more storage before backups fail.</p>}
+          {part > 0.8 && <p className="flex gap-2"><CircleAlert className="mt-0.5 size-5 shrink-0 text-warning-foreground" aria-hidden />It is nearly full. Buy more storage before backups fail.</p>}
         </>
       ) : (
         <p>{bytes(used)} used. No limit is set for the storage, so nobody is warned before it is full.</p>
       )}
-      <p className="text-sm text-base-content/75">Older copies that the storage itself still keeps are not counted.</p>
+      <p className="text-sm text-muted-foreground">Older copies that the storage itself still keeps are not counted.</p>
     </div>
   );
 }
@@ -87,7 +87,7 @@ function HowToRestore({ servers }: { servers: string[] }) {
   const id = useId();
   const [server, setServer] = useState(servers[0] ?? "platform");
   return (
-    <details className="collapse-arrow collapse rounded-box border border-base-300 bg-base-100">
+    <details className="collapse-arrow collapse rounded-xl border border-border bg-card">
       <summary className="collapse-title font-medium">How to bring a database back</summary>
       <div className="collapse-content space-y-4">
         <p className="max-w-prose">

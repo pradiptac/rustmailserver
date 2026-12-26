@@ -64,7 +64,7 @@ export const price = (offer: { base_minor: number; extra_mailbox_minor?: number 
   <>
     {money(offer.base_minor)}
     {offer.extra_mailbox_minor != null && (
-      <span className="block text-sm font-normal text-base-content/75">
+      <span className="block text-sm font-normal text-muted-foreground">
         + {money(offer.extra_mailbox_minor)} per extra mailbox
       </span>
     )}

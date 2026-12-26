@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { errorText } from "../lib/session";
 import { closeCustomer, left, useSupport, type Opened } from "../lib/support";
+import { Button } from "../ui/button";
+import { Spinner } from "../ui/spinner";
 
 /** The customer is closed: back to the names, wherever this person was. */
 export function useSupportEnd(names: string | undefined) {
@@ -57,7 +59,7 @@ export function SupportBanner({ opened }: { opened: Opened }) {
   return (
     <section
       aria-label="Support access"
-      className={`sticky top-0 z-10 flex items-center gap-3 px-4 py-2 sm:px-8 ${last ? "bg-warning text-warning-content" : "bg-info text-info-content"}`}
+      className={`flex items-center gap-3 px-4 py-2 text-card sm:px-8 ${last ? "bg-warning-foreground" : "bg-info-foreground"}`}
     >
       <LifeBuoy className="size-5 shrink-0 max-sm:hidden" aria-hidden />
       <div className="min-w-0 flex-1 text-sm">
@@ -69,10 +71,10 @@ export function SupportBanner({ opened }: { opened: Opened }) {
         <p role="alert" className={error ? "font-medium" : "sr-only"}>{error}</p>
         <p role="status" className="sr-only">{last ? "Support access ends in a few minutes." : ""}</p>
       </div>
-      <button type="button" className="btn btn-sm" aria-disabled={pending} onClick={() => !pending && void end()}>
-        {pending && <span className="loading loading-spinner loading-xs" aria-hidden />}
+      <Button variant="outline" size="sm" className="focus-visible:outline-card" aria-disabled={pending} onClick={() => !pending && void end()}>
+        {pending && <Spinner />}
         End now
-      </button>
+      </Button>
     </section>
   );
 }

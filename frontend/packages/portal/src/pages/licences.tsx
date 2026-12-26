@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import type { Metadata } from "next";
 import { BrandMark } from "../components/brand";
 import { Footer } from "../components/footer";
@@ -6,7 +7,7 @@ import licences from "../lib/licences.json";
 
 export const licencesMetadata: Metadata = { title: "Licences" };
 
-const { mailServer, webmail, packages } = licences;
+const { mailServer, webmail, copied, packages } = licences;
 const AGPL = "GNU Affero General Public License, version 3";
 /** Whoever uses them over a network has the right to exactly this source. */
 const PROGRAMS = [
@@ -21,6 +22,23 @@ const PROGRAMS = [
     note: "Unchanged, as its project publishes it.",
   },
 ];
+
+function Text({ name, about, homepage, children }: { name: string; about: string; homepage: string; children: string }) {
+  return (
+    <li>
+      <details className="group slides">
+        <summary className="flex list-none items-start gap-3 py-2.5">
+          <ChevronDown className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
+          <span className="min-w-0 break-words"><span className="font-medium">{name}</span> <span className="text-muted-foreground">{about}</span></span>
+        </summary>
+        <div className="space-y-2 pb-3 pl-7">
+          {homepage && <p className="text-sm break-all text-muted-foreground">{homepage}</p>}
+          <pre className="rounded-xl bg-muted p-3 text-xs break-words whitespace-pre-wrap">{children}</pre>
+        </div>
+      </details>
+    </li>
+  );
+}
 
 /** For everybody, signed in or not: people with a mailbox have no other way here. */
 export function LicencesPage({ badge }: { badge?: string }) {
@@ -44,22 +62,19 @@ export function LicencesPage({ badge }: { badge?: string }) {
             ))}
           </ul>
         </Card>
+        <Card title="Design of this portal" hint="The font, and parts whose source we changed for our pages.">
+          <ul className="divide-y">
+            {copied.map(({ name, role, license, homepage, text }) => (
+              <Text key={name} name={name} about={`${role} · ${license}`} homepage={homepage}>{text}</Text>
+            ))}
+          </ul>
+        </Card>
         <Card title="Libraries of this portal">
-          <ul className="space-y-2">
+          <ul className="divide-y">
             {packages.map(({ name, versions, license, homepage, text }) => (
-              <li key={name}>
-                <details>
-                  <summary className="cursor-pointer break-words">
-                    <span className="font-medium">{name}</span> {versions.join(", ")} · {license}
-                  </summary>
-                  <div className="space-y-2 py-2 pl-4">
-                    {homepage && <p className="text-sm break-all text-base-content/75">{homepage}</p>}
-                    <pre className="rounded-box bg-base-200 p-3 text-xs break-words whitespace-pre-wrap">
-                      {text || "The package has no text of its own. The licence with this name applies."}
-                    </pre>
-                  </div>
-                </details>
-              </li>
+              <Text key={name} name={name} about={`${versions.join(", ")} · ${license}`} homepage={homepage}>
+                {text || "The package has no text of its own. The licence with this name applies."}
+              </Text>
             ))}
           </ul>
         </Card>

@@ -59,7 +59,7 @@ export function DrainDialog({ node, close, done }: {
                 ))}
                 {possible.length === 0 && <p>No other server can take domains at the moment.</p>}
                 <Impossible reasons={impossible} />
-                {fields.mail_nodes && <p id="drain-nodes" className="text-sm text-error">{fields.mail_nodes}</p>}
+                {fields.mail_nodes && <p id="drain-nodes" className="text-sm text-destructive">{fields.mail_nodes}</p>}
               </fieldset>
             )}
           </Loaded>

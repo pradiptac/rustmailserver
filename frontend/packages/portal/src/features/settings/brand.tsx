@@ -1,8 +1,9 @@
 "use client";
 
-import { ExternalLink, Mails, Upload } from "lucide-react";
+import { ExternalLink, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { FormDialog } from "../../components/dialog";
+import { Mark } from "../../components/brand";
 import { ErrorAlert, Field, SubmitButton, text, TextArea, useSubmit } from "../../components/form";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
@@ -17,7 +18,7 @@ import { Hint } from "../billing/parts";
 
 /** The sign-in page of customers in one theme, in small. A picture, so nothing in it can be used. */
 function SignInPicture({ theme, label, tone, name, logo }: {
-  theme: "resellermail" | "resellermail-dark";
+  theme: "light" | "dark";
   label: string;
   tone: BrandTone;
   name: string;
@@ -27,12 +28,12 @@ function SignInPicture({ theme, label, tone, name, logo }: {
   // The security policy of the page forbids styles in the markup. It allows
   // scripts to set them one by one, and that is all a brand changes.
   useEffect(() => {
-    box.current?.style.setProperty("--color-primary", tone.color);
-    box.current?.style.setProperty("--color-primary-content", tone.text);
+    box.current?.style.setProperty("--brand", tone.color);
+    box.current?.style.setProperty("--brand-ink", tone.text);
   }, [tone.color, tone.text]);
   return (
     <figure className="min-w-0 flex-1 space-y-2">
-      <div ref={box} data-theme={theme} role="img" aria-label={`Sign-in page of ${name}, ${label.toLowerCase()}`} className="rounded-box border border-base-300 bg-base-200 p-5 text-base-content">
+      <div ref={box} data-brand={theme} role="img" aria-label={`Sign-in page of ${name}, ${label.toLowerCase()}`} className="rounded-xl border bg-background p-5 text-foreground">
         <div aria-hidden className="mx-auto max-w-64 space-y-3">
           <p className="flex min-w-0 items-center gap-2 font-semibold">
             {logo ? (
@@ -40,19 +41,19 @@ function SignInPicture({ theme, label, tone, name, logo }: {
               // eslint-disable-next-line @next/next/no-img-element
               <img src={logo} alt="" className="h-6 max-w-24 object-contain" />
             ) : (
-              <Mails className="size-5 shrink-0 text-primary" />
+              <Mark className="size-6" />
             )}
             <span className="truncate">{name}</span>
           </p>
-          <div className="space-y-3 rounded-box border border-base-300 bg-base-100 p-4">
+          <div className="space-y-3 rounded-xl border bg-card p-4">
             <p className="font-semibold">Sign in</p>
-            <span className="block h-8 rounded-field border border-base-300" />
-            <span className="block h-8 rounded-field border border-base-300" />
-            <span className="btn btn-primary btn-sm w-full">Sign in</span>
+            <span className="block h-8 rounded-lg border border-input" />
+            <span className="block h-8 rounded-lg border border-input" />
+            <span className="grid h-8 place-items-center rounded-lg bg-primary text-sm font-medium text-primary-foreground">Sign in</span>
           </div>
         </div>
       </div>
-      <figcaption className="text-center text-sm text-base-content/75">{label}</figcaption>
+      <figcaption className="text-center text-sm text-muted-foreground">{label}</figcaption>
     </figure>
   );
 }
@@ -60,8 +61,8 @@ function SignInPicture({ theme, label, tone, name, logo }: {
 function Preview({ name, logo, colors }: { name: string; logo: string | null; colors: BrandColors }) {
   return (
     <div className="flex flex-wrap gap-4 max-sm:flex-col">
-      <SignInPicture theme="resellermail" label="Light" tone={colors.light} name={name} logo={logo} />
-      <SignInPicture theme="resellermail-dark" label="Dark" tone={colors.dark} name={name} logo={logo} />
+      <SignInPicture theme="light" label="Light" tone={colors.light} name={name} logo={logo} />
+      <SignInPicture theme="dark" label="Dark" tone={colors.dark} name={name} logo={logo} />
     </div>
   );
 }
@@ -85,7 +86,7 @@ function AddressCheck({ name }: { name: string }) {
         {current?.busy && <span className="loading loading-spinner loading-xs" aria-hidden />}
         Check whether it is free
       </button>
-      <span role="status" className={`min-w-0 text-sm break-words ${current?.error || found?.free === false ? "text-error" : ""}`}>
+      <span role="status" className={`min-w-0 text-sm break-words ${current?.error || found?.free === false ? "text-destructive" : ""}`}>
         {current?.error ?? (found && (found.free ? `Free: ${found.url}` : (found.reason ?? "This address is not free.")))}
       </span>
     </div>
@@ -156,7 +157,7 @@ function LookForm({ settings, of, saved }: { settings: Settings; of: string; sav
           />
           {of === me.tenant.id && subdomain !== current && subdomain !== "" && <AddressCheck name={subdomain} />}
           {subdomains.length > 0 && (
-            <p className="text-sm text-base-content/75">
+            <p className="text-sm text-muted-foreground">
               {subdomains.length} of {settings.max_subdomains} addresses used.
               {earlier.length > 0 && ` Earlier ones, which you can take again: ${earlier.map((one) => one.name).join(", ")}.`}
             </p>
@@ -195,7 +196,7 @@ function Logo({ settings, of, changed }: { settings: Settings; of: string; chang
       <div className="space-y-4">
         {logo ? (
           <div className="flex flex-wrap items-center gap-4">
-            <span className="rounded-box border border-base-300 bg-base-200 p-3">
+            <span className="rounded-xl border border-border bg-muted p-3">
               {/* Small and of unknown size: nothing for the image optimizer. */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={logo} alt="Present logo" className="h-10 max-w-48 object-contain" />

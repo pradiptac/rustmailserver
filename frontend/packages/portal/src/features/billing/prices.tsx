@@ -193,7 +193,7 @@ export function Prices({ plan, reseller, customer, section }: {
               const cost = costOf(row);
               if (!cost) return plans.data && "Not offered to you";
               const text = margin(row.base_minor, cost.base_minor);
-              return <span className={row.base_minor < cost.base_minor ? "font-medium text-error" : ""}>{text}</span>;
+              return <span className={row.base_minor < cost.base_minor ? "font-medium text-destructive" : ""}>{text}</span>;
             },
           },
         ]),

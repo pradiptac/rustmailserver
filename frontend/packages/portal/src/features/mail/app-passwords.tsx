@@ -20,17 +20,17 @@ export function AppPasswords({ box, changed }: { box: Mailbox; changed: (box: Ma
       <Loaded from={known}>
         {(data) => (
           <div className="space-y-4">
-            <p className="text-base-content/75">
+            <p className="text-muted-foreground">
               The owner makes them in <Webmail />, one for each mail program. Each opens the whole mailbox and works without the code of the
               two-step sign-in.
             </p>
             {data.items.length > 0 ? (
-              <ul className="divide-y divide-base-300 rounded-box border border-base-300">
+              <ul className="divide-y divide-border rounded-xl border border-border">
                 {data.items.map((item, index) => (
                   // Two can have the same description and date.
                   <li key={index} className="px-4 py-2">
                     <span className="font-medium">{item.description || "Without a name"}</span>
-                    <span className="block text-sm text-base-content/75">
+                    <span className="block text-sm text-muted-foreground">
                       {[
                         item.kind === "api_key" ? "API key" : "App password",
                         item.created_at && `made on ${date(item.created_at)}`,
@@ -43,7 +43,7 @@ export function AppPasswords({ box, changed }: { box: Mailbox; changed: (box: Ma
             ) : (
               data.checked_at && <p>There are none.</p>
             )}
-            <p role="status" className="text-sm text-base-content/75">
+            <p role="status" className="text-sm text-muted-foreground">
               {data.revoking
                 ? "They are being revoked…"
                 : data.checking

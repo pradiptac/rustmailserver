@@ -5,7 +5,7 @@
 //
 // SHOTS=<folder> also takes pictures of all pages. What it creates is closed at the end.
 import { readFileSync } from "node:fs";
-import { assert, fits, open, settled, shoot, step, unique, walkMenu } from "./common.mjs";
+import { assert, fits, open, settled, shoot, step, unique, walkMenu, WINDOW } from "./common.mjs";
 import { manyServers } from "./servers.mjs";
 import { caller, decide, signs } from "./signs.mjs";
 
@@ -36,8 +36,8 @@ const go = async (on, address) => {
   await settled(on);
 };
 const button = (on, name) => on.getByRole("button", { name, exact: typeof name === "string" });
-const dialog = (on) => on.locator("dialog[open]").last();
-const gone = (on) => on.locator("dialog.modal[open]").waitFor({ state: "detached" });
+const dialog = (on) => on.locator(WINDOW).last();
+const gone = (on) => on.locator(WINDOW).waitFor({ state: "detached" });
 const fact = async (on, label) =>
   (await on.locator("#content dt", { hasText: new RegExp(`^${label}$`) }).first().locator("xpath=following-sibling::dd").innerText()).trim();
 const paise = (text) => {
@@ -276,8 +276,8 @@ const color = page.getByLabel("Main colour", { exact: true });
 // Of scripts/demo-data.py, not what is there: an interrupted run may have left another one.
 const usual = "#1d4ed8";
 const shown = async () =>
-  page.locator("[data-theme]").evaluateAll((boxes) =>
-    boxes.slice(0, 4).map((box) => [box.style.getPropertyValue("--color-primary"), box.style.getPropertyValue("--color-primary-content")]),
+  page.locator("[data-brand]").evaluateAll((boxes) =>
+    boxes.slice(0, 4).map((box) => [box.style.getPropertyValue("--brand"), box.style.getPropertyValue("--brand-ink")]),
   );
 for (const next of ["#facc15", "#0a0a0a", usual]) {
   await color.fill(next);

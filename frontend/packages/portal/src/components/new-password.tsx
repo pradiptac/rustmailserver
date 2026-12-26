@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ApiFailure, publicCall } from "../lib/session";
+import { Alert } from "../ui/alert";
+import { buttonLook } from "../ui/button";
 import { ErrorAlert, Field, SubmitButton, text, useSubmit } from "./form";
 
 /**
@@ -41,10 +43,8 @@ export function NewPassword(props: {
   if (done) {
     return (
       <>
-        <div role="status" className="alert alert-soft alert-success">
-          {props.done}
-        </div>
-        <Link href="/sign-in" className="btn btn-primary w-full" autoFocus>
+        <Alert role="status" tone="success">{props.done}</Alert>
+        <Link href="/sign-in" className={buttonLook({ size: "lg", className: "w-full" })} autoFocus>
           Sign in
         </Link>
       </>

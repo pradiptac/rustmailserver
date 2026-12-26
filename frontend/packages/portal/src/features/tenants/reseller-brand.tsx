@@ -42,7 +42,7 @@ export function ResellerBrand({ id, name }: { id: string; name: string }) {
               )],
               ["Colour", (
                 <span key="colour" className="flex items-center gap-2">
-                  <svg viewBox="0 0 20 20" className="size-5 rounded-selector border border-base-300" aria-hidden>
+                  <svg viewBox="0 0 20 20" className="size-5 rounded-md border border-border" aria-hidden>
                     <rect width="20" height="20" fill={own.colors.color} />
                   </svg>
                   {own.colors.color}
@@ -53,7 +53,7 @@ export function ResellerBrand({ id, name }: { id: string; name: string }) {
                   {subdomains.map((subdomain) => (
                     <li key={subdomain.name} className="break-all">
                       {new URL(subdomain.url).host}
-                      {!subdomain.current && <span className="text-base-content/75"> (earlier address)</span>}
+                      {!subdomain.current && <span className="text-muted-foreground"> (earlier address)</span>}
                     </li>
                   ))}
                 </ul>

@@ -45,7 +45,7 @@ export function Statement({ reseller, section }: { reseller?: string; section?: 
       cell: (row) => (
         <>
           <LinkTo to="customer" id={row.customer}>{row.description}</LinkTo>
-          <span className="block text-sm text-base-content/75">
+          <span className="block text-sm text-muted-foreground">
             {KINDS[row.kind]} · {period(row.period_start, row.period_end)}
           </span>
         </>

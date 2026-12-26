@@ -32,7 +32,7 @@ pub struct Colors {
     pub text_color: String,
     /// The same colour, made darker if needed: 3:1 against a white page.
     pub light: Tone,
-    /// Made lighter if needed: 3:1 against the page of the dark theme.
+    /// Made lighter if needed: 3:1 against everything in the dark theme.
     pub dark: Tone,
 }
 
@@ -108,13 +108,14 @@ impl Lab {
     }
 }
 
-/// `oklch(26% 0.02 240)`, the page in the dark theme of the portals.
+/// `oklch(24% 0.012 260)`: the windows in the dark theme of the portals. The page and
+/// its boxes are darker, so a colour that stands out here does so everywhere.
 fn dark_page() -> Rgb {
-    let hue = 240_f64.to_radians();
+    let hue = 260_f64.to_radians();
     Lab {
-        l: 0.26,
-        a: 0.02 * hue.cos(),
-        b: 0.02 * hue.sin(),
+        l: 0.24,
+        a: 0.012 * hue.cos(),
+        b: 0.012 * hue.sin(),
     }
     .to_rgb()
 }

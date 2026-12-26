@@ -60,7 +60,7 @@ function Messages({ usage, by }: { usage: readonly UsagePoint[]; by: By }) {
     <>
       {number(sum)}
       {missing > 0 && (
-        <span className="block text-sm font-normal text-base-content/75">
+        <span className="block text-sm font-normal text-muted-foreground">
           {missing === 1 ? `1 ${by} was` : `${missing} ${by}s were`} not counted
         </span>
       )}
@@ -136,7 +136,7 @@ function ExportButton({ query }: { query: object }) {
         {busy ? <span className="loading loading-spinner loading-xs" aria-hidden /> : <Download className="size-4" aria-hidden />}
         Download as CSV
       </button>
-      <span role="alert" className={error ? "max-w-64 text-right text-sm text-error" : "sr-only"}>{error}</span>
+      <span role="alert" className={error ? "max-w-64 text-right text-sm text-destructive" : "sr-only"}>{error}</span>
     </span>
   );
 }
@@ -225,11 +225,11 @@ function Chosen({ row, by, range, close }: { row: TenantUsage; by: By; range: Ra
     title.current?.scrollIntoView({ block: "center" });
   }, []);
   return (
-    <section className="space-y-5 rounded-box border border-base-300 bg-base-100 p-5 sm:p-6">
+    <section className="space-y-5 rounded-xl border border-border bg-card p-5 sm:p-6">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 ref={title} tabIndex={-1} className="text-lg font-semibold break-words">{nameOf(row)}</h2>
-          <p className="text-sm text-base-content/75">{shownRange(range)}</p>
+          <p className="text-sm text-muted-foreground">{shownRange(range)}</p>
         </div>
         <button type="button" className="btn btn-square btn-ghost btn-sm" aria-label={`Close the history of ${nameOf(row)}`} onClick={close}>
           <X className="size-4" aria-hidden />
@@ -250,14 +250,14 @@ export function UsageOf({ kind, id }: { kind: "customer" | "reseller"; id: strin
   const from = kind === "customer" ? customer : { ...reseller, data: reseller.data?.[0] };
   return (
     <Screen title="Usage" section>
-      <p className="max-w-prose text-base-content/75">
+      <p className="max-w-prose text-muted-foreground">
         {kind === "reseller" && "The sum of its own customers, without those of resellers below it. "}
         {shownRange(range)}, by the calendar of India.
       </p>
       <FilterBar><PeriodFilters filters={filters} by={by} /></FilterBar>
       <Loaded from={from}>
         {({ usage }) => (
-          <div className="rounded-box border border-base-300 bg-base-100 p-5 sm:p-6"><History usage={usage} by={by} range={range} /></div>
+          <div className="rounded-xl border border-border bg-card p-5 sm:p-6"><History usage={usage} by={by} range={range} /></div>
         )}
       </Loaded>
     </Screen>

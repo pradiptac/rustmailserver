@@ -57,7 +57,7 @@ function History() {
             cell: (row) => row.end_unknown ? (
               <>
                 Not known
-                {row.resolved_at && <span className="block text-sm text-base-content/75">Last seen {dateTime(row.resolved_at)}. Nobody reported the end.</span>}
+                {row.resolved_at && <span className="block text-sm text-muted-foreground">Last seen {dateTime(row.resolved_at)}. Nobody reported the end.</span>}
               </>
             ) : row.resolved_at && <span className="whitespace-nowrap">{dateTime(row.resolved_at)}</span>,
           },

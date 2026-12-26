@@ -27,7 +27,7 @@ export function SuspendDialog({ title, submit, choices, close, action, children 
             <input type="radio" name="reason" value={reason} className="radio radio-primary" checked={chosen === reason} onChange={() => setChosen(reason)} />
             <span>
               {label}
-              <span className="block text-sm text-base-content/75">{effect}</span>
+              <span className="block text-sm text-muted-foreground">{effect}</span>
             </span>
           </label>
         ))}

@@ -150,7 +150,7 @@ function Details({ domain, place, checking, changed, checkStarted }: {
           <div className="space-y-5">
             <HowTo />
             {proof.map((record) => <DnsRecord key={record.value} record={record} domain={domain.name} />)}
-            <p className="text-base-content/75">
+            <p className="text-muted-foreground">
               After the record is saved, nothing more is to do for the moment. We look for it every minute at first, later less often.
               {domain.expires_at && ` There is time until ${date(domain.expires_at)}; without the record, the domain then disappears from here.`}
             </p>
@@ -234,7 +234,7 @@ function Details({ domain, place, checking, changed, checkStarted }: {
 /** Where to enter the records, for people who have never done it. */
 function HowTo() {
   return (
-    <details className="collapse-arrow collapse rounded-box bg-base-200">
+    <details className="collapse-arrow collapse rounded-xl bg-muted">
       <summary className="collapse-title font-medium">Where do I enter this?</summary>
       <div className="collapse-content">
         <ol className="list-decimal space-y-2 pl-5">
@@ -278,13 +278,13 @@ function Tools({ domain, checking, checkStarted, cloudflare }: {
           Set them at Cloudflare
         </button>
       </div>
-      <p className="text-sm text-base-content/75">
+      <p className="text-sm text-muted-foreground">
         <span role="status">{checking ? "Looking up the records…" : result(domain)}</span>
         {/* Not a part of what is read aloud: it changes with every look at the clock. */}
         {!checking && checked && ` Last answer ${ago(checked)}.`}
       </p>
-      <p className="text-sm text-base-content/75">If Cloudflare manages the DNS of this domain, we can enter the records for you.</p>
-      {error && <p role="alert" className="text-sm text-error">{error}</p>}
+      <p className="text-sm text-muted-foreground">If Cloudflare manages the DNS of this domain, we can enter the records for you.</p>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </div>
   );
 }
