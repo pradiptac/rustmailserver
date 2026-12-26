@@ -261,16 +261,26 @@ def count(patience=240):
     with life.lock:
         sent, ordered, invited = dict(life.sent), dict(life.mailboxes), dict(life.invited)
 
+    unread = []
+
     def mail():
         try:
             return collections.Counter(s for reader in READERS for s in subjects(reader))
-        except (OSError, imaplib.IMAP4.error):
+        except (OSError, imaplib.IMAP4.error) as error:
+            unread.append(f"{type(error).__name__} {error}"[:200])
             return None
-    missing = lambda: [s for s in sent if s not in (mail() or {})]
+
+    def missing():
+        """One look for all messages: the mail server allows 2,000 requests a minute for a mailbox.
+        None if nobody could look, which says nothing about the messages."""
+        found = mail()
+        return None if found is None else [s for s in sent if s not in found]
     try:
-        until("mail", lambda: not missing(), patience)
+        until("mail", lambda: missing() == [], patience)
     except SystemExit:
         gone = missing()
+        if gone is None:
+            sys.exit(f"FAIL  the mailboxes cannot be read, so nobody knows whether mail is lost: {unread[-1]}")
         sys.exit(f"FAIL  LOST: {len(gone)} of {len(sent)} messages, such as {gone[:5]}")
     twice = [s for s, n in mail().items() if n > 1]
     expect("messages that arrived twice", twice, [])
