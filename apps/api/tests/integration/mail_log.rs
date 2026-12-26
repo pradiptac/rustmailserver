@@ -682,6 +682,141 @@ async fn every_address_of_a_mailbox_leads_to_it() {
     }
 }
 
+/// The log of a domain goes on at its new mail server, and mail that the old one passes on is there
+/// once.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_log_goes_on_when_a_domain_moves() {
+    let s = Scene::new().await;
+    let (other, moved) = (Uuid::now_v7(), Uuid::now_v7());
+    for sql in [
+        "INSERT INTO infrastructure.mail_nodes (id, name, hostname)
+         SELECT $1, 'node02', 'mail2.platform.test' WHERE $2 IS NOT NULL",
+        "INSERT INTO infrastructure.mail_moves (id, domain_id, customer_id, source_node_id,
+             target_node_id, status, close_at, target_engine_id)
+         SELECT $2, id, customer_id, mail_node_id, $1, 'redirecting', now(), 'x'
+         FROM mail.domains WHERE name = 'one.test'",
+        // Anna gets the number there that somebody of another customer has here.
+        "INSERT INTO infrastructure.mail_move_items (move_id, kind, item_id, source_engine_id,
+             target_engine_id)
+         SELECT $2, 'mailbox', id, engine_id, CASE local_part WHEN 'anna' THEN 'f' ELSE 'w' END
+         FROM mail.mailboxes WHERE local_part IN ('anna', 'bob') AND $1 IS NOT NULL",
+    ] {
+        sqlx::query(sql)
+            .bind(other)
+            .bind(moved)
+            .execute(&s.w.root)
+            .await
+            .unwrap();
+    }
+    let now = OffsetDateTime::now_utc();
+    let queue_id = |at: OffsetDateTime| (at.unix_timestamp() * 1000 - 1_632_280_000_000) << 21;
+    let data = |id: i64, more: Value| {
+        let mut data = json!({"queueId": id, "spanId": 5, "from": "a@b.example",
+                              "to": "anna@one.test", "size": 9});
+        let more = more.as_object().unwrap().clone();
+        data.as_object_mut().unwrap().extend(more);
+        data
+    };
+    let node02 = async |events: &[Value]| take(&s.db, "node02", &batch(events)).await.unwrap();
+    let passed_on = json!({"hostname": "mail2.platform.test", "queueName": "remote", "code": 250,
+                           "details": "ok"});
+    let sign_in = json!({"accountId": 5, "listenerId": "imaps", "remoteIp": "192.0.2.7"});
+    let anna = async || s.messages(&s.owner, "&address=anna@one.test").await;
+
+    // First while our tables still name the old server, and then when they name the new one.
+    for (round, minutes) in [(1, 20), (2, 10)] {
+        let at = now - Duration::minutes(minutes);
+        let (old, new) = (queue_id(at), queue_id(at + Duration::seconds(3)));
+        s.take(&batch(&[event(
+            "queue.message-queued",
+            at,
+            &data(old, json!({})),
+        )]))
+        .await;
+        s.take(&batch(&[event(
+            "delivery.dsn-success",
+            at,
+            &data(old, passed_on.clone()),
+        )]))
+        .await;
+        // Passed on, and the new server has not said anything yet.
+        assert_eq!(anna().await.len(), round - 1);
+        node02(&[
+            event("queue.message-queued", at, &data(new, json!({}))),
+            event(
+                "message-ingest.ham",
+                at,
+                &data(new, json!({"accountId": 5, "mailboxId": [0]})),
+            ),
+            event("auth.success", at, &sign_in),
+        ])
+        .await;
+        let found = anna().await;
+        assert_eq!(found.len(), round);
+        assert_eq!(found[0]["state"], "delivered");
+        assert_eq!(found[0]["mailbox"], json!(s.anna));
+        assert!(found[0]["other_server"].is_null());
+        // The number of Anna there is nobody else's.
+        assert_eq!(s.messages(&s.other_owner, "").await.len(), 0);
+        if round == 1 {
+            for sql in [
+                "UPDATE mail.domains SET mail_node_id = $1 WHERE name = 'one.test' AND $2 IS NOT NULL",
+                "UPDATE mail.mailboxes m SET engine_id = i.target_engine_id
+                 FROM infrastructure.mail_move_items i
+                 WHERE i.item_id = m.id AND i.move_id = $2 AND $1 IS NOT NULL",
+                "UPDATE infrastructure.mail_moves SET status = 'opened', opened_at = now() - interval '15 minutes',
+                     clean_at = now() + interval '7 days' WHERE id = $2 AND $1 IS NOT NULL",
+            ] {
+                sqlx::query(sql).bind(other).bind(moved).execute(&s.w.root).await.unwrap();
+            }
+        }
+    }
+    let count =
+        "SELECT sum(count) FROM trace.sign_ins WHERE result = 'ok' AND address = '192.0.2.7'
+                 AND mailbox_id = (SELECT id FROM mail.mailboxes WHERE local_part = 'anna')";
+    assert_eq!(s.number(count).await, 2);
+
+    // What the old server says late about the time before counts, for an hour.
+    let late = json!({"accountId": 2, "listenerId": "imaps", "remoteIp": "192.0.2.8"});
+    let report = |at| batch(&[event("auth.success", at, &late)]);
+    let seen = "SELECT count(*) FROM trace.sign_ins WHERE address = '192.0.2.8'";
+    s.take(&report(now - Duration::minutes(21))).await;
+    assert_eq!(s.number(seen).await, 1);
+    s.w.sql("DELETE FROM trace.sign_ins; UPDATE infrastructure.mail_moves SET opened_at = now() - interval '2 hours'")
+        .await;
+    s.take(&report(now - Duration::minutes(22))).await;
+    assert_eq!(s.number(seen).await, 0);
+
+    // The log begins with that of the old server. Its gaps count until the move and those of the
+    // new server from then on.
+    s.w.sql(
+        "UPDATE trace.servers SET since = now() - interval '5 days', last_at = now();
+         DELETE FROM trace.gaps;
+         INSERT INTO trace.gaps SELECT id, now() - days * interval '1 day', now() - days * interval '1 day'
+             + interval '1 hour' FROM infrastructure.mail_nodes, unnest(ARRAY[2, 4]) days;
+         UPDATE infrastructure.mail_moves SET opened_at = now() - interval '3 days'",
+    )
+    .await;
+    s.w.sql(
+        "UPDATE trace.servers SET since = now() - interval '4 days 12 hours'
+             WHERE mail_node_id = (SELECT id FROM infrastructure.mail_nodes WHERE name = 'node02')",
+    )
+    .await;
+    let log = s.get(&s.owner, "mail-log").await.expect(200).data().clone();
+    let begin = |value: &Value| {
+        let at = OffsetDateTime::parse(value.as_str().unwrap(), &Rfc3339).unwrap();
+        (OffsetDateTime::now_utc() - at).whole_hours()
+    };
+    let gaps: Vec<i64> = log["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|gap| begin(&gap["from"]))
+        .collect();
+    assert_eq!((begin(&log["since"]), gaps), (120, vec![48, 96]));
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn gaps_are_told() {
