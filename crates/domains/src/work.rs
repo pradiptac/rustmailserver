@@ -886,6 +886,15 @@ impl Worker {
                     if domain.second || domain.applied_settings != domain.settings_revision {
                         self.engine.set_quiet(&own, false).await?;
                     }
+                    // A second name of a list has an entry too, and the list knows it no more.
+                    let entries = self.engine.lookups().await?;
+                    let end = format!("@{}", domain.name);
+                    for address in entries.lists.keys().filter(|one| one.ends_with(&end)) {
+                        self.engine.set_list(address, None).await?;
+                    }
+                    for address in entries.everyone.iter().filter(|one| one.ends_with(&end)) {
+                        self.engine.set_everyone(address, false).await?;
+                    }
                 }
                 self.engine.delete_domain(&found.id).await?;
             }

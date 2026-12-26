@@ -410,6 +410,8 @@ It first shows a report and asks. `change` means it does this now, `check` that 
 | Domain that moved away from a mail server less than a week ago, or whose old copy is still there, and this server went back to before the move | Its old copy is switched off, and the server passes the mail on to the new one again. Until then the server is closed, so whoever sends mail tries again later. Nothing for you to do, except to say that the move goes on |
 | Import of old mail that is not finished, mail server went back | What the server lost comes once more from the old provider |
 | The same, platform went back | **Its password is deleted**, because it may have been deleted already after the moment, and we said so. The customer gets an email, enters it again within a week, and the import goes on. It looks at every message again: date and size say what is here, so nothing comes twice. Imports from Microsoft 365 have no password and go on by themselves |
+| Mail log, platform went back | What the servers reported since the backup is lost, and they do not say it again. So the log shows a gap for each server from the moment until now |
+| Mail log, mail server went back | Nothing changes: it still says that mail was delivered which the server has lost. A `check` reminds you |
 | Import that has ended, mail server went back | `check`: which mailboxes. Ask the customer to import them once more |
 | Payment that Razorpay has and we do not | Entered, if the platform had asked for it |
 | Numbers of invoices | 1000 left out in each series, so that none is given twice. 2000 after the second restore of the platform, 3000 after the third |
@@ -566,7 +568,7 @@ scripts/test-recovery.sh                 # everything, one after another
 scripts/test-recovery.sh platform node   # only these parts
 ```
 
-starts environments of its own, destroys their databases with the volumes, brings them back and looks at mail, money and mail programs. The parts are `platform`, `node`, `both`, `faults` (wrong passphrase, storage away, a gap, damaged files, killed in the middle, a new machine), `again` (one restore after another) `moved` (a domain has moved to another mail server, then one side or both go back) and `groups` (a customer with a shared mailbox, lists, second domains, a catch-all and imports; four restores, while strangers try all the time what was taken away). It needs about 3 GB of memory and touches nothing else. Razorpay is simulated.
+starts environments of its own, destroys their databases with the volumes, brings them back and looks at mail, money and mail programs. The parts are `platform`, `node`, `both`, `faults` (wrong passphrase, storage away, a gap, damaged files, killed in the middle, a new machine), `again` (one restore after another), `moved` (a domain has moved to another mail server, then one side or both go back) and `groups` (a customer with a shared mailbox, lists, second domains, a catch-all and imports; four restores, while strangers try all the time what was taken away). It needs about 3 GB of memory and touches nothing else. Razorpay is simulated.
 
 `scripts/test-failover.sh` breaks one part after the other in the same way, see [above](#what-users-notice-when-a-single-part-fails). Its parts run alone too, for example `scripts/test-failover.sh redis mail`. `restore-room` fills the disk in the middle of a restore. All of them take about two hours. `KEEP=1` leaves the environment for the next run.
 

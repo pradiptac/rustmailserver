@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM trace.servers s\n                               JOIN infrastructure.mail_nodes n ON n.id = s.mail_node_id\n                               WHERE n.name = $1) AS \"known!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "known!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "34716c19f1cbcd1e8f4ee43ee191a1a95fa7f7efd37917ac136105d9d4cf8864"
+}

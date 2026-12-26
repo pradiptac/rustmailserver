@@ -1532,7 +1532,9 @@ def groups_part():
     report = restore_while_strangers_write(("platform", given))
     says(report, [f"desk@{A}", "carl no longer can"], [f"team@{A}", "Taken over"],
          [ONE, "no longer a second name"], [TWO, "a second name of"], [f"all@{A}", "Every mailbox is a member"],
-         ["passwords for these imports", f"anna@{A}", f"dora@{A}"])
+         ["passwords for these imports", f"anna@{A}", f"dora@{A}"], ["The mail log of node01", "knows nothing"])
+    gap = f"SELECT count(*) FROM trace.gaps WHERE from_at <= '{given}+00' AND to_at > '{given}+00'"
+    expect("gaps in the mail log, one for each server", sql(gap), "2")
     lists = {one["address"]: one for one in call("GET", f"/lists?customer={customer}")}
     expect("the lists", [(lists[f"{n}@{A}"]["everyone"], lists[f"{n}@{A}"]["internal_only"]) for n in ("team", "all")],
            [(False, True), (True, True)])

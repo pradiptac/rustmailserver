@@ -456,7 +456,16 @@ async fn an_erased_customer_leaves_nothing_of_all_this() {
          INSERT INTO imports.mailboxes (id, job_id, customer_id, mailbox_id, source_user,
              password_sealed, password_at, state)
          SELECT gen_random_uuid(), j.id, j.customer_id, m.id, 'zorbax', '\\x00', now(), 'running'
-         FROM imports.jobs j, mail.mailboxes m WHERE m.local_part = 'anna'",
+         FROM imports.jobs j, mail.mailboxes m WHERE m.local_part = 'anna';
+         INSERT INTO trace.deliveries (day, id, mail_node_id, customer_id, holder_id, direction,
+             sender, recipient, state, changed_at)
+         SELECT current_date, uuidv7(), uuidv7(), customer_id, id, 'sent', 'anna@example.com',
+             'somebody@example.org', 'delivered', now() FROM mail.mailboxes;
+         INSERT INTO trace.last_sign_ins (mailbox_id, way, customer_id, at)
+         SELECT id, 'imap', customer_id, now() FROM mail.mailboxes;
+         INSERT INTO trace.unknown_recipients (day, domain_id, customer_id, address, count, last_at)
+         SELECT current_date, id, customer_id, 'zorbax@example.com', 1, now()
+         FROM mail.domains WHERE name = 'example.com'",
     )
     .await;
     lab.work().await;
@@ -502,6 +511,49 @@ async fn an_erased_customer_leaves_nothing_of_all_this() {
     lab.is_erased().await;
     assert_eq!(*engine.lookups.lock().unwrap(), nothing);
     assert!(engine.domains.lock().unwrap().is_empty());
+}
+
+// The mail log ---------------------------------------------------------------------------
+
+/// What the servers reported after the backup is gone with the database, and they do not
+/// report it twice. Nobody may think that nothing happened.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_mail_log_says_what_it_lost() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    w.sql(
+        "INSERT INTO trace.servers (mail_node_id, since, last_at)
+         SELECT id, now() - interval '9 days', now() - interval '5 minutes'
+         FROM infrastructure.mail_nodes WHERE name = 'node01'",
+    )
+    .await;
+    let since = now(w).await;
+    let gaps =
+        "SELECT coalesce(string_agg(concat_ws(' ', round(extract(epoch FROM $1 - from_at) / 60),
+                    to_at > $1), ', '), '') FROM trace.gaps";
+    let gaps = async || -> String {
+        let found = sqlx::query_scalar(gaps).bind(since);
+        found.fetch_one(&w.root).await.unwrap()
+    };
+
+    // Only the mail server: the platform still has everything.
+    node_reports(w, NODE, Some(since)).await;
+    let told = Went::back(w, since).finish(w).await;
+    told.about("node01", "mail log");
+    assert_eq!(gaps().await, "");
+
+    platform_was_restored(w).await;
+    let told = Went::back(w, since).finish(w).await;
+    told.about("mail log", "after the platform's last backup");
+    assert_eq!(gaps().await, "5 t");
+    let known: bool = lab
+        .one(
+            "SELECT last_at > now() - interval '1 minute' AND since < now() - interval '8 days'
+              FROM trace.servers",
+        )
+        .await;
+    assert!(known, "the next event makes no second gap");
 }
 
 // A domain on two servers ----------------------------------------------------------------
