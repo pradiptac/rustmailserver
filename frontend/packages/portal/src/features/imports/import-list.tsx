@@ -89,7 +89,7 @@ export function ImportTable({ list, customers, empty }: {
           cell: ({ counts }) => (
             <>
               {number(counts.mailboxes)}
-              {counts.problems > 0 && <span className="block text-warning-foreground">{number(counts.problems)} {counts.problems === 1 ? "needs" : "need"} a look</span>}
+              {counts.problems > 0 && <span className="block text-warning-foreground">{number(counts.problems)} with a problem</span>}
             </>
           ),
         },

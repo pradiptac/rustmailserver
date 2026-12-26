@@ -9,7 +9,7 @@ import { ago, date, dateTime, number } from "../../lib/format";
 import { useApi } from "../../lib/use-api";
 import { NativeSelect } from "../../ui/input";
 import { WhatIsMissing } from "./known";
-import type { MailboxSignIn } from "./types";
+import type { MailboxFilters, MailboxSignIn } from "./types";
 import { periodOf, RESULTS, WAYS } from "./words";
 
 /** For the customer: choose a mailbox, then see who opened it. */
@@ -24,12 +24,11 @@ export function SignIns() {
           name="mailbox"
           hint="Looking at the sign-ins of a mailbox is recorded in the audit log."
           required={false}
-          find={async (search) =>
+          find={async (search) => {
             // A shared mailbox has none: its members sign in as themselves.
-            (await api("get", "/api/v1/mailboxes", { query: { search, limit: 50 } }))
-              .filter((row) => (row as { kind?: string }).kind !== "shared")
-              .map((row) => ({ id: row.id, name: row.address, detail: row.display_name }))
-          }
+            const query: MailboxFilters = { search, limit: 50, kind: "person" };
+            return (await api("get", "/api/v1/mailboxes", { query })).map((row) => ({ id: row.id, name: row.address, detail: row.display_name }));
+          }}
           onChoose={setBox}
         />
       </div>

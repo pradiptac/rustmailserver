@@ -40,8 +40,17 @@ export type MailboxSignIn = {
 export type MailboxSignIns = Known & { last: { way: SignInWay; at: string }[]; sign_ins: MailboxSignIn[] };
 export type UnknownRecipient = { address: string; tries: number; servers: number; last_at: string };
 
-/** Two filters of the list of mailboxes that its generated type does not have yet. */
-export type MailboxFilters = { nearly_full?: boolean; unused_since?: string; limit?: number; status?: Mailbox["status"] };
+/** The generated type of a mailbox does not say its kind yet. */
+export const isShared = (box: Mailbox) => (box as { kind?: string }).kind === "shared";
+/** Filters of the list of mailboxes, with those that its generated type does not have yet. */
+export type MailboxFilters = {
+  kind?: "person" | "shared";
+  search?: string;
+  nearly_full?: boolean;
+  unused_since?: string;
+  limit?: number;
+  status?: Mailbox["status"];
+};
 
 type Answer<T> = { responses: { 200: { content: { "application/json": T } } } };
 type Period = { from?: string; to?: string };

@@ -19,7 +19,8 @@ const STATES: Record<MailImportState, readonly [Tone, string]> = {
 export const STATE_OPTIONS = Object.entries(STATES).map(([value, [, text]]) => [value, text] as const);
 
 export function ImportBadge({ item }: { item: Pick<MailImport, "state" | "platform_stopped" | "switched_at"> }) {
-  if (item.platform_stopped) return <StatusBadge value="paused" map={{ paused: ["neutral", "Paused"] }} />;
+  // What has ended is not paused.
+  if (item.platform_stopped && item.state !== "ended" && item.state !== "stopped") return <StatusBadge value="paused" map={{ paused: ["neutral", "Paused"] }} />;
   // The MX record was seen after the badge was made: what is left is late mail.
   if (item.switched_at && (item.state === "running" || item.state === "waiting_for_mx")) {
     return <StatusBadge value="late" map={{ late: ["info", "Collecting late mail"] }} />;

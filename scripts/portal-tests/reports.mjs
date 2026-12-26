@@ -18,14 +18,14 @@ const go = async (path) => {
 /** Every call of this kind that the page makes from now on. */
 const calls = (part) => {
   const all = [];
-  page.on("request", (request) => request.url().includes(part) && all.push(request.url()));
+  page.on("request", (request) => request.url().includes("/api/v1/") && request.url().includes(part) && all.push(request.url()));
   return all;
 };
 
 // --- find an email ---
 await go("/mailboxes");
 const box = (await page.getByRole("link", { name: new RegExp(`@${DOMAIN}$`) }).first().innerText()).trim();
-const searches = calls("/api/v1/mail-log");
+const searches = calls("/mail-log");
 await go("/reports/find-email");
 await page.getByLabel(/^Address in your company/).fill(box);
 await page.waitForTimeout(700);

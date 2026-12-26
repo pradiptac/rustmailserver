@@ -9,6 +9,7 @@ import { Card, Loaded, Screen } from "../../components/ui";
 import { api } from "../../lib/api";
 import { ago, dateTime } from "../../lib/format";
 import { may } from "../../lib/roles";
+import { isSupport } from "../../lib/support";
 import { useApi, useList } from "../../lib/use-api";
 import { Alert } from "../../ui/alert";
 import { Button } from "../../ui/button";
@@ -22,6 +23,12 @@ const runs = ({ worker_runs, worker_seen_at }: MailImportSwitch) =>
 
 /** For the platform: whether imports run at all, and the switch that stops all of them. */
 export function ImportsOfPlatform() {
+  const me = useMe();
+  // Support staff look at one customer, and see there that everything is paused.
+  return may(me, "mail-nodes:read") && !isSupport(me) ? <Switch /> : null;
+}
+
+function Switch() {
   const notify = useNotice();
   const manage = may(useMe(), "mail-nodes:manage");
   const state = useApi("/api/v1/import-switch", {}, () => 30_000);

@@ -59,7 +59,7 @@ const address = page.url();
 step("an import is set up, and the old password is nowhere in the browser");
 
 // --- what it needs ---
-const boxes = page.getByRole("table", { name: "Mailboxes of the import" });
+const boxes = page.getByRole("region", { name: "Mailboxes of the import" });
 await boxes.waitFor();
 assert.equal(await button("Start the import").count(), 0, "it starts without one sign-in that works");
 await boxes.getByRole("button", { name: /^(Change|Enter again)/ }).first().click();

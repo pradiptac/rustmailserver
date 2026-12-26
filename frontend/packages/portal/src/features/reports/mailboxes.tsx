@@ -14,7 +14,7 @@ import { Alert } from "../../ui/alert";
 import { NativeSelect } from "../../ui/input";
 import { Progress } from "../../ui/progress";
 import { MailboxBadge } from "../mail/states";
-import type { MailboxFilters } from "./types";
+import { isShared, type MailboxFilters } from "./types";
 
 function Table({ list, empty }: { list: ReturnType<typeof useList<"/api/v1/mailboxes">>; empty: string }) {
   return (
@@ -23,7 +23,7 @@ function Table({ list, empty }: { list: ReturnType<typeof useList<"/api/v1/mailb
       label="Mailboxes"
       empty={empty}
       columns={[
-        { header: "Address", cell: (row) => <span className="block min-w-44 break-all"><LinkTo to="mailbox" id={row.id}>{row.address}</LinkTo></span> },
+        { header: "Address", cell: (row) => <span className="block min-w-44 break-all"><LinkTo to={isShared(row) ? "sharedMailbox" : "mailbox"} id={row.id}>{row.address}</LinkTo></span> },
         { header: "Name", cell: (row) => <span className="block break-words">{row.display_name || "–"}</span> },
         {
           header: "Storage",
@@ -72,7 +72,8 @@ export function UnusedMailboxes() {
   const filters = useFilters();
   const chosen = filters.choice("for", TIMES.map(([value]) => value)) ?? "30";
   const since = new Date(Date.parse(today()) - Number(chosen) * DAY).toISOString().slice(0, 10);
-  const query: MailboxFilters = { unused_since: since };
+  // Members of a shared mailbox sign in as themselves, so nobody ever seems to open it.
+  const query: MailboxFilters = { unused_since: since, kind: "person" };
   const list = useList("/api/v1/mailboxes", query);
   // The log began only when this version was installed.
   const tooEarly = list.error instanceof ApiFailure && Boolean(list.error.fields.unused_since);
