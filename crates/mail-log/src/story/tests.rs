@@ -368,3 +368,41 @@ proptest! {
         prop_assert_eq!(differences(&told(&all), &told(&recorded())), []);
     }
 }
+
+/// Found in the security review of phase 12. Somebody lets a forwarding address of his own lead
+/// to a list of another customer, and the mail server names all members when it takes a message.
+#[test]
+fn a_way_into_a_list_of_somebody_else_does_not_name_its_members() {
+    let mut known = known();
+    let way = List {
+        id: Uuid::from_u128(0x33),
+        customer: TWO,
+        members: HashSet::new(),
+        destinations: HashSet::from(["team@one.test".to_owned()]),
+        everyone: None,
+    };
+    let way = Place::List(Arc::new(way));
+    known.places.insert("way@two.test".to_owned(), way);
+    let event = |id: &str, kind: &str, data: Value| json!({"id": id, "createdAt": "2026-12-25T10:32:00Z", "type": kind, "data": data});
+    let span = 347_948_386_806_151_168_u64;
+    let batch = json!({"events": [
+        event("1", "smtp.rcpt-to", json!({"spanId": span, "to": "way@two.test",
+            "listenerId": "smtp", "localPort": 25, "remoteIp": "10.231.7.1"})),
+        event("2", "queue.message-queued", json!({"spanId": span,
+            "queueId": 347_948_386_879_545_344_u64, "from": "friend@foreign.example",
+            "to": ["ext@foreign.example", "bob@one.test"], "size": 198,
+            "listenerId": "smtp", "localPort": 25, "remoteIp": "10.231.7.1"})),
+    ]});
+    let batch = event::read(batch.to_string().as_bytes()).unwrap();
+    let mut story = Story::new(NODE, &known, Rows::new(), BTreeMap::new(), HashMap::new());
+    story.tell(&batch);
+    let shown: Vec<_> = story
+        .rows
+        .values()
+        .filter(|row| row.customer == TWO)
+        .collect();
+    assert!(!shown.is_empty(), "the owner sees that something came");
+    for row in shown {
+        assert_eq!(row.recipient, "team@one.test", "{row:?}");
+    }
+}

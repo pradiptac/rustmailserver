@@ -10,7 +10,10 @@ use std::{
 use resellermail_crypto::Sealer;
 use resellermail_mail_engine::MailError;
 use resellermail_mail_imports::{Pace, Parts, Worker, password_context};
-use resellermail_mail_source::{Label, MessageProblem, Role, SourceError};
+use resellermail_mail_source::{
+    Fetched, Folder, Label, Listed, Mailbox, MessageId, MessageProblem, Opened, Role, Server,
+    SignIn, SourceError, Sources,
+};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -1016,4 +1019,80 @@ async fn one_process_at_a_time() {
         .sql("UPDATE imports.worker SET seen_at = now() - interval '3 minutes'")
         .await;
     assert!(first.hold().await.unwrap());
+}
+
+/// Eight empty folders, and a second for each answer. The real limits allow a server 1,000
+/// folders and two minutes for each answer.
+struct Slow;
+
+#[async_trait::async_trait]
+impl Sources for Slow {
+    async fn connect(&self, _: &Server, _: &SignIn) -> Result<Box<dyn Mailbox>, SourceError> {
+        Ok(Box::new(Slow))
+    }
+}
+
+#[async_trait::async_trait]
+impl Mailbox for Slow {
+    async fn folders(&mut self) -> Result<Vec<Folder>, SourceError> {
+        let folder = |n: usize| Folder {
+            name: format!("f{n}"),
+            path: vec![format!("f{n}")],
+            role: (n == 0).then_some(Role::Inbox),
+        };
+        Ok((0..8).map(folder).collect())
+    }
+    async fn open(&mut self, _: &Folder) -> Result<Opened, SourceError> {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        Ok(Opened {
+            generation: 1,
+            messages: 0,
+        })
+    }
+    async fn list(&mut self, _: Option<&MessageId>, _: usize) -> Result<Vec<Listed>, SourceError> {
+        Ok(Vec::new())
+    }
+    async fn dates(
+        &mut self,
+        _: &[MessageId],
+    ) -> Result<Vec<(MessageId, Option<time::OffsetDateTime>)>, SourceError> {
+        Ok(Vec::new())
+    }
+    async fn fetch(&mut self, _: &[MessageId]) -> Result<Vec<Fetched>, SourceError> {
+        Ok(Vec::new())
+    }
+    async fn close(self: Box<Self>) {}
+}
+
+/// Found in the security review of phase 12: the worker has four places for all customers, and
+/// two customers with two slow servers each keep them for days.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_slow_server_gives_its_place_back() {
+    let mut lab = Lab::new().await;
+    for state in ["running", "checking"] {
+        lab.w.sql("DELETE FROM imports.jobs").await;
+        lab.import("imap", state).await;
+        let parts = Parts {
+            importers: Arc::new(NewServer(lab.both.clone())),
+            sources: Arc::new(Slow),
+            tokens: None,
+            passwords: sealer(),
+            emails: sealer(),
+            portals: portals(),
+            nodes: vec![NODE.into()],
+        };
+        let pace = Pace {
+            turn: Duration::from_secs(1),
+            ..PATIENT
+        };
+        let worker = Worker::new(lab.w.auth.db().clone(), parts, pace);
+        let began = std::time::Instant::now();
+        assert!(worker.run_once().await.unwrap());
+        let took = began.elapsed();
+        assert!(
+            took < Duration::from_secs(4),
+            "{state}: a turn of 1 s took {took:?}"
+        );
+    }
 }
