@@ -572,7 +572,7 @@ impl MailLog {
         let detail = json!({"from": text(days.from), "to": text(days.to)});
         let resource = ("domain", domain);
         let event = Event {
-            action: Action::MailLogSearched,
+            action: Action::UnknownAddressesViewed,
             actor: Some(actor.user_id),
             resource,
             tenant: Tenant::Customer(CustomerId::from_uuid(customer)),

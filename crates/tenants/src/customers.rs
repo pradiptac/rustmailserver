@@ -331,7 +331,7 @@ impl Tenants {
             "Domains",
             "Mailboxes",
             "Used (bytes)",
-            "Created",
+            "Created (IST)",
         ])?;
         let mut page = PageRequest {
             limit: LINES_AT_ONCE,

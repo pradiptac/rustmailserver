@@ -15,12 +15,13 @@ import { may } from "../../lib/roles";
 import { errorText } from "../../lib/session";
 import { useApi } from "../../lib/use-api";
 import { Alert } from "../../ui/alert";
-import { Button } from "../../ui/button";
+import { Button, buttonLook } from "../../ui/button";
 import { Disclosure } from "../../ui/disclosure";
 import { Spinner } from "../../ui/spinner";
 import { Steps } from "../../ui/steps";
 import { DmarcFigures } from "../abuse/dmarc";
 import { UnknownAddresses } from "../reports/unknown-addresses";
+import { mxHasToWait } from "./arrives";
 import { CloudflareDialog } from "./cloudflare";
 import { DnsRecord, RecommendedRecords } from "./dns-records";
 import { useIsCustomer } from "./parts";
@@ -131,6 +132,7 @@ function Details({ domain, place, checking, changed, checkStarted }: {
   const mail = domain.records.filter((record) => record.purpose !== "ownership");
   const pending = domain.status === "pending";
   const seconds = (domain.second_domains ?? []).map(({ name }) => name);
+  const waits = mxHasToWait(domain);
   const inUse = domain.status === "active" || domain.status === "suspended";
   const tools = manage && (
     <Tools domain={domain} checking={checking} checkStarted={checkStarted} cloudflare={() => setOpen("cloudflare")} />
@@ -192,8 +194,11 @@ function Details({ domain, place, checking, changed, checkStarted }: {
               <HowTo />
             </div>
           )}
+          {waits && (
+            <div className="border-b p-5"><WaitForImport domain={domain} /></div>
+          )}
           <div>
-            {mail.map((record) => <DnsRecord key={`${record.name} ${record.value}`} record={record} domain={domain.name} />)}
+            {mail.map((record) => <DnsRecord key={`${record.name} ${record.value}`} record={record} domain={domain.name} wait={waits} />)}
             <RecommendedRecords records={domain.recommended} domain={domain.name} />
           </div>
         </Card>
@@ -204,7 +209,7 @@ function Details({ domain, place, checking, changed, checkStarted }: {
 
       {inUse && <DmarcFigures domain={domain.id} />}
       {/* Where they are collected, nothing is refused. */}
-      {inUse && !domain.catch_all?.works && <UnknownAddresses domain={domain.id} />}
+      {inUse && !domain.catch_all?.works && <UnknownAddresses domain={domain.id} arrives={domain.mail_arrives} />}
 
       {place?.(domain, changed)}
 
@@ -262,6 +267,18 @@ function Details({ domain, place, checking, changed, checkStarted }: {
         </FormDialog>
       )}
     </>
+  );
+}
+
+/** The other records can be set now, and are needed before anybody can send. */
+function WaitForImport({ domain }: { domain: DomainDetail }) {
+  const links = useLinks();
+  const page = domain.copying_import && links.import?.(domain.copying_import);
+  return (
+    <Alert tone="warning" action={page && <Link href={page} className={buttonLook({ variant: "outline", size: "sm" })}>Show the import</Link>}>
+      <p className="font-medium">Do not change the MX record yet.</p>
+      <p>Old mail for this domain is still being copied. You can set the other records now. We tell you by email when it is time for this one.</p>
+    </Alert>
   );
 }
 
@@ -370,8 +387,10 @@ function Situation({ domain }: { domain: DomainDetail }) {
     );
   }
   if (domain.dns_ok === false) {
-    const wrong = domain.records.some((record) => record.state === "missing" || record.state === "incorrect");
-    if (!wrong) {
+    const wrong = domain.records.filter((record) => record.state === "missing" || record.state === "incorrect");
+    // It has to stay like this until the old mail is here.
+    if (mxHasToWait(domain) && wrong.length > 0 && wrong.every((record) => record.purpose === "mx")) return null;
+    if (wrong.length === 0) {
       return (
         <Alert tone="warning">
           The DNS records could not be looked up for a while. Sending still works. If this stays, ask where the DNS is managed whether

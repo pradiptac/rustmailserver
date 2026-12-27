@@ -121,11 +121,11 @@ function Found({ list, from }: { list: ReturnType<typeof useList<"/api/v1/mail-l
         label="Emails that were found"
         empty="No email was found. Check the spelling of the addresses, or choose a longer time. Perhaps it was refused, see below."
         columns={[
-          { header: "Time", cell: (row) => <span className="tabular-nums sm:whitespace-nowrap">{dateTime(row.at)}</span> },
+          { header: "Time", cell: (row) => <span className="tabular-nums xl:whitespace-nowrap">{dateTime(row.at)}</span> },
           {
             header: "Email",
             cell: (row) => (
-              <span className="block font-normal break-all sm:min-w-52">
+              <span className="block font-normal break-all xl:min-w-52">
                 {/* An email between two mailboxes of the company is here twice. */}
                 <span className="block font-medium">{DIRECTIONS[row.direction]}</span>
                 <span className="block"><span className="text-muted-foreground">From</span> {row.from ?? "the mail server (automatic notice)"}</span>
@@ -161,7 +161,7 @@ function Found({ list, from }: { list: ReturnType<typeof useList<"/api/v1/mail-l
 function Outcome({ message }: { message: LogMessage }) {
   const { tone, word, text } = outcome(message);
   return (
-    <span className="block space-y-1 sm:min-w-52">
+    <span className="block space-y-1 xl:min-w-52">
       <StatusBadge value="state" map={{ state: [tone, word] }} />
       <span className="block">{text}</span>
     </span>

@@ -31,6 +31,9 @@ pub struct ListParams {
     problems: Option<bool>,
     /// Only domains that are proven and wait for a place.
     being_prepared: Option<bool>,
+    /// Only of customers that are neither suspended nor closed: others can get no new
+    /// addresses.
+    customer_active: Option<bool>,
     /// The mail server they are on. Needs `mail-nodes:read`, which only the
     /// platform has.
     mail_node: Option<Uuid>,
@@ -59,6 +62,7 @@ pub async fn list(
         search: params.search.filter(|text| !text.is_empty()),
         problems: params.problems.unwrap_or(false),
         being_prepared: params.being_prepared.unwrap_or(false),
+        customer_active: params.customer_active.unwrap_or(false),
         mail_node: params.mail_node,
     };
     let page = state.domains.list(&actor, &filter, page).await?;

@@ -455,7 +455,7 @@ async fn the_customer_reads_who_has_looked() {
     assert_eq!(
         kinds,
         [
-            ("mail_log.searched", "domain"),
+            ("mail_log.unknown_viewed", "domain"),
             ("mail_log.sign_ins_viewed", "mailbox"),
             ("mail_log.searched", "forwarder"),
             ("mail_log.searched", "mailbox"),
@@ -1102,7 +1102,7 @@ async fn lists_as_files() {
     let mailboxes = file(&s, &s.seller, "mailboxes/export").await;
     assert_eq!(
         mailboxes[0],
-        "Address,Name,Kind,Customer,State,Aliases,Used (MB),Allowed (MB),Used (%),Last sign-in,Created"
+        "Address,Name,Kind,Customer,State,Aliases,Used (MB),Allowed (MB),Used (%),Last sign-in (IST),Created (IST)"
     );
     assert_eq!(mailboxes.len(), 4);
     let anna = mailboxes
@@ -1167,7 +1167,7 @@ async fn lists_as_files() {
     let customers = file(&s, &s.seller, "customers/export").await;
     assert_eq!(
         customers[0],
-        "Name,State,Reseller,Email,Phone,Domains,Mailboxes,Used (bytes),Created"
+        "Name,State,Reseller,Email,Phone,Domains,Mailboxes,Used (bytes),Created (IST)"
     );
     assert_eq!(customers.len(), 2);
     assert!(customers[1].contains(",1,3,1572864,"), "{}", customers[1]);
@@ -1178,7 +1178,20 @@ async fn lists_as_files() {
     let log = file(&s, &s.owner, "audit-logs/export").await;
     assert_eq!(
         log[0],
-        "Time,Category,Action,Person,Email,Kind,ID,IP address,Detail"
+        "Time (IST),Category,What,Person,Email,About,ID,IP address,Detail (times in IST)"
+    );
+    let own = log
+        .iter()
+        .find(|line| line.contains(",Downloaded the list of mailboxes,"))
+        .unwrap();
+    assert!(own.contains(",Safety of accounts,"), "{own}");
+    assert!(
+        own.contains(",Customer,") && own.contains("Lines: "),
+        "{own}"
+    );
+    assert!(
+        !log.iter()
+            .any(|line| line.contains("list_exported") || line.contains("null"))
     );
     // Each file is noted for whoever took it.
     for (action, count) in [
@@ -1322,7 +1335,7 @@ async fn sign_ins_in_lists_need_the_right_to_the_log() {
         let lines = file(&s, token, "mailboxes/export").await;
         assert_eq!(
             lines[0],
-            "Address,Name,Kind,Customer,State,Aliases,Used (MB),Allowed (MB),Used (%),Created"
+            "Address,Name,Kind,Customer,State,Aliases,Used (MB),Allowed (MB),Used (%),Created (IST)"
         );
         assert!(lines.iter().all(|line| line.split(',').count() == 10));
     }
@@ -1352,7 +1365,12 @@ async fn sign_ins_in_lists_need_the_right_to_the_log() {
         found.cloned().collect::<Vec<Value>>()
     };
     let seen = of("mail_log.sign_ins_viewed");
-    assert_eq!(seen.len(), 4);
+    assert_eq!(seen.len(), 3);
+    // The file that the reseller took says so to the customer, with a word of its own.
+    let taken = of("mail_log.sign_ins_exported");
+    assert_eq!(taken.len(), 1, "{taken:?}");
+    assert_eq!(taken[0]["resource_type"], "customer");
+    assert_eq!(taken[0]["detail"]["unused_since"], day.to_string());
     assert!(
         seen.iter()
             .all(|entry| entry["detail"]["unused_since"] == day.to_string()),

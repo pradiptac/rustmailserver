@@ -70,7 +70,7 @@ const PORTAL: Portal = {
         { label: "Lists", href: "/lists", icon: ListTree, needs: ["mailboxes:read"] },
         { label: "Forwarding", href: "/forwarding", icon: Forward, needs: ["mailboxes:read"] },
         { label: "Bring old mail", href: "/imports", icon: MailPlus, needs: ["mailboxes:read"] },
-        { label: "Import mailboxes", href: "/mailboxes/import", icon: FileUp, needs: ["mailboxes:manage"] },
+        { label: "Create many mailboxes", href: "/mailboxes/import", icon: FileUp, needs: ["mailboxes:manage"] },
       ],
     },
     { label: "Domains", href: "/domains", icon: Globe, needs: ["domains:read"] },

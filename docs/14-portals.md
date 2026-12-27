@@ -124,9 +124,9 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 
 ## Bring old mail
 
-`/imports` in all portals, menu "Bring old mail". "Import mailboxes" is something else: it makes new mailboxes from a CSV file.
+`/imports` in all portals, menu "Bring old mail". "Create many mailboxes" is something else: it makes new ones from a CSV file.
 
-- **Four steps:** choose the mailboxes, check, copy, switch over. The page of an import begins with one note that says what comes next (`nextOf()` in `imports/words.ts`). Until the import has ended it says not to close the old accounts, and only once the old mail is here it asks for the MX record.
+- **Four steps:** choose the mailboxes, check, copy, switch over. The page of an import begins with one note that says what comes next (`nextOf()` in `imports/words.ts`). The page of the domain says the same while old mail is copied (`copying_import`, `mail/arrives.ts`): the MX record waits, also in the window for Cloudflare. Until the import has ended it says not to close the old accounts, and only once the old mail is here it asks for the MX record.
 - **Problems** are words of the API. `PROBLEMS` in the same file says for each what is wrong and what helps, and whether a person has to act or it goes on by itself. A word that the portal does not know still gets a sentence.
 - **Old passwords** are sent once. They are in no state of React, not in the address and not in the storage of the browser, and they are never shown again. The table to fill in has none.
 - **Microsoft 365:** the portal opens only `https://login.microsoftonline.com`, in a new tab. The commands for the administrator are text to copy.

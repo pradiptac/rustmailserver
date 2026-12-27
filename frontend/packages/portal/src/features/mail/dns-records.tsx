@@ -8,7 +8,7 @@ import { CopyValue } from "./parts";
 
 const PURPOSES: Record<RecordPurpose, readonly [title: string, why: string]> = {
   ownership: ["Proof of ownership", "Shows that the domain is yours."],
-  mx: ["Receiving mail (MX)", "Tells other mail servers where to deliver mail for this domain."],
+  mx: ["Receiving mail (MX)", "Names the server that gets the mail for this domain. Whoever changes it decides where new mail arrives."],
   spf: ["Allowed senders (SPF)", "Tells receivers which servers may send mail for this domain."],
   dkim: ["Signature (DKIM)", "Lets receivers check that mail really comes from this domain. There are two signatures, and both are needed."],
   dmarc: ["Protection against forgery (DMARC)", "Tells receivers what to do with forged mail."],
@@ -104,10 +104,16 @@ function Row({ title, detail, state, open, children }: {
 }
 
 /** One record: what it is for, how it is, and what to publish. */
-export function DnsRecord({ record, domain }: { record: DomainRecord; domain: string }) {
+export function DnsRecord({ record, domain, wait }: {
+  record: DomainRecord;
+  domain: string;
+  /** Old mail is still being copied: the MX record is not to be changed yet. */
+  wait?: boolean;
+}) {
+  const later = Boolean(wait) && record.purpose === "mx";
   const [title, why] = PURPOSES[record.purpose];
-  const [tone, label] = record.state ? STATES[record.state] : (["neutral", "Not checked yet"] as const);
-  const todo = advice(record);
+  const [tone, label] = later ? (["info", "Not yet"] as const) : record.state ? STATES[record.state] : (["neutral", "Not checked yet"] as const);
+  const todo = later ? "Leave the MX record as it is for now. When the old mail is here, change it to this one." : advice(record);
   const late = record.failing_since && record.state !== "provider_failure" && (
     <p className="text-muted-foreground">DNS does not answer at the moment, so this may be out of date.</p>
   );

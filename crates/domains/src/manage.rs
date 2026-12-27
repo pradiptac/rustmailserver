@@ -37,6 +37,8 @@ pub struct DomainFilter {
     pub problems: bool,
     /// Only proven claims that wait for a place.
     pub being_prepared: bool,
+    /// Only of customers that are neither suspended nor closed.
+    pub customer_active: bool,
     /// Only for the platform.
     pub mail_node: Option<Uuid>,
 }
@@ -193,12 +195,22 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: DomainId) -> Result<DomainDetail
     )
     .fetch_all(tx.conn())
     .await?;
+    // Not under one that was started after new mail arrived here already.
+    let copying_import = sqlx::query_scalar!(
+        "SELECT id FROM imports.jobs
+         WHERE domain_id = $1 AND state IN ('checking', 'running') AND switched_at IS NULL
+         ORDER BY id DESC LIMIT 1",
+        id
+    )
+    .fetch_optional(tx.conn())
+    .await?;
     let recommended = programs::recommended(tx, id, &domain.name, &records).await?;
     Ok(DomainDetail {
         domain,
         records,
         recommended,
         second_domains,
+        copying_import,
     })
 }
 
@@ -237,6 +249,8 @@ async fn select(
                  AND ($2::text IS NULL OR strpos(d.name, lower($2)) > 0)
                  AND ($3::uuid IS NULL OR d.id < $3)
                  AND ($6::uuid IS NULL OR d.mail_node_id = $6)
+                 AND (NOT $8 OR EXISTS (SELECT 1 FROM customer.customers c
+                                        WHERE c.id = d.customer_id AND c.status = 'active'))
                  AND (NOT $7 OR (d.state = 'pending' AND NOT d.name_taken
                                  AND d.last_error IS NOT DISTINCT FROM 'no_server'))
                  AND (NOT $5 OR (d.state = 'active' AND EXISTS (
@@ -252,6 +266,7 @@ async fn select(
             filter.problems,
             filter.mail_node,
             filter.being_prepared,
+            filter.customer_active,
         )
         .fetch_all(tx.conn())
         .await;
@@ -265,6 +280,7 @@ async fn select(
                    OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
                                         WHERE ancestor_id = $2))
               AND ($4::uuid IS NULL OR c.id = $4)
+              AND (NOT $13 OR c.status = 'active')
               AND ($9::uuid IS NULL OR c.reseller_id IN (
                        SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $9))
         ), page AS (
@@ -317,6 +333,7 @@ async fn select(
         filter.problems,
         filter.mail_node,
         filter.being_prepared,
+        filter.customer_active,
     )
     .fetch_all(tx.conn())
     .await

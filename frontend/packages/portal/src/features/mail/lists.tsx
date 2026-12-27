@@ -213,7 +213,7 @@ function CreateList({ customer, domain: fixed, close, created }: Pick<Within, "c
                 error={fields.members}
               />
             ) : domains.allowed ? (
-              <p className="text-muted-foreground">Type the address first, then choose who gets the mail.</p>
+              <p className="text-muted-foreground">{domains.tooMany ? "Type the address" : "Choose the domain"} first, then who gets the mail.</p>
             ) : (
               <>
                 <Checkbox label="Everybody gets the mail" hint="Every mailbox of the domain, also those that are created later. You can choose people on the page of the list after it was created." checked={everyone} onChange={(event) => setEveryone(event.target.checked)} />

@@ -584,7 +584,8 @@ impl Mailboxes {
             let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
             signed_in = last_sign_ins(&mut tx, &ids).await?;
             let detail = json!({"unused_since": day.to_string()});
-            self.note_sign_ins(&mut tx, actor, client, &customers, &detail)
+            let action = Action::SignInsViewed;
+            self.note_sign_ins(&mut tx, actor, client, action, &customers, &detail)
                 .await?;
         }
         tx.commit().await?;
@@ -611,11 +612,12 @@ impl Mailboxes {
         tx: &mut ScopedTx,
         actor: &Identity,
         client: &Client,
+        action: Action,
         customers: &BTreeSet<Uuid>,
         detail: &serde_json::Value,
     ) -> Result<(), sqlx::Error> {
         let event = |customer: Uuid| Event {
-            action: Action::SignInsViewed,
+            action,
             actor: Some(actor.user_id),
             resource: ("customer", customer),
             tenant: Tenant::Customer(CustomerId::from_uuid(customer)),
@@ -660,10 +662,10 @@ impl Mailboxes {
             "Used (MB)",
             "Allowed (MB)",
             "Used (%)",
-            "Last sign-in",
-            "Created",
+            "Last sign-in (IST)",
+            "Created (IST)",
         ];
-        let shown = |place: usize| sign_ins || columns.get(place) != Some(&"Last sign-in");
+        let shown = |place: usize| sign_ins || columns.get(place) != Some(&"Last sign-in (IST)");
         let head = columns.iter().enumerate();
         let head: Vec<&str> = head
             .filter_map(|(place, name)| shown(place).then_some(*name))
@@ -729,7 +731,8 @@ impl Mailboxes {
             customers.remove(&own.as_uuid());
         }
         let detail = json!({"unused_since": filter.unused_since.map(|day| day.to_string())});
-        self.note_sign_ins(&mut tx, actor, client, &customers, &detail)
+        let action = Action::SignInsExported;
+        self.note_sign_ins(&mut tx, actor, client, action, &customers, &detail)
             .await?;
         tx.commit().await?;
         Ok(file.finish()?)

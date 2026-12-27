@@ -26,7 +26,7 @@ Moving in: a company brings its old mail along and finds out what happened to a 
 **Reports**
 
 - "Find an email" says what became of a message, for 30 days (a setting). Where the log has a gap, it says so. Each search is in the customer's audit log.
-- Sign-ins of each mailbox, mailboxes that are nearly full or unused, and customers, mailboxes and the audit log as CSV.
+- Sign-ins of each mailbox, mailboxes that are nearly full or unused, and customers, mailboxes and the audit log as CSV. The file of the audit log says in words what happened, and in which time zone.
 - The mail server knows the address of a visitor of the webmail. A ban no longer meets everybody who uses the webmail.
 
 **Repaired**
@@ -35,6 +35,7 @@ Moving in: a company brings its old mail along and finds out what happened to a 
 
 **Upgrade**
 
+- **All existing plans now include 5 shared mailboxes.** That number cannot be changed, as with everything a plan includes: nobody may lose what they pay for. For another number, "New plan" in Billing → Plans, "Shared mailboxes" from 0 to 1,000, then retire the old one. Subscriptions change to it one by one. Without shared mailboxes in use, nothing costs more.
 - Every mail server is set up again during the upgrade; `deploy.sh` does it.
 - `deploy.sh rollback` to 0.11 refuses while there are lists, shared mailboxes, second domains or running imports, and says what the old version would do to them. `--anyway` goes back nevertheless. Going up again repairs them.
 
