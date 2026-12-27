@@ -1231,6 +1231,13 @@ async fn mail_of_a_blocked_mailbox_is_cancelled_in_the_log() {
     assert!(s.w.engine.waiting.lock().unwrap().is_empty());
     s.w.sql("ALTER TABLE trace.elsewhere RENAME TO cancelled")
         .await;
+    // Whoever stops a mailbox may hold its row meanwhile, as a recovery does.
+    let mut held = s.w.root.begin().await.unwrap();
+    sqlx::query("SELECT FROM mail.mailboxes WHERE id = $1 FOR UPDATE")
+        .bind(s.anna)
+        .execute(&mut *held)
+        .await
+        .unwrap();
 
     for id in [away, late] {
         s.w.engine
@@ -1251,6 +1258,7 @@ async fn mail_of_a_blocked_mailbox_is_cancelled_in_the_log() {
     s.stop_anna().await.unwrap();
     let left = "SELECT count(*) FROM trace.cancelled WHERE NOT done";
     assert_eq!(s.number(left).await, 0);
+    held.rollback().await.unwrap();
 
     // One is reported only now.
     s.take(&batch(&[second])).await;

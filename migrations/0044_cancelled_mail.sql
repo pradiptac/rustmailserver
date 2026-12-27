@@ -4,8 +4,9 @@ CREATE TABLE trace.cancelled (
     mail_node_id uuid NOT NULL REFERENCES infrastructure.mail_nodes ON DELETE CASCADE,
     -- The first half of the IDs of its rows in `trace.deliveries`, with zeros behind it.
     message uuid NOT NULL,
-    -- That was stopped from sending. NULL: somebody of the platform took the message out.
-    mailbox_id uuid REFERENCES mail.mailboxes ON DELETE SET NULL,
+    -- That was stopped from sending. NULL: somebody of the platform took the message out. Not a
+    -- foreign key: whoever stops a mailbox may hold its row, and this must not wait for that.
+    mailbox_id uuid,
     at timestamptz NOT NULL DEFAULT now(),
     done boolean NOT NULL DEFAULT false,
     PRIMARY KEY (mail_node_id, message)

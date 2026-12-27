@@ -9,7 +9,7 @@
 //! that the log could not be written.
 
 use resellermail_mail_engine::QueuedMessageId;
-use resellermail_rbac::Db;
+use resellermail_rbac::{Db, SystemTx};
 use uuid::Uuid;
 
 fn keys(messages: &[QueuedMessageId]) -> Vec<Uuid> {
@@ -19,6 +19,15 @@ fn keys(messages: &[QueuedMessageId]) -> Vec<Uuid> {
     keys.sort_unstable();
     keys.dedup();
     keys
+}
+
+/// Rather no word in the log than a block that waits.
+async fn begin(db: &Db) -> Result<SystemTx, sqlx::Error> {
+    let mut tx = db.begin_system().await?;
+    sqlx::query("SET LOCAL lock_timeout = '3s'")
+        .execute(tx.conn())
+        .await?;
+    Ok(tx)
 }
 
 fn noted<T: Default>(result: Result<T, sqlx::Error>) -> T {
@@ -46,7 +55,7 @@ pub async fn cancelling(
     }
     let keys = keys(messages);
     let write = async {
-        let mut tx = db.begin_system().await?;
+        let mut tx = begin(db).await?;
         let left = sqlx::query_scalar!(
             "SELECT c.message FROM trace.cancelled c
              JOIN infrastructure.mail_nodes n ON n.id = c.mail_node_id
@@ -75,7 +84,7 @@ pub async fn cancelling(
 /// Those of a mailbox of which it is not known whether it was done.
 pub async fn unfinished(db: &Db, node: &str, mailbox: Uuid) -> Vec<QueuedMessageId> {
     let read = async {
-        let mut tx = db.begin_system().await?;
+        let mut tx = begin(db).await?;
         let found = sqlx::query_scalar!(
             "SELECT c.message FROM trace.cancelled c
              JOIN infrastructure.mail_nodes n ON n.id = c.mail_node_id
@@ -94,7 +103,7 @@ pub async fn unfinished(db: &Db, node: &str, mailbox: Uuid) -> Vec<QueuedMessage
 /// The server has taken them out.
 pub async fn cancelled(db: &Db, node: &str, messages: &[QueuedMessageId]) {
     let write = async {
-        let mut tx = db.begin_system().await?;
+        let mut tx = begin(db).await?;
         sqlx::query!(
             "UPDATE trace.cancelled c SET done = true FROM infrastructure.mail_nodes n
              WHERE n.name = $1 AND c.mail_node_id = n.id AND c.message = ANY($2)",
@@ -113,7 +122,7 @@ pub async fn cancelled(db: &Db, node: &str, messages: &[QueuedMessageId]) {
 /// They had left the queue before, so the server reports what became of them.
 pub async fn not_cancelled(db: &Db, node: &str, messages: &[QueuedMessageId]) {
     let write = async {
-        let mut tx = db.begin_system().await?;
+        let mut tx = begin(db).await?;
         sqlx::query!(
             "DELETE FROM trace.cancelled c USING infrastructure.mail_nodes n
              WHERE n.name = $1 AND c.mail_node_id = n.id AND c.message = ANY($2) AND NOT c.done",

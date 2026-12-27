@@ -1080,10 +1080,9 @@ async fn waiting_mail_is_found_by_its_sender_and_cancelled() {
         ["b", "c", "d"]
     );
     let taken = engine.cancel_waiting(&found).await.unwrap();
-    assert!(
-        taken.gone.is_empty() && taken.problem.is_none(),
-        "{taken:?}"
-    );
+    // One was delivered meanwhile.
+    assert_eq!(taken.gone, found[1..2]);
+    assert!(taken.problem.is_none(), "{taken:?}");
     let taken = engine.cancel_waiting(&found).await.unwrap();
     assert_eq!(taken.gone, found[2..]);
     assert!(matches!(taken.problem, Some(MailError::Busy)), "{taken:?}");

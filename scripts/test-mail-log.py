@@ -31,7 +31,7 @@ sys.dont_write_bytecode = True
 os.environ["STALWART_URL"] = f"http://{MAIL}:8080"
 from stalwart_bootstrap import call, provide
 
-failed, programs = [], {}
+failed, programs, keys = [], {}, {}
 
 
 def check(what, value, wanted=True):
@@ -123,7 +123,7 @@ def program(name, bind, metrics, *args):
         "RM__PORTALS__WEBMAIL_URL": "http://webmail.localhost:8090",
         "RM__PORTALS__BRAND_WEBMAIL_URL": "http://{brand}-mail.localhost:8090",
         "RM__MAIL_NODES__NODE01__BASE_URL": f"http://{MAIL}:8080", "RM__MAIL_NODES__NODE01__HOSTNAME": "mail.platform.test",
-        "RM__MAIL_NODES__NODE01__API_KEY": "none",
+        "RM__MAIL_NODES__NODE01__API_KEY": keys.get({"resellermail-api": "QUEUE_KEY", "resellermail-provisioning-worker": "API_KEY"}.get(name), "none"),
         "PATH": os.environ["PATH"], "HOME": "/nonexistent",
     }
     # Each refuses to start with a secret of another one.
@@ -131,8 +131,10 @@ def program(name, bind, metrics, *args):
         ours["RM__DATABASE__MIGRATION_URL"] = f"postgres://platform_owner:test@{NET}.31/resellermail_platform"
     elif name == "resellermail-api":
         ours.update({"RM__AUTH__ENCRYPTION_KEYS": f"b:{base64.b64encode(bytes([1] * 32)).decode()}", "RM__AUTH__SIGNING_KEY": SIGNING})
-    else:
+    elif name == "resellermail-monitoring-worker":
         ours["RM__MAIL_NODES__NODE01__EVENT_SECRET"] = SECRET
+    else:
+        del ours["RM__EMAILS__ENCRYPTION_KEYS"]
     return [f"{TARGET}/debug/{name}"], ours
 
 
@@ -221,6 +223,8 @@ def up():
            "-e", "ALLOW_CUSTOM_JMAP_ENDPOINT=false", "-e", "STALWART_ADMIN_ACCESS=off", "-e", "NO_THIRD_PARTY_TRAFFIC=true",
            "-e", "BULWARK_TELEMETRY=off", "-e", "BULWARK_UPDATE_CHECK=off", "-e", "CONNECTOR_ENABLED=false",
            "-v", f"{folder}/webmail:/config:ro", "resellermail/webmail:1.25.1")
+    made = subprocess.run(["python3", "scripts/stalwart_bootstrap.py", "create-keys"], check=True, capture_output=True, text=True).stdout
+    keys.update((name.removeprefix("STALWART_"), key) for name, key in (line.split("=", 1) for line in made.split() if "=" in line))
     run("resellermail-api", "migrate")
     start("resellermail-monitoring-worker", 8001, 9001)
     start("resellermail-api", 8000, 9000)
@@ -621,13 +625,28 @@ def cancelled():
                                               "expiry": {"@type": "Ttl", "expire": 7_200_000}})
     time.sleep(2)
     state = lambda address: [(row["state"], row["reason"]) for row in log_of(address, direction="sent", other="never")]
-    send("dora@one.test", ["never@foreign.example"])
-    until("it is delayed", lambda: state("dora@one.test") == [("delayed", "try_later")])
+    send("ben@one.test", ["never@foreign.example"])
+    until("it is delayed", lambda: state("ben@one.test") == [("delayed", "try_later")])
     node = sql("SELECT id FROM infrastructure.mail_nodes")
     waiting = ask("GET", f"/mail-nodes/{node}/queue?address=never@foreign.example", token=token)["messages"]
     check("the platform sees it", len(waiting), 1)
     ask("DELETE", f"/mail-nodes/{node}/queue/{waiting[0]['id']}", token=token)
-    check("and takes it out", state("dora@one.test"), [("cancelled", None)])
+    check("and takes it out", state("ben@one.test"), [("cancelled", None)])
+
+    # The provisioning worker does it for a mailbox that is stopped.
+    send("ben@one.test", ["never@foreign.example", "carla@two.test"])
+    until("the next is delayed", lambda: ("delayed", "try_later") in state("ben@one.test"))
+    mailbox = sql("SELECT id FROM mail.mailboxes WHERE local_part = 'ben'")
+    ask("POST", f"/mailboxes/{mailbox}/sending-block", {"reason": "A trial of the mail log"}, token)
+    start("resellermail-provisioning-worker", 8002, 9002)
+    until("its mail is cancelled", lambda: ("cancelled", "sending_stopped") in state("ben@one.test"))
+    worker = programs.pop("resellermail-provisioning-worker")
+    worker.terminate()
+    worker.wait()
+    left = ask("GET", f"/mail-nodes/{node}/queue?address=never@foreign.example", token=token)["messages"]
+    check("and the queue has none of it", left, [])
+    arrived = [row["state"] for row in log_of("carla@two.test", direction="received", other="ben@") if row["changed_at"] > waiting[0]["created_at"]]
+    check("what had arrived before stays that way", arrived, ["delivered"])
 
 
 def private():
@@ -645,7 +664,7 @@ if __name__ == "__main__":
         down()
         sys.exit()
     began = time.monotonic()
-    subprocess.run(["cargo", "build", "-q", "-p", "resellermail-api", "-p", "resellermail-monitoring-worker"], check=True,
+    subprocess.run(["cargo", "build", "-q", "-p", "resellermail-api", "-p", "resellermail-monitoring-worker", "-p", "resellermail-provisioning-worker"], check=True,
                    env={**os.environ, "SQLX_OFFLINE": "true"})
     TARGET = os.path.abspath(TARGET)
     folder = tempfile.mkdtemp(prefix="mail-log-")
