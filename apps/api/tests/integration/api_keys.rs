@@ -226,6 +226,7 @@ fn money_users_and_keys_are_never_for_keys() {
         "abuse:manage",
         "monitoring:read",
         "backups:read",
+        "mail-log:read",
     ];
     assert_eq!(refused, expected.into());
 }
