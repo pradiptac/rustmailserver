@@ -1167,10 +1167,10 @@ async fn lists_as_files() {
     let customers = file(&s, &s.seller, "customers/export").await;
     assert_eq!(
         customers[0],
-        "Name,State,Reseller,Email,Phone,Domains,Mailboxes,Used (bytes),Created (IST)"
+        "Name,State,Reseller,Email,Phone,Domains,Mailboxes,Used (MB),Created (IST)"
     );
     assert_eq!(customers.len(), 2);
-    assert!(customers[1].contains(",1,3,1572864,"), "{}", customers[1]);
+    assert!(customers[1].contains(",1,3,1.5,"), "{}", customers[1]);
     s.get(&s.owner, "customers/export")
         .await
         .expect_error(403, "FORBIDDEN");

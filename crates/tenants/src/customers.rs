@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use resellermail_audit::{Action, Event, iso, record};
-use resellermail_core::{Client, CsvFile, CustomerId, LINES_AT_ONCE, Page, PageRequest};
+use resellermail_core::{Client, CsvFile, CustomerId, LINES_AT_ONCE, Page, PageRequest, megabytes};
 use resellermail_rbac::{Identity, Permission, ScopedTx, Tenant};
 use serde::Serialize;
 use serde_json::json;
@@ -330,7 +330,7 @@ impl Tenants {
             "Phone",
             "Domains",
             "Mailboxes",
-            "Used (bytes)",
+            "Used (MB)",
             "Created (IST)",
         ])?;
         let mut page = PageRequest {
@@ -352,7 +352,7 @@ impl Tenants {
                     row.contact_phone.as_deref().unwrap_or(""),
                     &domains.to_string(),
                     &mailboxes.to_string(),
-                    &used.to_string(),
+                    &megabytes(used),
                     &iso(row.created_at),
                 ])?;
             }
