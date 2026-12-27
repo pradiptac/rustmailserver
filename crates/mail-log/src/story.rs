@@ -399,6 +399,9 @@ impl<'a> Story<'a> {
             .as_deref()
             .filter(|_| proven)
             .and_then(|sender| known.mailbox(sender));
+        // A person can choose a time for sending. Otherwise the first try is at once.
+        let later = event.at + Duration::MINUTE;
+        let next_try = event.data.next_try().filter(|next| *next > later);
         let row = |holder: Uuid, customer, direction, recipient: String, state| Row {
             customer,
             holder,
@@ -408,7 +411,10 @@ impl<'a> Story<'a> {
             list: None,
             automatic: automatic && direction == Direction::Sent,
             size: event.data.size,
-            fate: Fate::new(event.at, state),
+            fate: Fate {
+                next_try: next_try.filter(|_| state == State::Waiting),
+                ..Fate::new(event.at, state)
+            },
         };
         // Written to twice, as itself and through a list: one of them, always the same.
         let mut names: HashMap<Uuid, String> = HashMap::new();

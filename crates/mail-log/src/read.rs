@@ -96,7 +96,7 @@ pub struct Search {
     /// A part of the address of the other side.
     pub other: Option<String>,
     pub direction: Option<Direction>,
-    /// Only what was delayed, refused or given up.
+    /// Only what was delayed, refused, given up or cancelled, and what nobody knows about.
     pub problems: bool,
 }
 
@@ -365,20 +365,32 @@ impl MailLog {
             .direction
             .map(|direction| story::Direction::from(direction).as_str());
         let rows = sqlx::query!(
-            "SELECT id, holder_id, direction, sender, recipient, list, automatic, state, changed_at,
-                    next_try, size, other_server, reason, code, answer
+            r#"WITH found AS (
+             SELECT mail_node_id, id, holder_id, direction, sender, recipient, list, automatic,
+                    CASE WHEN state IN ('waiting', 'delayed')
+                         THEN trace.state_now(mail_node_id, id, day, state, next_try)
+                         ELSE state END AS state,
+                    changed_at, next_try, size, other_server, reason, code, answer
              FROM trace.deliveries
              WHERE customer_id = $1 AND ($2::uuid IS NULL OR holder_id = $2)
                AND day BETWEEN $3 AND $4 AND id >= $5 AND id < $6
                -- Passed on to the new mail server of the domain, which has an entry of its own.
                AND NOT (direction = 'received' AND other_server IS TRUE)
                AND ($7::text IS NULL OR direction = $7)
-               AND (NOT $8 OR state IN ('delayed', 'refused', 'expired'))
+               AND (NOT $8 OR state IN ('delayed', 'refused', 'expired') OR state = 'waiting'
+                    AND trace.state_now(mail_node_id, id, day, state, next_try) <> 'waiting')
                AND ($9::text IS NULL OR CASE direction
                     WHEN 'sent' THEN strpos(recipient, $9) > 0
                     WHEN 'received' THEN strpos(sender, $9) > 0
                     ELSE strpos(sender, $9) > 0 OR strpos(recipient, $9) > 0 END)
-             ORDER BY id DESC LIMIT $10",
+             ORDER BY id DESC LIMIT $10)
+             SELECT f.id, f.holder_id, f.direction, f.sender, f.recipient, f.list, f.automatic,
+                    f.state AS "state!", f.changed_at, f.next_try, f.size, f.other_server, f.reason,
+                    f.code, f.answer, c.at AS "cancelled_at?",
+                    c.mailbox_id = f.holder_id AND f.direction = 'sent' AS stopped
+             FROM found f LEFT JOIN trace.cancelled c ON f.state = 'cancelled'
+                  AND c.mail_node_id = f.mail_node_id AND c.message = trace.message_of(f.id)
+             ORDER BY f.id DESC"#,
             whose.customer,
             whose.holder,
             days.from.to_utc().date(),
@@ -404,7 +416,8 @@ impl MailLog {
                 story::Direction::Received => Direction::Received,
                 story::Direction::PassedOn => Direction::PassedOn,
             };
-            Some(Message {
+            let state = State::parse(&row.state)?;
+            let mut message = Message {
                 id: row.id,
                 at: time_of(queue_id_of(row.id))?,
                 direction,
@@ -413,7 +426,7 @@ impl MailLog {
                 to: row.recipient,
                 list: row.list,
                 automatic: row.automatic,
-                state: State::parse(&row.state)?,
+                state,
                 reason: row.reason.as_deref().and_then(Reason::parse),
                 answer: (row.code.is_some() || row.answer.is_some()).then_some(Answer {
                     code: row.code,
@@ -423,7 +436,18 @@ impl MailLog {
                 next_try: row.next_try,
                 changed_at: row.changed_at,
                 size: row.size,
-            })
+            };
+            if matches!(state, State::Cancelled | State::Unknown) {
+                message.next_try = None;
+            }
+            if state == State::Cancelled {
+                message.changed_at = row.cancelled_at.unwrap_or(row.changed_at);
+                // Whether a mailbox was stopped is nobody's business but that of its owner.
+                message.reason = (row.stopped == Some(true)).then_some(Reason::SendingStopped);
+                message.answer = None;
+                message.other_server = None;
+            }
+            Some(message)
         });
         Ok(MessagePage {
             data: Messages {

@@ -126,7 +126,10 @@ const PARTS: [(&str, &str); 32] = [
     // concerns this one. What a server passed on to the new server of a domain is there again.
     (
         "mail_log",
-        "SELECT holder_id AS mailbox_or_list, direction, sender, recipient, list, automatic, state,
+        "SELECT holder_id AS mailbox_or_list, direction, sender, recipient, list, automatic,
+                CASE WHEN state IN ('waiting', 'delayed')
+                     THEN trace.state_now(mail_node_id, id, day, state, next_try)
+                     ELSE state END AS state,
                 changed_at, size, other_server, reason, code, answer
          FROM trace.deliveries
          WHERE customer_id = $1 AND NOT (direction = 'received' AND other_server IS TRUE) ORDER BY id",

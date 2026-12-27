@@ -205,6 +205,7 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 | `unknown_recipients` | Mail to names that nobody has, at most 200 a day for each domain. By day |
 | `lists_written_to`, `unproven`, `batches` | Working memory of two days: which list a connection wrote to, what happened to mail before its sender was proven, which reports were taken in |
 | `servers`, `gaps` | Since when each mail server reports, and when it did not |
+| `cancelled` (`0044`) | Messages that we took out of a queue, because the server does not report that: written before, and `done` after. `trace.state_now()` makes `cancelled` and `unknown` from it when somebody reads; `deliveries` never has these two |
 
 - **The ID of a delivery** begins with the number that the mail server gave the message, and that begins with the time. So rows are in the order of the messages, and a late report finds its day alone.
 - **Days go as whole partitions.** `trace.drop_day(keep)` takes 7 to 180 days and nothing else, and only while the time is sure. `trace.make_days()` makes them a week ahead. The usage worker calls both every hour.

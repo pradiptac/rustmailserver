@@ -7794,11 +7794,11 @@ export interface components {
             next_try?: string | null;
             /** @description Whether it went to a server of somebody else. Absent before that is known. */
             other_server?: boolean | null;
-            reason?: ("other" | "try_later" | "unreachable" | "no_server" | "no_such_address" | "mailbox_full" | "too_large" | "not_wanted" | "insecure" | "folder" | "duplicate") | null;
+            reason?: ("other" | "try_later" | "unreachable" | "no_server" | "no_such_address" | "mailbox_full" | "too_large" | "not_wanted" | "insecure" | "folder" | "duplicate" | "sending_stopped") | null;
             /** Format: int64 */
             size?: number | null;
             /** @enum {string} */
-            state: "waiting" | "delayed" | "sorted" | "delivered" | "junk" | "to_list" | "refused" | "expired";
+            state: "waiting" | "delayed" | "sorted" | "delivered" | "junk" | "to_list" | "refused" | "expired" | "cancelled" | "unknown";
             /** @description As it was written, also an alias, a list or a forwarding address. */
             to: string;
         };

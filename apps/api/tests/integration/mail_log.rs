@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, HashSet};
 use aws_lc_rs::hmac::{self, HMAC_SHA256, Key};
 use axum::{Router, body::Body, http::Request};
 use base64::{Engine, engine::general_purpose::STANDARD};
+use resellermail_mail_engine::{MailEngine, MailError, id_text};
 use resellermail_mail_log::{IngestError, Taken, take, turn_days};
+use resellermail_mailboxes::{CancelError, cancel_mail_of};
 use resellermail_monitoring_worker::hooks::{mail_events, mail_log};
 use resellermail_rbac::Db;
 use resellermail_tenants::export_customer;
@@ -1309,4 +1311,254 @@ async fn the_times_are_those_of_the_mail_server() {
         .await
         .unwrap();
     assert_eq!(node, s.node);
+}
+
+/// A message that the server took at this time, and its number.
+fn queued(at: OffsetDateTime, number: i64, to: &[&str]) -> (u64, Value) {
+    let ms = at.unix_timestamp() * 1000 - 1_632_280_000_000;
+    let id = u64::try_from((ms << 21) + number).unwrap();
+    let data = json!({"queueId": id, "spanId": 5, "from": "anna@one.test", "to": to, "size": 9,
+                      "accountId": 2, "nextRetry": at.format(&Rfc3339).unwrap()});
+    (id, event("queue.authenticated-message-queued", at, &data))
+}
+
+impl Scene {
+    /// What the log of a customer says: recipient, state and reason.
+    async fn says(&self, token: &str, query: &str) -> Vec<(String, String, Value)> {
+        let word = |value: &Value| value.as_str().unwrap().to_owned();
+        let found = self.messages(token, query).await;
+        let mut found: Vec<_> = found
+            .iter()
+            .map(|one| (word(&one["to"]), word(&one["state"]), one["reason"].clone()))
+            .collect();
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        found
+    }
+
+    async fn stop_anna(&self) -> Result<(), CancelError> {
+        let engine = (&*self.w.engine as &dyn MailEngine, NODE);
+        cancel_mail_of(&self.db, engine, self.anna, &["anna@one.test".into()]).await
+    }
+}
+
+fn is(to: &str, state: &str, reason: Value) -> (String, String, Value) {
+    (to.into(), state.into(), reason)
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn mail_of_a_blocked_mailbox_is_cancelled_in_the_log() {
+    let s = Scene::new().await;
+    let at = OffsetDateTime::now_utc() - Duration::minutes(9);
+    let (away, first) = queued(at, 1, &["x@foreign.example", "carla@two.test"]);
+    let (late, second) = queued(at, 2, &["y@foreign.example"]);
+    let (arrived, third) = queued(at, 3, &["z@foreign.example"]);
+    s.take(&batch(&[first, third])).await;
+    // The log could not write it down: the block does not wait for that.
+    s.w.engine
+        .waiting
+        .lock()
+        .unwrap()
+        .insert(arrived, "anna@one.test".into());
+    s.w.sql("ALTER TABLE trace.cancelled RENAME TO elsewhere")
+        .await;
+    s.stop_anna().await.unwrap();
+    assert!(s.w.engine.waiting.lock().unwrap().is_empty());
+    s.w.sql("ALTER TABLE trace.elsewhere RENAME TO cancelled")
+        .await;
+    // Whoever stops a mailbox may hold its row meanwhile, as a recovery does.
+    let mut held = s.w.root.begin().await.unwrap();
+    sqlx::query("SELECT FROM mail.mailboxes WHERE id = $1 FOR UPDATE")
+        .bind(s.anna)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+
+    for id in [away, late] {
+        s.w.engine
+            .waiting
+            .lock()
+            .unwrap()
+            .insert(id, "anna@one.test".into());
+    }
+    // It breaks off in the middle: nothing is claimed yet.
+    *s.w.engine.cannot_cancel.lock().unwrap() = Some(MailError::Busy);
+    s.stop_anna().await.unwrap_err();
+    let waits = |to| is(to, "waiting", Value::Null);
+    let before = ["carla@two.test", "x@foreign.example", "z@foreign.example"].map(waits);
+    assert_eq!(s.says(&s.owner, "").await, before);
+    *s.w.engine.cannot_cancel.lock().unwrap() = None;
+    // The server had done it, although nobody heard so.
+    s.w.engine.waiting.lock().unwrap().remove(&away);
+    s.stop_anna().await.unwrap();
+    let left = "SELECT count(*) FROM trace.cancelled WHERE NOT done";
+    assert_eq!(s.number(left).await, 0);
+    held.rollback().await.unwrap();
+
+    // One is reported only now.
+    s.take(&batch(&[second])).await;
+    let why = json!("sending_stopped");
+    let cancelled = |to| is(to, "cancelled", why.clone());
+    let all = [
+        cancelled("carla@two.test"),
+        cancelled("x@foreign.example"),
+        cancelled("y@foreign.example"),
+        waits("z@foreign.example"),
+    ];
+    assert_eq!(s.says(&s.owner, "").await, all);
+    assert_eq!(s.says(&s.seller, "&address=anna@one.test").await, all);
+    assert_eq!(s.says(&s.owner, "&problems=true").await, all[..3]);
+    let one = &s.messages(&s.owner, "&problems=true").await[0];
+    assert_eq!(
+        (&one["next_try"], &one["answer"]),
+        (&Value::Null, &Value::Null)
+    );
+    // Who should have got it does not learn that the mailbox is blocked.
+    let neutral = [is("carla@two.test", "cancelled", Value::Null)];
+    assert_eq!(s.says(&s.other_owner, "").await, neutral);
+    let seen = s.get(&s.other_owner, "mail-log").await.body.to_string();
+    assert!(
+        !seen.contains("sending_stopped") && !seen.contains("foreign"),
+        "{seen}"
+    );
+    let mut out = Vec::new();
+    export_customer(&s.db, s.two, &mut out).await.unwrap();
+    let file: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(file["mail_log"][0]["state"], "cancelled");
+
+    // It had left the queue before we came. The word of the server counts.
+    let done = json!({"queueId": away, "spanId": 6, "from": "anna@one.test",
+                      "to": "x@foreign.example", "code": 250, "hostname": "mx.foreign.example"});
+    let done = event("delivery.dsn-success", at + Duration::SECOND, &done);
+    s.take(&batch(&[done])).await;
+    assert_eq!(s.says(&s.owner, "").await[1].1, "delivered");
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn what_the_platform_takes_out_is_cancelled_in_the_log() {
+    let s = Scene::new().await;
+    let at = OffsetDateTime::now_utc() - Duration::minutes(9);
+    let (id, one) = queued(at, 1, &["x@foreign.example"]);
+    let (other, two) = queued(at, 2, &["y@foreign.example"]);
+    s.take(&batch(&[one, two])).await;
+    let cancel = async |id: u64, status: u16| {
+        let path = format!("/api/v1/mail-nodes/{}/queue/{}", s.node, id_text(id));
+        let reply = s.w.call("DELETE", &path).token(&s.platform).send().await;
+        reply.expect(status);
+    };
+    let waits = |to| is(to, "waiting", Value::Null);
+    let cancelled = |to| is(to, "cancelled", Value::Null);
+    let (x, y) = ("x@foreign.example", "y@foreign.example");
+    for (error, status) in [(MailError::Busy, 409), (MailError::NotFound, 404)] {
+        *s.w.queue.fails.lock().unwrap() = Some(error);
+        cancel(id, status).await;
+        assert_eq!(s.number("SELECT count(*) FROM trace.cancelled").await, 0);
+    }
+    // Nobody heard whether it was done, and the next attempt does not find the message.
+    *s.w.queue.fails.lock().unwrap() = Some(MailError::Unavailable("gone".into()));
+    cancel(id, 503).await;
+    assert_eq!(s.says(&s.owner, "").await, [waits(x), waits(y)]);
+    *s.w.queue.fails.lock().unwrap() = Some(MailError::NotFound);
+    cancel(id, 404).await;
+    assert_eq!(s.says(&s.owner, "").await, [cancelled(x), waits(y)]);
+    *s.w.queue.fails.lock().unwrap() = None;
+    cancel(other, 204).await;
+    assert_eq!(s.says(&s.owner, "").await, [cancelled(x), cancelled(y)]);
+    // Also when its domain has moved to another server since.
+    s.w.sql(
+        "INSERT INTO infrastructure.mail_nodes (id, name, hostname) VALUES (uuidv7(), 'other', 'other.test');
+         UPDATE mail.domains SET mail_node_id = (SELECT id FROM infrastructure.mail_nodes WHERE name = 'other')",
+    )
+    .await;
+    assert_eq!(s.says(&s.owner, "").await, [cancelled(x), cancelled(y)]);
+    // Who has nothing to do with the message sees nothing of it.
+    let mut tx = scoped(&s.w, &format!("customer:{}", s.two)).await;
+    let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM trace.cancelled")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(seen, 0);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn what_the_queue_cannot_have_any_more_is_not_known() {
+    let s = Scene::new().await;
+    let now = OffsetDateTime::now_utc();
+    let old = now - Duration::days(5);
+    s.w.sql(
+        "DO $$ BEGIN FOR n IN 1..6 LOOP
+             IF to_regclass('trace.deliveries_' || to_char(current_date - n, 'YYYYMMDD')) IS NULL THEN
+                 EXECUTE format('CREATE TABLE trace.%I PARTITION OF trace.deliveries FOR VALUES FROM (%L) TO (%L)',
+                     'deliveries_' || to_char(current_date - n, 'YYYYMMDD'), current_date - n, current_date - n + 1);
+             END IF; END LOOP; END $$",
+    )
+    .await;
+    let (_, young) = queued(now - Duration::days(2), 1, &["a@foreign.example"]);
+    let (_, forgotten) = queued(old, 2, &["b@foreign.example"]);
+    // Its sender chose a time for sending.
+    let (_, mut planned) = queued(old, 3, &["c@foreign.example"]);
+    planned["data"]["nextRetry"] = json!((now - Duration::days(2)).format(&Rfc3339).unwrap());
+    let (_, mut far) = queued(old, 4, &["d@foreign.example"]);
+    far["data"]["nextRetry"] = json!((now + Duration::days(9)).format(&Rfc3339).unwrap());
+    let (delayed, first) = queued(old, 5, &["e@foreign.example"]);
+    let tried = json!({"queueId": delayed, "spanId": 6, "from": "anna@one.test",
+                       "to": "e@foreign.example", "reason": "Connection refused",
+                       "nextRetry": (old + Duration::hours(1)).format(&Rfc3339).unwrap()});
+    let tried = event("delivery.dsn-temp-fail", old + Duration::MINUTE, &tried);
+    let events = [young, forgotten, planned, far, first, tried];
+    for one in events {
+        s.take(&batch(&[one])).await;
+    }
+    let found = s.says(&s.owner, "&address=anna@one.test").await;
+    let states: Vec<&str> = found.iter().map(|one| one.1.as_str()).collect();
+    assert_eq!(
+        states,
+        ["waiting", "unknown", "waiting", "waiting", "unknown"]
+    );
+    let query = "&address=anna@one.test&problems=true";
+    let problems = s.says(&s.owner, query).await;
+    let problems: Vec<&str> = problems.iter().map(|one| &one.0[..1]).collect();
+    assert_eq!(problems, ["b", "e"]);
+    for one in s.messages(&s.owner, query).await {
+        assert_eq!(one["next_try"], Value::Null);
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_server_that_was_started_again_leaves_a_gap() {
+    let s = Scene::new().await;
+    // The mail server knows whole seconds.
+    let now = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap();
+    let ago = |minutes: i64| now - Duration::minutes(minutes);
+    let sign = |at| event("telemetry.metrics-collected", at, &json!({"elapsed": 5}));
+    let started = |at| event("server.startup", at, &json!({}));
+    let gaps = async || {
+        let data = s.get(&s.owner, "mail-log").await.expect(200).data().clone();
+        let gaps = data["gaps"].as_array().unwrap().clone();
+        let time = |value: &Value| {
+            OffsetDateTime::parse(value.as_str().unwrap(), &Rfc3339)
+                .unwrap()
+                .unix_timestamp()
+        };
+        let times = gaps
+            .iter()
+            .map(|gap| (time(&gap["from"]), time(&gap["to"])));
+        times.collect::<Vec<_>>()
+    };
+    let whole =
+        |from: OffsetDateTime, to: OffsetDateTime| (from.unix_timestamp(), to.unix_timestamp());
+    // The first start of all is no gap: nothing was known before.
+    s.take(&batch(&[started(ago(10)), sign(ago(9))])).await;
+    assert_eq!(gaps().await, []);
+    s.take(&batch(&[sign(ago(8))])).await;
+    let again = batch(&[started(ago(5)), sign(ago(4))]);
+    s.take(&again).await;
+    assert_eq!(gaps().await, [whole(ago(8), ago(5))]);
+    // The same report once more, and an ordinary one.
+    s.take(&again).await;
+    s.take(&batch(&[sign(ago(1))])).await;
+    assert_eq!(gaps().await, [whole(ago(8), ago(5))]);
 }

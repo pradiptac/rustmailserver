@@ -13,6 +13,7 @@ workspace = true
 resellermail-audit.workspace = true
 resellermail-core.workspace = true
 resellermail-mail-engine.workspace = true
+resellermail-mail-log.workspace = true
 resellermail-rbac.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -730,14 +730,24 @@ impl MailEngine for FakeEngine {
             .map(|(id, _)| QueuedMessageId::from_number(*id))
             .collect())
     }
-    async fn cancel_waiting(&self, messages: &[QueuedMessageId]) -> Result<(), MailError> {
+    async fn cancel_waiting(&self, messages: &[QueuedMessageId]) -> Result<TakenOut, MailError> {
         self.called(format!("cancel {}", messages.len()))?;
         if let Some(error) = self.cannot_cancel.lock().unwrap().clone() {
             return Err(error);
         }
         let mut waiting = self.waiting.lock().unwrap();
+        let here: Vec<_> = waiting
+            .keys()
+            .copied()
+            .map(QueuedMessageId::from_number)
+            .collect();
         waiting.retain(|id, _| !messages.contains(&QueuedMessageId::from_number(*id)));
-        Ok(())
+        let mut gone = messages.to_vec();
+        gone.retain(|id| !here.contains(id));
+        Ok(TakenOut {
+            gone,
+            problem: None,
+        })
     }
     async fn delete_account(
         &self,

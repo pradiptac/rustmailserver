@@ -299,7 +299,21 @@ pub async fn cancel_mail_of(
         .iter()
         .filter_map(|id| QueuedMessageId::parse(id))
         .collect();
-    engine.cancel_waiting(&waiting).await?;
+    // Of a run before this one that did not come to its end.
+    let mut left = resellermail_mail_log::unfinished(db, node, mailbox).await;
+    left.extend(resellermail_mail_log::cancelling(db, node, &waiting, Some(mailbox)).await);
+    let mut all = waiting.clone();
+    all.extend(left.iter().filter(|id| !waiting.contains(id)).cloned());
+    let mut taken = engine.cancel_waiting(&all).await?;
+    // Those were taken out by the run before, or delivered since. The server reports the
+    // second, and its report counts.
+    taken.gone.retain(|id| !left.contains(id));
+    resellermail_mail_log::not_cancelled(db, node, &taken.gone).await;
+    if let Some(error) = taken.problem {
+        return Err(error.into());
+    }
+    all.retain(|id| !taken.gone.contains(id));
+    resellermail_mail_log::cancelled(db, node, &all).await;
     tracing::info!(mailbox_id = %mailbox, messages = waiting.len(),
         "waiting mail of a blocked mailbox cancelled");
     Ok(())

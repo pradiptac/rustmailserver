@@ -31,7 +31,7 @@ sys.dont_write_bytecode = True
 os.environ["STALWART_URL"] = f"http://{MAIL}:8080"
 from stalwart_bootstrap import call, provide
 
-failed, programs = [], {}
+failed, programs, keys = [], {}, {}
 
 
 def check(what, value, wanted=True):
@@ -123,7 +123,7 @@ def program(name, bind, metrics, *args):
         "RM__PORTALS__WEBMAIL_URL": "http://webmail.localhost:8090",
         "RM__PORTALS__BRAND_WEBMAIL_URL": "http://{brand}-mail.localhost:8090",
         "RM__MAIL_NODES__NODE01__BASE_URL": f"http://{MAIL}:8080", "RM__MAIL_NODES__NODE01__HOSTNAME": "mail.platform.test",
-        "RM__MAIL_NODES__NODE01__API_KEY": "none",
+        "RM__MAIL_NODES__NODE01__API_KEY": keys.get({"resellermail-api": "QUEUE_KEY", "resellermail-provisioning-worker": "API_KEY"}.get(name), "none"),
         "PATH": os.environ["PATH"], "HOME": "/nonexistent",
     }
     # Each refuses to start with a secret of another one.
@@ -131,8 +131,10 @@ def program(name, bind, metrics, *args):
         ours["RM__DATABASE__MIGRATION_URL"] = f"postgres://platform_owner:test@{NET}.31/resellermail_platform"
     elif name == "resellermail-api":
         ours.update({"RM__AUTH__ENCRYPTION_KEYS": f"b:{base64.b64encode(bytes([1] * 32)).decode()}", "RM__AUTH__SIGNING_KEY": SIGNING})
-    else:
+    elif name == "resellermail-monitoring-worker":
         ours["RM__MAIL_NODES__NODE01__EVENT_SECRET"] = SECRET
+    else:
+        del ours["RM__EMAILS__ENCRYPTION_KEYS"]
     return [f"{TARGET}/debug/{name}"], ours
 
 
@@ -195,6 +197,9 @@ def up():
                     ["events", f"{WORKER}/hooks/mail-events/node01"], ["mail-log", f"{WORKER}/hooks/mail-log/node01"],
                     ["relay", f"{HOST}:2525"]):
         bootstrap(*command)
+    # The log says "not known" after this time (trace.state_now).
+    times = {row["name"]: row["expiry"] for row in call("x:MtaDeliverySchedule/get", {"ids": None})["list"]}
+    check("the queue keeps mail for three days", [times[name].get("expire") for name in ("remote", "local")], [259_200_000] * 2)
     for name in ("remote", "dsn", "local"):
         soon = {"@type": "Custom", "intervals": {"0": {"duration": 2000}}}
         provide("MtaDeliverySchedule", name, {"retry": soon, "expiry": {"@type": "Ttl", "expire": 20000}})
@@ -218,6 +223,8 @@ def up():
            "-e", "ALLOW_CUSTOM_JMAP_ENDPOINT=false", "-e", "STALWART_ADMIN_ACCESS=off", "-e", "NO_THIRD_PARTY_TRAFFIC=true",
            "-e", "BULWARK_TELEMETRY=off", "-e", "BULWARK_UPDATE_CHECK=off", "-e", "CONNECTOR_ENABLED=false",
            "-v", f"{folder}/webmail:/config:ro", "resellermail/webmail:1.25.1")
+    made = subprocess.run(["python3", "scripts/stalwart_bootstrap.py", "create-keys"], check=True, capture_output=True, text=True).stdout
+    keys.update((name.removeprefix("STALWART_"), key) for name, key in (line.split("=", 1) for line in made.split() if "=" in line))
     run("resellermail-api", "migrate")
     start("resellermail-monitoring-worker", 8001, 9001)
     start("resellermail-api", 8000, 9000)
@@ -548,6 +555,23 @@ def bans():
     blocked = {row["address"] for row in call("x:BlockedIp/get", {"ids": None})["list"]}
     check("one address is banned", blocked, {"203.0.113.66"})
 
+    # A whole /64 is one visitor: it belongs to one home or one server. Emil's mailbox gets few of
+    # the guesses: after a hundred at one mailbox each further address is banned by itself.
+    said, line = [], http.client.HTTPConnection(GATEWAY, 8080, timeout=30)
+    for n in range(108):
+        guess = ("emil@three.test" if n < 9 else f"guess{n}@three.test", "wrong", f"2001:db8:0:66::{n % 9 + 1:x}")
+        try:
+            said += visit([guess], line)
+        except (http.client.HTTPException, OSError) as error:
+            said.append(type(error).__name__)
+            line = http.client.HTTPConnection(GATEWAY, 8080, timeout=30)
+    check("one with IPv6 is only refused at first, whatever address he takes", said[:90], [401] * 90)
+    until("the ban", lambda: new("2001:db8:0:66::1") != 200)
+    check("it covers all of his /64", new("2001:db8:0:66:ffff::7") != 200)
+    check("and nobody else, not even next to it", [new(address) for address in ("2001:db8:0:67::1", "2001:db8:0:65::1", "203.0.113.67")], [200] * 3)
+    until("his sign-ins with their addresses", lambda: ("webmail", "wrong_password", "2001:db8:0:66::9") in sign_ins("emil@three.test"))
+    print("      banned:", [row["address"] for row in call("x:BlockedIp/get", {"ids": None})["list"]])
+
     # Through the page with two steps: Bulwark passes the address of the visitor on.
     answers = [two_steps("emil@three.test", "203.0.113.77", password=f"wrong{n}")[0] for n in range(30)]
     print("      thirty wrong passwords at the webmail:", {status: answers.count(status) for status in answers})
@@ -583,6 +607,54 @@ def away():
     check("and nothing is there twice", twice, "0")
 
 
+def restart():
+    print("\nThe mail server starts again while the worker is away")
+    before = sql("SELECT count(*) FROM trace.gaps")
+    worker = programs["resellermail-monitoring-worker"]
+    worker.send_signal(signal.SIGKILL)
+    worker.wait()
+    send("ben@one.test", ["emil@three.test"])
+    docker("restart", f"{P}mail")
+    server_ready()
+    start("resellermail-monitoring-worker", 8001, 9001)
+    until("a gap", lambda: int(sql("SELECT count(*) FROM trace.gaps")) == int(before) + 1, 60)
+    print("     ", sql("SELECT from_at, to_at FROM trace.gaps ORDER BY to_at DESC LIMIT 1"))
+
+
+def cancelled():
+    print("\nMail that we take out of the queue")
+    provide("MtaDeliverySchedule", "remote", {"retry": {"@type": "Custom", "intervals": {"0": {"duration": 3_600_000}}},
+                                              "expiry": {"@type": "Ttl", "expire": 7_200_000}})
+    time.sleep(2)
+    state = lambda address: [(row["state"], row["reason"]) for row in log_of(address, direction="sent", other="never")]
+    send("ben@one.test", ["never@foreign.example"])
+    until("it is delayed", lambda: state("ben@one.test") == [("delayed", "try_later")])
+    node = sql("SELECT id FROM infrastructure.mail_nodes")
+    waiting = ask("GET", f"/mail-nodes/{node}/queue?address=never@foreign.example", token=token)["messages"]
+    check("the platform sees it", len(waiting), 1)
+    ask("DELETE", f"/mail-nodes/{node}/queue/{waiting[0]['id']}", token=token)
+    check("and takes it out", state("ben@one.test"), [("cancelled", None)])
+
+    # The provisioning worker does it for a mailbox that is stopped.
+    # It touches only domains that carry the mark of the platform.
+    for line in sql("SELECT engine_id, id FROM mail.domains").split("\n"):
+        at, ours = line.split("|")
+        call("x:Domain/set", {"update": {at: {"description": f"resellermail:{ours}"}}})
+    send("ben@one.test", ["never@foreign.example", "carla@two.test"])
+    until("the next is delayed", lambda: ("delayed", "try_later") in state("ben@one.test"))
+    mailbox = sql("SELECT id FROM mail.mailboxes WHERE local_part = 'ben'")
+    ask("POST", f"/mailboxes/{mailbox}/sending-block", {"reason": "A trial of the mail log"}, token)
+    start("resellermail-provisioning-worker", 8002, 9002)
+    until("its mail is cancelled", lambda: ("cancelled", "sending_stopped") in state("ben@one.test"))
+    worker = programs.pop("resellermail-provisioning-worker")
+    worker.terminate()
+    worker.wait()
+    left = ask("GET", f"/mail-nodes/{node}/queue?address=never@foreign.example", token=token)["messages"]
+    check("and the queue has none of it", left, [])
+    arrived = [row["state"] for row in log_of("carla@two.test", direction="received", other="ben@") if row["changed_at"] > waiting[0]["created_at"]]
+    check("what had arrived before stays that way", arrived, ["delivered"])
+
+
 def private():
     print("\nWhat must not be there")
     text = docker("exec", f"{P}pg", "pg_dump", "-h", "127.0.0.1", "-U", "postgres", "--schema=trace", "--schema=audit", "--data-only",
@@ -598,7 +670,7 @@ if __name__ == "__main__":
         down()
         sys.exit()
     began = time.monotonic()
-    subprocess.run(["cargo", "build", "-q", "-p", "resellermail-api", "-p", "resellermail-monitoring-worker"], check=True,
+    subprocess.run(["cargo", "build", "-q", "-p", "resellermail-api", "-p", "resellermail-monitoring-worker", "-p", "resellermail-provisioning-worker"], check=True,
                    env={**os.environ, "SQLX_OFFLINE": "true"})
     TARGET = os.path.abspath(TARGET)
     folder = tempfile.mkdtemp(prefix="mail-log-")
@@ -611,7 +683,7 @@ if __name__ == "__main__":
         token = administrator()
         make_people()
         chosen = os.environ.get("ONLY", "").split(",")
-        for part in (ways_of_a_message, forged_and_unknown, lists, shared_and_second_names, visitors, protection, away, bans, private):
+        for part in (ways_of_a_message, forged_and_unknown, lists, shared_and_second_names, visitors, protection, away, restart, cancelled, bans, private):
             if chosen == [""] or part.__name__ in chosen:
                 part()
     finally:
