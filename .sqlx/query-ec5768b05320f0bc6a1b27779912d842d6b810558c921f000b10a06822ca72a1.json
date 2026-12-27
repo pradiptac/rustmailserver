@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT mail.domain_refuses_mail($1) AND EXISTS (\n                   -- Those of a second domain belong to its main domain.\n                   SELECT 1 FROM mail.domains d JOIN mail.mailboxes m\n                       ON m.domain_id IN (d.id, d.main_domain_id)\n                   WHERE d.id = $1 AND m.status = 'active' AND m.server_work\n                   UNION ALL\n                   SELECT 1 FROM mail.domains d JOIN mail.mail_forwarders f\n                       ON f.domain_id IN (d.id, d.main_domain_id)\n                   WHERE d.id = $1 AND f.status = 'active' AND f.server_work) AS \"waits!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "waits!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ec5768b05320f0bc6a1b27779912d842d6b810558c921f000b10a06822ca72a1"
+}

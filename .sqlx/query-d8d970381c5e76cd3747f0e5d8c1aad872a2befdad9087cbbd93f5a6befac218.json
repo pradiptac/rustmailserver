@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.rules_version >= $2 AS \"has_rules!\"\n               FROM mail.domains d JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n               WHERE d.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "has_rules!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d8d970381c5e76cd3747f0e5d8c1aad872a2befdad9087cbbd93f5a6befac218"
+}

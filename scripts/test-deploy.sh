@@ -486,6 +486,19 @@ part_upgrade() {
 
   # As if 0.90.1 had added a migration: the program before would refuse this database.
   sql "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (9999, 'test', true, '', 1)"
+  # The version before cannot finish a move, so there is no way back in the middle of one.
+  sql "SET session_replication_role = replica;
+    INSERT INTO infrastructure.mail_nodes (id, name, hostname, status)
+      VALUES ('00000000-0000-7000-8000-0000000000f1', 'elsewhere', 'elsewhere.test', 'draining');
+    INSERT INTO infrastructure.mail_moves (id, domain_id, customer_id, source_node_id, target_node_id, status, close_at, next_run_at)
+      SELECT '00000000-0000-7000-8000-0000000000f2', id, customer_id, mail_node_id, '00000000-0000-7000-8000-0000000000f1', 'copying', now() + interval '2 days', now() + interval '2 days'
+      FROM mail.domains WHERE status = 'active' LIMIT 1"
+  ! deploy rollback >"$folder/log/rollback-moves" 2>&1 || fail "A way back in the middle of a move"
+  grep -q 'on their way to another mail server' "$folder/log/rollback-moves" || { cat "$folder/log/rollback-moves"; fail "It does not say why there is no way back"; }
+  is_version 0.90.1 "after the refused rollback"
+  sql "SET session_replication_role = replica;
+    DELETE FROM infrastructure.mail_moves WHERE id = '00000000-0000-7000-8000-0000000000f2';
+    DELETE FROM infrastructure.mail_nodes WHERE id = '00000000-0000-7000-8000-0000000000f1'"
   person --kill '==> Back from' 5 scripts/deploy.sh rollback >"$folder/log/rollback-cut" 2>&1 || true
   person scripts/deploy.sh rollback >"$folder/log/rollback" 2>&1 || { tail -20 "$folder/log/rollback"; fail "rollback"; }
   is_version 0.90.0 "after the rollback"

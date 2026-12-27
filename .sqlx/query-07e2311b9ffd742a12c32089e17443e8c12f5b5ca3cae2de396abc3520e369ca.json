@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM infrastructure.mail_moves\n             WHERE id = ANY($1)\n               AND target_enabled IS DISTINCT FROM NOT mail.domain_refuses_mail(domain_id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "07e2311b9ffd742a12c32089e17443e8c12f5b5ca3cae2de396abc3520e369ca"
+}

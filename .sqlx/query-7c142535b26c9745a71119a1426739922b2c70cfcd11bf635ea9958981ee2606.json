@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, name FROM mail.domains d\n             WHERE mail_node_id = $1 AND status <> 'deleted'\n               AND NOT EXISTS (SELECT 1 FROM infrastructure.mail_moves m\n                               WHERE m.domain_id = d.id AND m.ended_at IS NULL)\n               -- It goes along with its main domain.\n               AND NOT EXISTS (SELECT 1 FROM mail.domains o\n                               WHERE o.id = d.main_domain_id AND o.mail_node_id = d.mail_node_id)\n             ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "7c142535b26c9745a71119a1426739922b2c70cfcd11bf635ea9958981ee2606"
+}

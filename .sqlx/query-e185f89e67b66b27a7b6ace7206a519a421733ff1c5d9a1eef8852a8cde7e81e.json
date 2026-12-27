@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT comparison AS \"comparison!\" FROM infrastructure.mail_move_items\n               WHERE move_id = ANY($1) AND comparison IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "comparison!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_move_items",
+            "name": "comparison"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e185f89e67b66b27a7b6ace7206a519a421733ff1c5d9a1eef8852a8cde7e81e"
+}

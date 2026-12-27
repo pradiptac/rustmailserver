@@ -6,7 +6,7 @@ import { useMe } from "@resellermail/portal/components/shell";
 import { DataTable } from "@resellermail/portal/components/table";
 import { Badge, Card, DetailHeader, DetailPage, Facts, Loaded, Screen, StatusBadge } from "@resellermail/portal/components/ui";
 import { api, type Data } from "@resellermail/portal/lib/api";
-import type { MailMoveComparison, MailMoveItem } from "@resellermail/portal/lib/api-types";
+import type { MailMoveComparison, MailMoveDomain, MailMoveItem } from "@resellermail/portal/lib/api-types";
 import { ago, dateTime, number } from "@resellermail/portal/lib/format";
 import { LinkTo } from "@resellermail/portal/lib/links";
 import { may } from "@resellermail/portal/lib/roles";
@@ -55,7 +55,7 @@ function Details({ move, changed }: { move: Move; changed: (move: Move) => void 
 
       {move.waits_for_worker && <StartWorker waiting={1} />}
       <Situation move={move} />
-      {move.status === "opened" && move.dns_by_hand && <ChangeEntry move={move} />}
+      {move.status === "opened" && move.dns_by_hand && move.domains.filter((domain) => domain.status === "opened").map((domain) => <ChangeEntry key={domain.id} move={move} domain={domain} />)}
       <div className={cancelled ? "" : "grid items-start gap-6 lg:grid-cols-2"}>
         {!cancelled && <Card title="Steps"><Steps move={move} /></Card>}
         <div className="space-y-6">
@@ -72,6 +72,7 @@ function Details({ move, changed }: { move: Move; changed: (move: Move) => void 
               Boolean(move.ended_at) && [cancelled ? "Cancelled" : "Finished", dateTime(move.ended_at ?? "")],
             ]} />
           </Card>
+          {move.domains.length > 1 && <Together move={move} />}
           {move.comparison && <Comparison of={move.comparison} opened={Boolean(move.opened_at)} />}
         </div>
       </div>
@@ -151,15 +152,41 @@ function Situation({ move }: { move: Move }) {
   return null;
 }
 
+/** Second names go the same way until the domain is open. The old copies are deleted one by one. */
+function Together({ move }: { move: Move }) {
+  const opened = Boolean(move.opened_at);
+  const situation = (domain: MailMoveDomain) => {
+    if (domain.status === "cancelled" && domain.cancel_reason && move.status !== "cancelled") return `Does not go along. ${whyCancelled(domain.cancel_reason)}`;
+    const kind = domain.main ? "Main domain." : "Second name.";
+    if (domain.status === "finished") return `${kind} The old copy is deleted.`;
+    return opened && domain.last_error ? `${kind} ${whyFailed(domain.last_error)}` : kind;
+  };
+  return (
+    <Card title="Domains that move together">
+      <p className="mb-4 text-sm text-muted-foreground">
+        {opened ? "They opened on the new server together. The old copy of each is deleted by itself." : "They are closed and opened together, so each address works in all of them."}
+      </p>
+      <ul className="space-y-3 text-sm">
+        {move.domains.map((domain) => (
+          <li key={domain.id}>
+            <LinkTo to="domain" id={domain.id}>{domain.name}</LinkTo>
+            <span className="block text-muted-foreground">{situation(domain)}</span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 /** The platform has no key for its own DNS zone, so mail programs still go to the old server. */
-function ChangeEntry({ move }: { move: Move }) {
-  const names = useApi("/api/v1/mail-names", { query: { search: move.domain_name, limit: 200 } }, () => 30_000);
-  const wrong = names.data?.entries.filter((entry) => entry.domain === move.domain && entry.state !== "verified") ?? [];
+function ChangeEntry({ move, domain }: { move: Move; domain: MailMoveDomain }) {
+  const names = useApi("/api/v1/mail-names", { query: { search: domain.name, limit: 200 } }, () => 30_000);
+  const wrong = names.data?.entries.filter((entry) => entry.domain === domain.id && entry.state !== "verified") ?? [];
   if (names.data && wrong.length === 0) return null;
   return (
-    <Screen title="Change the DNS entry of the domain now" section>
+    <Screen title={domain.main ? "Change the DNS entry of the domain now" : `Change the DNS entry of ${domain.name} now`} section>
       <Alert tone="warning">
-        The domain works on {move.target.name} now, so its permanent name has to lead there. Change the entry below where the zone of the
+        {domain.main ? "The domain" : domain.name} works on {move.target.name} now, so its permanent name has to lead there. Change the entry below where the zone of the
         platform is managed. Until then mail programs reach {move.source.name}, where nobody can sign in. This note goes away when the
         platform sees the new entry.
       </Alert>
@@ -189,7 +216,11 @@ function Comparison({ of, opened }: { of: MailMoveComparison; opened: boolean })
   );
 }
 
+const KIND = { mailbox: "Mailbox", shared_mailbox: "Shared mailbox", forwarder: "Forwarding", list: "List" } as const;
+const LINK = { mailbox: "mailbox", shared_mailbox: "sharedMailbox", list: "list" } as const;
+
 function Items({ move }: { move: Move }) {
+  const stored = (item: MailMoveItem) => item.kind === "mailbox" || item.kind === "shared_mailbox";
   const state = (item: MailMoveItem) => {
     if (item.problem) {
       return (
@@ -203,20 +234,20 @@ function Items({ move }: { move: Move }) {
       );
     }
     if (item.compared) return <Badge tone="success">Copied and compared</Badge>;
-    if (item.kind === "forwarder") return <Badge>Goes along</Badge>;
+    if (!stored(item)) return <Badge>Goes along</Badge>;
     if (item.copied_at) return <><Badge tone="info">Copied</Badge><span className="mt-1 block text-muted-foreground">{ago(item.copied_at)}</span></>;
     return <Badge>{item.messages_copied > 0 ? "Being copied" : "Waiting"}</Badge>;
   };
   return (
-    <Screen title="Mailboxes and forwarding addresses" section>
+    <Screen title="Mailboxes, lists and forwarding addresses" section>
       <DataTable
         list={{ rows: move.items, error: null, loading: false, more: null, loadingMore: false, reload: () => undefined }}
-        label="Mailboxes and forwarding addresses"
+        label="Mailboxes, lists and forwarding addresses"
         empty=""
         columns={[
-          { header: "Address", cell: (row) => <span className="break-words">{row.kind === "mailbox" ? <LinkTo to="mailbox" id={row.id}>{row.address}</LinkTo> : row.address}</span> },
-          { header: "Kind", cell: (row) => (row.kind === "mailbox" ? "Mailbox" : "Forwarding") },
-          { header: "Messages copied", right: true, cell: (row) => (row.kind === "mailbox" ? `${number(row.messages_copied)} of ${number(row.messages_found)}` : "–") },
+          { header: "Address", cell: (row) => <span className="break-words">{row.kind === "forwarder" ? row.address : <LinkTo to={LINK[row.kind]} id={row.id}>{row.address}</LinkTo>}</span> },
+          { header: "Kind", cell: (row) => KIND[row.kind] },
+          { header: "Messages copied", right: true, cell: (row) => (stored(row) ? `${number(row.messages_copied)} of ${number(row.messages_found)}` : "–") },
           { header: "State", cell: state },
         ]}
       />

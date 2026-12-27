@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH stays AS (SELECT * FROM unnest($1::uuid[], $2::timestamptz[], $3::timestamptz[])\n                                       AS t (node, begins, ends)),\n                    all_gaps AS (\n                        SELECT mail_node_id, from_at, to_at FROM trace.gaps\n                        UNION ALL\n                        SELECT mail_node_id, last_at, now() FROM trace.servers\n                        WHERE last_at < now() - interval '11 minutes')\n               SELECT DISTINCT greatest(g.from_at, t.begins) AS \"from!\", least(g.to_at, t.ends) AS \"to!\"\n               FROM all_gaps g JOIN stays t ON t.node = g.mail_node_id\n               WHERE g.to_at > t.begins AND g.from_at < t.ends AND g.to_at > $4 AND g.from_at < $5\n               ORDER BY 1 DESC LIMIT 100",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "from!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "to!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TimestamptzArray",
+        "TimestamptzArray",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "d4a9f9548470ea2df4b85b83b80cbc7bab4d9e78e0d8e2e60dc20bba18499be2"
+}

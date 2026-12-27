@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_moves m\n           SET status = 'cancelled', ended_at = now(), cancel_reason = $2,\n               cancel_requested_at = CASE WHEN $3 THEN now() END,\n               -- Only a worker leaves something on a server.\n               clean_at = CASE WHEN lease_id IS NOT NULL THEN now() END,\n               lease_id = CASE WHEN lease_id IS NOT NULL THEN gen_random_uuid() END,\n               next_run_at = now(), failures = 0, last_error = NULL\n           WHERE id = $1 AND status IN ('planned', 'copying', 'closing') AND main_move_id IS NULL\n           RETURNING customer_id, closed_at IS NOT NULL AS \"closed!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "closed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "adca3dd0d7ff3f91de2e767af318b22fce44d388b7d623ea467c880683a51e2a"
+}

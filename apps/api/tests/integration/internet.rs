@@ -940,6 +940,9 @@ impl MailEngine for FakeEngine {
             .retain(|address, (owner, _)| *address != id.0 || *owner != owner_ref);
         let led_there = |_: &String, list: &mut Uuid| *list != owner_ref;
         self.lookups.lock().unwrap().doors.retain(led_there);
+        if !self.forwarders.lock().unwrap().contains_key(&id.0) {
+            self.mirrored.lock().unwrap().remove(&id.0);
+        }
         self.answer().await;
         Ok(())
     }

@@ -1,0 +1,60 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT CASE WHEN v.target_node_id = $1 THEN i.target_engine_id\n                           ELSE i.source_engine_id END AS \"engine_id!\",\n                      m.id, m.customer_id, m.domain_id\n               FROM infrastructure.mail_moves v\n               JOIN infrastructure.mail_move_items i ON i.move_id = v.id AND i.kind = 'mailbox'\n               JOIN mail.mailboxes m ON m.id = i.item_id AND m.status <> 'deleted'\n               WHERE v.target_node_id = $1 AND v.status = 'redirecting'\n                     AND i.target_engine_id = ANY($2)\n                  OR v.source_node_id = $1 AND v.status = 'opened'\n                     AND v.opened_at > now() - interval '1 hour' AND i.source_engine_id = ANY($2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "engine_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "domain_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "domain_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4a1d85547a0061f62cedf7083f1511abdcec2c65165dd139c2d5892e5b102b2f"
+}

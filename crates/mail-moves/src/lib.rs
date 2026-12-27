@@ -14,8 +14,8 @@ mod work;
 
 pub use plan::{Drain, Drained, Left, NewMove};
 pub use view::{
-    Compared, ItemKind, Move, MoveCounts, MoveDetail, MoveFilter, MoveItemView, MoveStatus,
-    MoveStep,
+    Compared, ItemKind, Move, MoveCounts, MoveDetail, MoveDomain, MoveFilter, MoveItemView,
+    MoveStatus, MoveStep,
 };
 pub use watch::Watch;
 pub use work::{Pace, Worker};

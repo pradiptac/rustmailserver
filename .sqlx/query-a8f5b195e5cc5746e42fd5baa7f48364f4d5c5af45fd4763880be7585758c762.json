@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM infrastructure.mail_moves m\n             WHERE status = 'closing' AND main_move_id IS NULL AND held_since IS NULL\n               AND NOT EXISTS (SELECT 1 FROM infrastructure.mail_moves f\n                               WHERE f.main_move_id = m.id AND f.held_since IS NOT NULL\n                                 AND f.ended_at IS NULL)\n               AND closed_at < now() - make_interval(mins => $1)\n             ORDER BY closed_at LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a8f5b195e5cc5746e42fd5baa7f48364f4d5c5af45fd4763880be7585758c762"
+}

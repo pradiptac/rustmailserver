@@ -36,7 +36,7 @@ impl Conditions for Moves {
                    SELECT 1 FROM infrastructure.move_worker w
                    WHERE w.instance IS NOT NULL
                      AND w.seen_at > now() - make_interval(secs => $1)) AS alive) works
-               WHERE m.status = 'redirecting'"#,
+               WHERE m.status = 'redirecting' AND m.main_move_id IS NULL"#,
             resellermail_mail_moves::SILENCE_SECONDS,
             TAKES_AT_MOST_MINUTES
         )

@@ -1012,6 +1012,14 @@ impl World {
         format!("rm_live_{}", secret.token.expose_secret())
     }
 
+    /// As [`Self::sql`], with values in it.
+    pub async fn sql_with(&self, sql: String) {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(&self.root)
+            .await
+            .unwrap();
+    }
+
     /// Runs SQL as superuser, for example to let time pass.
     pub async fn sql(&self, sql: &'static str) {
         sqlx::raw_sql(sql).execute(&self.root).await.unwrap();

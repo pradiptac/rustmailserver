@@ -1,4 +1,4 @@
-//! Moving a domain with everything in it from one mail server to another.
+//! Moving a domain, its second domains and everything in them from one mail server to another.
 //!
 //! The workflow (crate `resellermail-mail-moves`) decides what happens when; a
 //! [`Mover`] only does it. Two things are not here on purpose, because the
@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::{AccountSettings, EngineDomainId, MailError};
+use crate::{AccountSettings, EngineDomainId, ListWriters, MailError, MirroredName};
 
 /// Opens the servers for one move at a time.
 #[async_trait::async_trait]
@@ -46,21 +46,33 @@ pub struct PassOn {
     pub copies: bool,
 }
 
-/// The domain to move. Nodes have the names of the settings.
+/// What to move: a domain, and all its second domains with it. Nodes have the names of the
+/// settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MoveJob {
     pub move_id: Uuid,
-    /// Platform ID of the domain: its ownership marker on both servers.
-    pub domain_id: Uuid,
-    pub domain: String,
     pub source: String,
     pub target: String,
-    pub source_domain: EngineDomainId,
+    pub domains: Vec<MoveDomain>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MoveDomain {
+    /// Platform ID of the domain: its ownership marker on both servers.
+    pub id: Uuid,
+    pub name: String,
+    pub source: EngineDomainId,
     /// `None` until [`Mover::prepare_domain`] has returned it.
-    pub target_domain: Option<EngineDomainId>,
+    pub target: Option<EngineDomainId>,
     /// The owner has deleted the domain after its move. So its copy at the source
     /// may go although the target has none.
     pub deleted: bool,
+    /// Who gets the mail to unknown names.
+    pub catch_all: Option<String>,
+    /// Nobody may send in its name yet.
+    pub quiet: bool,
+    /// Its MX is somewhere else.
+    pub elsewhere: bool,
 }
 
 /// A mailbox or a forwarding address as the platform wants it now. Both servers
@@ -69,6 +81,8 @@ pub struct MoveJob {
 pub struct MoveItem {
     /// Platform ID.
     pub id: Uuid,
+    /// Platform ID of the domain of its address.
+    pub domain: Uuid,
     pub address: String,
     pub source_id: String,
     /// `None` until [`Mover::prepare_item`] has returned it.
@@ -80,8 +94,30 @@ pub struct MoveItem {
 pub enum MoveWhat {
     /// For the target. The access is never more than `Blocked`.
     Mailbox(AccountSettings),
-    /// Its destinations.
-    Forwarder(Vec<String>),
+    /// A shared mailbox, likewise. Without members: the provisioning worker lets them in
+    /// when it opens the mailbox.
+    Shared(AccountSettings),
+    Forwarder(MoveForwarder),
+}
+
+impl MoveWhat {
+    /// Of a mailbox, whoever can open it.
+    pub const fn settings(&self) -> Option<&AccountSettings> {
+        match self {
+            Self::Mailbox(settings) | Self::Shared(settings) => Some(settings),
+            Self::Forwarder(_) => None,
+        }
+    }
+}
+
+/// A forwarding address or a list. The IDs in `mirrored` are not looked at: the domains have
+/// others at the target.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MoveForwarder {
+    pub destinations: Vec<String>,
+    pub mirrored: Vec<MirroredName>,
+    /// Only a list has a rule about who writes to it.
+    pub writers: Option<ListWriters>,
 }
 
 /// Where the next [`Mover::copy`] of a mailbox goes on. Only the mover reads it.
@@ -130,19 +166,24 @@ impl Comparison {
 /// together; whatever belongs to somebody else is [`MailError::Conflict`] and
 /// never changed.
 ///
-/// The order: `prepare_domain`; then in rounds, for all items, `check_item` and
-/// `prepare_item`, and after that `copy`, `copy_rest`. At the end `silence`,
-/// a last round with `compare`, `switch_target`, `redirect`, `leave_source`,
-/// `settled`, once more a round with `compare`, and `finish_item`.
+/// The order: `prepare_domain` for each domain; then in rounds, for all items, `check_item`
+/// and `prepare_item`, and after that `copy`, `copy_rest`. At the end `silence`,
+/// a last round with `compare`, `prepare_rules`, `switch_target` and `redirect` for each
+/// domain, `leave_source`, `settled`, once more a round with `compare`, and `finish_item`.
+/// What names no domain is about all domains of the job.
 #[async_trait::async_trait]
 pub trait Mover: Send + Sync {
     /// Creates the domain at the target, switched off, with the signing keys of
     /// the source.
-    async fn prepare_domain(&self) -> Result<EngineDomainId, MailError>;
+    async fn prepare_domain(&self, domain: Uuid) -> Result<EngineDomainId, MailError>;
+    /// What the target has to know of the domains besides their addresses, before the first
+    /// mail arrives there: who gets the mail to unknown names, whose name must not be used
+    /// yet, and who has mailboxes somewhere else as well.
+    async fn prepare_rules(&self) -> Result<(), MailError>;
     /// Switches the domain at the target. While it is off, the target refuses
     /// mail for it and nobody can sign in. After `redirect` only for a domain
     /// that must not get mail: what the source passes on goes back to its sender.
-    async fn switch_target(&self, enabled: bool) -> Result<(), MailError>;
+    async fn switch_target(&self, domain: Uuid, enabled: bool) -> Result<(), MailError>;
 
     /// [`MailEngine::refresh`] at both servers. After a step before was cut off, and
     /// always before the domain opens.
@@ -184,10 +225,11 @@ pub trait Mover: Send + Sync {
     /// From here on the source passes on everything that arrives for the domain,
     /// also what waits in its queue. The target is switched on before.
     /// `refused`: the domain must not get mail, so the target stays off.
-    async fn redirect(&self, refused: bool) -> Result<(), MailError>;
+    async fn redirect(&self, domain: Uuid, refused: bool) -> Result<(), MailError>;
     /// After `redirect`: switches the domain off at the source, which then asks its
     /// own list of addresses no more. Otherwise it would refuse addresses that are
-    /// new at the target, and forward mail to destinations that were taken away.
+    /// new at the target, and forward mail to destinations that were taken away. For the
+    /// same reason it forgets that others have mailboxes somewhere else.
     /// Does nothing if the domain is gone.
     async fn leave_source(&self) -> Result<(), MailError>;
     /// Whether the source has finished with everything that it accepted before
@@ -203,11 +245,13 @@ pub trait Mover: Send + Sync {
     /// `clean_source`, unless the source passes mail on and the target accepts it,
     /// or the domain was deleted.
     async fn clean_item(&self, item: &MoveItem) -> Result<(), MailError>;
-    /// Destroys the domain at the source with its signing keys, and then the
-    /// redirection. Does nothing if they are gone.
+    /// Destroys the domain at the source with its signing keys and rules, and then the
+    /// redirection. A mailbox of another domain that only has a name in it loses that name.
+    /// Does nothing if they are gone.
     async fn clean_source(&self) -> Result<(), MailError>;
     /// Destroys the domain at the target with everything in it. Only for a move
-    /// that was cancelled before the redirection.
+    /// that was cancelled before the redirection. A mailbox of another domain that only has
+    /// a name in it loses that name.
     async fn drop_target(&self) -> Result<(), MailError>;
 
     /// Destroys the short-lived keys. What fails here is left to

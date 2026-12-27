@@ -423,12 +423,16 @@ SENDER_RULE += """if eval "known" {
 # from everybody, as often as they like. So the server has a list only under a hidden name,
 # and what people write to is a name that is switched off. Only this rule leads from one to
 # the other.
+#
+# After a move the old server still asks who may write to a list. Then it passes the mail on
+# under the name that people know, because the new one accepts no other.
 RECIPIENT_RULE = NUMBERED + f"""require ["variables", "envelope", "reject", "vnd.stalwart.expressions"];
 let "to" "to_lowercase(envelope.to)";
 let "base" "split(email_part(to, 'local'), '+')[0] + '@' + email_part(to, 'domain')";
 let "writers" "key_get('lists', base)";
 let "door" "key_get('doors', base)";
 let "account" "account_id(to)";
+let "passed_on" "key_exists('moved', email_part(to, 'domain'))";
 if eval "starts_with(to, '{HIDDEN}')" {{
     reject "550 5.1.1 Mailbox does not exist.";
 }} elsif eval "is_empty(writers) && account >= 0 && !has_permission(account, 'emailReceive')" {{
@@ -437,9 +441,9 @@ if eval "starts_with(to, '{HIDDEN}')" {{
     reject "550 5.1.1 Mailbox does not exist.";
 }} elsif eval "!is_empty(writers) && writers != '*' && (is_empty(env.authenticated_as) || !contains(writers, '|' + email_part(env.authenticated_as, 'domain') + '|'))" {{
     reject "550 5.7.1 Only people of this organisation can write to this address.";
-}} elsif eval "!is_empty(writers) && is_empty(door)" {{
+}} elsif eval "!is_empty(writers) && !passed_on && is_empty(door)" {{
     reject "451 4.3.0 This address is being set up. Please try again in a few minutes.";
-}} elsif eval "!is_empty(writers)" {{
+}} elsif eval "!is_empty(writers) && !passed_on" {{
     set "envelope.to" "${{door}}";
 }}
 """

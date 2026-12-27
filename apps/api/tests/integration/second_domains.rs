@@ -767,4 +767,16 @@ async fn lists_and_shared_mailboxes_have_a_second_name_as_well() {
     assert_eq!(left, ["staff@company.example"]);
     assert!(mirrored(w, "staff@company.example").is_empty());
     assert!(mirrored(w, "support@company.example").is_empty());
+
+    // And neither does a second domain that is deleted without being ended first.
+    set_main(w, token, &two.second, &two.main).await.expect(200);
+    w.provision_later().await;
+    assert!(writers().contains_key("staff@company.test"));
+    let path = format!("/domains/{}", two.second);
+    let gone = call(w, token, "DELETE", &path, Value::Null).await;
+    assert!(gone.status.is_success(), "{}", gone.body);
+    w.provision_later().await;
+    w.provision_later().await;
+    let left: Vec<String> = writers().into_keys().collect();
+    assert_eq!(left, ["staff@company.example"]);
 }

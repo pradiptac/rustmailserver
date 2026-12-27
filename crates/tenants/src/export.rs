@@ -123,12 +123,13 @@ const PARTS: [(&str, &str); 32] = [
          FROM abuse.sign_in_networks WHERE customer_id = $1 ORDER BY mailbox_id, day",
     ),
     // The other customers of the same mail server are not named here: a row only has what
-    // concerns this one.
+    // concerns this one. What a server passed on to the new server of a domain is there again.
     (
         "mail_log",
         "SELECT holder_id AS mailbox_or_list, direction, sender, recipient, list, automatic, state,
                 changed_at, size, other_server, reason, code, answer
-         FROM trace.deliveries WHERE customer_id = $1 ORDER BY id",
+         FROM trace.deliveries
+         WHERE customer_id = $1 AND NOT (direction = 'received' AND other_server IS TRUE) ORDER BY id",
     ),
     (
         "sign_ins_to_mailboxes",

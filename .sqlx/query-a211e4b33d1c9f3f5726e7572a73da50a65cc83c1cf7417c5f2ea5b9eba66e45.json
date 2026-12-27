@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) FILTER (WHERE NOT works.alive) AS \"no_worker!\",\n                      count(*) FILTER (WHERE works.alive AND m.redirected_at\n                          < now() - make_interval(mins => $2)) AS \"fails!\"\n               FROM infrastructure.mail_moves m\n               CROSS JOIN (SELECT EXISTS (\n                   SELECT 1 FROM infrastructure.move_worker w\n                   WHERE w.instance IS NOT NULL\n                     AND w.seen_at > now() - make_interval(secs => $1)) AS alive) works\n               WHERE m.status = 'redirecting' AND m.main_move_id IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "no_worker!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "fails!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Float8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "a211e4b33d1c9f3f5726e7572a73da50a65cc83c1cf7417c5f2ea5b9eba66e45"
+}

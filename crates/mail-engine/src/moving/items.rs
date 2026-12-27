@@ -1,6 +1,6 @@
 //! Mailboxes and forwarding addresses on both servers.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -14,10 +14,13 @@ use super::{
     secrets::MASK,
 };
 use crate::{
-    AccountSettings, Comparison, EngineForwarderId, ForwarderRequest, MailEngine, MailError,
-    MoveItem, MoveWhat,
+    AccountSettings, Comparison, EngineForwarderId, ForwarderRequest, ListWriters, MailEngine,
+    MailError, MirroredName, MoveForwarder, MoveItem, MoveWhat, StalwartEngine,
     client::{JmapClient, SetError, ignore_missing},
-    stalwart::{OWNER_MARKER, Permissions, is_masked, normalize_local_part, owner_marker},
+    stalwart::{
+        OWNER_MARKER, Permissions, RawAlias, alias_list, is_masked, known_name,
+        normalize_local_part, owner_marker,
+    },
 };
 
 /// Sends reminders of the calendar by email. Both servers have the calendar, so
@@ -49,7 +52,7 @@ pub(super) struct Account {
     domain_id: String,
     pub description: Option<String>,
     #[serde(default)]
-    pub aliases: BTreeMap<String, Alias>,
+    pub aliases: BTreeMap<String, RawAlias>,
     permissions: Permissions,
     #[serde(default)]
     credentials: BTreeMap<String, Value>,
@@ -57,9 +60,21 @@ pub(super) struct Account {
     time_zone: Option<Value>,
 }
 
-#[derive(Deserialize)]
-pub(super) struct Alias {
-    pub name: String,
+impl Account {
+    /// Each with its domain.
+    fn names(&self) -> impl Iterator<Item = (String, String)> {
+        let aliases = self.aliases.values();
+        aliases.map(|alias| (alias.name.clone(), alias.domain_id.clone()))
+    }
+}
+
+/// The server has more kinds, for example for programs.
+fn is_expected(kind: &str, what: &MoveWhat) -> bool {
+    match what {
+        MoveWhat::Mailbox(_) => kind == "User",
+        MoveWhat::Shared(_) => kind == "Group",
+        MoveWhat::Forwarder(_) => false,
+    }
 }
 
 /// Part of a password that goes from one server to the other. Without `Debug`.
@@ -105,9 +120,8 @@ impl StalwartMover {
             .client
             .get("Account", &item.source_id, &ACCOUNT)
             .await?;
-        let ours =
-            found.email_address == item.address && found.domain_id == self.job.source_domain.0;
-        if ours {
+        let domain = &self.domain(item.domain)?.source.0;
+        if found.email_address == item.address && found.domain_id == *domain {
             Ok(found)
         } else {
             Err(MailError::NotFound)
@@ -131,7 +145,7 @@ impl StalwartMover {
 
     async fn any_target_account(&self, item: &MoveItem) -> Result<Option<Account>, MailError> {
         let client = &self.target.engine.client;
-        let domain = self.target_domain().await?.ok_or(MailError::NotFound)?.id;
+        let domain = self.own_target(self.domain(item.domain)?).await?.id.0;
         let filter = json!({"name": local_part(item)?, "domainId": domain});
         let Some(id) = client.query("Account", filter, 1).await?.pop() else {
             return Ok(None);
@@ -202,7 +216,7 @@ impl StalwartMover {
             return Ok(None);
         }
         let source = self.source_account(item).await?;
-        if source.kind != "User" {
+        if !is_expected(&source.kind, &item.what) {
             return Ok(Some("unknown_kind_of_mailbox"));
         }
         let side = Side {
@@ -212,49 +226,108 @@ impl StalwartMover {
         if mail::are_too_deep(side.folders().await?)? {
             return Ok(Some("folders_too_deep"));
         }
+        // Only a person can switch it on.
+        if matches!(item.what, MoveWhat::Shared(_)) {
+            return Ok(None);
+        }
         let encryption = Encryption::read(&side).await?;
         Ok(encryption.is_incomplete().then_some("encrypted_mailbox"))
     }
 
+    /// Names of other domains that move along, with their IDs at the target.
+    async fn mirrored(
+        &self,
+        names: &[MirroredName],
+    ) -> Result<BTreeSet<(String, String)>, MailError> {
+        let mut domains = BTreeMap::new();
+        let mut found = BTreeSet::new();
+        for name in names {
+            let of = name.domain.owner_ref;
+            let id = match domains.entry(of) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(place) => place.insert(self.own_target(self.domain(of)?).await?.id.0),
+            };
+            found.insert((normalize_local_part(&name.local_part)?, id.clone()));
+        }
+        Ok(found)
+    }
+
+    /// The address of a list and its second names.
+    fn list_addresses(&self, item: &MoveItem, names: &[MirroredName]) -> Vec<String> {
+        let others = names.iter().filter_map(|name| {
+            let domain = self.domain(name.domain.owner_ref).ok()?;
+            Some(format!("{}@{}", name.local_part, domain.name))
+        });
+        std::iter::once(item.address.clone())
+            .chain(others)
+            .collect()
+    }
+
+    async fn prepare_forwarder(
+        &self,
+        item: &MoveItem,
+        what: &MoveForwarder,
+    ) -> Result<String, MailError> {
+        let engine = &self.target.engine;
+        if let Some(writers) = &what.writers {
+            // Before the list is there, or it would take mail from everybody.
+            for address in self.list_addresses(item, &what.mirrored) {
+                engine.set_list(&address, Some(writers)).await?;
+            }
+        }
+        let mut mirrored = Vec::with_capacity(what.mirrored.len());
+        for name in &what.mirrored {
+            mirrored.push(MirroredName {
+                local_part: name.local_part.clone(),
+                domain: self.own_target(self.domain(name.domain.owner_ref)?).await?,
+            });
+        }
+        let request = ForwarderRequest {
+            domain: self.own_target(self.domain(item.domain)?).await?,
+            local_part: local_part(item)?,
+            owner_ref: item.id,
+            list: what.writers.is_some(),
+            destinations: what.destinations.clone(),
+            mirrored,
+        };
+        engine.provide_forwarder(request).await.map(|id| id.0)
+    }
+
     pub(super) async fn prepare_item_(&self, item: &MoveItem) -> Result<String, MailError> {
         let settings = match &item.what {
-            MoveWhat::Mailbox(settings) => settings,
-            MoveWhat::Forwarder(destinations) => {
-                let domain = self.target_domain().await?.ok_or(MailError::NotFound)?;
-                let request = ForwarderRequest {
-                    domain: self.owned(&domain),
-                    local_part: local_part(item)?,
-                    owner_ref: item.id,
-                    list: false,
-                    destinations: destinations.clone(),
-                    mirrored: Vec::new(),
-                };
-                let id = self.target.engine.provide_forwarder(request).await?;
-                return Ok(id.0);
-            }
+            MoveWhat::Mailbox(settings) | MoveWhat::Shared(settings) => settings,
+            MoveWhat::Forwarder(what) => return self.prepare_forwarder(item, what).await,
         };
+        let shared = matches!(item.what, MoveWhat::Shared(_));
         let source = self.source_account(item).await?;
-        let domain = self.target_domain().await?.ok_or(MailError::NotFound)?.id;
+        if !is_expected(&source.kind, &item.what) {
+            return Err(MailError::Conflict("another kind of mailbox".into()));
+        }
+        let domain = self.own_target(self.domain(item.domain)?).await?.id.0;
         let target = self.target_account(item).await?;
-        let aliases = self.wanted_aliases(&source, settings).await?;
-        let aliases: BTreeMap<String, Value> = aliases
-            .into_iter()
-            .enumerate()
-            .map(|(index, name)| {
-                let alias = json!({"name": name, "domainId": domain, "enable": true});
-                (index.to_string(), alias)
-            })
-            .collect();
-        let source_id = source.id.clone();
-        let Secrets(secrets) = self
-            .source
-            .reveal(&self.keys.tag, move |client| async move {
-                let account = client.get("Account", &source_id, &ACCOUNT).await?;
-                Secrets::of(&account)
-            })
-            .await?;
+        if let Some(target) = &target
+            && target.kind != source.kind
+        {
+            return Err(MailError::Conflict("another kind of mailbox".into()));
+        }
+        let names = self.wanted_aliases(&source, settings).await?;
+        let mut aliases = self.mirrored(&settings.mirrored).await?;
+        aliases.extend(names.into_iter().map(|name| (name, domain.clone())));
+        let secrets = if shared {
+            None
+        } else {
+            let source_id = source.id.clone();
+            let Secrets(secrets) = self
+                .source
+                .reveal(&self.keys.tag, move |client| async move {
+                    let account = client.get("Account", &source_id, &ACCOUNT).await?;
+                    Secrets::of(&account)
+                })
+                .await?;
+            Some(secrets)
+        };
         let mut value = Map::from_iter([
-            ("aliases".to_owned(), json!(aliases)),
+            ("aliases".to_owned(), alias_list(&aliases)),
             (
                 "permissions".into(),
                 json!(
@@ -270,27 +343,30 @@ impl StalwartMover {
         }
         value.insert("timeZone".into(), source.time_zone.unwrap_or(Value::Null));
         if let Some(target) = &target {
-            let (slot, _) = target
-                .credentials
-                .iter()
-                .find(|(_, credential)| credential["@type"] == "Password")
-                .ok_or_else(|| MailError::Conflict("the mailbox has no password".into()))?;
-            for (name, secret) in secrets {
-                value.insert(format!("credentials/{slot}/{name}"), secret);
+            if let Some(secrets) = secrets {
+                let (slot, _) = target
+                    .credentials
+                    .iter()
+                    .find(|(_, credential)| credential["@type"] == "Password")
+                    .ok_or_else(|| MailError::Conflict("the mailbox has no password".into()))?;
+                for (name, secret) in secrets {
+                    value.insert(format!("credentials/{slot}/{name}"), secret);
+                }
             }
         } else {
-            let mut password = secrets;
-            password.insert("@type".into(), "Password".into());
             value.extend([
-                ("@type".to_owned(), "User".into()),
+                ("@type".to_owned(), source.kind.into()),
                 ("name".into(), local_part(item)?.into()),
-                ("domainId".into(), domain.clone().into()),
+                ("domainId".into(), domain.into()),
                 ("description".into(), owner_marker(item.id).into()),
-                ("roles".into(), json!({"@type": "User"})),
-                ("credentials".into(), json!({"0": password})),
             ]);
+            if let Some(mut password) = secrets {
+                password.insert("@type".into(), "Password".into());
+                value.insert("roles".into(), json!({"@type": "User"}));
+                value.insert("credentials".into(), json!({"0": password}));
+            }
         }
-        self.write_account(target.map(|target| target.id), value, &domain)
+        self.write_account(target.map(|target| target.id), value, &aliases)
             .await
             .map_err(without_text)
     }
@@ -325,6 +401,7 @@ impl StalwartMover {
                 json!({"accountId": source.id, "ids": null}),
             )
             .await?;
+        let own = source.email_address.rsplit_once('@').map(|(_, at)| at);
         let now = OffsetDateTime::now_utc();
         names.extend(
             masked
@@ -332,11 +409,11 @@ impl StalwartMover {
                 .iter()
                 .filter(|m| m.enable && m.expires_at.is_none_or(|end| end > now))
                 .filter_map(|m| m.email.rsplit_once('@'))
-                .filter(|(_, domain)| *domain == self.job.domain)
+                .filter(|(_, at)| Some(*at) == own)
                 .map(|(local, _)| local.to_owned()),
         );
         // From an earlier move.
-        let aliases = source.aliases.values().map(|alias| alias.name.clone());
+        let aliases = source.names().map(|(name, _)| name);
         names.extend(aliases.filter(|name| is_masked(name)));
         Ok(names)
     }
@@ -345,7 +422,7 @@ impl StalwartMover {
         &self,
         id: Option<String>,
         value: Map<String, Value>,
-        domain: &str,
+        aliases: &BTreeSet<(String, String)>,
     ) -> Result<String, MailError> {
         let client = &self.target.engine.client;
         // Each round frees one address, and there are not many.
@@ -375,7 +452,7 @@ impl StalwartMover {
                     Err(refused) => *refused,
                 }
             };
-            if !self.free_alias(&refused, &value, domain).await? {
+            if !self.free_alias(&refused, &value, aliases).await? {
                 return Err(refused.into());
             }
         }
@@ -388,8 +465,8 @@ impl StalwartMover {
     async fn free_alias(
         &self,
         refused: &SetError,
-        wanted: &Map<String, Value>,
-        domain: &str,
+        value: &Map<String, Value>,
+        aliases: &BTreeSet<(String, String)>,
     ) -> Result<bool, MailError> {
         let Some(holder) = &refused.object_id else {
             return Ok(false);
@@ -401,46 +478,50 @@ impl StalwartMover {
         let holder: Account = client.get("Account", &holder.id, &ACCOUNT).await?;
         let moving = holder
             .description
+            .as_ref()
             .is_some_and(|text| text.starts_with(OWNER_MARKER));
-        if !moving || holder.domain_id != domain {
+        let mut ours = false;
+        for domain in &self.job.domains {
+            ours |= self.id_at_target(domain).await?.as_ref() == Some(&holder.domain_id);
+        }
+        if !moving || !ours {
             return Ok(false);
         }
-        let own_name = wanted.get("name").and_then(Value::as_str);
-        let new_aliases = wanted["aliases"].as_object();
-        let wanted: BTreeSet<&str> = new_aliases
-            .into_iter()
-            .flat_map(|aliases| aliases.values())
-            .filter_map(|alias| alias["name"].as_str())
-            .chain(own_name)
+        let text = |name: &str| value.get(name).and_then(Value::as_str).map(str::to_owned);
+        let own_name = text("name").zip(text("domainId"));
+        let there = holder.aliases.len();
+        let kept: BTreeSet<(String, String)> = holder
+            .names()
+            .filter(|name| !aliases.contains(name) && own_name.as_ref() != Some(name))
             .collect();
-        let kept: Vec<&Alias> = holder
-            .aliases
-            .values()
-            .filter(|alias| !wanted.contains(alias.name.as_str()))
-            .collect();
-        if kept.len() == holder.aliases.len() {
+        if kept.len() == there {
             return Ok(false);
         }
-        let kept: BTreeMap<String, Value> = kept
-            .into_iter()
-            .enumerate()
-            .map(|(index, alias)| {
-                let alias = json!({"name": alias.name, "domainId": domain, "enable": true});
-                (index.to_string(), alias)
-            })
-            .collect();
         client
-            .update("Account", &holder.id, json!({"aliases": kept}))
+            .update("Account", &holder.id, json!({"aliases": alias_list(&kept)}))
             .await?;
         Ok(true)
     }
 
-    pub(super) async fn drop_item_(&self, item: &MoveItem) -> Result<(), MailError> {
-        let Some(domain) = self.target_domain().await? else {
+    async fn forget_list(&self, item: &MoveItem) -> Result<(), MailError> {
+        let MoveWhat::Forwarder(what) = &item.what else {
             return Ok(());
         };
+        if what.writers.is_some() {
+            for address in self.list_addresses(item, &what.mirrored) {
+                self.target.engine.set_list(&address, None).await?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) async fn drop_item_(&self, item: &MoveItem) -> Result<(), MailError> {
+        let of = self.domain(item.domain)?;
+        if self.target_domain(of).await?.is_none() {
+            return Ok(());
+        }
         let engine = &self.target.engine;
-        if matches!(item.what, MoveWhat::Mailbox(_)) {
+        if item.what.settings().is_some() {
             return match self.target_account(item).await? {
                 Some(found) => ignore_missing(engine.client.destroy("Account", &found.id).await),
                 None => Ok(()),
@@ -448,22 +529,24 @@ impl StalwartMover {
         }
         if let Some(id) = &item.target_id {
             let id = EngineForwarderId(id.clone());
-            return engine.delete_forwarder(&id, item.id).await;
+            engine.delete_forwarder(&id, item.id).await?;
+            return self.forget_list(item).await;
         }
         // Without its ID it can only be found by creating it again.
         let request = ForwarderRequest {
-            domain: self.owned(&domain),
+            domain: self.own_target(of).await?,
             local_part: local_part(item)?,
             owner_ref: item.id,
-            list: false,
+            list: matches!(&item.what, MoveWhat::Forwarder(what) if what.writers.is_some()),
             destinations: vec![item.address.clone()],
             mirrored: Vec::new(),
         };
         match engine.provide_forwarder(request).await {
-            Ok(id) => engine.delete_forwarder(&id, item.id).await,
-            Err(MailError::Conflict(_)) => Ok(()),
-            Err(error) => Err(error),
+            Ok(id) => engine.delete_forwarder(&id, item.id).await?,
+            Err(MailError::Conflict(_)) => {}
+            Err(error) => return Err(error),
         }
+        self.forget_list(item).await
     }
 
     pub(super) async fn compare_(&self, item: &MoveItem) -> Result<Comparison, MailError> {
@@ -480,28 +563,68 @@ impl StalwartMover {
         #[serde(rename_all = "camelCase")]
         struct Forwarder {
             email_address: String,
+            domain_id: String,
             description: Option<String>,
             recipients: BTreeMap<String, bool>,
+            #[serde(default)]
+            aliases: BTreeMap<String, RawAlias>,
         }
-        let read = async |client: &JmapClient, id: &str| {
-            let properties = ["emailAddress", "description", "recipients"];
-            match client
+        type Rules = BTreeMap<String, ListWriters>;
+        type Doors = BTreeMap<String, String>;
+        type Seen = (BTreeMap<String, bool>, BTreeSet<String>, Rules, Doors);
+        let read = async |engine: &StalwartEngine, id: &str, names: &BTreeMap<String, &str>| {
+            let properties = [
+                "emailAddress",
+                "domainId",
+                "description",
+                "recipients",
+                "aliases",
+            ];
+            let found = match engine
+                .client
                 .get::<Forwarder>("MailingList", id, &properties)
                 .await
             {
-                Ok(found)
-                    if found.email_address == item.address
-                        && found.description.as_ref() == Some(&owner_marker(item.id)) =>
-                {
-                    Ok(Some(found.recipients))
-                }
-                Ok(_) | Err(MailError::NotFound) => Ok(None),
-                Err(error) => Err(error),
+                Ok(found) => found,
+                Err(MailError::NotFound) => return Ok(None),
+                Err(error) => return Err(error),
+            };
+            let known = known_name(&found.email_address, &found.domain_id, &found.aliases);
+            if known != item.address || found.description.as_ref() != Some(&owner_marker(item.id)) {
+                return Ok(None);
             }
+            // A name in a domain that does not move along stays behind.
+            let names: BTreeSet<String> = found
+                .aliases
+                .values()
+                .filter_map(|alias| {
+                    // One that is switched on would lead to the list without asking the rules.
+                    let on = if alias.enable { " (on)" } else { "" };
+                    Some(format!(
+                        "{}@{}{on}",
+                        alias.name,
+                        names.get(&alias.domain_id)?
+                    ))
+                })
+                .collect();
+            let ours = |address: &String| *address == item.address || names.contains(address);
+            let mut rules = engine.lookups().await?.lists;
+            rules.retain(|address, _| ours(address));
+            let mut doors = engine.doors().await?;
+            doors.retain(|address, _| ours(address));
+            Ok::<_, MailError>(Some::<Seen>((found.recipients, names, rules, doors)))
         };
-        let source = read(&self.source.engine.client, &item.source_id).await?;
+        let domains = &self.job.domains;
+        let at_source = domains.iter().map(|of| (of.source.0.clone(), &*of.name));
+        let source = read(&self.source.engine, &item.source_id, &at_source.collect()).await?;
+        let mut at_target = BTreeMap::new();
+        for of in domains {
+            if let Some(id) = self.id_at_target(of).await? {
+                at_target.insert(id, &*of.name);
+            }
+        }
         let target = match &item.target_id {
-            Some(id) => read(&self.target.engine.client, id).await?,
+            Some(id) => read(&self.target.engine, id, &at_target).await?,
             None => None,
         };
         let mut result = Comparison {
@@ -517,7 +640,7 @@ impl StalwartMover {
     }
 
     pub(super) async fn finish_item_(&self, item: &MoveItem) -> Result<(), MailError> {
-        let MoveWhat::Mailbox(settings) = &item.what else {
+        let Some(settings) = item.what.settings() else {
             return Ok(());
         };
         // Repeated after a kill, the marker may be gone. Then ID and address say
@@ -531,12 +654,14 @@ impl StalwartMover {
             client: self.client(&self.target, Purpose::Write).await?,
             account: target.id.clone(),
         };
-        let source = Side {
-            client: self.client(&self.source, Purpose::Read).await?,
-            account: self.source_account(item).await?.id,
-        };
-        // It would change messages that are copied after it.
-        Encryption::read(&source).await?.write(&side).await?;
+        if matches!(item.what, MoveWhat::Mailbox(_)) {
+            let source = Side {
+                client: self.client(&self.source, Purpose::Read).await?,
+                account: self.source_account(item).await?.id,
+            };
+            // It would change messages that are copied after it.
+            Encryption::read(&source).await?.write(&side).await?;
+        }
         let provisioning = &self.target.engine.client;
         // From here on nothing can be copied any more, so the marks may go.
         provisioning
@@ -586,13 +711,14 @@ impl StalwartMover {
     }
 
     pub(super) async fn clean_item_(&self, item: &MoveItem) -> Result<(), MailError> {
-        if self.source_domain().await?.is_none() {
+        let of = self.domain(item.domain)?;
+        if self.source_domain(of).await?.is_none() {
             return Ok(());
         }
-        self.check_replaced().await?;
+        self.check_replaced(of).await?;
         let engine = &self.source.engine;
         match item.what {
-            MoveWhat::Mailbox(_) => match self.source_account(item).await {
+            MoveWhat::Mailbox(_) | MoveWhat::Shared(_) => match self.source_account(item).await {
                 Ok(found) => ignore_missing(engine.client.destroy("Account", &found.id).await),
                 Err(MailError::NotFound) => Ok(()),
                 Err(error) => Err(error),

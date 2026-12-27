@@ -7,11 +7,12 @@ import { Picker } from "@resellermail/portal/components/picker";
 import { Loaded } from "@resellermail/portal/components/ui";
 import { api } from "@resellermail/portal/lib/api";
 import type { Domain } from "@resellermail/portal/lib/api-types";
+import { Alert } from "@resellermail/portal/ui/alert";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { chosenTime, Impossible, TimeFields, useTargets } from "./parts";
 
-type Subject = Pick<Domain, "id" | "name" | "mail_node">;
+type Subject = Pick<Domain, "id" | "name" | "mail_node" | "main_domain">;
 
 /** One domain to another server. Without `domain` it is chosen here. */
 export function PlanMove({ domain: given, close }: { domain?: Subject; close: () => void }) {
@@ -52,6 +53,13 @@ export function PlanMove({ domain: given, close }: { domain?: Subject; close: ()
               }}
               onChoose={(choice) => setDomain(found.current.find((row) => row.id === choice?.id))}
             />
+          )}
+          {domain?.main_domain ? (
+            <Alert role="status" tone="warning">
+              {domain.name} is a second name of {domain.main_domain.name} and moves together with it. Choose {domain.main_domain.name}.
+            </Alert>
+          ) : (
+            <p className="text-sm text-muted-foreground">Second names of the domain, shared mailboxes and lists go along.</p>
           )}
           <Loaded from={nodes}>
             {() => (

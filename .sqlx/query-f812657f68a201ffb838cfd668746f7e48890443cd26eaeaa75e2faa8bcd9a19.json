@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT NOT EXISTS (\n               SELECT 1 FROM mail.mailboxes b\n               JOIN infrastructure.mail_moves m ON m.domain_id = b.domain_id AND m.id = ANY($1)\n               LEFT JOIN infrastructure.mail_move_items i\n                   ON i.move_id = m.id AND i.kind = 'mailbox' AND i.item_id = b.id\n               WHERE b.status <> 'deleted'\n                 AND (i.target_engine_id IS NULL OR i.finished_at IS NULL\n                      OR i.source_engine_id IS DISTINCT FROM b.engine_id)) AS \"complete!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "complete!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f812657f68a201ffb838cfd668746f7e48890443cd26eaeaa75e2faa8bcd9a19"
+}

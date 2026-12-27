@@ -43,7 +43,7 @@ export function DrainDialog({ node, close, done }: {
     >
       {(fields) => (
         <>
-          <p>Every domain on {node.name} gets a move of its own. The administrators of each customer get an email with the time.</p>
+          <p>Every domain on {node.name} gets a move of its own, and its second names go along. The administrators of each customer get an email with the time.</p>
           <Loaded from={nodes}>
             {() => (
               <fieldset className="space-y-3" aria-describedby={fields.mail_nodes ? "drain-nodes" : undefined}>

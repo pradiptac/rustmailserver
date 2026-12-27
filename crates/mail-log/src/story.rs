@@ -7,6 +7,8 @@
 //! * `sent` only if the mail server says that the sender had signed in. Without that proof it
 //!   can be a forgery, and is kept where nobody sees it.
 //! * `received` for a mailbox on the server that reports. It never has the text of an answer.
+//!   If the message went on to another server, the entry of that one counts: ours says
+//!   `other_server`, and nobody is shown it. It stays, so that late reports change nothing.
 //! * `passed_on` for the customer of a list or forwarding address. The sender only learns that
 //!   the list took it, not who is behind it.
 
@@ -62,6 +64,9 @@ pub struct Directory {
     pub accounts: HashMap<u64, Holder>,
     /// By the address as it stands in the reports.
     pub places: HashMap<String, Place>,
+    /// Mailboxes of domains that have left this server for another one of ours, by address. It
+    /// passes their mail on.
+    pub left: HashMap<String, Holder>,
     /// ID and customer.
     pub domains: HashMap<String, (Uuid, Uuid)>,
     /// The mail server has a list under a hidden name. By that, the one that people know.
@@ -77,6 +82,11 @@ impl Directory {
             Some(Place::Mailbox(holder)) => Some(holder),
             _ => None,
         }
+    }
+
+    /// The mailbox behind an address, also if its domain has left this server.
+    fn owner(&self, address: &str) -> Option<&Holder> {
+        self.mailbox(address).or_else(|| self.left.get(address))
     }
 
     fn list(&self, address: &str) -> Option<&Arc<List>> {
@@ -530,7 +540,7 @@ impl<'a> Story<'a> {
         }
         let named = event.data.recipients().find(|to| {
             self.known
-                .mailbox(to)
+                .owner(to)
                 .is_some_and(|holder| holder.id == mailbox.id)
         });
         let Some(recipient) = to
@@ -595,9 +605,17 @@ impl<'a> Story<'a> {
             for id in &ids {
                 self.change(*id, fate.clone());
             }
-            let mailbox = known.mailbox(&key.1);
-            if let Some(mailbox) = mailbox.filter(|_| is_local) {
-                self.received(event, queue_id, mailbox, Some(&key.1), for_owner(&fate));
+            let mailbox = known.owner(&key.1);
+            if let Some(mailbox) = mailbox {
+                let fate = if is_local || fate.state != State::Delivered {
+                    for_owner(&fate)
+                } else {
+                    Fate {
+                        other_server: Some(true),
+                        ..Fate::new(event.at, State::Delivered)
+                    }
+                };
+                self.received(event, queue_id, mailbox, Some(&key.1), fate);
             }
             // Of a sender of ours, or perhaps passed on by a forwarding address.
             let matters = sender

@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH moves AS (\n                   SELECT domain_id, source_node_id, target_node_id, opened_at,\n                          lag(opened_at, 1, '-infinity') OVER (PARTITION BY domain_id\n                                                               ORDER BY opened_at) AS before\n                   FROM infrastructure.mail_moves\n                   WHERE domain_id = ANY($1) AND opened_at IS NOT NULL),\n               stays AS (\n                   SELECT source_node_id AS node, before AS begins, opened_at AS ends FROM moves\n                   UNION\n                   SELECT d.mail_node_id, coalesce((SELECT max(opened_at) FROM moves m\n                                                    WHERE m.domain_id = d.id), '-infinity'), 'infinity'\n                   FROM mail.domains d WHERE d.id = ANY($1) AND d.mail_node_id IS NOT NULL)\n               SELECT t.node AS \"node!\", greatest(s.since, t.begins) AS \"begins!\",\n                      least(now(), t.ends) AS \"ends!\"\n               FROM stays t JOIN trace.servers s ON s.mail_node_id = t.node\n               WHERE greatest(s.since, t.begins) < t.ends",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "node!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "begins!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "ends!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "5ef28fb1f99823b27e70680f4ba32cd0ab99c16c27afbab54c5d6d87696bfea5"
+}

@@ -17,23 +17,152 @@ use crate::{
     emails::{Notice, tell},
 };
 
-/// Locks the domain of a move after its customer.
+/// Locks the domains of a move after their customer: the main one and all its second ones,
+/// also those that belong to it since a moment ago or no longer do.
 pub(crate) async fn lock(conn: &mut PgConnection, move_id: Uuid) -> Result<(), sqlx::Error> {
-    sqlx::query!(
-        "SELECT c.id FROM customer.customers c
-         WHERE c.id = (SELECT d.customer_id FROM infrastructure.mail_moves m
-                       JOIN mail.domains d ON d.id = m.domain_id WHERE m.id = $1)
-         FOR NO KEY UPDATE",
+    let domain = sqlx::query_scalar!(
+        "SELECT domain_id FROM infrastructure.mail_moves WHERE id = $1",
         move_id
     )
     .fetch_optional(&mut *conn)
     .await?;
+    let Some(domain) = domain else { return Ok(()) };
+    lock_customer(conn, domain).await?;
     sqlx::query!(
-        "SELECT d.id FROM mail.domains d
-         WHERE d.id = (SELECT domain_id FROM infrastructure.mail_moves WHERE id = $1) FOR UPDATE",
+        "SELECT id FROM mail.domains
+         WHERE id = $1 OR main_domain_id = $1
+            OR id IN (SELECT domain_id FROM infrastructure.mail_moves
+                      WHERE main_move_id = $2 AND ended_at IS NULL)
+         ORDER BY id FOR UPDATE",
+        domain,
         move_id
     )
-    .fetch_optional(&mut *conn)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn lock_customer(
+    conn: &mut PgConnection,
+    domain: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "SELECT id FROM customer.customers
+         WHERE id = (SELECT customer_id FROM mail.domains WHERE id = $1) FOR NO KEY UPDATE",
+        domain
+    )
+    .fetch_optional(conn)
+    .await?;
+    Ok(())
+}
+
+/// The moves of the domains that go together, this one first. Of one that has opened or was
+/// cancelled only itself: from then on each old copy is deleted by itself.
+pub(crate) async fn together(
+    conn: &mut PgConnection,
+    move_id: Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT m.id FROM infrastructure.mail_moves m
+         JOIN infrastructure.mail_moves l ON l.id = $1
+         WHERE m.id = l.id
+            OR (m.main_move_id = l.id AND m.ended_at IS NULL AND l.ended_at IS NULL
+                AND l.opened_at IS NULL)
+         ORDER BY m.main_move_id NULLS FIRST, m.id",
+        move_id
+    )
+    .fetch_all(conn)
+    .await
+}
+
+/// What came of [`follow`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Followed {
+    Same,
+    /// Everything has to be copied once more before the domains can be closed.
+    Changed,
+    /// Not yet, for this reason.
+    Waits(&'static str),
+}
+
+/// After [`lock`], as long as the domains are not closed: every second domain that the main
+/// domain has now moves along. One that has left it, or was deleted, stays where it is, and its
+/// copy goes.
+pub(crate) async fn follow(
+    conn: &mut PgConnection,
+    move_id: Uuid,
+) -> Result<Followed, sqlx::Error> {
+    let left = sqlx::query!(
+        "UPDATE infrastructure.mail_moves m
+         SET status = 'cancelled', ended_at = now(), failures = 0, last_error = NULL,
+             cancel_reason = CASE d.status WHEN 'active' THEN 'no_second_domain'
+                                           ELSE 'domain_deleted' END,
+             -- Only a worker leaves something on a server.
+             clean_at = CASE WHEN l.lease_id IS NOT NULL THEN now() END,
+             lease_id = CASE WHEN l.lease_id IS NOT NULL THEN gen_random_uuid() END,
+             next_run_at = now()
+         FROM infrastructure.mail_moves l, mail.domains d
+         WHERE l.id = $1 AND m.main_move_id = l.id AND m.ended_at IS NULL AND d.id = m.domain_id
+           AND (d.main_domain_id IS DISTINCT FROM l.domain_id OR d.status <> 'active')",
+        move_id
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    if left > 0 {
+        copy_again(conn, move_id).await?;
+    }
+    let new = sqlx::query!(
+        r#"SELECT d.id, coalesce(d.mail_node_id = l.source_node_id, false)
+                      AND d.engine_id IS NOT NULL AS "here!",
+                  EXISTS (SELECT 1 FROM infrastructure.mail_moves o
+                          WHERE o.domain_id = d.id AND (o.ended_at IS NULL
+                                OR o.status = 'cancelled' AND o.clean_at IS NOT NULL)) AS "copy!"
+           FROM infrastructure.mail_moves l JOIN mail.domains d ON d.main_domain_id = l.domain_id
+           WHERE l.id = $1 AND d.status = 'active' AND NOT EXISTS (
+               SELECT 1 FROM infrastructure.mail_moves m
+               WHERE m.domain_id = d.id AND m.main_move_id = l.id AND m.ended_at IS NULL)
+           ORDER BY d.id"#,
+        move_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    if new.iter().any(|domain| !domain.here) {
+        return Ok(Followed::Waits("other_server"));
+    }
+    if new.iter().any(|domain| domain.copy) {
+        return Ok(Followed::Waits("earlier_copy"));
+    }
+    for domain in &new {
+        sqlx::query!(
+            "INSERT INTO infrastructure.mail_moves
+                 (id, main_move_id, domain_id, customer_id, source_node_id, target_node_id,
+                  source_engine_id, status, close_at, short_notice, created_by, next_run_at)
+             SELECT $1, l.id, d.id, d.customer_id, l.source_node_id, l.target_node_id, d.engine_id,
+                    l.status, l.close_at, l.short_notice, l.created_by, l.next_run_at
+             FROM infrastructure.mail_moves l, mail.domains d WHERE l.id = $2 AND d.id = $3",
+            Uuid::now_v7(),
+            move_id,
+            domain.id
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    if !new.is_empty() {
+        copy_again(conn, move_id).await?;
+    } else if left == 0 {
+        return Ok(Followed::Same);
+    }
+    Ok(Followed::Changed)
+}
+
+async fn copy_again(conn: &mut PgConnection, move_id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE infrastructure.mail_moves SET copied_at = NULL, round_started_at = NULL
+         WHERE id = $1",
+        move_id
+    )
+    .execute(conn)
     .await?;
     Ok(())
 }
@@ -53,63 +182,47 @@ pub(crate) async fn names_in_use(
     .await
 }
 
-/// Lists and shared mailboxes cannot move yet: the copy would know neither who can open the
-/// mailbox nor who gets the mail of the list. Asked when a move is planned, and once more before
-/// the domain is closed, because they may be made in between.
-pub(crate) async fn has_groups(conn: &mut PgConnection, domain: Uuid) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM mail.mailboxes
-                          WHERE domain_id = $1 AND kind = 'shared' AND status <> 'deleted')
-               OR EXISTS (SELECT 1 FROM mail.mail_forwarders
-                          WHERE domain_id = $1 AND kind = 'list' AND status <> 'deleted')
-                  AS "found!""#,
-        domain
-    )
-    .fetch_one(conn)
-    .await
-}
-
-/// The provisioning workers have to visit everything in the domain.
-async fn visit_all(conn: &mut PgConnection, domain: Uuid) -> Result<(), sqlx::Error> {
+/// The provisioning workers have to visit everything in the domains.
+async fn visit_all(conn: &mut PgConnection, domains: &[Uuid]) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "UPDATE mail.mailboxes
          SET revision = revision + 1, urgent = true, next_run_at = now(), failures = 0,
              last_error = NULL
-         WHERE domain_id = $1 AND status <> 'deleted'",
-        domain
+         WHERE domain_id = ANY($1) AND status <> 'deleted'",
+        domains
     )
     .execute(&mut *conn)
     .await?;
     sqlx::query!(
         "UPDATE mail.mail_forwarders
          SET revision = revision + 1, next_run_at = now(), failures = 0, last_error = NULL
-         WHERE domain_id = $1 AND status <> 'deleted'",
-        domain
+         WHERE domain_id = ANY($1) AND status <> 'deleted'",
+        domains
     )
     .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
-/// Whether a provisioning worker works on something in the domain or, with
-/// `waiting`, has to. Or old mail comes into it at this moment.
+/// Whether a provisioning worker works on something in the domains or, with
+/// `waiting`, has to. Or old mail comes into them at this moment.
 pub(crate) async fn busy(
     conn: &mut PgConnection,
-    domain: Uuid,
+    domains: &[Uuid],
     waiting: bool,
 ) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM mail.domains WHERE id = $1
+        r#"SELECT EXISTS (SELECT 1 FROM mail.domains WHERE id = ANY($1)
                           AND (leased_until > now() OR ($2 AND server_work)))
                OR EXISTS (SELECT 1 FROM mail.mailboxes
-                          WHERE domain_id = $1 AND status <> 'deleted'
+                          WHERE domain_id = ANY($1) AND status <> 'deleted'
                             AND (leased_until > now() OR ($2 AND (server_work OR status <> 'active'))))
                OR EXISTS (SELECT 1 FROM mail.mail_forwarders
-                          WHERE domain_id = $1 AND status <> 'deleted'
+                          WHERE domain_id = ANY($1) AND status <> 'deleted'
                             AND (leased_until > now() OR ($2 AND server_work)))
                OR EXISTS (SELECT 1 FROM imports.mailboxes i JOIN mail.mailboxes m ON m.id = i.mailbox_id
-                          WHERE m.domain_id = $1 AND i.leased_until > now()) AS "busy!""#,
-        domain,
+                          WHERE m.domain_id = ANY($1) AND i.leased_until > now()) AS "busy!""#,
+        domains,
         waiting
     )
     .fetch_one(conn)
@@ -118,41 +231,42 @@ pub(crate) async fn busy(
 
 /// So that no worker and no request changes one of them until the end of the
 /// transaction.
-async fn lock_all(conn: &mut PgConnection, domain: Uuid) -> Result<(), sqlx::Error> {
+async fn lock_all(conn: &mut PgConnection, domains: &[Uuid]) -> Result<(), sqlx::Error> {
     sqlx::query!(
-        "SELECT id FROM mail.mailboxes WHERE domain_id = $1 AND status <> 'deleted'
+        "SELECT id FROM mail.mailboxes WHERE domain_id = ANY($1) AND status <> 'deleted'
          ORDER BY id FOR UPDATE",
-        domain
+        domains
     )
     .fetch_all(&mut *conn)
     .await?;
     sqlx::query!(
-        "SELECT id FROM mail.mail_forwarders WHERE domain_id = $1 AND status <> 'deleted'
+        "SELECT id FROM mail.mail_forwarders WHERE domain_id = ANY($1) AND status <> 'deleted'
          ORDER BY id FOR UPDATE",
-        domain
+        domains
     )
     .fetch_all(&mut *conn)
     .await?;
     Ok(())
 }
 
-/// Closes the domain, after [`lock`]. `false`: somebody still works on it.
+/// Closes the domains, all or none, after [`lock`]. `false`: somebody still works on one.
 pub(crate) async fn close(
     conn: &mut PgConnection,
     move_id: Uuid,
-    domain: Uuid,
+    domains: &[Uuid],
 ) -> Result<bool, sqlx::Error> {
-    lock_all(conn, domain).await?;
-    if busy(conn, domain, true).await? {
+    lock_all(conn, domains).await?;
+    if busy(conn, domains, true).await? {
         return Ok(false);
     }
     sqlx::query!(
-        "UPDATE mail.domains SET moving_since = now() WHERE id = $1",
-        domain
+        "UPDATE mail.domains SET moving_since = now() WHERE id = ANY($1)",
+        domains
     )
     .execute(&mut *conn)
     .await?;
-    visit_all(conn, domain).await?;
+    visit_all(conn, domains).await?;
+    // The database does the same with the moves of the second domains.
     sqlx::query!(
         "UPDATE infrastructure.mail_moves
          SET status = 'closing', closed_at = now(), round_started_at = NULL WHERE id = $1",
@@ -176,39 +290,41 @@ pub(crate) enum Opening {
     Incomplete,
 }
 
-/// The domain belongs to the other server from here on, after [`lock`]. The
+/// The domains belong to the other server from here on, after [`lock`]. The
 /// mailboxes there are still closed: only the provisioning worker of that server
 /// opens them, each as the platform wants it then, and none before a suspended
 /// domain is switched off there. `infrastructure.lock_target` comes first, before [`lock`].
 pub(crate) async fn open(conn: &mut PgConnection, move_id: Uuid) -> Result<Opening, sqlx::Error> {
+    let moves = together(conn, move_id).await?;
     let found = sqlx::query!(
-        r#"SELECT m.domain_id,
-               d.mail_node_id = m.source_node_id AND d.moving_since IS NOT NULL
-                   AND d.status = 'active' AND m.target_engine_id IS NOT NULL AS "right!",
-               m.target_enabled IS DISTINCT FROM NOT mail.domain_refuses_mail(d.id) AS "changed!"
+        r#"SELECT array_agg(m.domain_id) AS "domains!",
+               bool_and(d.mail_node_id = m.source_node_id AND d.moving_since IS NOT NULL
+                   AND d.status = 'active' AND m.target_engine_id IS NOT NULL) AS "right!",
+               bool_or(m.target_enabled IS DISTINCT FROM NOT mail.domain_refuses_mail(d.id))
+                   AS "changed!"
            FROM infrastructure.mail_moves m JOIN mail.domains d ON d.id = m.domain_id
-           WHERE m.id = $1"#,
-        move_id
+           WHERE m.id = ANY($1)"#,
+        &moves
     )
     .fetch_one(&mut *conn)
     .await?;
     if found.changed {
         return Ok(Opening::Changed);
     }
-    lock_all(conn, found.domain_id).await?;
-    if busy(conn, found.domain_id, false).await? {
+    lock_all(conn, &found.domains).await?;
+    if busy(conn, &found.domains, false).await? {
         return Ok(Opening::Busy);
     }
     let complete = sqlx::query_scalar!(
         r#"SELECT NOT EXISTS (
                SELECT 1 FROM mail.mailboxes b
+               JOIN infrastructure.mail_moves m ON m.domain_id = b.domain_id AND m.id = ANY($1)
                LEFT JOIN infrastructure.mail_move_items i
-                   ON i.move_id = $1 AND i.kind = 'mailbox' AND i.item_id = b.id
-               WHERE b.domain_id = $2 AND b.status <> 'deleted'
+                   ON i.move_id = m.id AND i.kind = 'mailbox' AND i.item_id = b.id
+               WHERE b.status <> 'deleted'
                  AND (i.target_engine_id IS NULL OR i.finished_at IS NULL
                       OR i.source_engine_id IS DISTINCT FROM b.engine_id)) AS "complete!""#,
-        move_id,
-        found.domain_id
+        &moves
     )
     .fetch_one(&mut *conn)
     .await?;
@@ -219,11 +335,10 @@ pub(crate) async fn open(conn: &mut PgConnection, move_id: Uuid) -> Result<Openi
         "UPDATE mail.mailboxes b
          SET engine_id = i.target_engine_id, leased_until = NULL, missing_since = NULL,
              credentials = '[]'
-         FROM infrastructure.mail_move_items i
-         WHERE i.move_id = $1 AND i.kind = 'mailbox' AND i.item_id = b.id
-           AND b.domain_id = $2 AND b.status <> 'deleted'",
-        move_id,
-        found.domain_id
+         FROM infrastructure.mail_move_items i JOIN infrastructure.mail_moves m ON m.id = i.move_id
+         WHERE m.id = ANY($1) AND i.kind = 'mailbox' AND i.item_id = b.id
+           AND b.domain_id = m.domain_id AND b.status <> 'deleted'",
+        &moves
     )
     .execute(&mut *conn)
     .await?;
@@ -231,12 +346,12 @@ pub(crate) async fn open(conn: &mut PgConnection, move_id: Uuid) -> Result<Openi
     // address may be there: whatever it has must be deleted with the domain.
     sqlx::query!(
         "INSERT INTO infrastructure.mail_move_items (move_id, kind, item_id, source_engine_id)
-         SELECT $1::uuid, 'forwarder', id, engine_id FROM mail.mail_forwarders
-         WHERE domain_id = $2 AND status <> 'deleted' AND engine_id IS NOT NULL
+         SELECT m.id, 'forwarder', f.id, f.engine_id FROM mail.mail_forwarders f
+         JOIN infrastructure.mail_moves m ON m.domain_id = f.domain_id
+         WHERE m.id = ANY($1) AND f.status <> 'deleted' AND f.engine_id IS NOT NULL
          ON CONFLICT (move_id, kind, item_id) DO UPDATE
              SET source_engine_id = excluded.source_engine_id",
-        move_id,
-        found.domain_id
+        &moves
     )
     .execute(&mut *conn)
     .await?;
@@ -244,22 +359,22 @@ pub(crate) async fn open(conn: &mut PgConnection, move_id: Uuid) -> Result<Openi
     sqlx::query!(
         "UPDATE mail.mail_forwarders f
          SET engine_id = (SELECT i.target_engine_id FROM infrastructure.mail_move_items i
-                          WHERE i.move_id = $1 AND i.kind = 'forwarder' AND i.item_id = f.id),
+                          WHERE i.move_id = m.id AND i.kind = 'forwarder' AND i.item_id = f.id),
              on_server = NULL, leased_until = NULL
-         WHERE f.domain_id = $2 AND f.status <> 'deleted'",
-        move_id,
-        found.domain_id
+         FROM infrastructure.mail_moves m
+         WHERE m.id = ANY($1) AND f.domain_id = m.domain_id AND f.status <> 'deleted'",
+        &moves
     )
     .execute(&mut *conn)
     .await?;
-    visit_all(conn, found.domain_id).await?;
+    visit_all(conn, &found.domains).await?;
     sqlx::query!(
         "UPDATE mail.domains d
          SET mail_node_id = m.target_node_id, engine_id = m.target_engine_id,
              engine_enabled = m.target_enabled, moving_since = NULL, leased_until = NULL,
              next_run_at = now(), failures = 0, last_error = NULL, mailboxes_compared_at = NULL
-         FROM infrastructure.mail_moves m WHERE m.id = $1 AND d.id = m.domain_id",
-        move_id
+         FROM infrastructure.mail_moves m WHERE m.id = ANY($1) AND d.id = m.domain_id",
+        &moves
     )
     .execute(&mut *conn)
     .await?;
@@ -291,6 +406,7 @@ pub(crate) async fn cancel(
     why: Cancel<'_>,
 ) -> Result<bool, QueueError> {
     lock(conn, move_id).await?;
+    let moves = together(conn, move_id).await?;
     let cancelled = sqlx::query!(
         r#"UPDATE infrastructure.mail_moves m
            SET status = 'cancelled', ended_at = now(), cancel_reason = $2,
@@ -299,8 +415,8 @@ pub(crate) async fn cancel(
                clean_at = CASE WHEN lease_id IS NOT NULL THEN now() END,
                lease_id = CASE WHEN lease_id IS NOT NULL THEN gen_random_uuid() END,
                next_run_at = now(), failures = 0, last_error = NULL
-           WHERE id = $1 AND status IN ('planned', 'copying', 'closing')
-           RETURNING domain_id, customer_id, closed_at IS NOT NULL AS "closed!""#,
+           WHERE id = $1 AND status IN ('planned', 'copying', 'closing') AND main_move_id IS NULL
+           RETURNING customer_id, closed_at IS NOT NULL AS "closed!""#,
         move_id,
         why.reason,
         why.person.is_some()
@@ -311,24 +427,26 @@ pub(crate) async fn cancel(
         return Ok(false);
     };
     if cancelled.closed {
-        sqlx::query!(
-            "UPDATE mail.domains SET moving_since = NULL, next_run_at = now() WHERE id = $1",
-            cancelled.domain_id
+        let domains = sqlx::query_scalar!(
+            "UPDATE mail.domains SET moving_since = NULL, next_run_at = now()
+             WHERE id IN (SELECT domain_id FROM infrastructure.mail_moves WHERE id = ANY($1))
+             RETURNING id",
+            &moves
         )
-        .execute(&mut *conn)
+        .fetch_all(&mut *conn)
         .await?;
-        visit_all(conn, cancelled.domain_id).await?;
+        visit_all(conn, &domains).await?;
     }
     let detail = json!({"reason": why.reason, "closed": cancelled.closed});
-    let domain = record(conn, Action::MailMoveCancelled, move_id, why.person, detail).await?;
+    let domains = record(conn, Action::MailMoveCancelled, move_id, why.person, detail).await?;
     if why.reason != "domain_deleted" {
         let hurdles = sqlx::query!(
             r#"SELECT b.local_part || '@' || d.name AS "address!", i.problem AS "problem!"
                FROM infrastructure.mail_move_items i
                JOIN mail.mailboxes b ON b.id = i.item_id
                JOIN mail.domains d ON d.id = b.domain_id
-               WHERE i.move_id = $1 AND i.kind = 'mailbox' AND i.problem IS NOT NULL ORDER BY 1"#,
-            move_id
+               WHERE i.move_id = ANY($1) AND i.kind = 'mailbox' AND i.problem IS NOT NULL ORDER BY 1"#,
+            &moves
         )
         .fetch_all(&mut *conn)
         .await?;
@@ -345,7 +463,7 @@ pub(crate) async fn cancel(
             sealer,
             portals,
             cancelled.customer_id,
-            &domain,
+            &domains,
             notice,
         )
         .await?;
@@ -353,26 +471,31 @@ pub(crate) async fn cancel(
     Ok(true)
 }
 
-/// Belongs to the platform, because it names servers. Returns the domain.
+/// Belongs to the platform, because it names servers. Returns the names of the domains, the
+/// main one first.
 pub(crate) async fn record(
     conn: &mut PgConnection,
     action: Action,
     move_id: Uuid,
     person: Option<(UserId, &Client)>,
     more: serde_json::Value,
-) -> Result<String, sqlx::Error> {
+) -> Result<Vec<String>, sqlx::Error> {
     let found = sqlx::query!(
-        "SELECT d.name AS domain, s.name AS source, t.name AS target
+        r#"SELECT d.name AS domain, s.name AS source, t.name AS target,
+             infrastructure.moves_along(m.id) AS "second!"
          FROM infrastructure.mail_moves m
          JOIN mail.domains d ON d.id = m.domain_id
          JOIN infrastructure.mail_nodes s ON s.id = m.source_node_id
          JOIN infrastructure.mail_nodes t ON t.id = m.target_node_id
-         WHERE m.id = $1",
+         WHERE m.id = $1"#,
         move_id
     )
     .fetch_one(&mut *conn)
     .await?;
     let mut detail = json!({"domain": found.domain, "from": found.source, "to": found.target});
+    if !found.second.is_empty() {
+        detail["second_domains"] = json!(found.second);
+    }
     if let (Some(detail), serde_json::Value::Object(more)) = (detail.as_object_mut(), more) {
         detail.extend(more);
     }
@@ -385,5 +508,7 @@ pub(crate) async fn record(
         detail,
     };
     resellermail_audit::record(conn, event).await?;
-    Ok(found.domain)
+    let mut domains = vec![found.domain];
+    domains.extend(found.second);
+    Ok(domains)
 }

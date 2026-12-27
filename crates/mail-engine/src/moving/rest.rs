@@ -741,7 +741,11 @@ async fn senders(side: &Side, object: &str) -> Result<Vec<Entry>, MailError> {
     Ok(plain(addresses, &["id"]))
 }
 
-async fn working_hours(side: &Side) -> Result<Value, MailError> {
+async fn working_hours(side: &Side, item: &MoveItem) -> Result<Value, MailError> {
+    // Only a person has them.
+    if matches!(item.what, MoveWhat::Shared(_)) {
+        return Ok(Value::Null);
+    }
     let settings = side
         .get_all("x:CalendarSettings", Some(&["singleton"]))
         .await?;
@@ -754,13 +758,9 @@ async fn working_hours(side: &Side) -> Result<Value, MailError> {
 /// former times.
 async fn identities(
     side: &Side,
-    owner: &Account,
+    names: &BTreeSet<String>,
     item: &MoveItem,
 ) -> Result<Vec<Entry>, MailError> {
-    let (name, domain) = owner
-        .email_address
-        .split_once('@')
-        .ok_or_else(|| MailError::Protocol("a mailbox without address".into()))?;
     let mut values = side.get_all("Identity", None).await?;
     values.retain(|identity| {
         let email = identity["email"].as_str().unwrap_or_default();
@@ -768,9 +768,7 @@ async fn identities(
             return true;
         };
         let base = local.split('+').next().unwrap_or_default();
-        let mut names = owner.aliases.values().map(|alias| alias.name.as_str());
-        let own =
-            at == domain && (base == name || names.any(|alias| alias == base || alias == local));
+        let own = names.contains(email) || names.contains(&format!("{base}@{at}"));
         if !own {
             tracing::warn!(item = %item.id, "an identity with a former address stays behind");
         }
@@ -794,7 +792,7 @@ async fn copy_list(
 
 // Shares ------------------------------------------------------------------
 
-/// IDs of the mailboxes of the domain on both servers.
+/// IDs of the mailboxes of all domains that move together, on both servers.
 struct Accounts {
     source: BTreeMap<String, String>,
     target: BTreeMap<String, String>,
@@ -928,11 +926,29 @@ fn share_entries(shares: Vec<Share>) -> Vec<Entry> {
 
 impl StalwartMover {
     async fn both_accounts(&self) -> Result<Accounts, MailError> {
-        let target = self.target_domain().await?.ok_or(MailError::NotFound)?;
-        Ok(Accounts {
-            source: Self::accounts(&self.source.engine.client, &self.job.source_domain.0).await?,
-            target: Self::accounts(&self.target.engine.client, &target.id).await?,
-        })
+        let mut accounts = Accounts {
+            source: BTreeMap::new(),
+            target: BTreeMap::new(),
+        };
+        for of in &self.job.domains {
+            let source = Self::accounts(&self.source.engine.client, &of.source.0);
+            accounts.source.extend(source.await?);
+            let target = self.own_target(of).await?.id.0;
+            let target = Self::accounts(&self.target.engine.client, &target);
+            accounts.target.extend(target.await?);
+        }
+        Ok(accounts)
+    }
+
+    /// Everything that somebody may write as, at the target.
+    async fn own_names(&self, owner: &Account) -> Result<BTreeSet<String>, MailError> {
+        let mut names = BTreeSet::from([owner.email_address.clone()]);
+        for of in &self.job.domains {
+            let id = self.own_target(of).await?.id.0;
+            let aliases = owner.aliases.values().filter(|a| a.domain_id == id);
+            names.extend(aliases.map(|a| format!("{}@{}", a.name, of.name)));
+        }
+        Ok(names)
     }
 
     pub(super) async fn copy_others(&self, item: &MoveItem) -> Result<(), MailError> {
@@ -947,7 +963,7 @@ impl StalwartMover {
         copy_files(&source, &target, end).await?;
 
         let owner = self.target_owner(item).await?;
-        let from = identities(&source, &owner, item).await?;
+        let from = identities(&source, &self.own_names(&owner).await?, item).await?;
         // Whatever is at the target belongs to it, whoever made it.
         let to = plain(
             target.get_all("Identity", None).await?,
@@ -959,8 +975,8 @@ impl StalwartMover {
             let to = senders(&target, object).await?;
             copy_list(&target, object, &from, &to).await?;
         }
-        let hours = working_hours(&source).await?;
-        if hours != working_hours(&target).await? {
+        let hours = working_hours(&source, item).await?;
+        if hours != working_hours(&target, item).await? {
             let patch = json!({"update": {"singleton": {"workingHours": hours}}});
             target.change("x:CalendarSettings", patch).await?;
         }
@@ -998,7 +1014,7 @@ impl StalwartMover {
         let (from, to) = (read_files(&source).await?, read_files(&target).await?);
         add("FileNode", &from.entries, &to.entries);
         let owner = self.target_owner(item).await?;
-        let from = identities(&source, &owner, item).await?;
+        let from = identities(&source, &self.own_names(&owner).await?, item).await?;
         let to = plain(
             target.get_all("Identity", None).await?,
             &["id", "mayDelete"],
@@ -1011,8 +1027,8 @@ impl StalwartMover {
             );
             add(object, &from, &to);
         }
-        let from = plain(vec![working_hours(&source).await?], &[]);
-        let to = plain(vec![working_hours(&target).await?], &[]);
+        let from = plain(vec![working_hours(&source, item).await?], &[]);
+        let to = plain(vec![working_hours(&target, item).await?], &[]);
         add("working hours", &from, &to);
 
         match FolderIds::read(&source, &target).await {
@@ -1071,10 +1087,11 @@ mod tests {
         assert_eq!((found.missing.len(), found.extra.len()), (2, 1));
         let item = MoveItem {
             id: uuid::Uuid::nil(),
+            domain: uuid::Uuid::nil(),
             address: String::new(),
             source_id: String::new(),
             target_id: None,
-            what: MoveWhat::Forwarder(Vec::new()),
+            what: MoveWhat::Forwarder(crate::MoveForwarder::default()),
         };
         let mut result = Comparison::default();
         found.add_to(&mut result, &item, "test");

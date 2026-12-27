@@ -1,0 +1,60 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id, d.name, d.customer_id,\n                  d.mail_node_id IS DISTINCT FROM $1 AND v.target_node_id IS DISTINCT FROM $1 AS \"left!\"\n           FROM mail.domains d\n           LEFT JOIN infrastructure.mail_moves v ON v.domain_id = d.id\n               AND (v.target_node_id = $1 AND v.status = 'redirecting'\n                    OR v.source_node_id = $1 AND v.status = 'opened')\n           WHERE d.name = ANY($2) AND d.status <> 'deleted'\n             AND (d.mail_node_id = $1 OR v.id IS NOT NULL)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "left!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "cc0348be4f2cd983c05d499c0e86d9f614ce9dd585e089314bba994dec17cda6"
+}
