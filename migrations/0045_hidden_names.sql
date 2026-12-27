@@ -10,6 +10,9 @@ CREATE INDEX ON mail.mail_forwarders (hidden_name) WHERE kind = 'list';
 
 -- The lists that exist get their new name by themselves. Not at once: until everything has started
 -- again, a worker of the version before would do it, with the old name, and then it would take a day.
+-- Without a scope even the owner of the table sees no row, and the UPDATE would change nothing.
+-- The version before goes on: it is only for this migration.
 SELECT set_config('app.scope', 'system', true);
+-- The version before goes on: it looks at them once more, as it does each day.
 UPDATE mail.mail_forwarders SET next_run_at = least(next_run_at, now() + interval '5 minutes')
 WHERE kind = 'list' AND status <> 'deleted';
