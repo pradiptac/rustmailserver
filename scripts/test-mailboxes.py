@@ -40,7 +40,7 @@ def own_filter(address, script):
     using = [f"urn:ietf:params:jmap:{part}" for part in ("core", "mail", "sieve")]
     account = ask("session")["primaryAccounts"][using[1]]
     blob = ask(f"upload/{account}/", script, "application/sieve")["blobId"]
-    new = {"accountId": account, "create": {"n": {"name": "mine", "blobId": blob}}, "onSuccessActivateScript": "#n"}
+    new = {"accountId": account, "create": {"n": {"name": uuid.uuid4().hex, "blobId": blob}}, "onSuccessActivateScript": "#n"}
     done = ask("", json.dumps({"using": using, "methodCalls": [["SieveScript/set", new, "0"]]}))
     expect("the filter is there", "n" in (done["methodResponses"][0][1].get("created") or {}), True)
 
@@ -103,12 +103,14 @@ def groups(people):
     known = [f"resellermail-list-{name}@{ONE}" for name in (everybody, everybody.replace("-", ""))]
     for number, name in enumerate([*known, f"resellermail-list-{secret}@{ONE}"]):
         call("POST", "/forwarders", {"address": f"way{number}@{ONE}", "destinations": [name]}, 422)
-    own_filter(anna, 'require ["copy"];' + "".join(f'redirect :copy "{name}";' for name in [*known, colleague]))
-    expect("sending", send(second, anna, "around the rule"), True)
-    # The filter ran, and what it sent to the others would have arrived just as fast.
-    arrives(colleague, "around the rule")
+    # A filter passes on one copy only. The last one shows that this way works at all.
+    for number, name in enumerate([*known, colleague]):
+        own_filter(anna, f'require ["copy"]; redirect :copy "{name}";')
+        expect("sending", send(second, anna, f"around the rule {number}"), True)
+        arrives(anna, f"around the rule {number}")
+    arrives(colleague, f"around the rule {len(known)}")
     time.sleep(5)
-    expect("the list got it", "around the rule" in inbox(first), False)
+    expect("the list got it", any("around the rule" in subject for subject in inbox(first)), False)
     expect("sending", send(anna, f"everybody@{ONE}", "to two again"), True)
     arrives(first, "to two again")
     call("DELETE", path, status=204)

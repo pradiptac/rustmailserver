@@ -252,6 +252,7 @@ async function twoSteps() {
   await page.context().close();
   // The webmail itself asks the mail server, but the address is that of the browser.
   await until("the sign-in with its address", async () => {
+    await sleep(2500); // the API answers only so many of these questions a minute
     const { sign_ins } = await call("GET", `/mailboxes/${ids[BEN]}/sign-ins`);
     const found = sign_ins.filter(({ way, result }) => way === "webmail" && ["ok", "code_missing"].includes(result));
     return found.length && found.every(({ address }) => address);
