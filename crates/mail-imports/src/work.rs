@@ -44,6 +44,8 @@ const FAILED_PER_CUSTOMER: i64 = 20;
 const FAILED_PER_SOURCE_BY_ALL: i64 = 15;
 /// By all customers of a reseller and of those below it.
 const FAILED_PER_RESELLER: i64 = 100;
+/// A check that failed is tried again so often within minutes, because somebody waits.
+const ATTEMPTS_AT_ONCE: i16 = 2;
 /// Other servers that never got as far as a password, for one customer and for all of a reseller.
 /// The next one waits, or somebody could search networks through us.
 const UNREACHED_PER_CUSTOMER: i64 = 20;
@@ -648,7 +650,7 @@ impl Worker {
             && ending.error.is_some()
             && !ending.refused
             && ending.pause < 6 * HOUR
-            && claimed.failures < 2;
+            && claimed.failures < ATTEMPTS_AT_ONCE;
         let pause = if again {
             self.pace.retry / 6
         } else {
@@ -894,7 +896,13 @@ impl Worker {
             Err(error @ SourceError::TooMuch(limit)) if limit != Limit::Bytes => {
                 return Err(error.into());
             }
-            // The import has its own ways around this.
+            // A server that only stopped for a moment can still say how much it is.
+            Err(error)
+                if claimed.failures < ATTEMPTS_AT_ONCE && unreached(error.as_str()).is_some() =>
+            {
+                return Err(error.into());
+            }
+            // The sign-in works, and the import has its own ways around this.
             Err(error) => {
                 tracing::info!(import_mailbox = %claimed.id, %error, "old mail was not counted");
                 None

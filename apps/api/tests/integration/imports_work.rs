@@ -1357,6 +1357,17 @@ async fn a_server_that_never_answers_loses_its_place() {
         assert!(worker.run_once().await.unwrap());
         assert!(began.elapsed() < Duration::from_secs(30));
         assert_eq!(lab.state().await.1.as_deref(), Some("timeout"));
+        if state == "checking" {
+            // It signs in and only cannot be counted.
+            for _ in 0..2 {
+                lab.is("checking", Some("timeout")).await;
+                lab.w
+                    .sql("UPDATE imports.mailboxes SET next_run_at = now(), leased_until = NULL")
+                    .await;
+                assert!(worker.run_once().await.unwrap());
+            }
+            lab.is("ready", None).await;
+        }
     }
 }
 
