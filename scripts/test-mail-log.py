@@ -555,11 +555,13 @@ def bans():
     blocked = {row["address"] for row in call("x:BlockedIp/get", {"ids": None})["list"]}
     check("one address is banned", blocked, {"203.0.113.66"})
 
-    # A whole /64 is one visitor: it belongs to one home or one server.
+    # A whole /64 is one visitor: it belongs to one home or one server. Emil's mailbox gets few of
+    # the guesses: after a hundred at one mailbox each further address is banned by itself.
     said, line = [], http.client.HTTPConnection(GATEWAY, 8080, timeout=30)
     for n in range(108):
+        guess = ("emil@three.test" if n < 9 else f"guess{n}@three.test", "wrong", f"2001:db8:0:66::{n % 9 + 1:x}")
         try:
-            said += visit([("ben@one.test", f"wrong{n}", f"2001:db8:0:66::{n % 9 + 1:x}")], line)
+            said += visit([guess], line)
         except (http.client.HTTPException, OSError) as error:
             said.append(type(error).__name__)
             line = http.client.HTTPConnection(GATEWAY, 8080, timeout=30)
@@ -567,7 +569,7 @@ def bans():
     until("the ban", lambda: new("2001:db8:0:66::1") != 200)
     check("it covers all of his /64", new("2001:db8:0:66:ffff::7") != 200)
     check("and nobody else, not even next to it", [new(address) for address in ("2001:db8:0:67::1", "2001:db8:0:65::1", "203.0.113.67")], [200] * 3)
-    until("his sign-ins with their addresses", lambda: ("webmail", "wrong_password", "2001:db8:0:66::9") in sign_ins("ben@one.test"))
+    until("his sign-ins with their addresses", lambda: ("webmail", "wrong_password", "2001:db8:0:66::9") in sign_ins("emil@three.test"))
     print("      banned:", [row["address"] for row in call("x:BlockedIp/get", {"ids": None})["list"]])
 
     # Through the page with two steps: Bulwark passes the address of the visitor on.
@@ -634,6 +636,10 @@ def cancelled():
     check("and takes it out", state("ben@one.test"), [("cancelled", None)])
 
     # The provisioning worker does it for a mailbox that is stopped.
+    # It touches only domains that carry the mark of the platform.
+    for line in sql("SELECT engine_id, id FROM mail.domains").split("\n"):
+        at, ours = line.split("|")
+        call("x:Domain/set", {"update": {at: {"description": f"resellermail:{ours}"}}})
     send("ben@one.test", ["never@foreign.example", "carla@two.test"])
     until("the next is delayed", lambda: ("delayed", "try_later") in state("ben@one.test"))
     mailbox = sql("SELECT id FROM mail.mailboxes WHERE local_part = 'ben'")
