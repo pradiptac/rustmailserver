@@ -48,6 +48,10 @@ pub struct Old {
     pub fails: Option<SourceError>,
     /// Only for reading a message.
     pub fetch_fails: Option<SourceError>,
+    /// Only for reading several at once.
+    pub together_fails: Option<SourceError>,
+    /// Reading this one breaks the connection.
+    pub breaks: Option<(u32, SourceError)>,
     pub sign_ins: usize,
     pub fetched: usize,
     /// Most messages in one answer.
@@ -313,6 +317,16 @@ impl Mailbox for Session {
         old.fetched += ids.len();
         old.fetched_at_once = old.fetched_at_once.max(ids.len());
         if let Some(error) = &old.fetch_fails {
+            return Err(error.clone());
+        }
+        if let Some(error) = old.together_fails.as_ref().filter(|_| ids.len() > 1) {
+            return Err(error.clone());
+        }
+        if let Some((bad, error)) = &old.breaks
+            && mails
+                .iter()
+                .any(|mail| mail.id == *bad && ids.contains(&self.id(mail)))
+        {
             return Err(error.clone());
         }
         let one = |id: &MessageId| {

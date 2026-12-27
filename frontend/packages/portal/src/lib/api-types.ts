@@ -1885,7 +1885,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Mailboxes in your scope as a CSV file of at most 100,000 lines. */
+        /**
+         * Mailboxes in your scope as a CSV file of at most 100,000 lines.
+         * @description The last sign-ins are in it only with `mail-log:read`.
+         */
         get: operations["get_mailboxes_export"];
         put?: never;
         post?: never;
@@ -3748,6 +3751,8 @@ export interface components {
                  *     the platform.
                  */
                 last_error?: string | null;
+                /** @description Destinations that get nothing, because the mail server does not pass mail on to them. */
+                left_out: string[];
                 /**
                  * @description Its domain is closed for up to an hour while it is moved to another
                  *     server. All changes answer 409.
@@ -4030,6 +4035,8 @@ export interface components {
                  *     the platform.
                  */
                 last_error?: string | null;
+                /** @description Destinations that get nothing, because the mail server does not pass mail on to them. */
+                left_out: string[];
                 /**
                  * Format: int64
                  * @description Those who were chosen, or with `everyone` all who can get mail now.
@@ -5906,6 +5913,8 @@ export interface components {
              *     the platform.
              */
             last_error?: string | null;
+            /** @description Destinations that get nothing, because the mail server does not pass mail on to them. */
+            left_out: string[];
             /**
              * @description Its domain is closed for up to an hour while it is moved to another
              *     server. All changes answer 409.
@@ -6496,6 +6505,8 @@ export interface components {
                  *     the platform.
                  */
                 last_error?: string | null;
+                /** @description Destinations that get nothing, because the mail server does not pass mail on to them. */
+                left_out: string[];
                 /**
                  * @description Its domain is closed for up to an hour while it is moved to another
                  *     server. All changes answer 409.
@@ -6709,6 +6720,8 @@ export interface components {
                  *     the platform.
                  */
                 last_error?: string | null;
+                /** @description Destinations that get nothing, because the mail server does not pass mail on to them. */
+                left_out: string[];
                 /**
                  * Format: int64
                  * @description Those who were chosen, or with `everyone` all who can get mail now.
@@ -7587,7 +7600,7 @@ export interface components {
             mailbox: string;
         };
         /** @enum {string} */
-        MailImportFailureKind: "too_big" | "refused";
+        MailImportFailureKind: "too_big" | "refused" | "unreadable";
         MailImportMailbox: {
             address: string;
             /** @description Of `certificate`: the names that the old server showed instead. */
@@ -7691,6 +7704,8 @@ export interface components {
              *     the platform.
              */
             last_error?: string | null;
+            /** @description Destinations that get nothing, because the mail server does not pass mail on to them. */
+            left_out: string[];
             /**
              * Format: int64
              * @description Those who were chosen, or with `everyone` all who can get mail now.
@@ -15099,7 +15114,10 @@ export interface operations {
                 /** @description Part of the address, in any case. */
                 search?: string;
                 status?: components["schemas"]["MailboxStatus"];
-                /** @description Only active ones of persons without a sign-in since this day, in Indian time. */
+                /**
+                 * @description Only active ones of persons without a sign-in since this day, in Indian time. Needs
+                 *     `mail-log:read` as well, and is noted in the audit log.
+                 */
                 unused_since?: string;
             };
             header?: never;
@@ -16014,7 +16032,10 @@ export interface operations {
                 /** @description Part of the address, in any case. */
                 search?: string;
                 status?: components["schemas"]["MailboxStatus"];
-                /** @description Only active ones of persons without a sign-in since this day, in Indian time. */
+                /**
+                 * @description Only active ones of persons without a sign-in since this day, in Indian time. Needs
+                 *     `mail-log:read` as well, and is noted in the audit log.
+                 */
                 unused_since?: string;
             };
             header?: never;

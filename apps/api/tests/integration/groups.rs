@@ -670,6 +670,101 @@ async fn no_list_leads_to_another() {
     o.call("POST", "/lists", body).await.expect(422);
 }
 
+/// The mail server passes such mail on without asking who wrote it, so it never gets there.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn nobody_reaches_a_list_of_another_customer_through_his_own_addresses() {
+    let o = office().await;
+    let second = active(&o.w, &o.token, "example.net").await;
+    let path = format!("/domains/{second}/main");
+    let main = json!({"main": o.domain});
+    o.call("PUT", &path, main).await.expect(200);
+    let first = o.list(json!({"address": ALL, "members": [o.anna]})).await;
+
+    let customer = o.w.customer(None).await;
+    let token = admin_of(&o.w, customer).await;
+    active(&o.w, &token, "other.example").await;
+    let made = create(&o.w, &token, "eve@other.example").await;
+    let eve = id_of(made.expect(202).data());
+    let targets = [
+        ALL,
+        "All+x@example.com",
+        "all@example.net",
+        "all+y@example.net",
+    ];
+    let outside = "x@outside.test";
+    let mut to = targets.to_vec();
+    to.push(outside);
+    let made = forward(&o.w, &token, "way@other.example", &to).await;
+    let way = format!("/forwarders/{}", id_of(made.expect(202).data()));
+    let body = json!({"address": "round@other.example", "members": [eve], "destinations": targets});
+    let made = call(&o.w, &token, "POST", "/lists", body).await;
+    let round = format!("/lists/{}", id_of(made.expect(202).data()));
+    // This one is not a list yet.
+    let made = forward(
+        &o.w,
+        &token,
+        "early@other.example",
+        &["later@example.com", outside],
+    )
+    .await;
+    let early = format!("/forwarders/{}", id_of(made.expect(202).data()));
+    o.w.provision().await;
+    assert_eq!(o.gets("way@other.example").unwrap(), [outside]);
+    assert_eq!(
+        o.gets("round@other.example").unwrap(),
+        ["eve@other.example"]
+    );
+    assert_eq!(o.gets("early@other.example").unwrap().len(), 2);
+    let shown = async |path: &str| {
+        let reply = call(&o.w, &token, "GET", path, Value::Null).await;
+        let data = reply.expect(200).data().clone();
+        let mut left: Vec<String> = serde_json::from_value(data["left_out"].clone()).unwrap();
+        left.sort();
+        assert!(!data.to_string().contains(&o.customer.to_string()));
+        left
+    };
+    assert_eq!(shown(&way).await.len(), 4);
+    assert_eq!(shown(&round).await.len(), 4);
+    assert!(shown(&early).await.is_empty());
+
+    // Made later, the list closes the way that was there before.
+    let later = o
+        .list(json!({"address": "later@example.com", "members": [o.ben]}))
+        .await;
+    o.w.provision().await;
+    assert_eq!(o.gets("early@other.example").unwrap(), [outside]);
+    assert_eq!(shown(&early).await, ["later@example.com"]);
+    // Without the list, the address is one like any other.
+    o.call("DELETE", &format!("/lists/{later}"), Value::Null)
+        .await
+        .expect(204);
+    o.call("DELETE", &format!("/lists/{first}"), Value::Null)
+        .await
+        .expect(204);
+    o.w.provision().await;
+    o.w.provision().await;
+    assert_eq!(o.gets("early@other.example").unwrap().len(), 2);
+    assert_eq!(o.gets("way@other.example").unwrap().len(), 5);
+    assert!(shown(&way).await.is_empty());
+
+    // A forwarding address that leads only there keeps its mail to itself.
+    let all = o.list(json!({"address": ALL, "members": [o.anna]})).await;
+    let made = forward(&o.w, &token, "only@other.example", &[ALL]).await;
+    let only = format!("/forwarders/{}", id_of(made.expect(202).data()));
+    o.w.provision().await;
+    assert_eq!(o.gets("only@other.example").unwrap_or_default().len(), 0);
+    assert_eq!(shown(&only).await, [ALL]);
+    // Nothing else of the first customer changed by it.
+    assert_eq!(o.gets(ALL).unwrap(), ["anna@example.com"]);
+    o.call("GET", &format!("/lists/{all}"), Value::Null)
+        .await
+        .expect(200);
+    call(&o.w, &token, "GET", &format!("/lists/{all}"), Value::Null)
+        .await
+        .expect(404);
+}
+
 /// 5 are included, as if the customer had a plan with 3 mailboxes.
 #[tokio::test]
 #[ignore = "needs services"]

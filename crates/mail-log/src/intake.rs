@@ -8,7 +8,7 @@ use std::{
 
 use ipnetwork::IpNetwork;
 use resellermail_crypto::sha256;
-use resellermail_mail_engine::id_text;
+use resellermail_mail_engine::{hidden_list, id_text};
 use resellermail_metrics::Counters;
 use resellermail_rbac::{Db, SystemTx};
 use time::{Date, Duration, OffsetDateTime};
@@ -19,7 +19,9 @@ use crate::{
     fate::{Fate, Reason, State, Why},
     make_days,
     people::{self, Count, Key, MOST_ADDRESSES, SignInResult, Unknown},
-    story::{Direction, Directory, Holder, List, Named, Place, Row, Story, queue_id_of, time_of},
+    story::{
+        Direction, Directory, Holder, List, Named, Place, Row, STEPS, Story, queue_id_of, time_of,
+    },
 };
 
 /// Each mail server reports its own figures every five minutes, however quiet it is. So this
@@ -341,35 +343,48 @@ async fn look_up(
     )
     .fetch_all(tx.conn())
     .await?;
-    let forwarders: BTreeSet<Uuid> = found.iter().filter_map(|row| row.forwarder_id).collect();
-    let lists = lists(tx, &forwarders.into_iter().collect::<Vec<_>>()).await?;
+    // Lists come under a hidden name, which nobody else may see.
+    let by_hidden: BTreeMap<Uuid, &String> = addresses
+        .iter()
+        .filter_map(|address| Some((hidden_list(address.rsplit_once('@')?.0)?, address)))
+        .collect();
+    let mut forwarders: BTreeSet<Uuid> = found.iter().filter_map(|row| row.forwarder_id).collect();
+    forwarders.extend(by_hidden.keys());
+    let lists = lists(tx, node, &forwarders.into_iter().collect::<Vec<_>>()).await?;
+    let mut hidden = HashMap::new();
+    let mut places = HashMap::new();
+    for (id, address) in by_hidden {
+        if let Some((name, list)) = lists.get(&id) {
+            hidden.insert(address.clone(), name.clone());
+            places.insert(name.clone(), Place::List(Arc::clone(list)));
+        }
+    }
     let has_left = |address: &str| {
         split(address)
             .and_then(|(_, domain)| ours.get(domain))
             .is_some_and(|domain| domain.left)
     };
     let mut left = HashMap::new();
-    let places = found
-        .into_iter()
-        .filter_map(|row| {
-            let place = match (row.forwarder_id, row.mailbox) {
-                (Some(id), _) => Place::List(Arc::clone(lists.get(&id)?)),
-                (None, Some(id)) => Place::Mailbox(Holder {
-                    id,
-                    customer: row.customer?,
-                    domain: row.domain?,
-                }),
-                (None, None) => return None,
-            };
-            if has_left(&row.name) {
-                if let Place::Mailbox(holder) = place {
-                    left.insert(row.name, holder);
-                }
-                return None;
+    let found = found.into_iter().filter_map(|row| {
+        let place = match (row.forwarder_id, row.mailbox) {
+            (Some(id), _) => Place::List(Arc::clone(&lists.get(&id)?.1)),
+            (None, Some(id)) => Place::Mailbox(Holder {
+                id,
+                customer: row.customer?,
+                domain: row.domain?,
+            }),
+            (None, None) => return None,
+        };
+        if has_left(&row.name) {
+            if let Place::Mailbox(holder) = place {
+                left.insert(row.name, holder);
             }
-            Some((row.name, place))
-        })
-        .collect();
+            return None;
+        }
+        Some((row.name, place))
+    });
+    places.extend(found);
+    follow(tx, node, &mut places).await?;
     let domains = domains
         .into_iter()
         .filter(|row| !row.left)
@@ -380,17 +395,88 @@ async fn look_up(
         places,
         left,
         domains,
+        hidden,
     })
 }
 
-async fn lists(tx: &mut SystemTx, ids: &[Uuid]) -> Result<HashMap<Uuid, Arc<List>>, sqlx::Error> {
+/// Adds the forwarding addresses and lists to which those in `places` lead. The mail server
+/// goes through all of them at once, and only names who is behind the last.
+async fn follow(
+    tx: &mut SystemTx,
+    node: Uuid,
+    places: &mut HashMap<String, Place>,
+) -> Result<(), sqlx::Error> {
+    for _ in 0..STEPS {
+        let next: BTreeSet<&String> = places
+            .values()
+            .filter_map(|place| match place {
+                Place::List(list) => Some(&list.destinations),
+                Place::Mailbox(_) => None,
+            })
+            .flatten()
+            .filter(|to| !places.contains_key(*to))
+            .collect();
+        let (mut to, mut local, mut domain) = (Vec::new(), Vec::new(), Vec::new());
+        for address in next {
+            if let Some((name, at)) = split(address) {
+                to.push(address.clone());
+                local.push(name.to_owned());
+                domain.push(at.to_owned());
+            }
+        }
+        if to.is_empty() {
+            break;
+        }
+        let found = sqlx::query!(
+            r#"SELECT t.address AS "address!", a.forwarder_id AS "forwarder!"
+               FROM unnest($1::text[], $2::text[], $3::text[]) AS t (address, local, domain)
+               JOIN mail.domains d ON d.name = t.domain AND d.status <> 'deleted'
+                   AND (d.mail_node_id = $4 OR EXISTS (
+                 SELECT 1 FROM infrastructure.mail_moves v WHERE v.domain_id = d.id
+                   AND v.target_node_id = $4 AND v.status = 'redirecting'))
+               JOIN mail.addresses a ON a.domain_id = d.id AND a.local_part = t.local
+               WHERE a.forwarder_id IS NOT NULL"#,
+            &to,
+            &local,
+            &domain,
+            node
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        if found.is_empty() {
+            break;
+        }
+        let ids: Vec<Uuid> = found.iter().map(|row| row.forwarder).collect();
+        let lists = lists(tx, node, &ids).await?;
+        for row in found {
+            if let Some((_, list)) = lists.get(&row.forwarder) {
+                places.insert(row.address, Place::List(Arc::clone(list)));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// By ID, with the address.
+async fn lists(
+    tx: &mut SystemTx,
+    node: Uuid,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, (String, Arc<List>)>, sqlx::Error> {
     let rows = sqlx::query!(
         r#"SELECT f.id, f.customer_id, f.domain_id, f.everyone, f.destinations,
+                  f.local_part || '@' || d.name AS "address!",
                   ARRAY(SELECT l.mailbox_id FROM mail.list_members l
                         JOIN mail.mailboxes m ON m.id = l.mailbox_id AND m.status = 'active'
                         WHERE l.forwarder_id = f.id) AS "members!"
-           FROM mail.mail_forwarders f WHERE f.id = ANY($1)"#,
-        ids
+           FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id
+           WHERE f.id = ANY($1) AND f.status <> 'deleted'
+             -- Also of a domain that arrives here at this moment.
+             AND (d.mail_node_id = $2 OR EXISTS (
+                 SELECT 1 FROM infrastructure.mail_moves v WHERE v.domain_id = d.id
+                   AND v.target_node_id = $2 AND v.status = 'redirecting'))"#,
+        ids,
+        node
     )
     .fetch_all(tx.conn())
     .await?;
@@ -406,7 +492,7 @@ async fn lists(tx: &mut SystemTx, ids: &[Uuid]) -> Result<HashMap<Uuid, Arc<List
                 .collect(),
             everyone: row.everyone.then_some(row.domain_id),
         };
-        (row.id, Arc::new(list))
+        (row.id, (row.address, Arc::new(list)))
     });
     Ok(lists.collect())
 }

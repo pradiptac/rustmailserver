@@ -306,6 +306,35 @@ impl Node {
         self.act("ReloadSettings").await;
     }
 
+    /// The hidden address behind each name of a list.
+    async fn doors(self) -> BTreeMap<String, String> {
+        let all = self.door_entries().await.into_iter();
+        let text = |entry: &Value, key: &str| entry[key].as_str().unwrap().to_owned();
+        all.map(|entry| (text(&entry, "key"), text(&entry, "value")))
+            .collect()
+    }
+
+    async fn door_entries(self) -> Vec<Value> {
+        let all = self
+            .admin("x:MemoryLookupKeyValue/get", json!({"ids": null}))
+            .await;
+        let mut all = all["list"].as_array().unwrap().clone();
+        all.retain(|entry| entry["namespace"] == "doors");
+        all
+    }
+
+    async fn close_door(self, name: &str) {
+        let all = self.door_entries().await;
+        let entry = all.iter().find(|entry| entry["key"] == name).unwrap();
+        let gone = json!({"destroy": [entry["id"]]});
+        self.admin("x:MemoryLookupKeyValue/set", gone).await;
+    }
+
+    async fn names_of_list(self, id: &str) -> serde_json::Map<String, Value> {
+        let found = self.admin("x:MailingList/get", json!({"ids": [id]})).await;
+        found["list"][0]["aliases"].as_object().unwrap().clone()
+    }
+
     async fn act(self, action: &str) {
         let action = json!({"create": {"new": {"@type": action}}});
         self.admin("x:Action/set", action).await;
@@ -1795,6 +1824,7 @@ async fn a_domain_moves_with_everything() {
         domain: world.domain(Source),
         local_part: "team".into(),
         owner_ref: forwarder,
+        list: false,
         destinations: vec![anna.clone(), "x@outside.test".into()],
         mirrored: Vec::new(),
     };
@@ -2046,6 +2076,7 @@ async fn a_domain_moves_with_everything() {
             domain: world.domain(Target),
             local_part: "news".into(),
             owner_ref: news_owner,
+            list: false,
             destinations: vec![anna.clone()],
             mirrored: Vec::new(),
         })
@@ -2629,6 +2660,21 @@ impl Company {
         company
     }
 
+    async fn provide_list(&self, node: Node, item: &MoveItem) -> EngineForwarderId {
+        let MoveWhat::Forwarder(what) = &item.what else {
+            panic!()
+        };
+        let request = ForwarderRequest {
+            domain: self.world.domain(node),
+            local_part: item.address.split('@').next().unwrap().into(),
+            owner_ref: item.id,
+            list: true,
+            destinations: what.destinations.clone(),
+            mirrored: what.mirrored.clone(),
+        };
+        node.engine().provide_forwarder(request).await.unwrap()
+    }
+
     fn mirrored(&self, names: &[&str]) -> Vec<MirroredName> {
         let name = |name: &&str| MirroredName {
             local_part: (*name).to_owned(),
@@ -2652,23 +2698,16 @@ impl Company {
                 .await
                 .unwrap();
         }
-        let id = Uuid::new_v4();
-        let request = ForwarderRequest {
-            domain: self.world.domain(Source),
-            local_part: name.into(),
-            owner_ref: id,
-            destinations: what.destinations.clone(),
-            mirrored: what.mirrored.clone(),
-        };
-        let created = engine.provide_forwarder(request).await.unwrap();
-        self.world.items.push(MoveItem {
-            id,
+        let mut item = MoveItem {
+            id: Uuid::new_v4(),
             domain: self.world.main().id,
             address: format!("{name}@{}", self.main),
-            source_id: created.0,
+            source_id: String::new(),
             target_id: None,
             what: MoveWhat::Forwarder(what),
-        });
+        };
+        item.source_id = self.provide_list(Source, &item).await.0;
+        self.world.items.push(item);
     }
 
     fn account(&self, node: Node, index: usize) -> AccountRef {
@@ -2797,6 +2836,24 @@ async fn a_company_moves_with_shared_mailboxes_lists_and_second_names() {
     assert_eq!(mover.compare(&staff).await.unwrap().different, 1);
     mover.prepare_item(&staff).await.unwrap();
     assert!(mover.compare(&staff).await.unwrap().agrees());
+    // A name without the way to the list, and one that leads there without asking the rules.
+    Target.close_door(&format!("staff@{main}")).await;
+    assert_eq!(mover.compare(&staff).await.unwrap().different, 1);
+    mover.prepare_item(&staff).await.unwrap();
+    assert!(mover.compare(&staff).await.unwrap().agrees());
+    let list = staff.target_id.clone().unwrap();
+    let mut names = Target.names_of_list(&list).await;
+    assert_eq!(names.len(), 2);
+    for alias in names.values_mut() {
+        assert_eq!(alias["enable"], false, "{alias}");
+        alias["enable"] = true.into();
+    }
+    let patch = json!({"update": {list.clone(): {"aliases": names}}});
+    let done = Target.admin("x:MailingList/set", patch).await;
+    assert!(done["updated"].is_object(), "{done}");
+    assert!(!mover.compare(&staff).await.unwrap().agrees());
+    mover.prepare_item(&staff).await.unwrap();
+    assert!(mover.compare(&staff).await.unwrap().agrees());
     Source.engine().set_list(&address, None).await.unwrap();
     assert_eq!(mover.compare(&staff).await.unwrap().different, 1);
     let ours = BTreeSet::from([main.clone(), second.clone()]);
@@ -2805,6 +2862,8 @@ async fn a_company_moves_with_shared_mailboxes_lists_and_second_names() {
         .set_list(&address, Some(&ListWriters::Only(ours)))
         .await
         .unwrap();
+    company.provide_list(Source, &staff).await;
+    assert!(mover.compare(&staff).await.unwrap().agrees());
 
     // Closed, as the provisioning worker does it.
     company.configure(Source, AccountAccess::Blocked).await;
@@ -2885,6 +2944,17 @@ async fn a_company_moves_with_shared_mailboxes_lists_and_second_names() {
         !left.lists.keys().any(|address| address.ends_with(&main)),
         "{left:?}"
     );
+    let doors = Source.doors().await;
+    assert!(!doors.keys().any(|name| name.ends_with(&main)), "{doors:?}");
+    let mut doors = Target.doors().await;
+    doors.retain(|name, _| name.ends_with(&main));
+    assert_eq!(doors.len(), 4);
+    for (name, hidden) in &doors {
+        // Nobody can write to a list by its hidden name.
+        assert!(hidden.starts_with("resellermail-list-"), "{name}: {hidden}");
+        let answer = Target.deliver("y@outside.test", hidden, &message("no"));
+        assert!(answer.starts_with("550"), "{hidden}: {answer}");
+    }
     assert!(
         Source
             .engine()
@@ -3001,6 +3071,18 @@ async fn a_second_domain_can_be_taken_out_of_a_copy() {
     let lists = engine.lookups().await.unwrap().lists;
     assert!(lists.contains_key(&format!("staff@{}", company.main)));
     assert!(!lists.contains_key(&format!("staff@{}", company.second)));
+    let doors = Target.doors().await;
+    assert!(doors.contains_key(&format!("staff@{}", company.main)));
+    assert!(!doors.contains_key(&format!("staff@{}", company.second)));
+    // The name that stays is still switched off, or it would lead past the rules.
+    for item in &world.items[STAFF..] {
+        let names = Target.names_of_list(item.target_id.as_ref().unwrap()).await;
+        assert_eq!(names.len(), 1, "{names:?}");
+        assert!(
+            names.values().all(|alias| alias["enable"] == false),
+            "{names:?}"
+        );
+    }
     // And then everything.
     let mover = world.movers.open(&one(0)).await.unwrap();
     mover.drop_target().await.unwrap();
@@ -3008,6 +3090,8 @@ async fn a_second_domain_can_be_taken_out_of_a_copy() {
     assert!(engine.find_domain(&company.main).await.unwrap().is_none());
     let lists = engine.lookups().await.unwrap().lists;
     assert!(!lists.keys().any(|address| address.ends_with(&company.main)));
+    let doors = Target.doors().await;
+    assert!(!doors.keys().any(|name| name.ends_with(&company.main)));
     for item in &mut company.world.items {
         item.target_id = None;
     }

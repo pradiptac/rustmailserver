@@ -69,7 +69,12 @@ pub struct Directory {
     pub left: HashMap<String, Holder>,
     /// ID and customer.
     pub domains: HashMap<String, (Uuid, Uuid)>,
+    /// The mail server has a list under a hidden name. By that, the one that people know.
+    pub hidden: HashMap<String, String>,
 }
+
+/// So many addresses can lead from one to the next.
+pub const STEPS: usize = 5;
 
 impl Directory {
     fn mailbox(&self, address: &str) -> Option<&Holder> {
@@ -91,21 +96,55 @@ impl Directory {
         }
     }
 
-    /// Whether mail to `list` goes to `address`.
+    /// The name that people know.
+    fn public(&self, address: String) -> String {
+        self.hidden.get(&address).cloned().unwrap_or(address)
+    }
+
+    /// What the owner of `list` wrote there, if mail to it goes to `address`: that address, or
+    /// one of somebody else that leads to it. Who is behind that one is not for him.
+    fn written(&self, address: &str, list: &List, steps: usize) -> Option<String> {
+        let member = self.mailbox(address).is_some_and(|holder| {
+            list.members.contains(&holder.id) || list.everyone == Some(holder.domain)
+        });
+        if member || list.destinations.contains(address) {
+            return Some(address.to_owned());
+        }
+        let ways = list.destinations.iter().filter(|to| {
+            let next = self.list(to).filter(|_| steps > 0);
+            next.is_some_and(|next| self.written(address, next, steps - 1).is_some())
+        });
+        ways.min().cloned()
+    }
+
     fn is_behind(&self, address: &str, list: &List) -> bool {
-        list.destinations.contains(address)
-            || self.mailbox(address).is_some_and(|holder| {
-                list.members.contains(&holder.id) || list.everyone == Some(holder.domain)
-            })
+        self.written(address, list, STEPS).is_some()
+    }
+
+    /// The same if the platform does not know how the mail got to `address`: lists change, and
+    /// the mail server may know others.
+    fn perhaps_written(&self, address: &str, list: &List, name: &str, to: &[String]) -> String {
+        let mailbox = self.mailbox(address);
+        if mailbox.is_some_and(|holder| holder.customer == list.customer) {
+            return address.to_owned();
+        }
+        // One that the mail server replaced by others.
+        let replaced = list.destinations.iter().filter(|one| !to.contains(one));
+        let first = replaced.min_by_key(|one| (self.list(one).is_none(), *one));
+        first.cloned().unwrap_or_else(|| name.to_owned())
     }
 
     /// Whether everybody behind `list` is among these.
-    fn all_are_in(&self, list: &List, to: &[String]) -> bool {
+    fn all_are_in(&self, list: &List, to: &[String], steps: usize) -> bool {
         let mailboxes: HashSet<Uuid> = to
             .iter()
             .filter_map(|address| self.mailbox(address).map(|holder| holder.id))
             .collect();
-        list.members.is_subset(&mailboxes) && list.destinations.iter().all(|one| to.contains(one))
+        list.members.is_subset(&mailboxes)
+            && list.destinations.iter().all(|one| {
+                let next = self.list(one).filter(|_| steps > 0);
+                to.contains(one) || next.is_some_and(|next| self.all_are_in(next, to, steps - 1))
+            })
     }
 }
 
@@ -201,7 +240,16 @@ pub struct Story<'a> {
 /// One recipient of a message, and the list through which it was reached.
 struct Part {
     recipient: String,
-    list: Option<(Arc<List>, String)>,
+    list: Option<Through>,
+    /// Somebody else may have brought the message to this one, so the sender is not told.
+    unsure: bool,
+}
+
+struct Through {
+    list: Arc<List>,
+    name: String,
+    /// Where the owner of the list sent the message.
+    written: String,
 }
 
 impl<'a> Story<'a> {
@@ -239,8 +287,9 @@ impl<'a> Story<'a> {
         // The messages first: a report about one can stand before it.
         for (n, event) in events.iter().enumerate() {
             match event.kind.as_str() {
-                "smtp.rcpt-to" | "sieve.send-message" => {
-                    let names = event.data.recipients().map(|to| (event.at, to));
+                _ if names_recipients(event) => {
+                    let names = event.data.recipients();
+                    let names = names.map(|to| (event.at, self.known.public(to)));
                     let span = event.data.span().unwrap_or(0);
                     self.named.entry(span).or_default().extend(names);
                 }
@@ -285,8 +334,9 @@ impl<'a> Story<'a> {
             .any(|to| !named.iter().any(|(_, name)| name == to))
         {
             for event in later {
-                if event.kind == "smtp.rcpt-to" && event.data.span() == Some(span) {
-                    named.extend(event.data.recipients().map(|to| (event.at, to)));
+                if names_recipients(event) && event.data.span() == Some(span) {
+                    let names = event.data.recipients();
+                    named.extend(names.map(|to| (event.at, known.public(to))));
                 }
             }
         }
@@ -297,23 +347,37 @@ impl<'a> Story<'a> {
             .collect();
         let mut parts = Vec::new();
         for recipient in &to {
-            let is_named = named.iter().any(|(_, name)| name == recipient);
+            let mailbox = known.mailbox(recipient);
+            let is_named = named.iter().any(|(_, name)| {
+                // The filter of a person can name it in another way.
+                name == recipient || mailbox.is_some() && known.mailbox(name) == mailbox
+            });
             let through = lists.iter().find(|(list, _)| {
                 known.is_behind(recipient, list)
                     // Somebody else can have named it in the webmail at this moment.
-                    && (!is_named || span == 0 && known.all_are_in(list, &to))
+                    && (!is_named || span == 0 && known.all_are_in(list, &to, STEPS))
             });
-            // Members change, and the mail server may know others.
             let through = through.or_else(|| lists.last().filter(|_| !is_named));
             parts.push(Part {
                 recipient: recipient.clone(),
-                list: through.cloned(),
+                unsure: through.is_none() && !is_named && !named.is_empty(),
+                list: through.map(|(list, name)| Through {
+                    list: Arc::clone(list),
+                    name: name.clone(),
+                    written: known
+                        .written(recipient, list, STEPS)
+                        .unwrap_or_else(|| known.perhaps_written(recipient, list, name, &to)),
+                }),
             });
         }
         if let Some(left) = self.named.get_mut(&span) {
             let used: HashSet<&String> = parts
                 .iter()
-                .map(|part| part.list.as_ref().map_or(&part.recipient, |(_, name)| name))
+                .map(|part| {
+                    part.list
+                        .as_ref()
+                        .map_or(&part.recipient, |list| &list.name)
+                })
                 .collect();
             for name in used {
                 if let Some(n) = left.iter().position(|(_, left)| left == name) {
@@ -350,7 +414,10 @@ impl<'a> Story<'a> {
         let mut names: HashMap<Uuid, String> = HashMap::new();
         for part in &parts {
             if let Some(mailbox) = known.mailbox(&part.recipient) {
-                let name = part.list.as_ref().map_or(&part.recipient, |(_, name)| name);
+                let name = part
+                    .list
+                    .as_ref()
+                    .map_or(&part.recipient, |list| &list.name);
                 names
                     .entry(mailbox.id)
                     .and_modify(|old| *old = old.clone().min(name.clone()))
@@ -359,8 +426,8 @@ impl<'a> Story<'a> {
         }
         for part in parts {
             let to = part.recipient;
-            let name = part.list.as_ref().map(|(_, name)| name.clone());
-            if let Some(from) = from {
+            let name = part.list.as_ref().map(|list| list.name.clone());
+            if let Some(from) = from.filter(|_| !part.unsure) {
                 let (to, state) = match &name {
                     Some(name) => (name.clone(), State::ToList),
                     None => (to.clone(), State::Waiting),
@@ -370,18 +437,24 @@ impl<'a> Story<'a> {
                     row(from.id, from.customer, Direction::Sent, to, state),
                 );
             }
-            if let Some((list, name)) = part.list {
+            if let Some(Through {
+                list,
+                name,
+                written,
+            }) = part.list
+            {
+                // What became of it behind an address of somebody else is not told either.
+                let state = if written == to {
+                    State::Waiting
+                } else {
+                    State::ToList
+                };
+                let direction = Direction::PassedOn;
                 self.put(
                     queue_id,
                     Row {
                         list: Some(name),
-                        ..row(
-                            list.id,
-                            list.customer,
-                            Direction::PassedOn,
-                            to.clone(),
-                            State::Waiting,
-                        )
+                        ..row(list.id, list.customer, direction, written, state)
                     },
                 );
             }
@@ -555,6 +628,11 @@ impl<'a> Story<'a> {
             }
         }
     }
+}
+
+/// A connection, or the filter of a person, says to whom a message shall go.
+fn names_recipients(event: &Event) -> bool {
+    matches!(event.kind.as_str(), "smtp.rcpt-to" | "sieve.send-message")
 }
 
 /// What the owner of a mailbox learns. Accepted is not yet in the mailbox, because its rules

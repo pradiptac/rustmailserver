@@ -44,7 +44,11 @@ fn deliver(server: &str, to: &str, subject: &str) -> bool {
             let mut line = String::new();
             reader.read_line(&mut line).unwrap();
             if line.get(3..4) != Some("-") {
-                return line.starts_with(['2', '3']);
+                let fine = line.starts_with(['2', '3']);
+                if !fine {
+                    eprintln!("{to} at {server}: {}", line.trim());
+                }
+                return fine;
             }
         }
     };
@@ -1140,5 +1144,137 @@ async fn a_company_moves_between_real_servers() {
     eprintln!("killed: {killed_in:?}");
     for status in ["copying", "closing", "redirecting", "opened"] {
         assert!(killed_in.contains_key(status), "{status}: {killed_in:?}");
+    }
+}
+
+impl Company {
+    /// Names of lists that lead to the hidden one on this server.
+    async fn doors(&self, server: &str) -> Vec<String> {
+        let body = json!({"using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
+            "methodCalls": [["x:MemoryLookupKeyValue/get", {"ids": null}, "0"]]});
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let password = std::env::var("MOVE_ADMIN_PASSWORD").unwrap();
+        let reply = http
+            .post(format!("{}/jmap/", env(server, "URL")))
+            .basic_auth("recovery", Some(password))
+            .header("content-type", "application/json")
+            .body(body.to_string())
+            .send()
+            .await
+            .unwrap();
+        let reply: Value = serde_json::from_str(&reply.text().await.unwrap()).unwrap();
+        let all = reply["methodResponses"][0][1]["list"].as_array().unwrap();
+        let mut doors: Vec<String> = all
+            .iter()
+            .filter(|entry| entry["namespace"] == "doors")
+            .map(|entry| entry["key"].as_str().unwrap().to_owned())
+            .filter(|name| name.ends_with(&self.live.name))
+            .collect();
+        doors.sort();
+        doors
+    }
+
+    fn hidden(&self, list: &str) -> [String; 2] {
+        let name = resellermail_mail_engine::hidden_name(list.parse().unwrap());
+        [&self.live.name, &self.second].map(|domain| format!("{name}@{domain}"))
+    }
+}
+
+/// The server has a list under a hidden name, and only a rule leads there. What our own people
+/// wrote before the domain left, and still waits, reaches their closed list; strangers reach the
+/// open one through the old server, and never the closed one, nor either by its hidden name.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs services"]
+async fn lists_go_on_while_a_domain_moves() {
+    if std::env::var("MOVE_SOURCE_URL").is_err() {
+        eprintln!("no mail servers: scripts/test-moves.sh starts them");
+        return;
+    }
+    let mut company = Company::new().await;
+    let mut names = Vec::new();
+    for list in ["news", "team"] {
+        for domain in [&company.live.name, &company.second] {
+            names.push(format!("{list}@{domain}"));
+        }
+    }
+    names.sort();
+    assert_eq!(company.doors("source").await, names);
+    let id = async |live: &Live, list: &str| {
+        let sql = "SELECT id::text FROM mail.mail_forwarders WHERE local_part = $1";
+        let id = sqlx::query_scalar(sql).bind(list.to_owned());
+        id.fetch_one(&live.w.root).await.unwrap()
+    };
+    let mut hidden = Vec::new();
+    for list in ["news", "team"] {
+        let id: String = id(&company.live, list).await;
+        hidden.extend(company.hidden(&id));
+    }
+    let nobody_knows = |server: &str| {
+        for name in &hidden {
+            assert!(!deliver(server, name, "hidden"), "{name} at {server}");
+        }
+    };
+    nobody_knows("source");
+    company.letters("source");
+    company.live.plan().await;
+    let nodes = ["source", "target"].map(|name| MoveNode {
+        name: name.into(),
+        base_url: env(name, "URL"),
+        move_key: env(name, "KEY").into(),
+        provisioning_key: env(name, "PROVISIONING_KEY").into(),
+        ca_certificate: None,
+    });
+    let movers = Arc::new(StalwartMovers::new(nodes.into()).unwrap());
+    let pace = Pace {
+        slice: Duration::from_secs(60),
+        heartbeat: Duration::from_secs(45),
+        mailboxes: 2,
+    };
+    let servers = vec!["source".into(), "target".into()];
+    let worker = company.live.w.move_worker_with(movers, servers, pace);
+    let (mut waits, mut passed_on, mut is_open, mut turns) = (false, false, false, 0);
+    while company.live.status().await != "finished" {
+        turns += 1;
+        assert!(turns < 150, "{}", company.live.status().await);
+        company.live.provision().await;
+        let status = company.live.status().await;
+        if status == "copying" && !waits {
+            waits = true;
+            company.live.queue("PauseMtaQueue").await;
+            // They stay in the queue of the old server until it passes them on.
+            company.anna_writes("source").await;
+            company.letters("source");
+        }
+        let gone = "SELECT redirected_at::text FROM infrastructure.mail_moves
+                    WHERE main_move_id IS NULL";
+        if !passed_on && company.live.text(gone).await.is_some() {
+            passed_on = true;
+            // Our own tables still name the old server, or do so no more.
+            company.letters("source");
+            nobody_knows("source");
+            nobody_knows("target");
+            company.live.queue("ResumeMtaQueue").await;
+        }
+        if status == "opened" && !is_open {
+            is_open = true;
+            company.live.provision().await;
+            assert_eq!(company.doors("target").await, names);
+            company.letters("source");
+            company.letters("target");
+            company.anna_writes("target").await;
+            nobody_knows("source");
+            nobody_knows("target");
+            company.all_letters("target", "opened").await;
+            company.live.week_is_over().await;
+        }
+        company.live.turn(&worker, None).await;
+    }
+    assert!(waits && passed_on && is_open);
+    company.letters("target");
+    company.all_letters("target", "finished").await;
+    assert_eq!(company.doors("source").await, Vec::<String>::new());
+    assert_eq!(company.doors("target").await, names);
+    for name in names.iter().chain(&hidden) {
+        assert!(!deliver("source", name, "unknown there"), "{name}");
     }
 }

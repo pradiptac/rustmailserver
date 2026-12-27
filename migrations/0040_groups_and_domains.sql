@@ -31,7 +31,9 @@ ALTER TABLE mail.mail_forwarders
     -- Every mailbox of the domain is a member, also those made later.
     ADD COLUMN everyone boolean NOT NULL DEFAULT false,
     -- Only people of the customer may write to it.
-    ADD COLUMN internal_only boolean NOT NULL DEFAULT false;
+    ADD COLUMN internal_only boolean NOT NULL DEFAULT false,
+    -- Those destinations to which the mail server passes nothing on, see mail.left_out().
+    ADD COLUMN left_out text[] NOT NULL DEFAULT '{}';
 -- The version before goes on: it writes one to five destinations, which stays allowed.
 ALTER TABLE mail.mail_forwarders DROP CONSTRAINT mail_forwarders_destinations_check;
 ALTER TABLE mail.mail_forwarders ADD CONSTRAINT mail_forwarders_destinations
@@ -366,17 +368,50 @@ CREATE TRIGGER groups_follow AFTER UPDATE ON mail.mailboxes
 CREATE TRIGGER groups_follow_new AFTER INSERT ON mail.mailboxes
     FOR EACH ROW WHEN (NEW.state = 'active') EXECUTE FUNCTION mail.groups_follow();
 
+-- A list says who may write to it and how often. The mail server asks that only for mail that
+-- somebody sends to it, so it passes none on to a list of another customer. (Within one
+-- customer such destinations are refused.) The server delivers name+x@ like name@.
+CREATE FUNCTION mail.without_extensions(addresses text[]) RETURNS text[]
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+    SELECT ARRAY(SELECT regexp_replace(address, '\+[^@]*@', '@') FROM unnest(addresses) address)
+$$;
+CREATE INDEX ON mail.mail_forwarders USING gin (mail.without_extensions(destinations))
+    WHERE status = 'active';
+CREATE FUNCTION mail.left_out(customer uuid, destinations text[]) RETURNS text[]
+LANGUAGE sql STABLE AS $$
+    SELECT ARRAY(
+        SELECT destination FROM unnest(destinations) destination
+        JOIN mail.domains d ON d.name = split_part(destination, '@', 2)
+        JOIN mail.addresses a ON a.domain_id = d.id
+            AND a.local_part = split_part(split_part(destination, '@', 1), '+', 1)
+        JOIN mail.mail_forwarders l ON l.id = a.forwarder_id
+        WHERE l.kind = 'list' AND l.customer_id <> customer ORDER BY 1)
+$$;
+
+CREATE FUNCTION mail.nothing_left_out() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.left_out := '{}';
+    RETURN NEW;
+END
+$$;
+-- The version before goes on: it never writes this column.
+CREATE TRIGGER nothing_left_out BEFORE UPDATE OF status ON mail.mail_forwarders
+    FOR EACH ROW WHEN (NEW.status = 'deleted') EXECUTE FUNCTION mail.nothing_left_out();
+
 -- Who gets the mail of a list now, or of a forwarding address.
 CREATE FUNCTION mail.recipients(forwarder uuid) RETURNS text[] LANGUAGE sql STABLE AS $$
-    SELECT CASE WHEN f.kind = 'list' THEN f.destinations || ARRAY(
+    SELECT CASE WHEN f.kind = 'list' THEN f.passed_on || ARRAY(
         SELECT m.local_part || '@' || d.name FROM mail.mailboxes m
         JOIN mail.domains d ON d.id = m.domain_id
         WHERE m.domain_id = f.domain_id AND m.state = 'active'
           AND CASE WHEN f.everyone THEN m.kind = 'person'
                    ELSE m.id IN (SELECT l.mailbox_id FROM mail.list_members l
                                  WHERE l.forwarder_id = f.id) END
-        ORDER BY 1) ELSE f.destinations END
-    FROM mail.mail_forwarders f WHERE f.id = forwarder
+        ORDER BY 1) ELSE f.passed_on END
+    FROM (SELECT *, ARRAY(SELECT unnest(destinations)
+                          EXCEPT SELECT unnest(mail.left_out(customer_id, destinations))
+                          ORDER BY 1) AS passed_on
+          FROM mail.mail_forwarders WHERE id = forwarder) f
 $$;
 
 CREATE FUNCTION mail.list_ends() RETURNS trigger LANGUAGE plpgsql AS $$

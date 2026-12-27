@@ -10,7 +10,7 @@ Containers of its own, named after LOG_PREFIX (mail-log-), in the network LOG_SU
 Linux: containers reach them, and the foreign server, at the gateway of their network."""
 
 import base64, datetime, glob, hashlib, hmac, http.client, imaplib, json, os, re, secrets, signal
-import smtplib, socket, socketserver, ssl, struct, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+import smtplib, socket, socketserver, ssl, struct, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, uuid
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 os.chdir(ROOT)
@@ -289,15 +289,29 @@ def make_people():
     # A list with a member of another customer and one elsewhere.
     one = sql("SELECT engine_id FROM mail.domains WHERE name = 'one.test'")
     members = {"ben@one.test": True, "carla@two.test": True, "ext@foreign.example": True}
-    team = call("x:MailingList/set", {"create": {"new": {"name": "team", "domainId": one, "recipients": members}}})["created"]["new"]["id"]
+    # The server has it under a hidden name, as the control plane makes it.
+    key = uuid.uuid4()
+    hidden = f"resellermail-list-{key.hex}"
+    own = {"0": {"name": "team", "domainId": one, "enable": False}}
+    team = call("x:MailingList/set", {"create": {"new": {
+        "name": hidden, "domainId": one, "recipients": members, "aliases": own}}})["created"]["new"]["id"]
+    known_list("team@one.test", f"{hidden}@one.test")
     sql(f"""INSERT INTO mail.mail_forwarders (id, customer_id, domain_id, local_part, destinations, engine_id, on_server,
-                applied_revision, next_run_at, kind) SELECT uuidv7(), customer_id, id, 'team', ARRAY['carla@two.test', 'ext@foreign.example'],
+                applied_revision, next_run_at, kind) SELECT '{key}', customer_id, id, 'team', ARRAY['carla@two.test', 'ext@foreign.example'],
                 '{team}', true, 1, 'infinity', 'list' FROM mail.domains WHERE name = 'one.test';
         INSERT INTO mail.addresses (domain_id, customer_id, local_part, forwarder_id)
             SELECT domain_id, customer_id, 'team', id FROM mail.mail_forwarders WHERE local_part = 'team';
         INSERT INTO mail.list_members (forwarder_id, mailbox_id, customer_id, domain_id)
             SELECT f.id, m.id, f.customer_id, f.domain_id FROM mail.mail_forwarders f JOIN mail.mailboxes m USING (domain_id)
             WHERE m.local_part = 'ben' AND f.local_part = 'team'""")
+
+
+def known_list(address, door):
+    """What the rules of the server know of a list that is open to everybody."""
+    for space, value in (("lists", "*"), ("doors", door)):
+        call("x:MemoryLookupKeyValue/set", {"create": {"new": {
+            "namespace": space, "key": address, "value": value, "isGlobPattern": False}}})
+    call("x:Action/set", {"create": {"new": {"@type": "ReloadLookupStores"}}})
 
 
 def message(sender, to):
@@ -424,7 +438,10 @@ def shared_and_second_names():
     call("x:Account/set", {"update": {ids["ben"]: {f"memberGroupIds/{group}": True}}})
     call("x:Account/set", {"update": {ids["anna"]: {"aliases": second("anna")}}})
     team = sql("SELECT engine_id FROM mail.mail_forwarders WHERE local_part = 'team'")
-    call("x:MailingList/set", {"update": {team: {"aliases": second("team")}}})
+    names = {str(i): {"name": "team", "domainId": at, "enable": False} for i, at in enumerate((one, other))}
+    call("x:MailingList/set", {"update": {team: {"aliases": names}}})
+    hidden = sql("SELECT 'resellermail-list-' || replace(id::text, '-', '') FROM mail.mail_forwarders WHERE local_part = 'team'")
+    known_list("team@uno.test", f"{hidden}@one.test")
     sql(f"""INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes, status, engine_id, applied_revision,
                 next_run_at, kind) SELECT uuidv7(), customer_id, id, 'support', 1000000000, 'active', '{group}', 1, 'infinity', 'shared'
                 FROM mail.domains WHERE name = 'one.test';

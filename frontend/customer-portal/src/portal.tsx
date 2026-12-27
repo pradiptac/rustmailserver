@@ -82,7 +82,7 @@ const PORTAL: Portal = {
         { label: "Find an email", href: "/reports/find-email", icon: MailSearch, needs: [MAIL_LOG] },
         { label: "Sign-ins", href: "/reports/sign-ins", icon: LogIn, needs: [MAIL_LOG, "mailboxes:read"] },
         { label: "Nearly full", href: "/reports/nearly-full", icon: Gauge, needs: ["mailboxes:read"] },
-        { label: "Unused mailboxes", href: "/reports/unused", icon: MailMinus, needs: ["mailboxes:read"] },
+        { label: "Unused mailboxes", href: "/reports/unused", icon: MailMinus, needs: [MAIL_LOG, "mailboxes:read"] },
         { label: "Usage", href: "/usage", icon: ChartPie, needs: ["mailboxes:read"] },
         { label: "Audit log", href: "/audit-log", icon: ScrollText, needs: ["audit:read"] },
       ],

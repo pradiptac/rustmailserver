@@ -60,7 +60,7 @@ step("sign-ins of one mailbox, read once");
 
 // --- it is recorded ---
 await go("/audit-log");
-for (const text of ["Searched for an email", "Looked at the sign-ins of a mailbox"]) {
+for (const text of ["Searched for an email", "Looked at sign-ins to mailboxes"]) {
   await page.getByRole("cell", { name: text }).first().waitFor();
 }
 step("both are in the audit log");

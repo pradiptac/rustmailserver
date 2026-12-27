@@ -2,6 +2,7 @@
 # Brings old mail from one running mail server to another one, with the real import worker, which
 # is killed again and again, over IMAP and POP3. Afterwards every message is compared: content,
 # folder, time and flags. Then the same against servers in memory, killed at every single step.
+#   scripts/test-imports.sh [TEST...]   all tests, or those with these names
 # All containers are its own and are removed. The parts run side by side.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -52,4 +53,5 @@ IMPORT_WORKER="$(realpath "${CARGO_TARGET_DIR:-target}/debug/resellermail-import
 export IMPORT_WORKER IMPORT_CA="$work/ca.crt" IMPORT_PREFIX="$MOVE_PREFIX" IMPORT_DATABASE=platform-postgres \
   IMPORT_NETWORK="$MOVE_SUBNET.0/24" IMPORT_DOCKER_NETWORK="${MOVE_PREFIX}net" IMPORT_TARGET="http://$MOVE_SUBNET.12:8080" \
   IMPORT_IMAGE="${IMPORT_IMAGE:-resellermail/platform:dev}"
-cargo test --locked -p resellermail-api --test integration -- --ignored --nocapture imports_live imports_work
+(($#)) || set -- imports_live imports_work recovery_imports
+cargo test --locked -p resellermail-api --test integration -- --ignored --nocapture "$@"

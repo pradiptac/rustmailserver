@@ -92,7 +92,10 @@ HOUR = 60 * 60 * 1000
 #                  in through port 25 stays here, so nothing circles if the MX is ours.
 # `quiet-domains`  nobody can send with their addresses yet
 # `lists`          mailing lists, with the domains whose people may write to them, or "*"
-KEPT = ("elsewhere", "quiet-domains", "lists")
+# `doors`          for each name of a list, the hidden name under which the server has it
+KEPT = ("elsewhere", "quiet-domains", "lists", "doors")
+# The hidden names begin with this, also in crates/mail-engine/src/stalwart.rs.
+HIDDEN = "resellermail-list-"
 # For the route of a message. An error message about something that was sent from here
 # belongs into the mailbox here.
 SENT_ELSEWHERE = (
@@ -129,8 +132,9 @@ LIMITS = (
         500,
         HOUR,
     ),
-    # One message to a list becomes up to 505, and counts as one above.
-    ("ResellerMail: one list per hour", ["rcpt"], "key_exists('lists', rcpt)", 30, HOUR),
+    # One message to a list becomes up to 505, and counts as one above. All its names share
+    # this: RECIPIENT_RULE has put the hidden one in their place.
+    ("ResellerMail: one list per hour", ["rcpt"], f"starts_with(rcpt, '{HIDDEN}')", 30, HOUR),
 )
 # Without a limit, one forwarding address that receives a lot of junk costs all
 # customers their good name with the large providers. All share it, for each domain of
@@ -351,7 +355,7 @@ def limits():
 # crates/mail-engine/src/engine.rs. In the rules themselves, so that an older version of this
 # script, run again after a way back, takes it away with them. Raise it when a rule changes
 # in a way that something depends on.
-RULES = 2
+RULES = 3
 NUMBERED = f"# ResellerMail rules {RULES}\n"
 
 
@@ -411,18 +415,35 @@ SENDER_RULE += """if eval "known" {
 # Without this the server accepts mail to a closed mailbox and returns it later, to an
 # address that is often forged. If the lookup of the account fails, that happens again.
 # "name+x@" of a list would get past its limit, and nobody needs it.
-RECIPIENT_RULE = NUMBERED + """require ["variables", "envelope", "reject", "vnd.stalwart.expressions"];
+#
+# The server passes mail on by itself for forwarding addresses, for filters that people write,
+# for absence messages and for errors. Nothing here is asked then, and a list would take mail
+# from everybody, as often as they like. So the server has a list only under a hidden name,
+# and what people write to is a name that is switched off. Only this rule leads from one to
+# the other.
+#
+# After a move the old server still asks who may write to a list. Then it passes the mail on
+# under the name that people know, because the new one accepts no other.
+RECIPIENT_RULE = NUMBERED + f"""require ["variables", "envelope", "reject", "vnd.stalwart.expressions"];
 let "to" "to_lowercase(envelope.to)";
 let "base" "split(email_part(to, 'local'), '+')[0] + '@' + email_part(to, 'domain')";
 let "writers" "key_get('lists', base)";
+let "door" "key_get('doors', base)";
 let "account" "account_id(to)";
-if eval "account >= 0 && !has_permission(account, 'emailReceive')" {
-    reject "550 5.2.1 This mailbox does not accept mail.";
-} elsif eval "!is_empty(writers) && to != base" {
+let "passed_on" "key_exists('moved', email_part(to, 'domain'))";
+if eval "starts_with(to, '{HIDDEN}')" {{
     reject "550 5.1.1 Mailbox does not exist.";
-} elsif eval "!is_empty(writers) && writers != '*' && (is_empty(env.authenticated_as) || !contains(writers, '|' + email_part(env.authenticated_as, 'domain') + '|'))" {
+}} elsif eval "is_empty(writers) && account >= 0 && !has_permission(account, 'emailReceive')" {{
+    reject "550 5.2.1 This mailbox does not accept mail.";
+}} elsif eval "!is_empty(writers) && to != base" {{
+    reject "550 5.1.1 Mailbox does not exist.";
+}} elsif eval "!is_empty(writers) && writers != '*' && (is_empty(env.authenticated_as) || !contains(writers, '|' + email_part(env.authenticated_as, 'domain') + '|'))" {{
     reject "550 5.7.1 Only people of this organisation can write to this address.";
-}
+}} elsif eval "!is_empty(writers) && !passed_on && is_empty(door)" {{
+    reject "451 4.3.0 This address is being set up. Please try again in a few minutes.";
+}} elsif eval "!is_empty(writers) && !passed_on" {{
+    set "envelope.to" "${{door}}";
+}}
 """
 # The server would take mail for any name of a domain in `elsewhere`, to send it on. From
 # strangers it must not: they reach the public MX without us, and what is left returns as
@@ -432,7 +453,11 @@ UNKNOWN_RULE = RECIPIENT_RULE.rstrip()[:-1] + """} elsif eval "account < 0" {
     reject "550 5.1.1 Mailbox does not exist.";
 }
 """
-UNKNOWN = "is_empty(authenticated_as) && key_exists('elsewhere', rcpt_domain) && !is_local_address(rcpt)"
+# After a move this server has none of the names and passes the mail on, so there it asks nothing.
+UNKNOWN = (
+    "is_empty(authenticated_as) && key_exists('elsewhere', rcpt_domain) && !key_exists('moved', rcpt_domain)"
+    " && !is_local_address(rcpt)"
+)
 
 
 def sending():

@@ -85,6 +85,10 @@ A shared mailbox is an account of the type `Group`: it has no credential, so nob
 
 A list is an `x:MailingList` like a forwarding address, with the members as `recipients`. The server does not know that they are mailboxes, so the worker computes them. Without a recipient it would refuse with a permanent error; the worker takes the list off the server then. **Who may write** is not in the list: for each one the engine keeps an entry in a lookup list (`set_list`), before the list appears and until it is gone.
 
+**The server has a list only under a hidden name** (`resellermail-list-<ID>`). When Stalwart passes mail on by itself, for a forwarding address, a rule of a mailbox, a holiday reply or a report, it opens the next address without asking our rules. So the names that people know are aliases that are switched off: they stay reserved and lead nowhere. Only the rule for recipients opens the way, after it has asked who writes: the lookup list `doors` holds the hidden address for each name. Direct mail to the hidden name is refused like an unknown one. `scripts/test-delivery.py` tries each way around it.
+
+**A destination that is a list of another customer gets nothing.** The worker does not write it to the server (`mail.recipients`) and stores it in `left_out`, which the portals show without saying why or whose it is. When a list is made or deleted, all addresses that lead to it are compared again, at the latest within a day.
+
 ## Sending limits
 
 | Counted for | Recipients |
@@ -125,7 +129,7 @@ Limits, events and rules count the account and are the same on 465 and 587. Port
 - **A mailbox may write as its aliases in other domains** too: Stalwart checks the envelope against them, and our rule the headers.
 - **Members of a shared mailbox** write as it over SMTP and JMAP, but not as each other. `Sender` may name either of the two. Nobody gets the right to an address by receiving its mail: the owner of a catch-all cannot write as an unused name, and a member not as a list.
 - **`quiet-domains`:** nobody writes from such a domain. A second domain is in it until its SPF and DKIM records were right once.
-- **`lists`:** every list, with the domains whose people may write to it, after sign-in, or `*`. `list+anything@` is refused, because it would get past the limit: each list takes 30 messages an hour.
+- **`lists`:** every list, with the domains whose people may write to it, after sign-in, or `*`. `list+anything@` is refused, because it would get past the limit: each list takes 30 messages an hour, by all its names together. The limit counts the hidden name.
 - **Invitations of the calendar** pass with the mailbox as sender. The server writes them itself.
 
 ## Where mail between customers goes
@@ -203,6 +207,7 @@ Known limits:
 Stalwart has no figures per mailbox. It sends events (`x:WebHook`), and the monitoring worker counts them per mailbox and hour. Proven on the running server: sign-in, message queued and delivered, refusal, reached limit, each with the account.
 
 - **Events arrive at `/hooks/mail-events`** on the port for metrics, signed with a secret that every mail server has for itself. The worker refuses a wrong signature and events about mailboxes of another server. Repeated ones count once, and events older than 23 hours not at all, because the signature has no time and a recorded batch could come back.
+- **Mail counts for whoever signed in,** also when he writes as a shared mailbox: `auth.success` and the message have the same `spanId`. So a stolen member is blocked, and the others go on. The webmail is the exception: Stalwart sends its mail as the account of the shared mailbox, without a connection. Then the shared mailbox is blocked for all.
 - **They can be lost:** when the connection breaks, or when the mail server restarts while the worker is down. So they are hints. If a server reports nothing for 15 minutes, there is an alarm.
 - **Block of sending.** The worker blocks a mailbox that reached its limit in two hours of one day, whose mail many recipients refuse or do not exist, or that sends much while people sign in from many networks at once. One weak sign alone only opens a case. The thresholds are `RM__ABUSE__*`; `RM__ABUSE__HOURLY_RECIPIENTS` must be the same as the hourly limit of the mail server.
 - **What a block does:** the mail server refuses to send, waiting mail is cancelled, app passwords and open sessions end. Mail still arrives, and its owner can read it with the password. `scripts/test-abuse.py` shows it on the running system, about a minute after the mailbox starts to misbehave.
@@ -224,7 +229,7 @@ What the events of 1.3.2 are like, recorded from a running server (`crates/mail-
 
 - **One message has one `queueId` for the recipients of all customers,** and many events name all of them. Only what an event says about a single recipient, or about an account, is used.
 - **Only `queue.authenticated-message-queued` proves a sender.** Mail from outside with our address as sender looks the same in every later event. What happens to such a message waits in `trace.unproven` and is shown to nobody.
-- **A list** is only in `smtp.rcpt-to`, with the `spanId` of the connection; the event of the message names the members. The sender sees "handed to the list", and the list has the rows for its members.
+- **A list** is only in `smtp.rcpt-to`, with the `spanId` of the connection; the event of the message names the members. The sender sees "handed to the list", and the list has the rows for its members. If the list leads to an address of somebody else, only that address is shown, without what became of the message: never a name that the owner did not write himself.
 - **A forwarding rule** makes a `queue.autogenerated-queued` in the name of the mailbox, right after `sieve.send-message` of the same `spanId`.
 - **`delivery.dsn-success` for a mailbox here means accepted.** The folder comes from `message-ingest.*`. Without that event, a rule of the mailbox has moved or removed the message.
 - **A mailbox that may not sign in** first gives `auth.success`, then `security.unauthorized`.
@@ -354,7 +359,7 @@ The domain, the mailboxes and the forwarding addresses are made with the provisi
 
 **The key can neither open, change nor delete mail.** `create-import-keys` in `scripts/stalwart_bootstrap.py` makes it for an account of its own, limited to our network. `IMPORT_KEY` lists its rights: upload, `Email/import`, `Email/query`, reading and making folders, quota. It is in `.env.import` and with no other process. `crates/mail-engine/tests/importing.rs` proves on a running server that `Email/get`, `Email/set`, `Mailbox/set` with a change and signing in to IMAP are refused.
 
-**What it can do nevertheless:** find out whether a mailbox has a message with a given text, because Stalwart has one permission for every search. And it can download a message by HTTP **if it knows the full ID of its content**, which is a fingerprint of the content itself. It never learns such an ID: a search gives other numbers. So whoever can name it has the message already. Whoever takes over the worker can also add forged mail to every mailbox. That is why it alone has this key, and nothing else.
+**What it can do nevertheless: search every mailbox by content.** `Email/query` finds words in subject, body, sender and recipient, and answers with numbers only. By many questions somebody with the key learns a lot. Stalwart has one permission for every search (`jmapEmailQuery`), none for time and size alone. The worker cannot do without: after a crash, a restore or a second import only the count of messages of the same time and size says what is there already. It can also download a message by HTTP **if it knows the full ID of its content**, which is a fingerprint of the content itself. It never learns such an ID: a search gives other numbers. So whoever can name it has the message already. Whoever takes over the worker can also add forged mail to every mailbox. That is why it alone has this key, and nothing else.
 
 **Exactly one copy of each message.** Nothing is written to the message, as a move does it, because the key cannot remove a mark. Before a batch is sent, the platform stores its messages and how many of the same second and size are at the server. After a crash the difference says how much of the batch arrived: the server takes messages in the order of the request. For that nobody else may add one of the same second and size meanwhile, which only a move does; both exclude each other.
 

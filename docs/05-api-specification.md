@@ -125,7 +125,7 @@ Paths are below `/api/v1`.
 
 | Endpoint | Notes |
 |---|---|
-| `GET /mailboxes` | Filters `kind` (`person`, `shared`), `status`, `customer`, `reseller`, `domain`, `import`, `search` (part of the address), `nearly_full=true` (90% or more), `unused_since` (a day in India: active mailboxes of persons, older than that day, that nobody has signed in to since. `422` if the mail log does not go back that far) |
+| `GET /mailboxes` | Filters `kind` (`person`, `shared`), `status`, `customer`, `reseller`, `domain`, `import`, `search` (part of the address), `nearly_full=true` (90% or more), `unused_since` (a day in India: active mailboxes of persons, older than that day, that nobody has signed in to since. `422` if the mail log does not go back that far. It needs `mail-log:read` too, otherwise `403`, and each customer reads in its audit log who asked) |
 | `GET /mailboxes/export` | The same as [a file](#files) |
 | `POST /mailboxes` | `202`. `address` and `password`; if needed `display_name`, `quota_bytes` (1 GiB if absent, at least 10 MiB, at most what the plan allows), `aliases` and `allowed`. The domain must be `active`. `409` if an address is taken, the customer, a reseller above it or the domain is suspended, or the subscription does not include another mailbox |
 | `GET`, `PATCH /mailboxes/{id}` | `PATCH` changes `display_name`, `quota_bytes`, not below what the mailbox holds, and `allowed` |
@@ -178,7 +178,7 @@ A destination cannot be a forwarding address or a list of the same customer, so 
 | `GET`, `PUT /lists/{id}/members` | `PUT` replaces all, `409` while `everyone` is on |
 | `DELETE /lists/{id}` | `204`. `deleting` until the mail server has removed it. No mailbox is touched |
 
-A list needs at least one member or destination (`422`). It counts as a forwarding address of the plan, and `/forwarders` shows it with `kind: list`, but `PATCH` and `DELETE` there answer `409`. No list or forwarding address can be a destination, also not as `list+x@`. Audit: `list.created`, `.changed`, `.members_changed`, `.deletion_requested`, `.deleted`.
+A list needs at least one member or destination (`422`). It counts as a forwarding address of the plan, and `/forwarders` shows it with `kind: list`, but `PATCH` and `DELETE` there answer `409`. No list or forwarding address can be a destination, also not as `list+x@`. That is about the customer's own ones. `left_out` names destinations that get nothing, because they do not take mail that is passed on. Audit: `list.created`, `.changed`, `.members_changed`, `.deletion_requested`, `.deleted`.
 
 ### Mail log
 
@@ -197,7 +197,7 @@ A list needs at least one member or destination (`422`). It counts as a forwardi
 
 ### Files
 
-`GET /mailboxes/export`, `/customers/export`, `/audit-logs/export` and `/usage/export` give CSV with the filters of their lists. At most 100,000 lines, otherwise `422` for `limit`. 10 an hour. Each is noted in the audit log of whoever takes it. Times are those of India. What a spreadsheet would run as a formula gets an apostrophe in front (`crates/core/src/csv_file.rs`).
+`GET /mailboxes/export`, `/customers/export`, `/audit-logs/export` and `/usage/export` give CSV with the filters of their lists. At most 100,000 lines, otherwise `422` for `limit`. 10 an hour. Each is noted in the audit log of whoever takes it. The file of the mailboxes has the last sign-ins only with `mail-log:read`; then each customer in it finds `mail_log.sign_ins_viewed` in its own log. Times are those of India. What a spreadsheet would run as a formula gets an apostrophe in front (`crates/core/src/csv_file.rs`).
 
 ### Abuse
 

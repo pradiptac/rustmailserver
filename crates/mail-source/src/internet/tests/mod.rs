@@ -610,3 +610,37 @@ async fn other_ports_and_names_are_refused_before_dns() {
     let found = internet.connect(&wanted, &password()).await.err();
     assert_eq!(found, Some(SourceError::Address(AddressProblem::Unknown)));
 }
+
+/// Found in the security review of phase 12. Whoever calls `fetch` chooses by the sizes that the
+/// server says, and the worker has 1 GB for all its mailboxes.
+#[tokio::test]
+async fn a_server_that_lies_about_sizes_does_not_fill_the_memory() {
+    const MESSAGE: usize = 900_000;
+    for kind in BOTH {
+        let mut case = Case::new(kind, Trouble::WrongSize);
+        case.limits.message_bytes = 1_000_000;
+        let content = format!("a: b\r\n\r\n{}\r\n", "x".repeat(998) + "\r\n").into_bytes();
+        let content = [&content[..], &b"y\r\n".repeat(MESSAGE / 3)].concat();
+        case.state.messages = (1..=12)
+            .map(|uid| Message {
+                uid,
+                content: content.clone(),
+                flags: "",
+                labels: "",
+            })
+            .collect();
+        let (mut mailbox, _, _) = case.open().await;
+        let listed = mailbox.list(None, 50).await.unwrap();
+        assert!(listed.iter().all(|message| message.bytes == 1));
+        // An error is fine, and so is a part of them.
+        let fetched = mailbox.fetch(&ids(&listed)).await.unwrap_or_default();
+        let bytes: usize = fetched
+            .iter()
+            .filter_map(|one| one.content.as_ref().ok().map(Vec::len))
+            .sum();
+        assert!(
+            bytes <= 3_000_000,
+            "{kind:?}: {bytes} bytes in memory at once"
+        );
+    }
+}

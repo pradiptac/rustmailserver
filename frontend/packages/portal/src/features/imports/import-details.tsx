@@ -364,6 +364,7 @@ function Add({ item, close, done }: { item: MailImportDetail; close: () => void;
 const KINDS: Record<MailImportFailure["kind"], string> = {
   too_big: "Larger than our mail server accepts",
   refused: "One of the two servers refuses it",
+  unreadable: "The old server does not hand it out. We try again in each round",
 };
 
 /** Without subjects: only the owner of the mailbox should read those. */

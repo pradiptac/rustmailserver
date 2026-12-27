@@ -18,8 +18,8 @@ use crate::{
     MailError, MirroredName, MoveForwarder, MoveItem, MoveWhat, StalwartEngine,
     client::{JmapClient, SetError, ignore_missing},
     stalwart::{
-        OWNER_MARKER, Permissions, RawAlias, alias_list, is_masked, normalize_local_part,
-        owner_marker,
+        OWNER_MARKER, Permissions, RawAlias, alias_list, is_masked, known_name,
+        normalize_local_part, owner_marker,
     },
 };
 
@@ -286,6 +286,7 @@ impl StalwartMover {
             domain: self.own_target(self.domain(item.domain)?).await?,
             local_part: local_part(item)?,
             owner_ref: item.id,
+            list: what.writers.is_some(),
             destinations: what.destinations.clone(),
             mirrored,
         };
@@ -536,6 +537,7 @@ impl StalwartMover {
             domain: self.own_target(of).await?,
             local_part: local_part(item)?,
             owner_ref: item.id,
+            list: matches!(&item.what, MoveWhat::Forwarder(what) if what.writers.is_some()),
             destinations: vec![item.address.clone()],
             mirrored: Vec::new(),
         };
@@ -561,15 +563,23 @@ impl StalwartMover {
         #[serde(rename_all = "camelCase")]
         struct Forwarder {
             email_address: String,
+            domain_id: String,
             description: Option<String>,
             recipients: BTreeMap<String, bool>,
             #[serde(default)]
             aliases: BTreeMap<String, RawAlias>,
         }
         type Rules = BTreeMap<String, ListWriters>;
-        type Seen = (BTreeMap<String, bool>, BTreeSet<String>, Rules);
+        type Doors = BTreeMap<String, String>;
+        type Seen = (BTreeMap<String, bool>, BTreeSet<String>, Rules, Doors);
         let read = async |engine: &StalwartEngine, id: &str, names: &BTreeMap<String, &str>| {
-            let properties = ["emailAddress", "description", "recipients", "aliases"];
+            let properties = [
+                "emailAddress",
+                "domainId",
+                "description",
+                "recipients",
+                "aliases",
+            ];
             let found = match engine
                 .client
                 .get::<Forwarder>("MailingList", id, &properties)
@@ -579,9 +589,8 @@ impl StalwartMover {
                 Err(MailError::NotFound) => return Ok(None),
                 Err(error) => return Err(error),
             };
-            if found.email_address != item.address
-                || found.description.as_ref() != Some(&owner_marker(item.id))
-            {
+            let known = known_name(&found.email_address, &found.domain_id, &found.aliases);
+            if known != item.address || found.description.as_ref() != Some(&owner_marker(item.id)) {
                 return Ok(None);
             }
             // A name in a domain that does not move along stays behind.
@@ -589,12 +598,21 @@ impl StalwartMover {
                 .aliases
                 .values()
                 .filter_map(|alias| {
-                    Some(format!("{}@{}", alias.name, names.get(&alias.domain_id)?))
+                    // One that is switched on would lead to the list without asking the rules.
+                    let on = if alias.enable { " (on)" } else { "" };
+                    Some(format!(
+                        "{}@{}{on}",
+                        alias.name,
+                        names.get(&alias.domain_id)?
+                    ))
                 })
                 .collect();
+            let ours = |address: &String| *address == item.address || names.contains(address);
             let mut rules = engine.lookups().await?.lists;
-            rules.retain(|address, _| *address == item.address || names.contains(address));
-            Ok::<_, MailError>(Some::<Seen>((found.recipients, names, rules)))
+            rules.retain(|address, _| ours(address));
+            let mut doors = engine.doors().await?;
+            doors.retain(|address, _| ours(address));
+            Ok::<_, MailError>(Some::<Seen>((found.recipients, names, rules, doors)))
         };
         let domains = &self.job.domains;
         let at_source = domains.iter().map(|of| (of.source.0.clone(), &*of.name));
@@ -728,19 +746,21 @@ const PUBLIC_KEY: [&str; 4] = [
 ];
 
 impl Encryption {
-    async fn settings(side: &Side) -> Result<Value, MailError> {
+    /// `None`: a shared mailbox. The server never encrypts those.
+    async fn settings(side: &Side) -> Result<Option<Value>, MailError> {
         let mut settings = side
             .get_all("x:AccountSettings", Some(&["singleton"]))
             .await?;
-        let settings = settings
+        Ok(settings
             .pop()
-            .ok_or_else(|| MailError::Protocol("a mailbox without settings".into()))?;
-        Ok(settings["encryptionAtRest"].clone())
+            .map(|settings| settings["encryptionAtRest"].clone()))
     }
 
     async fn read(side: &Side) -> Result<Self, MailError> {
         Ok(Self {
-            settings: Self::settings(side).await?,
+            settings: Self::settings(side)
+                .await?
+                .ok_or_else(|| MailError::Protocol("a mailbox without settings".into()))?,
             keys: side.get_all("x:PublicKey", None).await?,
         })
     }
@@ -799,5 +819,7 @@ impl Encryption {
 /// tell afterwards that two such messages are the same.
 pub(crate) async fn changes_what_is_added(side: &Side) -> Result<bool, MailError> {
     let settings = Encryption::settings(side).await?;
-    Ok(settings["@type"] != "Disabled" && settings["encryptOnAppend"] != false)
+    Ok(settings.is_some_and(|settings| {
+        settings["@type"] != "Disabled" && settings["encryptOnAppend"] != false
+    }))
 }
