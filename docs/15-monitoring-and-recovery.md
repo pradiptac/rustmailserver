@@ -572,7 +572,7 @@ starts environments of its own, destroys their databases with the volumes, bring
 
 `scripts/test-failover.sh` breaks one part after the other in the same way, see [above](#what-users-notice-when-a-single-part-fails). Its parts run alone too, for example `scripts/test-failover.sh redis mail`. `restore-room` fills the disk in the middle of a restore. All of them take about two hours. `KEEP=1` leaves the environment for the next run.
 
-Last complete run: 26 December 2026, version 0.10.0, all six parts passed one after another. With databases of about 30 MB, a restore took 17 to 20 seconds with old data and 130 to 200 without, `after-restore` 20 to 65, and a new machine nine minutes. The storage was a simulated one on the same machine.
+Last complete run: 27 December 2026, version 0.12.0, all seven parts passed. With databases of 30 to 40 MB, a restore took 17 to 22 seconds with old data and 130 to 180 without, `after-restore` up to 65. A new machine took nine minutes with version 0.10.0. The storage was a simulated one on the same machine.
 
 #### Practise
 
