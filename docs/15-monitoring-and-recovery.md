@@ -191,7 +191,7 @@ The mail server tells the monitoring worker what is sent and who signs in. What 
 | Only the mail server, at once after the last message | 23 |
 | The mail server while `monitoring-worker` is away | **0** |
 
-The mail log ("Where is my email?") has the same limits, in a queue of its own. It fills much faster: at 800 reports a second in 80 seconds, with 10,000 mailboxes in the busiest hour in about a quarter of an hour. What is lost is shown to people as a gap. After a restore of the platform's database the time since the backup is a gap too. `resellermail_mail_log_events_total` counts what was taken in.
+The mail log ("Where is my email?") has the same limits, in a queue of its own. It fills much faster: at 800 reports a second in 80 seconds, with 10,000 mailboxes in the busiest hour in about a quarter of an hour. What is lost is shown to people as a gap. After a restore of the platform's database the time since the backup is a gap too. `resellermail_mail_log_events_total` counts what was taken in. How long the log is kept is `MAIL_LOG_DAYS`, see [10](10-docker-deployment.md#how-long-the-mail-log-is-kept). Backups have it for some weeks more.
 
 So **never stop both at once**: first bring `monitoring-worker` up, wait ten seconds, then restart the mail server. `deploy.sh` keeps to this.
 

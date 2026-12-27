@@ -164,7 +164,7 @@ function CreateShared({ customer, domain: fixed, close, created }: Pick<Within, 
               <PeoplePicker key={domain.id} domain={domain} peopleOnly most={MOST_MEMBERS} chosen={people} choose={(all) => setChosen({ domain: domain.id, people: all })} error={fields.members} />
             ) : (
               <p className="text-muted-foreground">
-                {domains.allowed ? "Type the address first, then choose the members here." : "Choose the members on the page of the mailbox after it was created."}
+                {domains.allowed ? `${domains.tooMany ? "Type the address" : "Choose the domain"} first, then the members here.` : "Choose the members on the page of the mailbox after it was created."}
               </p>
             )}
             <EverythingShared />

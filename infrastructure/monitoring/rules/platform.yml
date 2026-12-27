@@ -238,7 +238,7 @@ groups:
         labels: { severity: important, hidden_by: database mail_server recovery }
         annotations:
           summary: "Old mail does not come over from other providers ({{ $labels.reason }}: {{ $value }} mailboxes)."
-          action: "{{ if eq $labels.reason \"microsoft\" }}Microsoft refuses the app of the platform. Often its secret has ended: make a new one there and put it into MICROSOFT_CLIENT_SECRET.{{ else }}Read the errors in the log of the container import-worker.{{ end }}"
+          action: "{{ if eq $labels.reason \"microsoft\" }}Microsoft refuses the app of the platform. Often its secret has ended: make a new one there, put it into MICROSOFT_CLIENT_SECRET, then run scripts/deploy.sh apply.{{ else }}Read the errors in the log of the container import-worker.{{ end }}"
 
   - name: money
     rules:

@@ -3515,6 +3515,15 @@
             }
           },
           {
+            "name": "customer_active",
+            "in": "query",
+            "description": "Only of customers that are neither suspended nor closed.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "mail_node",
             "in": "query",
             "description": "The mail server they are on. Needs `mail-nodes:read`, which only the\nplatform has.",
@@ -22365,6 +22374,14 @@
               "second_domains"
             ],
             "properties": {
+              "copying_import": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "An import that is still being set up or copies old mail into this domain. Until it\nwaits for the MX record, that record should not be changed."
+              },
               "recommended": {
                 "type": "array",
                 "items": {

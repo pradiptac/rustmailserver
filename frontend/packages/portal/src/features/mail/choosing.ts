@@ -22,6 +22,14 @@ export const matching = <P extends Person>(people: readonly P[], typed: string):
 export const sameChoice = (one: readonly Person[], other: readonly Person[]) =>
   one.length === other.length && addable(one, other, Infinity) === null;
 
+type Place = { name: string; customer: string; customer_name: string; moving?: boolean };
+export const severalCustomers = (domains: readonly Pick<Place, "customer">[]) => new Set(domains.map(({ customer }) => customer)).size > 1;
+/** A domain in a list to choose from. `named`: for people who look after customers. */
+export function domainText({ name, customer_name, moving }: Place, named: boolean) {
+  const notes = [named && customer_name, moving && "being moved"].filter(Boolean);
+  return notes.length > 0 ? `${name} (${notes.join(", ")})` : name;
+}
+
 /** What shared mailboxes cost, in one sentence. Without numbers for people who look at more than one customer. */
 export function sharedPrice(usage?: { shared_mailboxes?: number; shared_mailboxes_included?: number } | null) {
   const included = usage?.shared_mailboxes_included;

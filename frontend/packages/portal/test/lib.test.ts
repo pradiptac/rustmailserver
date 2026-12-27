@@ -111,9 +111,16 @@ test("the filter of the audit log offers only what the log can contain", () => {
   }
 });
 
-test("every action that the API writes has words", () => {
+test("the file of the audit log says the same words as the page", () => {
   const source = readFileSync(new URL("../../../../crates/audit/src/lib.rs", import.meta.url), "utf8");
-  const actions = [...source.matchAll(/^ {4}\w+ = "([a-z_.]+)", "(?:security|admin)";$/gm)].map(([, action = ""]) => action);
+  const actions = [...source.matchAll(/= "([a-z_.]+)",\s+"(?:security|admin)",\s+"([^"]+)";/g)].map(([, action = "", words]) => [action, words]);
   assert(actions.length > 90, `${actions.length} actions found`);
-  assert.deepEqual(actions.filter((action) => !actionText(action)), []);
+  assert.equal(actions.length, source.match(/^ {4}\w+ =\s+"/gm)?.length);
+  assert.deepEqual(actions, actions.map(([action = ""]) => [action, actionText(action)]));
+});
+
+test("a look at something and a file of it have different words", () => {
+  const words = ["mail_log.searched", "mail_log.unknown_viewed", "mail_log.sign_ins_viewed", "mail_log.sign_ins_exported"].map(actionText);
+  assert.equal(new Set(words).size, 4);
+  assert(words.every(Boolean));
 });

@@ -104,7 +104,7 @@ The last two replace a rule of Stalwart, "Sender address to recipient throttle":
 
 The limits are the same for everyone. Different ones per plan would need a rule per customer in the mail server. Forwarded mail has a limit of its own, see below.
 
-The webmail does not learn that a limit was reached: it shows a message as sent, and the sender gets a message that it could not be delivered.
+Over the limit the server answers "452 4.4.5 Rate limit exceeded, try again later". Servers outside try again by themselves. A mail program shows the error, and the person has to send again later. The webmail gets the same answer for each recipient and no message comes back; read in its source, not tried.
 
 ## Who may send as whom
 

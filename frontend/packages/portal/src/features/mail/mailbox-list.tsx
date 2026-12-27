@@ -84,7 +84,7 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
           {manage && !section && links.importMailboxes && (
             <Link href={links.importMailboxes} className={buttonLook({ variant: "outline" })}>
               <FileUp className="size-4" aria-hidden />
-              Import
+              Create many
             </Link>
           )}
           {manage && (
@@ -125,7 +125,7 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
           ) : (
             <p>
               There is no mailbox yet.
-              {manage && (own ? " Create one for each person who gets an address, or import many from a file." : " Create one, or import many from a file.")}
+              {manage && (own ? " Create one for each person who gets an address, or many at once from a file." : " Create one, or many at once from a file.")}
             </p>
           )
         }

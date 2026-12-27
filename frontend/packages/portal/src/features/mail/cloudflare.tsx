@@ -6,8 +6,10 @@ import { Checkbox, ErrorAlert, Field, SubmitButton, text, useSubmit } from "../.
 import { useNotice } from "../../components/notice";
 import { Badge, type Tone } from "../../components/ui";
 import { api, type Data } from "../../lib/api";
-import type { CloudflareChangeAction, Domain, RecordPurpose } from "../../lib/api-types";
+import type { CloudflareChangeAction, Domain, DomainDetail, RecordPurpose } from "../../lib/api-types";
+import { Alert } from "../../ui/alert";
 import { Button } from "../../ui/button";
+import { mxHasToWait } from "./arrives";
 import { purposeTitle } from "./dns-records";
 
 type Plan = Data<"/api/v1/domains/{id}/cloudflare/preview", "post">;
@@ -20,10 +22,16 @@ const ACTIONS: Record<CloudflareChangeAction, readonly [Tone, string]> = {
 };
 
 /** Writes the records at Cloudflare. The token is only in this dialog and gone with it. */
-export function CloudflareDialog({ domain, close, done }: { domain: Domain; close: () => void; done: () => void }) {
+export function CloudflareDialog({ domain, close, done }: { domain: DomainDetail; close: () => void; done: () => void }) {
   const [known, setKnown] = useState<{ token: string; plan: Plan } | null>(null);
   return (
     <Dialog title={`Set the records of ${domain.name} at Cloudflare`} close={close}>
+      {mxHasToWait(domain) && (
+        <Alert tone="warning">
+          Old mail for this domain is still being copied, so the MX record has to wait. If something is there for “{purposeTitle("mx")}”, do not
+          replace it now. The other records can be set.
+        </Alert>
+      )}
       {known ? (
         <Confirm domain={domain} {...known} close={close} done={done} />
       ) : (

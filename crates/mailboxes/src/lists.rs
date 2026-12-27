@@ -88,11 +88,11 @@ pub struct ChangeList {
 
 const EVERYONE: MailboxError = invalid(
     "members",
-    "Everyone is a member already. Choose either everyone or single members.",
+    "Everybody is a member already. Choose either everybody or chosen people.",
 );
 const NOBODY: MailboxError = invalid(
     "members",
-    "Choose at least one member, enter an address elsewhere, or choose everyone.",
+    "Choose at least one person, enter an address outside, or choose everybody.",
 );
 
 struct Row {
