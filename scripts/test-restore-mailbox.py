@@ -282,14 +282,14 @@ def main():
     ids = {address: make_mailbox(address) for address in (anna, carl, many, large, small, info, other)}
 
     # A shared mailbox: its members open it with their own passwords.
-    desk, member = f"desk@{A}", f"member@{A}"
+    desk, member, former = f"desk@{A}", f"member@{A}", f"left@{A}"
     shared = f"Shared Folders/{desk}"
-    ids[member] = make_mailbox(member)
-    ids[desk] = make_mailbox(desk, kind="shared", password=None, members=[ids[member], ids[many]])
+    ids[member], ids[former] = make_mailbox(member), make_mailbox(former)
+    ids[desk] = make_mailbox(desk, kind="shared", password=None, members=[ids[member], ids[former]])
 
     # What the backup will know.
-    append(member, "for all", f"{shared}/INBOX", "\\Flagged")
-    append(member, "stays for all", f"{shared}/INBOX")
+    append(member, "contract", f"{shared}/INBOX", "\\Flagged")
+    append(member, "remains", f"{shared}/INBOX")
     for subject in ("keep", "read later", "move later", "gone"):
         append(anna, subject)
     append(anna, "gone work", "Work/2025", "\\Seen \\Flagged")
@@ -326,7 +326,7 @@ def main():
         server.close()
         expect("folder deleted", server.delete('"Old"')[0], "OK")
     append(anna, "new")
-    delete(member, "for all", f"{shared}/INBOX")
+    delete(member, "contract", f"{shared}/INBOX")
     # Whoever left keeps out, whatever comes back.
     call("PUT", f"/mailboxes/{ids[desk]}/members", {"members": [ids[member]]})
     settled(ids[desk])
@@ -412,8 +412,8 @@ def main():
 
     restore(desk, *to)
     expect("a shared mailbox", [m[:3] for m in everything(member)], [
-        (f"{shared}/INBOX", "stays for all", ""), (f"{shared}/Restored/Inbox", "for all", "\\Flagged")])
-    expect("who opens it", [reads(address, ids[desk]) for address in (member, many)], [(True, True), (False, False)])
+        (f"{shared}/INBOX", "remains", ""), (f"{shared}/Restored/Inbox", "contract", "\\Flagged")])
+    expect("who opens it", [reads(address, ids[desk]) for address in (member, former)], [(True, True), (False, False)])
     expect("signing in as the shared mailbox", inbox(desk), None)
     text = restore(desk, *to)
     expect("nothing", "Nothing was missing" in text, True)
