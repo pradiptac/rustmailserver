@@ -67,6 +67,9 @@ pub enum SourceError {
     Throttled,
     #[error("the folder is not there any more")]
     FolderGone,
+    /// It may be there nevertheless, only damaged or closed for this user.
+    #[error("the server does not open the folder")]
+    FolderRefused,
     /// Google hides All Mail from IMAP. The owner can change that.
     #[error("All Mail is hidden")]
     AllMailHidden,
@@ -97,6 +100,7 @@ impl SourceError {
             Self::MicrosoftApp => "microsoft_app",
             Self::Throttled => "throttled",
             Self::FolderGone => "folder_gone",
+            Self::FolderRefused => "folder_refused",
             Self::AllMailHidden => "all_mail_hidden",
             // The sizes in its lists are wrong, or it never stops.
             Self::TooMuch(Limit::Bytes) => "wrong_sizes",

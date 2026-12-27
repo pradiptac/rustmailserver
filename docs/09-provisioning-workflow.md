@@ -249,12 +249,14 @@ The import worker (`apps/import-worker`, `crates/mail-imports`) does this. One p
 | `running` | Rounds: every message that is not here yet comes in batches |
 | `waiting_for_mx` | All is here except the mail of the last days, which waits until our own DNS check sees the MX record. Otherwise the old provider might still take mail that then would come before it |
 | `running` again | A round every three hours, from the third day on once a day |
-| `finishing`, `ended` | After 14 days one more round, then the password is deleted |
+| `finishing`, `ended` | After 14 days one more round, then the password is deleted. Not while the first round of a large mailbox goes on: some providers hand out 2 GB a day |
 
 **Rules**
 
 - **The old mailbox is never changed.** Mail that was deleted or read here stays so: a message comes once.
 - **The same message** is recognised at a new place by its content, so moving mail there or making a folder anew brings nothing twice. Two copies there stay two copies here.
+- **"Finished" means that everything was read or is named.** A round is done when each folder in the list of the old server was read. A refusal to open a folder does not mean that it is gone: that says only the list. After five attempts (two if the customer waits for the end) it is left out, and the portal, the API (`unread_folders`) and the last email name it. Each round tries it again. The same happens with a server that renumbers a folder at each connection, so that nobody gets through. The import does not end while mail waits: the last round is one that began after somebody asked for the end.
+- **A second import into the same mailbox** knows by the content what the one before brought, also after a change from POP3 to IMAP, as long as our notes are there: 30 days after its end. Without them, time and size say it if it is the same address at the old provider. **POP3 and IMAP give different times, so after 30 days a change between them brings everything twice.** From another old mailbox time and size are not enough: in doubt a message comes twice, because nobody would notice a missing one. A new import first waits until the last request of a stopped one has ended, at most three minutes.
 - **It never fills a mailbox.** At 90 % it waits and goes on by itself when there is room.
 - **Whoever waits:** suspended mailboxes, domains that move, and all while the switch of the platform is off. A move does not begin to close a domain while a batch is under way. Blocked for abuse or deleted: it stops, and the password is gone.
 - **A wrong password is tried once.** After that only the customer can go on. Five failed sign-ins in an hour for one old mailbox, 15 for it by all customers together, 20 of one customer, 100 of a reseller with all below it: then nobody can try more for an hour. Otherwise somebody would guess passwords through us.

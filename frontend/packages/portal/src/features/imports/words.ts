@@ -29,6 +29,7 @@ export const PROBLEMS: Record<string, Problem> = {
   address_refused: person("The old server is not on the public internet, or it is one of ours.", SERVER),
   microsoft_consent: person("Nobody has allowed us to read the mailboxes at Microsoft, or not any more.", "Connect Microsoft 365 again, then check again.", "check"),
   microsoft_permission: person("Microsoft does not let us into this mailbox yet.", "Run the commands below. Microsoft can need an hour to take them over. Then check again.", "check"),
+  folders_unread: person("The old server does not let us read some folders, so their mail is missing here.", "Ask your old provider about them, or save their mail yourself. We try again with each look, until the import ends.", "check"),
   microsoft_domain: person("The address at Microsoft is not in one of your domains here any more.", "Add its domain again, then check again. Or take this mailbox out.", "check"),
   microsoft_app: person("The connection of the platform to Microsoft does not work.", "Please ask your support."),
   mailbox_full: person("The new mailbox is almost full.", "Make it larger. The import then goes on by itself."),
@@ -41,6 +42,9 @@ export const PROBLEMS: Record<string, Problem> = {
   wrong_sizes: waits("The old server sends much more than it says.", "We go on more slowly, one message at a time."),
   throttled: waits("The old provider asks us to go slower."),
   protocol: waits("The old server gave an answer that we do not understand."),
+  incomplete: person("The import ended before everything was read.", "Start another import for the rest."),
+  folder_refused: waits("The old server does not open a folder.", "We copy the others first and try this one again."),
+  earlier_import: waits("An earlier import into this mailbox is still being stopped.", "This takes a few minutes."),
   folder_gone: waits("A folder of the old mailbox has just changed."),
   provider_limit: waits("Today’s limit of the old provider is reached.", "It goes on tomorrow by itself."),
   too_many_sign_ins: waits("There were too many failed sign-ins.", "We wait an hour, so that the old provider does not lock the mailbox."),
@@ -53,6 +57,14 @@ export const PROBLEMS: Record<string, Problem> = {
 
 export const problemOf = (word: string): Problem =>
   PROBLEMS[word] ?? person("Something is in the way that we do not know.", "Please ask your support.");
+
+/** After the end nothing goes on by itself, and nothing can be entered again. */
+export function problemOfBox(box: Pick<MailImportMailbox, "problem" | "state">): Problem | null {
+  if (!box.problem) return null;
+  const problem = problemOf(box.problem);
+  if (box.state !== "ended") return problem;
+  return person(problem.what, "Not everything came along. Save what is missing at your old provider, or start another import.");
+}
 
 export const STEPS = ["Choose the mailboxes", "Check", "Copy", "Switch over"] as const;
 type Step = 1 | 2 | 3 | 4;
@@ -83,6 +95,12 @@ export function nextOf(item: MailImport): Next {
     };
   }
   if (state === "ended") {
+    if (counts.problems > 0 || counts.failed_messages > 0) {
+      return {
+        tone: "warning", step: 4, title: "The import has ended, but not everything came along.",
+        text: "See below what is missing. It is still in the old mailboxes, so save it before you close the old accounts. We have deleted the old passwords.",
+      };
+    }
     return {
       tone: "success", step: 4, title: "The import has ended.",
       text: "We have deleted the old passwords. Look into a few of the new mailboxes before you close the old accounts. Contacts and calendars do not come along with an import.",
@@ -106,6 +124,12 @@ export function nextOf(item: MailImport): Next {
               : "Correct the others below, or start with those that work. The others join as soon as they work.",
           }
         : { tone: "warning", step: 1, title: "No sign-in works yet.", text: "See below what each old mailbox needs." };
+  }
+  if (item.switched_at && counts.found_messages > counts.copied_messages + counts.known_messages + counts.failed_messages && !item.ends_at) {
+    return {
+      tone: "info", step: 3, title: "New mail arrives here now, and old mail is still being copied.",
+      text: "Large mailboxes can take weeks, because some providers hand out only a part each day. The import goes on until it is done. Do not close the old accounts before it says that it has ended.",
+    };
   }
   if (item.switched_at) {
     return {
@@ -133,6 +157,12 @@ export function progressOf(of: Pick<MailImportMailbox, "found_messages" | "copie
   // New mail arrives while we copy, so more can be here than was found at first.
   const here = Math.min(of.copied_messages + of.known_messages, total);
   return { here, total, share: total === 0 ? 1 : here / total };
+}
+
+/** The day on which we delete the password, if it is near and somebody should enter it again. */
+export function passwordEnds(box: Pick<MailImportMailbox, "password_until" | "ended_at">, now = Date.now()): string | null {
+  const until = box.password_until;
+  return until && !box.ended_at && Date.parse(until) - now < 7 * 86_400_000 ? until : null;
 }
 
 export const mailFound = (messages: number, size: number) =>

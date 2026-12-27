@@ -1,10 +1,16 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT folder_id, generation, ids, times, sizes, digests, results\n             FROM imports.batches WHERE import_mailbox_id = $1 AND done_at IS NOT NULL",
+  "query": "SELECT b.import_mailbox_id = $1 AS \"ours!\", folder_id, generation, ids, times, sizes,\n                   digests, results\n             FROM imports.batches b JOIN imports.mailboxes i ON i.id = b.import_mailbox_id\n             WHERE b.done_at IS NOT NULL AND (b.import_mailbox_id = $1\n                 OR $2 AND i.mailbox_id = (SELECT mailbox_id FROM imports.mailboxes WHERE id = $1))",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
+        "name": "ours!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
         "name": "folder_id",
         "type_info": "Uuid",
         "origin": {
@@ -15,7 +21,7 @@
         }
       },
       {
-        "ordinal": 1,
+        "ordinal": 2,
         "name": "generation",
         "type_info": "Int8",
         "origin": {
@@ -26,7 +32,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "ids",
         "type_info": "Int8Array",
         "origin": {
@@ -37,7 +43,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "times",
         "type_info": "Int8Array",
         "origin": {
@@ -48,7 +54,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "sizes",
         "type_info": "Int8Array",
         "origin": {
@@ -59,7 +65,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "digests",
         "type_info": "Bytea",
         "origin": {
@@ -70,7 +76,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "results",
         "type_info": "Text",
         "origin": {
@@ -83,10 +89,12 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Uuid",
+        "Bool"
       ]
     },
     "nullable": [
+      null,
       false,
       false,
       false,
@@ -96,5 +104,5 @@
       false
     ]
   },
-  "hash": "a9b7322871bfec014e7a3b40349a466b13df7993768485cfefd8438cce3fb332"
+  "hash": "670d6ee0bb3246712f425847b4c5789bb0b8d2d37fe7c930379c7220500906e5"
 }

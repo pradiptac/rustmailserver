@@ -25,8 +25,11 @@ const BATCH: usize = 50;
 const BATCH_BYTES: u64 = 20_000_000;
 /// Messages in one page while they come one by one: POP3 can have to read all for their dates.
 const SMALL_PAGE: usize = 10;
-/// After so many attempts in a row a message is left out that never comes.
+/// After so many attempts in a row a message is left out that never comes, and a folder that
+/// never opens. Both are named to the customer.
 const GIVE_UP: i16 = 5;
+/// For a folder, if the customer waits for the end.
+const GIVE_UP_AT_THE_END: i16 = 2;
 /// Larger ones are left out and named to the customer.
 const MESSAGE_BYTES: u64 = 75 * 1024 * 1024;
 /// A full mailbox refuses new mail, so the import leaves room for it.
@@ -39,6 +42,9 @@ struct Row {
     generation: i64,
     cursor: Option<i64>,
     done: bool,
+    /// Opened in this round already.
+    begun: bool,
+    tries: i16,
 }
 
 /// A message that is due, with its time of arrival.
@@ -62,6 +68,8 @@ pub(crate) struct Turn<'a> {
     bytes_left: i64,
     /// Without one done in it, a turn would never get further.
     batches: usize,
+    /// What goes wrong now has to do with this folder, not with a message in it.
+    at_folder: bool,
 }
 
 impl<'a> Turn<'a> {
@@ -84,7 +92,7 @@ impl<'a> Turn<'a> {
                 "INSERT INTO imports.folders (import_mailbox_id, customer_id, name, path, generation, round)
                  VALUES ($1, $2, $3, $4, -1, $5)
                  ON CONFLICT (import_mailbox_id, name) DO UPDATE SET path = excluded.path
-                 RETURNING id, generation, round, cursor",
+                 RETURNING id, generation, round, cursor, begun, tries",
                 claimed.id,
                 claimed.customer_id,
                 folder.name,
@@ -100,26 +108,43 @@ impl<'a> Turn<'a> {
                 generation: row.generation,
                 cursor: row.cursor,
                 done: row.round > claimed.rounds,
+                begun: row.begun > claimed.rounds,
+                tries: row.tries,
             });
         }
+        // Those with trouble do not keep the others waiting.
+        folders.sort_by_key(|row: &Row| row.tries);
         // Nothing waits any more in a folder that is gone.
         let ids: Vec<Uuid> = folders.iter().map(|row| row.id).collect();
         sqlx::query!(
-            "UPDATE imports.folders SET held = 0
-             WHERE import_mailbox_id = $1 AND held > 0 AND NOT (id = ANY($2))",
+            "UPDATE imports.folders SET held = 0, problem = NULL, tries = 0
+             WHERE import_mailbox_id = $1 AND (held > 0 OR problem IS NOT NULL) AND NOT (id = ANY($2))",
             claimed.id,
             &ids
         )
         .execute(tx.conn())
         .await?;
         let batches = sqlx::query!(
-            "SELECT folder_id, generation, ids, times, sizes, digests, results
-             FROM imports.batches WHERE import_mailbox_id = $1 AND done_at IS NOT NULL",
-            claimed.id
+            r#"SELECT b.import_mailbox_id = $1 AS "ours!", folder_id, generation, ids, times, sizes,
+                   digests, results
+             FROM imports.batches b JOIN imports.mailboxes i ON i.id = b.import_mailbox_id
+             WHERE b.done_at IS NOT NULL AND (b.import_mailbox_id = $1
+                 OR $2 AND i.mailbox_id = (SELECT mailbox_id FROM imports.mailboxes WHERE id = $1))"#,
+            claimed.id,
+            claimed.careful
         )
         .fetch_all(tx.conn())
         .await?;
         tx.commit().await?;
+        let (batches, earlier): (Vec<_>, Vec<_>) = batches.into_iter().partition(|row| row.ours);
+        let earlier = earlier.iter().flat_map(|row| {
+            entries(
+                (row.folder_id, row.generation),
+                (&row.ids, &row.times, &row.sizes),
+                &row.digests,
+                &row.results,
+            )
+        });
         let noted = batches.iter().flat_map(|row| {
             entries(
                 (row.folder_id, row.generation),
@@ -136,26 +161,86 @@ impl<'a> Turn<'a> {
             folders,
             open: None,
             pop3: HashSet::new(),
-            notes: Notes::new(noted),
+            notes: Notes::new(noted).with_earlier(earlier),
             until: began + worker.pace.turn,
             bytes_left: claimed.budget(),
             batches: 0,
+            at_folder: false,
         })
     }
 
     pub async fn run(mut self) -> Result<Part, StepError> {
         let mut one_done = false;
+        let mut refused = None;
         for index in 0..self.folders.len() {
             if self.folders[index].done {
                 continue;
             }
             // Without one done, a turn would never get further.
-            if one_done && Instant::now() >= self.until || self.folder(index).await? == Part::More {
+            if one_done && Instant::now() >= self.until {
                 return Ok(Part::More);
             }
-            one_done = true;
+            self.at_folder = true;
+            match self.folder(index).await {
+                Ok(Part::Done) => one_done = true,
+                Ok(Part::More) => return Ok(Part::More),
+                Err(StepError::Source(error)) if self.at_folder => {
+                    let is_open = error == SourceError::FolderRefused;
+                    let word = match &error {
+                        SourceError::FolderRefused
+                        | SourceError::Protocol
+                        | SourceError::TooMuch(_) => error.as_str(),
+                        _ => return Err(error.into()),
+                    };
+                    match (self.fault(index, word, is_open).await?, is_open) {
+                        (true, true) => {}
+                        // The connection may be in the middle of an answer.
+                        (true, false) => return Ok(Part::More),
+                        // The others first.
+                        (false, true) => refused = Some(error),
+                        (false, false) => return Err(error.into()),
+                    }
+                }
+                Err(error) => return Err(error),
+            }
         }
-        Ok(Part::Done)
+        match refused {
+            Some(error) => Err(error.into()),
+            None => Ok(Part::Done),
+        }
+    }
+
+    /// One more attempt that did not get through this folder. `true`: it is left out in this
+    /// round, and the customer hears of it. Each later round tries it once more.
+    async fn fault(&mut self, index: usize, why: &str, soon: bool) -> Result<bool, StepError> {
+        let row = &mut self.folders[index];
+        row.tries = row.tries.saturating_add(1);
+        let most = if soon && self.claimed.finishing {
+            GIVE_UP_AT_THE_END
+        } else {
+            GIVE_UP
+        };
+        let given_up = row.tries >= most;
+        let mut tx = self.worker.begin(self.claimed).await?;
+        sqlx::query!(
+            "UPDATE imports.folders SET tries = $2,
+                 problem = CASE WHEN $3 THEN $4 ELSE problem END,
+                 round = CASE WHEN $3 THEN $5 ELSE round END,
+                 cursor = CASE WHEN $3 THEN NULL ELSE cursor END,
+                 held = CASE WHEN $3 THEN 0 ELSE held END
+             WHERE id = $1",
+            row.id,
+            row.tries,
+            given_up,
+            why,
+            self.claimed.rounds + 1
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await?;
+        tracing::warn!(import_mailbox = %self.claimed.id, folder = %row.id, why, given_up,
+            "a folder of an old mailbox cannot be read");
+        Ok(given_up)
     }
 
     /// `None`: it is not there any more.
@@ -172,7 +257,17 @@ impl<'a> Turn<'a> {
                 self.open = Some((index, generation));
                 Ok(Some(generation))
             }
-            Err(SourceError::FolderGone) => Ok(None),
+            // Servers also say so about folders that they only cannot open. What counts is
+            // whether it is in their list, or its mail would be missing and nobody told.
+            Err(SourceError::FolderGone | SourceError::FolderRefused) => {
+                let name = &self.folders[index].folder.name;
+                let there = self.source.folders().await?;
+                if there.iter().any(|folder| folder.name == *name) {
+                    Err(SourceError::FolderRefused.into())
+                } else {
+                    Ok(None)
+                }
+            }
             Err(error) => Err(error.into()),
         }
     }
@@ -184,6 +279,11 @@ impl<'a> Turn<'a> {
             return self.end_folder(id, 0).await;
         };
         let anew = self.folders[index].generation != generation;
+        // Once can happen. Some servers do it at each connection, and then nobody gets through a
+        // folder that takes longer than one.
+        if anew && self.folders[index].begun && self.fault(index, "folder_changes", true).await? {
+            return Ok(Part::Done);
+        }
         if anew || self.claimed.is_pop3() {
             self.folders[index].cursor = None;
         }
@@ -207,11 +307,12 @@ impl<'a> Turn<'a> {
             .await?;
         }
         sqlx::query!(
-            "UPDATE imports.folders SET generation = $2, cursor = $3,
+            "UPDATE imports.folders SET generation = $2, cursor = $3, begun = $4,
                  held = CASE WHEN $3::bigint IS NULL THEN 0 ELSE held END WHERE id = $1",
             id,
             generation,
-            row.cursor
+            row.cursor,
+            self.claimed.rounds + 1
         )
         .execute(tx.conn())
         .await?;
@@ -244,9 +345,11 @@ impl<'a> Turn<'a> {
                 if self.batches > 0 && Instant::now() >= self.until {
                     return Ok(Part::More);
                 }
+                self.at_folder = false;
                 if self.batch(index, generation, batch).await? == Part::More {
                     return Ok(Part::More);
                 }
+                self.at_folder = true;
                 self.batches += 1;
             }
             let cursor = match &last {
@@ -276,7 +379,8 @@ impl<'a> Turn<'a> {
     async fn end_folder(&mut self, id: Uuid, messages: usize) -> Result<Part, StepError> {
         let mut tx = self.worker.begin(self.claimed).await?;
         sqlx::query!(
-            "UPDATE imports.folders SET round = $2, cursor = NULL, messages = greatest($3, copied),
+            "UPDATE imports.folders SET round = $2, cursor = NULL, tries = 0, problem = NULL,
+                 messages = greatest($3, copied),
                  held = CASE WHEN $3 = 0 THEN 0 ELSE held END
              WHERE id = $1",
             id,
@@ -337,8 +441,15 @@ impl<'a> Turn<'a> {
             let Some(index) = self.folders.iter().position(|row| row.id == folder) else {
                 continue;
             };
-            let Some(generation) = self.open(index).await? else {
-                continue;
+            let generation = match self.open(index).await {
+                Ok(Some(generation)) => generation,
+                Ok(None) => continue,
+                // Nobody can look, so they count as other copies.
+                Err(StepError::Source(SourceError::FolderRefused)) => {
+                    there.extend(spots);
+                    continue;
+                }
+                Err(error) => return Err(error),
             };
             for spot in spots.iter().filter(|spot| spot.generation == generation) {
                 let Ok(uid) = u32::try_from(spot.id) else {
@@ -424,10 +535,17 @@ impl<'a> Turn<'a> {
         let there = self.still_there(spots.collect()).await?;
         self.notes.recognise(&mut entries, &there);
 
-        let before = self.count(&entries).await?;
+        let earlier = if self.claimed.careful {
+            self.notes.earlier_stamps(&entries)
+        } else {
+            Vec::new()
+        };
+        let at_server = count(self.importer, &entries, earlier).await?;
         if self.claimed.careful {
-            self.notes.find(&mut entries, &before);
+            let by_content = self.claimed.by_content;
+            self.notes.find(&mut entries, &at_server, by_content);
         }
+        let before = of_each(&entries, &at_server);
         if entries.iter().any(|entry| entry.fate == Fate::Open) {
             let full_now = self.send(index, &mut entries, contents, &before).await?;
             self.notes.add(&entries);
@@ -437,7 +555,7 @@ impl<'a> Turn<'a> {
         } else if !entries.is_empty() {
             let mut tx = self.worker.begin(self.claimed).await?;
             let batch = store_open(&mut tx, self.claimed, &entries, &before).await?;
-            store_done(&mut tx, self.claimed, batch, &entries).await?;
+            store_done(&mut tx, self.claimed.id, batch, &entries).await?;
             tx.commit().await?;
             self.notes.add(&entries);
         }
@@ -498,11 +616,6 @@ impl<'a> Turn<'a> {
         Ok(found)
     }
 
-    /// How many messages at our mail server have the stamp of each open entry; 0 for others.
-    async fn count(&mut self, entries: &[Entry]) -> Result<Vec<u32>, StepError> {
-        count(self.importer, entries).await
-    }
-
     /// `true`: the mailbox is full.
     async fn send(
         &mut self,
@@ -547,7 +660,7 @@ impl<'a> Turn<'a> {
             }
         }
         let mut tx = self.worker.begin(self.claimed).await?;
-        self.bytes_left -= store_done(&mut tx, self.claimed, batch, entries).await?;
+        self.bytes_left -= store_done(&mut tx, self.claimed.id, batch, entries).await?;
         tx.commit().await?;
         Ok(full)
     }
@@ -593,21 +706,31 @@ fn batches(due: Vec<Due>, most: usize) -> Vec<Vec<Due>> {
     batches
 }
 
-async fn count(importer: &dyn Importer, entries: &[Entry]) -> Result<Vec<u32>, StepError> {
+/// How many messages at our mail server have the stamp of each open entry, and of these others.
+async fn count(
+    importer: &dyn Importer,
+    entries: &[Entry],
+    others: Vec<Stamp>,
+) -> Result<HashMap<Stamp, u32>, StepError> {
     let mut stamps: Vec<Stamp> = entries
         .iter()
         .filter(|entry| entry.fate == Fate::Open)
         .map(|entry| entry.stamp)
+        .chain(others)
         .collect();
     stamps.sort_unstable_by_key(|stamp| (stamp.at, stamp.bytes));
     stamps.dedup();
     let found = within(importer.count(&stamps)).await?;
-    let found: HashMap<Stamp, u32> = stamps.into_iter().zip(found).collect();
+    Ok(stamps.into_iter().zip(found).collect())
+}
+
+/// 0 for those that are not open.
+fn of_each(entries: &[Entry], found: &HashMap<Stamp, u32>) -> Vec<u32> {
     let of = |entry: &Entry| match entry.fate {
         Fate::Open => found.get(&entry.stamp).copied().unwrap_or_default(),
         _ => 0,
     };
-    Ok(entries.iter().map(of).collect())
+    entries.iter().map(of).collect()
 }
 
 /// Of a row of `imports.batches`.
@@ -691,7 +814,7 @@ async fn store_open(
 /// With all counts that follow from it. Returns the bytes that came.
 async fn store_done(
     tx: &mut SystemTx,
-    claimed: &Claimed,
+    import: Uuid,
     batch: Uuid,
     entries: &[Entry],
 ) -> Result<i64, StepError> {
@@ -740,12 +863,11 @@ async fn store_done(
         failed += sqlx::query!(
             "INSERT INTO imports.failures
                  (folder_id, message, import_mailbox_id, customer_id, sent_at, bytes, kind)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             SELECT $1, $2, id, customer_id, $4, $5, $6 FROM imports.mailboxes WHERE id = $3
              ON CONFLICT DO NOTHING",
             folder,
             entry.spot.id,
-            claimed.id,
-            claimed.customer_id,
+            import,
             sent_at,
             size(entry.stamp.bytes),
             kind
@@ -769,7 +891,7 @@ async fn store_done(
                                    ELSE 0 END,
              day = (now() AT TIME ZONE 'UTC')::date
          WHERE id = $1",
-        claimed.id,
+        import,
         copied,
         bytes,
         count(|fate| matches!(fate, Fate::Known | Fate::Found)),
@@ -783,10 +905,12 @@ async fn store_done(
 
 impl Worker {
     /// A batch that was begun and whose end nobody knows: the server says how much of it is
-    /// there. The lease of whoever sent it has ended, so nothing more arrives.
+    /// there. The lease of whoever sent it has ended, so nothing more arrives. `import`: this one,
+    /// or one before it.
     pub(crate) async fn finish_batch(
         &self,
         claimed: &Claimed,
+        import: Uuid,
         importer: &dyn Importer,
     ) -> Result<(), StepError> {
         let mut tx = self.begin(claimed).await?;
@@ -794,7 +918,7 @@ impl Worker {
             r#"SELECT id, folder_id, generation, ids, times, sizes, digests, results,
                       before AS "before!"
                FROM imports.batches WHERE import_mailbox_id = $1 AND done_at IS NULL"#,
-            claimed.id
+            import
         )
         .fetch_optional(tx.conn())
         .await?;
@@ -808,12 +932,12 @@ impl Worker {
         )
         .collect();
         let before: Vec<u32> = open.before.iter().map(|n| n.unsigned_abs()).collect();
-        let now = count(importer, &entries).await?;
+        let now = of_each(&entries, &count(importer, &entries, Vec::new()).await?);
         settle(&mut entries, &before, &now);
         let mut tx = self.begin(claimed).await?;
-        store_done(&mut tx, claimed, open.id, &entries).await?;
+        store_done(&mut tx, import, open.id, &entries).await?;
         tx.commit().await?;
-        tracing::info!(import_mailbox = %claimed.id, results = results(&entries),
+        tracing::info!(import_mailbox = %import, results = results(&entries),
             "a batch that was cut off is counted");
         Ok(())
     }

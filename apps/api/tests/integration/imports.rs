@@ -511,7 +511,8 @@ async fn checking_again_and_taking_mailboxes_out() {
     }
 }
 
-/// However often it is changed: 60 days after the first one all of them are over.
+/// However often it is changed: 60 days after the first one all of them are over, unless we asked
+/// for a new one.
 #[tokio::test]
 #[ignore = "needs services"]
 async fn a_new_password_does_not_make_the_time_longer() {
@@ -520,25 +521,27 @@ async fn a_new_password_does_not_make_the_time_longer() {
     let import = id(&made);
     let one = format!("/imports/{import}/mailboxes/{}", id(&made["mailboxes"][0]));
     p.sql(
-        "UPDATE imports.mailboxes SET password_at = now() - interval '59 days' WHERE job_id = $1",
+        "UPDATE imports.mailboxes SET password_at = now() - interval '52 days' WHERE job_id = $1",
         import,
     )
     .await;
     let change = json!({"password": "another"});
     p.call("PATCH", &one, change.clone()).await.expect(202);
     let old = "SELECT count(*) FROM imports.mailboxes
-               WHERE customer_id = $1 AND password_at < now() - interval '58 days'";
+               WHERE customer_id = $1 AND password_at < now() - interval '51 days'";
     assert_eq!(p.w.count(old, p.customer).await, 1);
     p.sql(
         "UPDATE imports.mailboxes SET password_at = now() - interval '61 days' WHERE job_id = $1",
         import,
     )
     .await;
-    let reply = p
-        .call("PATCH", &one, change)
-        .await
-        .expect_error(409, "CONFLICT");
-    assert!(reply.body.to_string().contains("60 days"));
+    // Then we ask for it, and the import goes on with a new one.
+    let changed = p.call("PATCH", &one, change).await.expect(202);
+    let until = changed.data()["password_until"].as_str().unwrap();
+    let format = &time::format_description::well_known::Rfc3339;
+    let until = time::OffsetDateTime::parse(until, format).unwrap();
+    let days = (until - time::OffsetDateTime::now_utc()).whole_hours();
+    assert!((59 * 24..=60 * 24).contains(&days), "{days}");
 }
 
 impl Place {
