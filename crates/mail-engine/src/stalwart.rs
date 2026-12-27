@@ -51,7 +51,6 @@ const LISTS: &str = "lists";
 const EVERYONE: &str = "everyone";
 /// For each name of a list, the hidden name under which the server has it.
 const DOORS: &str = "doors";
-/// Beginning of the hidden names, also in `scripts/stalwart_bootstrap.py`.
 /// Instead of domains: everybody can write to the list.
 const EVERYBODY: &str = "*";
 const EMPTY: &str = "-";

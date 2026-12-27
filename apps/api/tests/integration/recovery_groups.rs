@@ -68,10 +68,9 @@ fn everything(engine: &FakeEngine) -> String {
         .iter()
         .map(|(name, domain)| format!("{name} {} {:?}\n", domain.enabled, domain.catch_all));
     let all: String = domains.chain(accounts).chain(forwarders).collect();
-    // The names of lists do not print themselves.
-    let doors = then.lookups.doors.iter();
+    let doors = then.lookups.doors.keys();
     let doors: String = doors
-        .map(|(name, list)| format!("{name} leads to {}\n", list.local_part()))
+        .map(|name| format!("{name} leads to {:?}\n", door(engine, name)))
         .collect();
     format!("{all}{doors}{:#?}", then.lookups)
 }
@@ -414,6 +413,11 @@ async fn an_unknown_domain_comes_back_with_its_list_and_catch_all() {
     lab.main("example.biz", Some("example.org")).await;
     lab.work().await;
     assert_eq!(everything(engine), right);
+    // The platform had forgotten the list and its secret name. It has a new one on both sides.
+    let sql = "SELECT hidden_name FROM mail.mail_forwarders WHERE local_part = 'all'";
+    let name: Uuid = sqlx::query_scalar(sql).fetch_one(&w.root).await.unwrap();
+    let there = engine.lookups.lock().unwrap().doors["all@example.org"];
+    assert_eq!(there, HiddenName::new(name));
 }
 
 /// Whoever left a shared mailbox after the backup stays out, however both were then.

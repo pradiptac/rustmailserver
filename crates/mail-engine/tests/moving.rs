@@ -3191,7 +3191,15 @@ async fn writes(node: Node, account: &AccountRef, to: &str, subject: &str) -> St
     let who = Some((&*account.address, PASSWORD));
     let a = &*account.id;
     let drafts = node.folder(a, "drafts").await;
-    let mail = node.store(a, &[mail(subject, &drafts)]).await;
+    let own = format!(
+        "From: {}\r\nTo: {to}\r\nSubject: {subject}\r\n\r\nHello\r\n",
+        account.address
+    );
+    let letter = Mail {
+        content: own.into_bytes(),
+        ..mail(subject, &drafts)
+    };
+    let mail = node.store(a, &[letter]).await;
     let identity = json!({"accountId": a, "create": {"i": {"name": "", "email": account.address}}});
     let identity = node.post(who, "Identity/set", identity).await;
     let sent = json!({"accountId": a, "create": {"s": {
