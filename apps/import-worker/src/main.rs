@@ -37,7 +37,8 @@ fn nodes(settings: &Settings) -> anyhow::Result<Vec<ImportNode>> {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    resellermail_runtime::run_worker("import-worker", &SECRETS, |settings, pool| {
+    let mut running = None;
+    let ended = resellermail_runtime::run_worker("import-worker", &SECRETS, |settings, pool| {
         let imports = settings.imports.as_ref();
         let imports = imports.context("RM__IMPORTS__ENCRYPTION_KEYS is missing")?;
         let authorities = match resellermail_runtime::ca(imports.extra_ca_path.as_deref())? {
@@ -72,6 +73,7 @@ async fn main() -> anyhow::Result<()> {
             portals: portals.clone(),
         };
         let worker = Worker::new(db.clone(), parts, Pace::default());
+        running = Some(worker.clone());
         Ok(Parts::jobs(async move {
             // Before the first connection.
             internet.set_own_addresses(own_addresses(&db, &portals).await?);
@@ -81,5 +83,12 @@ async fn main() -> anyhow::Result<()> {
             }
         }))
     })
-    .await
+    .await;
+    // The next one can begin at once. Mailboxes that were under way keep their leases.
+    if let Some(worker) = running
+        && let Err(error) = worker.leave().await
+    {
+        tracing::warn!(%error, "the next import worker has to wait for a few minutes");
+    }
+    ended
 }

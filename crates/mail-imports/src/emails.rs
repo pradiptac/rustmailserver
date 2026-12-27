@@ -171,8 +171,12 @@ fn what_to_do(problem: &str) -> &'static str {
             "Microsoft does not let us into this mailbox yet. Please run the commands for Exchange \
              Online that the portal shows. It can take an hour until Microsoft knows them."
         }
-        "unreachable" | "timeout" | "connection_lost" | "throttled" | "protocol"
-        | "folder_gone" => {
+        "microsoft_domain" => {
+            "The address at Microsoft is not in one of your domains here any more. Please add \
+             its domain again, or take this mailbox out of the import."
+        }
+        "wrong_sizes" | "unreachable" | "timeout" | "connection_lost" | "throttled"
+        | "protocol" | "folder_gone" => {
             "The old mail server did not answer as it should. You can start another import for it; \
              nothing comes twice."
         }

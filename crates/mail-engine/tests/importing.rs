@@ -352,3 +352,49 @@ async fn the_key_can_neither_open_nor_change_nor_delete_mail() {
     assert!(!found.to_string().contains(blob), "{found}");
     assert_eq!(mailbox.list("Email").await, there);
 }
+
+#[tokio::test]
+#[ignore = "needs scripts/test-move-engine.sh"]
+async fn a_shared_mailbox_takes_old_mail_too() {
+    let key = env("TARGET_PROVISIONING_KEY").into();
+    let engine = StalwartEngine::new(&env("TARGET_URL"), key, None).unwrap();
+    let name = format!("i{}.example", Uuid::new_v4().simple());
+    let owner_ref = Uuid::new_v4();
+    let request = CreateDomainRequest {
+        name: name.clone(),
+        owner_ref,
+    };
+    let id = engine.create_domain(request).await.unwrap().value.id;
+    let request = CreateGroupRequest {
+        domain: DomainRef { id, owner_ref },
+        local_part: "support".into(),
+        owner_ref: Uuid::new_v4(),
+        quota_bytes: 10_000_000,
+    };
+    let account = engine.create_group(request).await.unwrap().value;
+    let settings = AccountSettings {
+        display_name: None,
+        quota_bytes: 10_000_000,
+        aliases: vec![],
+        mirrored: vec![],
+        access: AccountAccess::Full,
+        allowed: AccountUses::ALL,
+    };
+    engine.configure_account(&account, &settings).await.unwrap();
+    let mailbox = Mailbox {
+        account: account.id,
+        address: format!("support@{name}"),
+    };
+    let importer = mailbox.open().await;
+    let room = importer.room().await.unwrap();
+    assert_eq!(room.limit, Some(10_000_000));
+    assert!(!importer.encrypts().await.unwrap());
+    let inbox = ImportFolder::Role(ImportRole::Inbox);
+    let inbox = importer.folder(&inbox).await.unwrap();
+    let path = ImportFolder::Path(vec!["Projects".into()]);
+    let projects = importer.folder(&path).await.unwrap();
+    let mails = vec![mail(1, &inbox), mail(2, &projects)];
+    let stamps = [mails[0].stamp, mails[1].stamp];
+    assert_eq!(importer.add(mails).await.unwrap(), [Taken::Yes; 2]);
+    assert_eq!(importer.count(&stamps).await.unwrap(), [1, 1]);
+}

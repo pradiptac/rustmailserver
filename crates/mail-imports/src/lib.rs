@@ -10,6 +10,7 @@ mod look_after;
 mod manage;
 mod microsoft;
 mod notes;
+mod patience;
 mod place;
 mod rows;
 mod turn;
@@ -25,7 +26,7 @@ pub use view::{
     Failure, FailureKind, Import, ImportCounts, ImportDetail, ImportFilter, ImportMailbox,
     ImportState, ImportSwitch, MailboxState,
 };
-pub use work::{Pace, Parts, Worker};
+pub use work::{PLACES, Pace, Parts, Worker};
 
 use uuid::Uuid;
 

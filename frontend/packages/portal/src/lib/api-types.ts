@@ -7583,7 +7583,7 @@ export interface components {
             mailbox: string;
         };
         /** @enum {string} */
-        MailImportFailureKind: "too_big" | "refused";
+        MailImportFailureKind: "too_big" | "refused" | "unreadable";
         MailImportMailbox: {
             address: string;
             /** @description Of `certificate`: the names that the old server showed instead. */

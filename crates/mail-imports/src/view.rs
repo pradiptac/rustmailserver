@@ -59,8 +59,10 @@ words!(
 words!(
     FailureKind as MailImportFailureKind {
         TooBig = "too_big",
-        /// Our mail server does not accept it, or the old one does not hand it out.
+        /// Our mail server does not accept it, or the old one never sent it.
         Refused = "refused",
+        /// The old one refuses to hand it out. Tried again in each round.
+        Unreadable = "unreadable",
     }
 );
 

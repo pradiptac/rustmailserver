@@ -6,7 +6,7 @@ use resellermail_mail_engine::{
     ImportFolder, ImportMessage, Importer, Stamp, Taken, fit_to_import,
 };
 use resellermail_mail_source::{
-    Folder, Listed, Mailbox, MessageId, MessageProblem, Role, SourceError,
+    Folder, Limit, Listed, Mailbox, MessageId, MessageProblem, Role, SourceError,
 };
 use resellermail_rbac::SystemTx;
 use time::OffsetDateTime;
@@ -16,13 +16,17 @@ use uuid::Uuid;
 use crate::{
     notes::{Entry, Fate, Notes, Spot, digest, number, settle},
     place::{Place, by_label, keywords, place},
-    work::{Claimed, HOUR, MEMORY, Part, StepError, Worker, limit_of_the_day, rules, within},
+    work::{Claimed, HOUR, Part, StepError, Worker, limit_of_the_day, rules, within},
 };
 
 /// Messages in one page of a folder, in one batch, and bytes in one batch.
 const PAGE: usize = 200;
 const BATCH: usize = 50;
 const BATCH_BYTES: u64 = 20_000_000;
+/// Messages in one page while they come one by one: POP3 can have to read all for their dates.
+const SMALL_PAGE: usize = 10;
+/// After so many attempts in a row a message is left out that never comes.
+const GIVE_UP: i16 = 5;
 /// Larger ones are left out and named to the customer.
 const MESSAGE_BYTES: u64 = 75 * 1024 * 1024;
 /// A full mailbox refuses new mail, so the import leaves room for it.
@@ -66,6 +70,7 @@ impl<'a> Turn<'a> {
         claimed: &'a Claimed,
         importer: &'a dyn Importer,
         source: &'a mut dyn Mailbox,
+        began: Instant,
     ) -> Result<Self, StepError> {
         let all = source.folders().await?;
         let rules = rules(claimed);
@@ -132,17 +137,23 @@ impl<'a> Turn<'a> {
             open: None,
             pop3: HashSet::new(),
             notes: Notes::new(noted),
-            until: Instant::now() + worker.pace.turn,
+            until: began + worker.pace.turn,
             bytes_left: claimed.budget(),
             batches: 0,
         })
     }
 
     pub async fn run(mut self) -> Result<Part, StepError> {
+        let mut one_done = false;
         for index in 0..self.folders.len() {
-            if !self.folders[index].done && self.folder(index).await? == Part::More {
+            if self.folders[index].done {
+                continue;
+            }
+            // Without one done, a turn would never get further.
+            if one_done && Instant::now() >= self.until || self.folder(index).await? == Part::More {
                 return Ok(Part::More);
             }
+            one_done = true;
         }
         Ok(Part::Done)
     }
@@ -208,11 +219,16 @@ impl<'a> Turn<'a> {
 
         let seen = self.notes.in_folder(id, generation);
         let mut messages = 0;
+        let (page, batch) = if self.claimed.one_by_one() {
+            (SMALL_PAGE, 1)
+        } else {
+            (PAGE, BATCH)
+        };
         if self.claimed.is_pop3() {
             self.pop3.clear();
         }
         loop {
-            let page = self.source.list(after.as_ref(), PAGE).await?;
+            let page = self.source.list(after.as_ref(), page).await?;
             let Some(last) = page.last().map(|last| last.id.clone()) else {
                 break;
             };
@@ -224,11 +240,13 @@ impl<'a> Turn<'a> {
             let new = page.into_iter();
             let new = new.filter(|m| !m.flags.deleted && !seen.contains(&number(&m.id)));
             let (due, held) = self.due(new.collect()).await?;
-            for batch in batches(due) {
+            for batch in batches(due, batch) {
                 if self.batches > 0 && Instant::now() >= self.until {
                     return Ok(Part::More);
                 }
-                self.batch(index, generation, batch).await?;
+                if self.batch(index, generation, batch).await? == Part::More {
+                    return Ok(Part::More);
+                }
                 self.batches += 1;
             }
             let cursor = match &last {
@@ -247,7 +265,8 @@ impl<'a> Turn<'a> {
             .execute(tx.conn())
             .await?;
             tx.commit().await?;
-            if cursor.is_some() && Instant::now() >= self.until {
+            // POP3 begins at the start again, so something has to be done by then.
+            if (cursor.is_some() || self.batches > 0) && Instant::now() >= self.until {
                 return Ok(Part::More);
             }
         }
@@ -339,12 +358,13 @@ impl<'a> Turn<'a> {
         Ok(there)
     }
 
+    /// `More`: the connection is of no more use.
     async fn batch(
         &mut self,
         index: usize,
         generation: i64,
         due: Vec<Due>,
-    ) -> Result<(), StepError> {
+    ) -> Result<Part, StepError> {
         let bytes: u64 = due.iter().map(|m| m.listed.bytes).filter(fits).sum();
         if self.bytes_left <= 0 {
             return Err(limit_of_the_day());
@@ -358,17 +378,18 @@ impl<'a> Turn<'a> {
         if limit.is_some_and(|limit| room.used.saturating_add(bytes) > limit) {
             return Err(full);
         }
-        let megabytes = usize::try_from(bytes / 1_000_000 + 1).unwrap_or(MEMORY);
-        let megabytes = u32::try_from(megabytes.min(MEMORY)).unwrap_or(1);
-        let memory = self.worker.memory.clone();
-        // Never closed.
-        let _held = memory.acquire_many_owned(megabytes).await.ok();
-
         let mut entries = Vec::with_capacity(due.len());
         let mut contents = Vec::with_capacity(due.len());
-        let mut fetched = self.fetch(index, generation, &due).await?;
+        let (mut fetched, given_up) = match self.fetch(index, generation, &due).await {
+            Ok(fetched) => (fetched, None),
+            Err(error) => (HashMap::new(), Some(self.give_up(&due, error)?)),
+        };
         for due in &due {
-            let content = fetched.remove(&due.listed.id);
+            let content = match given_up {
+                // Not tried again, or the rest would wait for it in every round.
+                Some(_) => Some(Err(MessageProblem::Unreadable)),
+                None => fetched.remove(&due.listed.id),
+            };
             let at = due.at.unix_timestamp();
             let (fate, digest, content, bytes) = match content {
                 // Deleted since.
@@ -377,7 +398,8 @@ impl<'a> Turn<'a> {
                     (Fate::TooBig, [0; 16], Vec::new(), due.listed.bytes)
                 }
                 Some(Err(MessageProblem::Unreadable)) => {
-                    (Fate::Unreadable, [0; 16], Vec::new(), due.listed.bytes)
+                    let fate = given_up.unwrap_or(Fate::Unreadable);
+                    (fate, [0; 16], Vec::new(), due.listed.bytes)
                 }
                 Some(Ok(content)) => {
                     let digest = digest(&content);
@@ -419,7 +441,34 @@ impl<'a> Turn<'a> {
             tx.commit().await?;
             self.notes.add(&entries);
         }
-        Ok(())
+        Ok(if given_up.is_some() {
+            Part::More
+        } else {
+            Part::Done
+        })
+    }
+
+    /// One message that always breaks the connection does not keep the others here.
+    fn give_up(&self, due: &[Due], error: StepError) -> Result<Fate, StepError> {
+        let StepError::Source(problem) = &error else {
+            return Err(error);
+        };
+        if due.len() != 1 || !self.claimed.one_by_one() {
+            return Err(error);
+        }
+        match problem {
+            // More than twice the largest that we take.
+            SourceError::TooMuch(Limit::Bytes) => Ok(Fate::TooBig),
+            SourceError::TooMuch(_)
+            | SourceError::Timeout
+            | SourceError::Lost
+            | SourceError::Protocol
+                if self.claimed.failures >= GIVE_UP =>
+            {
+                Ok(Fate::Refused)
+            }
+            _ => Err(error),
+        }
     }
 
     async fn fetch(
@@ -436,7 +485,7 @@ impl<'a> Turn<'a> {
         // Another one may be open since the batch before.
         if self.open(index).await? != Some(generation) {
             // Made anew in this moment. The next turn sees it from the start.
-            return Err(SourceError::Lost.into());
+            return Err(SourceError::FolderGone.into());
         }
         let mut found = HashMap::new();
         for message in due.iter().filter(|message| !fits(&message.listed.bytes)) {
@@ -520,7 +569,7 @@ const fn fits(bytes: &u64) -> bool {
 }
 
 /// In their order, each small enough for the memory of the process.
-fn batches(due: Vec<Due>) -> Vec<Vec<Due>> {
+fn batches(due: Vec<Due>, most: usize) -> Vec<Vec<Due>> {
     let mut batches: Vec<Vec<Due>> = Vec::new();
     let mut bytes = 0;
     for message in due {
@@ -531,7 +580,7 @@ fn batches(due: Vec<Due>) -> Vec<Vec<Due>> {
             0
         };
         match batches.last_mut() {
-            Some(last) if last.len() < BATCH && bytes + more <= BATCH_BYTES => {
+            Some(last) if last.len() < most && bytes + more <= BATCH_BYTES => {
                 bytes += more;
                 last.push(message);
             }
@@ -792,7 +841,7 @@ mod tests {
     fn batches_have_a_size() {
         let sizes = |bytes: &[u64]| -> Vec<usize> {
             let due = bytes.iter().map(|bytes| due(*bytes)).collect();
-            batches(due).iter().map(Vec::len).collect()
+            batches(due, BATCH).iter().map(Vec::len).collect()
         };
         assert_eq!(sizes(&[1; 120]), [50, 50, 20]);
         assert_eq!(

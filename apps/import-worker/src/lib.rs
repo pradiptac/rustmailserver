@@ -4,14 +4,11 @@ use std::{net::IpAddr, sync::Arc, time::Duration};
 
 use anyhow::{Context, bail};
 use resellermail_config::Portals;
-use resellermail_mail_imports::Worker;
+use resellermail_mail_imports::{PLACES, Worker};
 use resellermail_mail_source::Internet;
 use resellermail_rbac::Db;
 use resellermail_runtime::repeat;
 use tokio::task::JoinSet;
-
-/// Mailboxes worked on at the same time.
-const MAILBOXES: usize = 4;
 
 /// How long the process waits between two looks.
 #[derive(Clone, Copy, Debug)]
@@ -44,7 +41,7 @@ pub async fn work(worker: Worker, waits: Waits) -> anyhow::Result<()> {
         tokio::time::sleep(waits.retry).await;
     }
     let mut loops: JoinSet<()> = JoinSet::new();
-    for _ in 0..MAILBOXES {
+    for _ in 0..PLACES {
         let worker = worker.clone();
         loops.spawn(repeat("imports", waits.idle, move || {
             let worker = worker.clone();

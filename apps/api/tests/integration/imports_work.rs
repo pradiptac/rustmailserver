@@ -10,7 +10,10 @@ use std::{
 use resellermail_crypto::Sealer;
 use resellermail_mail_engine::MailError;
 use resellermail_mail_imports::{Pace, Parts, Worker, password_context};
-use resellermail_mail_source::{Label, MessageProblem, Role, SourceError};
+use resellermail_mail_source::{
+    Fetched, Folder, Label, Limit, Listed, Mailbox, MessageId, MessageProblem, Opened, Role,
+    Server, SignIn, SourceError, Sources,
+};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -26,6 +29,7 @@ const DAY: i64 = 86_400;
 
 const PATIENT: Pace = Pace {
     turn: Duration::from_secs(60),
+    longest: Duration::from_secs(600),
     heartbeat: Duration::from_secs(45),
     lease: Duration::from_secs(180),
     often: Duration::from_secs(3 * 3600),
@@ -999,6 +1003,11 @@ async fn a_customer_gets_two_places_and_a_server_three() {
     run(lease("=", 1)).await;
     assert!(!next().await);
     lab.w.sql("UPDATE imports.jobs SET host = 'other.example' WHERE domain_id = '00000000-0000-7000-8000-000000000002'").await;
+    // The fourth place is for a customer that has none.
+    assert!(!next().await);
+    run(format!("UPDATE imports.mailboxes SET leased_until = NULL WHERE id IN (
+                     SELECT id FROM imports.mailboxes WHERE customer_id = '{}' AND leased_until IS NOT NULL LIMIT 1)",
+        lab.customer)).await;
     assert!(next().await);
 }
 
@@ -1016,4 +1025,296 @@ async fn one_process_at_a_time() {
         .sql("UPDATE imports.worker SET seen_at = now() - interval '3 minutes'")
         .await;
     assert!(first.hold().await.unwrap());
+}
+
+/// Eight empty folders, and a second for each answer. The real limits allow a server 1,000
+/// folders and two minutes for each answer.
+struct Slow;
+
+#[async_trait::async_trait]
+impl Sources for Slow {
+    async fn connect(&self, _: &Server, _: &SignIn) -> Result<Box<dyn Mailbox>, SourceError> {
+        Ok(Box::new(Slow))
+    }
+}
+
+#[async_trait::async_trait]
+impl Mailbox for Slow {
+    async fn folders(&mut self) -> Result<Vec<Folder>, SourceError> {
+        let folder = |n: usize| Folder {
+            name: format!("f{n}"),
+            path: vec![format!("f{n}")],
+            role: (n == 0).then_some(Role::Inbox),
+        };
+        Ok((0..8).map(folder).collect())
+    }
+    async fn open(&mut self, _: &Folder) -> Result<Opened, SourceError> {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        Ok(Opened {
+            generation: 1,
+            messages: 0,
+        })
+    }
+    async fn list(&mut self, _: Option<&MessageId>, _: usize) -> Result<Vec<Listed>, SourceError> {
+        Ok(Vec::new())
+    }
+    async fn dates(
+        &mut self,
+        _: &[MessageId],
+    ) -> Result<Vec<(MessageId, Option<time::OffsetDateTime>)>, SourceError> {
+        Ok(Vec::new())
+    }
+    async fn fetch(&mut self, _: &[MessageId]) -> Result<Vec<Fetched>, SourceError> {
+        Ok(Vec::new())
+    }
+    async fn close(self: Box<Self>) {}
+}
+
+/// Found in the security review of phase 12: the worker has four places for all customers, and
+/// two customers with two slow servers each keep them for days.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_slow_server_gives_its_place_back() {
+    let mut lab = Lab::new().await;
+    for state in ["running", "checking"] {
+        lab.w.sql("DELETE FROM imports.jobs").await;
+        lab.import("imap", state).await;
+        let parts = Parts {
+            importers: Arc::new(NewServer(lab.both.clone())),
+            sources: Arc::new(Slow),
+            tokens: None,
+            passwords: sealer(),
+            emails: sealer(),
+            portals: portals(),
+            nodes: vec![NODE.into()],
+        };
+        let pace = Pace {
+            turn: Duration::from_secs(1),
+            ..PATIENT
+        };
+        let worker = Worker::new(lab.w.auth.db().clone(), parts, pace);
+        let began = std::time::Instant::now();
+        assert!(worker.run_once().await.unwrap());
+        let took = began.elapsed();
+        assert!(
+            took < Duration::from_secs(4),
+            "{state}: a turn of 1 s took {took:?}"
+        );
+    }
+}
+
+/// How often one that is wrong was written down, for this mailbox by somebody.
+async fn failed(lab: &Lab, customer: Uuid, user: &str, times: i32) {
+    sqlx::query(
+        "INSERT INTO imports.failed_sign_ins (customer_id, source)
+         SELECT $1, sha256(convert_to(E'mail.old.example\n' || $2, 'UTF8')) FROM generate_series(1, $3)",
+    )
+    .bind(customer)
+    .bind(user)
+    .bind(times)
+    .execute(&lab.w.root)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn many_customers_together_guess_no_more_than_one() {
+    let lab = Lab::new().await;
+    lab.old(|old| old.mail("INBOX", &mail(1), lab.now - 30 * DAY));
+    let waits = async |expected: bool| {
+        lab.w
+            .sql("UPDATE imports.mailboxes SET problem = NULL, next_run_at = now()")
+            .await;
+        lab.work(PATIENT).await;
+        let (_, problem) = lab.state().await;
+        assert_eq!(problem.as_deref() == Some("too_many_sign_ins"), expected);
+        lab.w.sql("DELETE FROM imports.failed_sign_ins").await;
+    };
+    // The same old mailbox, by four others.
+    for times in [3, 4] {
+        for _ in 0..4 {
+            let other = lab.w.customer(None).await;
+            failed(&lab, other, "anna", times).await;
+        }
+        waits(times == 4).await;
+    }
+    // Different ones, by customers of the same reseller and of one below it.
+    let top = lab.w.reseller(None).await;
+    let below = lab.w.reseller(Some(top)).await;
+    sqlx::query("UPDATE customer.customers SET reseller_id = $1 WHERE id = $2")
+        .bind(below)
+        .bind(lab.customer)
+        .execute(&lab.w.root)
+        .await
+        .unwrap();
+    let stranger = lab.w.reseller(None).await;
+    for (reseller, expected) in [(stranger, false), (top, true)] {
+        for n in 0..6 {
+            let other = lab.w.customer(Some(reseller)).await;
+            failed(&lab, other, &format!("somebody{n}"), 19).await;
+        }
+        waits(expected).await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn after_wrong_sizes_messages_come_one_by_one() {
+    let lab = Lab::new().await;
+    lab.old(|old| {
+        for n in 0..4 {
+            old.mail("INBOX", &mail(n), lab.now - 30 * DAY);
+        }
+        old.together_fails = Some(SourceError::TooMuch(Limit::Bytes));
+    });
+    lab.work(PATIENT).await;
+    lab.is("running", Some("wrong_sizes")).await;
+    // Not at once, because it costs us the most.
+    let minutes = "ceil(extract(epoch FROM next_run_at - now()) / 60)";
+    assert_eq!(lab.number(minutes).await, 15);
+    lab.later().await;
+    lab.is("running", None).await;
+    lab.assert_same();
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_message_that_never_comes_does_not_keep_the_others() {
+    for protocol in ["imap", "pop3"] {
+        for (error, attempts, kind) in [
+            (SourceError::Timeout, 6, "refused"),
+            (SourceError::Lost, 6, "refused"),
+            (SourceError::TooMuch(Limit::Bytes), 2, "too_big"),
+        ] {
+            let mut lab = Lab::new().await;
+            lab.w.sql("DELETE FROM imports.jobs").await;
+            lab.import(protocol, "running").await;
+            lab.old(|old| {
+                for n in 0..3 {
+                    old.mail("INBOX", &mail(n), lab.now - 30 * DAY);
+                }
+                let bad = old.find("INBOX").mails[1].id;
+                old.breaks = Some((bad, error.clone()));
+            });
+            lab.work(PATIENT).await;
+            for _ in 1..attempts {
+                assert_eq!(lab.number("rounds").await, 0);
+                lab.later().await;
+            }
+            lab.is("running", None).await;
+            assert_eq!(lab.number("rounds").await, 1);
+            assert_eq!(lab.number("copied_messages").await, 2);
+            let kinds: Vec<String> = sqlx::query_scalar("SELECT kind FROM imports.failures")
+                .fetch_all(&lab.w.root)
+                .await
+                .unwrap();
+            assert_eq!(kinds, [kind], "{protocol} {error:?}");
+            // And it is not tried in every round.
+            let before = lab.old(|old| old.fetched);
+            lab.later().await;
+            assert_eq!(lab.old(|old| old.fetched), before);
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_server_that_never_answers_loses_its_place() {
+    let mut lab = Lab::new().await;
+    for state in ["running", "checking"] {
+        lab.w.sql("DELETE FROM imports.jobs").await;
+        lab.import("imap", state).await;
+        let parts = Parts {
+            importers: Arc::new(NewServer(lab.both.clone())),
+            sources: Arc::new(Slow),
+            tokens: None,
+            passwords: sealer(),
+            emails: sealer(),
+            portals: portals(),
+            nodes: vec![NODE.into()],
+        };
+        // Shorter than its first answer.
+        let pace = Pace {
+            longest: Duration::from_millis(500),
+            ..PATIENT
+        };
+        let worker = Worker::new(lab.w.auth.db().clone(), parts, pace);
+        let began = std::time::Instant::now();
+        assert!(worker.run_once().await.unwrap());
+        assert!(began.elapsed() < Duration::from_secs(1));
+        assert_eq!(lab.state().await.1.as_deref(), Some("timeout"));
+    }
+}
+
+/// Two customers with many slow mailboxes each, and one that comes later.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn customers_without_a_place_come_first() {
+    let lab = Lab::new().await;
+    lab.w
+        .sql("INSERT INTO customer.customers (id, name)
+              SELECT ('00000000-0000-7000-8000-00000000000' || n)::uuid, 'C' FROM generate_series(1, 2) n;
+              INSERT INTO mail.domains (id, customer_id, name, status, verified_at, mail_node_id, engine_id)
+              SELECT c.id, c.id, 'c' || right(c.id::text, 1) || '.example', d.status, d.verified_at,
+                     d.mail_node_id, 'x' || right(c.id::text, 1)
+              FROM mail.domains d, customer.customers c WHERE c.name = 'C' AND c.id::text LIKE '00000000-%';
+              INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes, status, engine_id)
+              SELECT gen_random_uuid(), d.customer_id, d.id, 'm' || n, 1000, 'active', d.name || n
+              FROM mail.domains d, generate_series(1, 4) n WHERE d.name LIKE 'c_.example';
+              INSERT INTO imports.jobs (id, customer_id, domain_id, provider, protocol, host, port, state)
+              SELECT gen_random_uuid(), customer_id, id, 'imap', 'imap', name, 993, 'running'
+              FROM mail.domains WHERE name LIKE 'c_.example';
+              INSERT INTO imports.mailboxes (id, job_id, customer_id, mailbox_id, source_user, password_sealed,
+                  password_at, state, next_run_at)
+              SELECT gen_random_uuid(), j.id, m.customer_id, m.id, 'x', 'x', now(), 'running', now() - interval '1 hour'
+              FROM mail.mailboxes m JOIN imports.jobs j ON j.domain_id = m.domain_id
+              WHERE m.local_part LIKE 'm%'")
+        .await;
+    let lease = async |customer: &str, count: i64| {
+        sqlx::query(
+            "UPDATE imports.mailboxes SET leased_until = now() + interval '1 hour', lease_id = gen_random_uuid()
+             WHERE id IN (SELECT id FROM imports.mailboxes WHERE customer_id = $1::uuid LIMIT $2)",
+        )
+        .bind(customer)
+        .bind(count)
+        .execute(&lab.w.root)
+        .await
+        .unwrap();
+    };
+    lease("00000000-0000-7000-8000-000000000001", 2).await;
+    lease("00000000-0000-7000-8000-000000000002", 1).await;
+    // The last place is not for a customer that has one already, although it waits longer.
+    assert!(lab.worker(PATIENT).run_once().await.unwrap());
+    assert_eq!(lab.number("rounds").await, 1);
+    assert!(!lab.worker(PATIENT).run_once().await.unwrap());
+}
+
+/// The app of the platform can read whole companies. What a customer had proven is gone with
+/// the domain, and the next owner of it may be somebody else.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn mailboxes_at_microsoft_are_read_only_in_domains_that_are_still_here() {
+    let lab = Lab::new().await;
+    lab.w
+        .sql("INSERT INTO mail.domains (id, customer_id, name, status, verified_at, mail_node_id, engine_id)
+              SELECT gen_random_uuid(), customer_id, 'second.example', status, verified_at, mail_node_id, 'y'
+              FROM mail.domains;
+              INSERT INTO imports.microsoft_tenants (customer_id, tenant)
+              SELECT customer_id, gen_random_uuid() FROM imports.jobs;
+              UPDATE imports.jobs j SET provider = 'microsoft', microsoft_tenant = t.tenant
+              FROM imports.microsoft_tenants t;
+              UPDATE imports.mailboxes SET password_sealed = NULL, source_user = 'Anna@Second.example'")
+        .await;
+    // As far as the token, for which there is no app in this test.
+    lab.work(PATIENT).await;
+    lab.is("running", Some("microsoft_app")).await;
+    lab.w
+        .sql(
+            "UPDATE mail.domains SET status = 'deleted', deleted_at = now()
+              WHERE name = 'second.example'",
+        )
+        .await;
+    lab.later().await;
+    lab.is("running", Some("microsoft_domain")).await;
 }

@@ -167,6 +167,33 @@ pub struct Limits {
     pub messages: usize,
 }
 
+/// How far the content may exceed the sizes that a server says. Exchange estimates them.
+const MORE_THAN_SAID: u64 = 4 * 1024 * 1024;
+
+impl Limits {
+    /// What one `fetch` takes in, whatever the server said about sizes. One message alone may be
+    /// as large as any, and dots are doubled in it.
+    fn together(&self, said: &[u64]) -> u64 {
+        match said {
+            [_] => 2 * self.message_bytes,
+            all => {
+                let read = all.iter().filter(|bytes| **bytes <= self.message_bytes);
+                2 * read.sum::<u64>() + MORE_THAN_SAID.min(self.message_bytes)
+            }
+        }
+    }
+
+    /// What is left after this message.
+    fn after(&self, left: u64, content: &Result<Vec<u8>, MessageProblem>) -> u64 {
+        left.saturating_sub(match content {
+            Ok(content) => content.len() as u64,
+            // It was read as well, only not kept.
+            Err(MessageProblem::TooBig) => self.message_bytes,
+            Err(_) => 0,
+        })
+    }
+}
+
 impl Default for Limits {
     fn default() -> Self {
         Self {
@@ -203,7 +230,8 @@ pub trait Mailbox: Send {
     ) -> Result<Vec<(MessageId, Option<OffsetDateTime>)>, SourceError>;
 
     /// Whole messages, all in memory, in the order of `ids`: choose few enough. Marks
-    /// nothing as read.
+    /// nothing as read. Ends with `SourceError::TooMuch(Limit::Bytes)` if several are much
+    /// larger than the server said: then they have to be read one by one.
     async fn fetch(&mut self, ids: &[MessageId]) -> Result<Vec<Fetched>, SourceError>;
 
     /// Says goodbye. Dropping the connection does no harm either.
