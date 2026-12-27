@@ -8,7 +8,7 @@ use std::{
 
 use ipnetwork::IpNetwork;
 use resellermail_crypto::sha256;
-use resellermail_mail_engine::{hidden_list, id_text};
+use resellermail_mail_engine::{HiddenName, id_text};
 use resellermail_metrics::Counters;
 use resellermail_rbac::{Db, SystemTx};
 use time::{Date, Duration, OffsetDateTime};
@@ -350,8 +350,18 @@ async fn look_up(
     // Lists come under a hidden name, which nobody else may see.
     let by_hidden: BTreeMap<Uuid, &String> = addresses
         .iter()
-        .filter_map(|address| Some((hidden_list(address.rsplit_once('@')?.0)?, address)))
+        .filter_map(|address| Some((HiddenName::of(address)?.value(), address)))
         .collect();
+    let hidden_names: Vec<Uuid> = by_hidden.keys().copied().collect();
+    let by_hidden: BTreeMap<Uuid, &String> = sqlx::query!(
+        "SELECT id, hidden_name FROM mail.mail_forwarders WHERE kind = 'list' AND hidden_name = ANY($1)",
+        &hidden_names
+    )
+    .fetch_all(tx.conn())
+    .await?
+    .into_iter()
+    .filter_map(|row| Some((row.id, *by_hidden.get(&row.hidden_name)?)))
+    .collect();
     let mut forwarders: BTreeSet<Uuid> = found.iter().filter_map(|row| row.forwarder_id).collect();
     forwarders.extend(by_hidden.keys());
     let lists = lists(tx, node, &forwarders.into_iter().collect::<Vec<_>>()).await?;

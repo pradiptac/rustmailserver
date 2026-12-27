@@ -647,7 +647,7 @@ fn forwarder(owner_ref: uuid::Uuid) -> ForwarderRequest {
         domain: domain_of(uuid::Uuid::nil()),
         local_part: "Sales".into(),
         owner_ref,
-        list: false,
+        list: None,
         destinations: vec!["Anna@example.test".into(), "anna@example.test".into()],
         mirrored: Vec::new(),
     }
@@ -693,7 +693,7 @@ async fn repeated_forwarder_is_recognised_and_a_foreign_one_refused() {
 /// rule then. So it must not know a list by the name that people know.
 #[tokio::test]
 async fn a_list_is_hidden_behind_its_names() {
-    let owner = uuid::Uuid::from_u128(7);
+    let (owner, secret) = (uuid::Uuid::from_u128(9), uuid::Uuid::from_u128(7));
     let hidden = "resellermail-list-00000000000000000000000000000007";
     let there = json!({"list": [{"id": "l", "emailAddress": format!("{hidden}@example.test"),
         "domainId": "c", "description": format!("resellermail:{owner}"),
@@ -771,7 +771,7 @@ async fn a_list_is_hidden_behind_its_names() {
     script.push(reload());
     let server = server(script).await;
     let list = ForwarderRequest {
-        list: true,
+        list: Some(HiddenName::new(secret)),
         ..forwarder(owner)
     };
     engine(&server).provide_forwarder(list).await.unwrap();
@@ -812,6 +812,24 @@ async fn a_list_is_hidden_behind_its_names() {
         .filter(|ids| !ids.is_null())
         .collect();
     assert_eq!(destroyed, [&json!(["o"])]);
+}
+
+/// Whoever learns it gets past the rules of the list, so it must not come into a log by chance.
+#[test]
+fn a_hidden_name_does_not_show_itself() {
+    let secret = uuid::Uuid::new_v4();
+    let name = HiddenName::new(secret);
+    let request = ForwarderRequest {
+        list: Some(name),
+        ..forwarder(uuid::Uuid::new_v4())
+    };
+    let shown = format!("{request:?} {name:?}");
+    assert!(!shown.contains(&secret.to_string()) && !shown.contains(&name.local_part()));
+    assert_eq!(
+        HiddenName::of(&format!("{}@a.test", name.local_part())),
+        Some(name)
+    );
+    assert_eq!(HiddenName::of("resellermail-list@a.test"), None);
 }
 
 #[tokio::test]

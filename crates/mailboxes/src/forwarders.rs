@@ -4,6 +4,7 @@ use resellermail_audit::Action;
 use resellermail_auth::normalize_email;
 use resellermail_core::{Client, Page, PageRequest};
 use resellermail_domains::normalize_name;
+use resellermail_mail_engine::is_hidden;
 use resellermail_rbac::{Identity, Permission, ScopedTx};
 use resellermail_tenants::{refuse_while_moving, resolve_customer, resolve_reseller};
 use serde::{Deserialize, Serialize};
@@ -13,7 +14,7 @@ use uuid::Uuid;
 
 use crate::{
     Entry, MAX_DESTINATIONS, MailboxError, Mailboxes,
-    address::{Address, Owner, Place, lock_customer, place, reserve},
+    address::{Address, Owner, Place, RESERVED, lock_customer, place, reserve},
     invalid,
     limits::Limits,
     manage::{KEY_USED, valid_key},
@@ -199,6 +200,10 @@ fn parse_destinations(
 ) -> Result<Vec<String>, MailboxError> {
     let mut parsed = BTreeSet::new();
     for destination in destinations {
+        // Also at domains of others: it would lead past the rules of their list.
+        if is_hidden(destination) {
+            return Err(invalid("destinations", RESERVED));
+        }
         let valid = normalize_email(destination).and_then(|text| {
             let (local_part, domain) = text.rsplit_once('@')?;
             // As the mail server wants it. Only that one knows all top-level
@@ -577,6 +582,14 @@ mod tests {
         assert_eq!(of(&["Sales@example.com"]), None);
         assert_eq!(of(&["nobody"]), None);
         assert_eq!(of(&["ä@example.org"]), None);
+        // Nor what the mail server calls a list, whoever has the domain.
+        for hidden in [
+            "resellermail-list-1@example.org",
+            "RESELLERMAIL-List-1+x@Example.org ",
+            "\"resellermail-list-1\"@example.org",
+        ] {
+            assert_eq!(of(&["b@example.org", hidden]), None, "{hidden}");
+        }
         let many: Vec<String> = (0..6).map(|n| format!("n{n}@example.org")).collect();
         assert!(parse_destinations(&many[..5], &sales).is_ok());
         assert!(parse_destinations(&many, &sales).is_err());

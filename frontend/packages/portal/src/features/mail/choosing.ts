@@ -1,6 +1,10 @@
 /** Somebody who can be chosen for a shared mailbox or a list. */
 export type Person = { id: string; address: string; display_name?: string | null };
 
+/** From A to Z. The API gives the newest first, and nobody looks for a colleague by that. */
+export const byAddress = <P extends { address: string }>(people: readonly P[]): P[] =>
+  people.toSorted((one, other) => one.address.localeCompare(other.address, "en", { numeric: true }));
+
 /** Chooses one, or takes it out again. Nobody is added beyond the limit. */
 export function toggled(chosen: readonly Person[], person: Person, most: number): Person[] {
   if (chosen.some(({ id }) => id === person.id)) return chosen.filter(({ id }) => id !== person.id);

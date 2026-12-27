@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use resellermail_mail_engine::ListWriters;
+use resellermail_mail_engine::{HiddenName, ListWriters};
 
 use super::*;
 use crate::domains::act;
@@ -311,7 +311,7 @@ impl Lab {
             .collect();
         assert_eq!(names, wanted);
 
-        /// Address, whether it is a list, internal, recipients, own domains, whether it is there.
+        /// Address, whether it is a list, internal, recipients, own domains, whether it is there, hidden name.
         type List = (
             String,
             bool,
@@ -329,7 +329,7 @@ impl Lab {
                           WHERE o.customer_id = f.customer_id AND o.status = 'active'),
                     mail.recipients(f.id) <> '{}' AND mail.customer_forwards(
                         c.status, c.suspension_reason, c.sending_blocked_at, f.automatic),
-                    f.id, f.everyone
+                    f.hidden_name, f.everyone
              FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id
              JOIN customer.customers c ON c.id = f.customer_id WHERE f.status = 'active'",
         )
@@ -338,7 +338,7 @@ impl Lab {
         .unwrap();
         let mut entries = BTreeMap::new();
         let (mut doors, mut of_everyone) = (BTreeMap::new(), BTreeSet::new());
-        for (address, is_list, internal, recipients, own, exists, id, everyone) in lists {
+        for (address, is_list, internal, recipients, own, exists, hidden, everyone) in lists {
             let there = engine.forwards(&address);
             assert_eq!(there, exists.then_some(recipients), "{address}");
             if is_list && exists {
@@ -349,7 +349,7 @@ impl Lab {
                 };
                 for name in names[&address].iter().chain([&address]) {
                     entries.insert(name.clone(), writers.clone());
-                    doors.insert(name.clone(), id);
+                    doors.insert(name.clone(), HiddenName::new(hidden));
                 }
                 if everyone {
                     of_everyone.insert(address);

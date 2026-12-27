@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use resellermail_mail_engine::{
     AccountAccess, AccountKind, AccountRef, DomainRef, EngineAccount, EngineForwarder,
-    ForwarderRequest, ListWriters, Lookups, MailEngine, MailError,
+    ForwarderRequest, HiddenName, ListWriters, Lookups, MailEngine, MailError,
 };
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -258,7 +258,7 @@ impl Older<'_> {
                 continue;
             };
             let wanted = sqlx::query!(
-                r#"SELECT f.local_part, f.kind = 'list' AS "is_list!",
+                r#"SELECT f.local_part, f.kind = 'list' AS "is_list!", f.hidden_name,
                        mail.recipients(f.id) AS "destinations!",
                        f.status = 'active' AND mail.customer_forwards(c.status,
                            c.suspension_reason, c.sending_blocked_at, f.automatic) AS "wanted!",
@@ -280,7 +280,7 @@ impl Older<'_> {
             let doors: BTreeSet<String> = lists
                 .iter()
                 .flat_map(|all| &all.doors)
-                .filter(|(_, list)| **list == owner_ref)
+                .filter(|(_, list)| Some(**list) == found.hidden_name)
                 .map(|(name, _)| name.clone())
                 .collect();
             let now: BTreeSet<&String> = wanted.destinations.iter().collect();
@@ -311,7 +311,10 @@ impl Older<'_> {
                 });
                 has.then(|| format!("{}@{}", row.local_part, row.name))
             }));
-            let doors_differ = wanted.is_list && lists.is_some() && doors != names;
+            let hidden_name = wanted.is_list.then(|| HiddenName::new(wanted.hidden_name));
+            // A backup from before the random names has got others when it was brought up to date.
+            let doors_differ = wanted.is_list
+                && (found.hidden_name != hidden_name || lists.is_some() && doors != names);
             if wanted.is_list {
                 let writers = match wanted.writers {
                     Some(domains) => ListWriters::Only(domains.into_iter().collect()),
@@ -335,7 +338,7 @@ impl Older<'_> {
                     domain: self.own(),
                     local_part: wanted.local_part,
                     owner_ref,
-                    list: wanted.is_list,
+                    list: hidden_name,
                     destinations: wanted.destinations,
                     mirrored,
                 };

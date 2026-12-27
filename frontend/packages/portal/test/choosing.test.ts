@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addable, beyond, matching, sameChoice, sharedPrice, toggled } from "../src/features/mail/choosing.ts";
+import { addable, beyond, byAddress, matching, sameChoice, sharedPrice, toggled } from "../src/features/mail/choosing.ts";
 
 const people = Array.from({ length: 30 }, (_, index) => ({ id: String(index), address: `p${index}@example.com`, display_name: index === 7 ? "Asha Sen" : null }));
 
@@ -11,6 +11,12 @@ test("a person is chosen once, taken out again, and never beyond the limit", () 
   assert.deepEqual(two, [first, second]);
   assert.deepEqual(toggled(two, third, 2), two);
   assert.deepEqual(toggled(two, first, 2), [second]);
+});
+
+test("people stand from A to Z, not by when they came", () => {
+  const came = ["neha@a.example", "desk10@a.example", "Arun@a.example", "desk9@a.example"].map((address) => ({ address }));
+  assert.deepEqual(byAddress(came).map(({ address }) => address), ["Arun@a.example", "desk9@a.example", "desk10@a.example", "neha@a.example"]);
+  assert.equal(came[0]?.address, "neha@a.example");
 });
 
 test("all that are shown can be added only if the limit allows all of them", () => {

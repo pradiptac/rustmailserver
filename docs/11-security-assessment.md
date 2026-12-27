@@ -39,7 +39,7 @@ Status: **done** is in the code and tested, **planned** has a phase.
 | Fault in calculation goes unnoticed | Balances are compared with the ledger; the readiness check reports a difference | Done; the alarms of [15](15-monitoring-and-recovery.md) report it as well |
 | Outbound spam from one customer hurts everyone | A mailbox that looks stolen is stopped, and all of a customer if several do; 100 recipients an hour and 500 a day per mailbox, 1,000 an hour per domain, enforced by the mail server; no sending before SPF and DKIM were right; suspension for abuse stops mail in both directions | Done |
 | Mail in the name of another customer, with our signature | The visible sender must belong to the mailbox, over SMTP and webmail; own filters cannot change it. If the rule fails, mail is refused for now | Done; only a holiday reply can carry another name, unsigned, see [08](08-stalwart-integration.md#who-may-send-as-whom) |
-| Strangers write to a list for own people, or past its limit, through an address of their own | The mail server has a list under a hidden name; only the rule that asks who writes leads there. Destinations at lists of others get nothing | Done, tried on a real server, see [08](08-stalwart-integration.md#shared-mailboxes-and-lists) |
+| Strangers write to a list for own people, or past its limit, through an address of their own | The mail server has a list under a hidden, random name; only the rule that asks who writes leads there. Nobody is told the name, and the API refuses addresses of this form. Destinations at lists of others get nothing | Done, tried on a real server, with one limit under [Accepted for now](#accepted-for-now), see [08](08-stalwart-integration.md#shared-mailboxes-and-lists) |
 | One customer reads in the mail log who is behind a list of another | Shown is only what the owner wrote himself as destination | Done |
 | Somebody reads in the mail log that a mailbox of another customer was blocked | "Cancelled" has its reason only in the rows of that mailbox | Done |
 | One customer keeps the mail server busy so that others wait | Changes limited per user, repeated suspensions do nothing, blocking has its own loop, all others take turns | Done |
@@ -325,6 +325,7 @@ It shows with whom somebody writes, so an employer or a reseller could use it to
 
 ## Accepted for now
 
+- **A list is open to whoever knows its hidden name.** Inside the mail server, a filter or forwarding address passes mail on without asking any rule, and the pinned version cannot be made to ask. The name has 122 random bits and is told to nobody; only operators can read it, in the database, on the mail server and in its log. If one gets out: delete the list and create it again.
 - The API image contains all worker binaries. One image is simpler, and each process still has only the settings it needs.
 - Development certificates are self-signed; the live test accepts them. The production client has no option to skip verification.
 - In development, images are pinned by tag. Production uses digests only, also for images of others.

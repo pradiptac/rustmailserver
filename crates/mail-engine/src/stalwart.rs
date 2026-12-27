@@ -13,10 +13,11 @@ use crate::{
     AccountAccess, AccountCredential, AccountKind, AccountRef, AccountSettings, AccountState,
     AccountUses, CreateAccountRequest, CreateDomainRequest, CreateGroupRequest, CredentialKind,
     DnsRecord, DomainRef, EngineAccount, EngineDomain, EngineDomainId, EngineForwarder,
-    EngineForwarderId, ForwarderRequest, ListWriters, Lookups, MailEngine, MailError, MirroredName,
-    Provisioned, QueuedMessageId, RULES, TakenOut, TwoStep,
+    EngineForwarderId, ForwarderRequest, HiddenName, ListWriters, Lookups, MailEngine, MailError,
+    MirroredName, Provisioned, QueuedMessageId, RULES, TakenOut, TwoStep,
     client::{JmapClient, SetResponse, ignore_missing},
     dns,
+    engine::HIDDEN,
     queue::BATCH,
 };
 
@@ -51,7 +52,6 @@ const EVERYONE: &str = "everyone";
 /// For each name of a list, the hidden name under which the server has it.
 const DOORS: &str = "doors";
 /// Beginning of the hidden names, also in `scripts/stalwart_bootstrap.py`.
-const HIDDEN: &str = "resellermail-list-";
 /// Instead of domains: everybody can write to the list.
 const EVERYBODY: &str = "*";
 const EMPTY: &str = "-";
@@ -144,21 +144,6 @@ pub(crate) struct RawAlias {
     pub name: String,
     pub domain_id: String,
     pub enable: bool,
-}
-
-/// The name of a list on the server. It passes mail on by itself for forwarding addresses,
-/// filters of people and errors, and would not ask who may write to a list, nor how often. So
-/// the names that people know are switched off there, and only the rule for recipients leads
-/// from them to this one.
-#[must_use]
-pub fn hidden_name(list: Uuid) -> String {
-    format!("{HIDDEN}{}", list.simple())
-}
-
-/// The ID of the list that has this hidden name.
-#[must_use]
-pub fn hidden_list(local_part: &str) -> Option<Uuid> {
-    Uuid::try_parse(local_part.strip_prefix(HIDDEN)?).ok()
 }
 
 #[derive(Deserialize)]
@@ -1170,8 +1155,8 @@ impl MailEngine for StalwartEngine {
                 .await?
                 .into_iter()
                 .filter_map(|entry| {
-                    let (name, _) = entry.value.split_once('@')?;
-                    Some((entry.key, hidden_list(name)?))
+                    let list = HiddenName::of(&entry.value)?;
+                    Some((entry.key, list))
                 })
                 .collect(),
             lists: lists
@@ -1498,6 +1483,7 @@ impl MailEngine for StalwartEngine {
             forwarders.extend(found.into_iter().map(|raw| EngineForwarder {
                 mirrored: split_names(&raw.aliases, &raw.domain_id, &homes).1,
                 address: raw.address(),
+                hidden_name: HiddenName::of(&raw.email_address),
                 id: EngineForwarderId(raw.id),
                 owner_ref: read_marker(raw.description.as_deref()),
                 destinations: raw.recipients.into_keys().collect(),
@@ -1518,15 +1504,15 @@ impl MailEngine for StalwartEngine {
             .await?;
         let local_part = normalize_local_part(&request.local_part)?;
         let home = &request.domain.id.0;
-        let (name, names) = if request.list {
+        let (name, names) = if let Some(hidden) = request.list {
             self.needs_rules().await?;
             let mut names = mirrored;
             names.insert((local_part, home.clone()));
-            (hidden_name(request.owner_ref), names)
+            (hidden.local_part(), names)
         } else {
             (local_part, mirrored)
         };
-        let aliases = aliases(&names, !request.list);
+        let aliases = aliases(&names, request.list.is_none());
         let value = json!({
             "name": name,
             "domainId": home,
@@ -1538,7 +1524,7 @@ impl MailEngine for StalwartEngine {
         // object that has the address. That can also be the holder of a mirrored name.
         let refused = match self.client.try_create("MailingList", value).await? {
             Ok(id) => {
-                if request.list {
+                if request.list.is_some() {
                     self.open_doors(&id).await?;
                 }
                 return Ok(EngineForwarderId(id));
@@ -1555,22 +1541,35 @@ impl MailEngine for StalwartEngine {
         };
         let existing = self.raw_forwarder(&id).await?;
         if existing.description.as_deref() != Some(&marker) {
-            return Err(MailError::Conflict(format!(
-                "address {} belongs to another owner",
-                existing.address()
-            )));
+            // Not its address: that can be the hidden name of a list.
+            return Err(MailError::Conflict(
+                "the address or a second name belongs to another owner".into(),
+            ));
         }
         let known: BTreeSet<(String, String)> = existing
             .aliases
             .values()
             .map(|alias| (alias.name.clone(), alias.domain_id.clone()))
             .collect();
-        let switched = existing.aliases.values().any(|a| a.enable == request.list);
-        if existing.recipients != recipients || known != names || switched {
-            let patch = json!({"recipients": recipients, "aliases": aliases});
+        let switched = existing
+            .aliases
+            .values()
+            .any(|a| a.enable == request.list.is_some());
+        // Lists were once called by their ID, which many people know.
+        let renamed =
+            request.list.is_some() && HiddenName::of(&existing.email_address) != request.list;
+        if existing.recipients != recipients || known != names || switched || renamed {
+            let mut patch = json!({"recipients": recipients, "aliases": aliases});
+            if renamed {
+                // A door to a name that is gone would lead to whoever gets the mail to unknown
+                // names. Without a door senders are told to come back.
+                self.close_doors(&existing.email_address, &BTreeSet::new())
+                    .await?;
+                patch["name"] = name.into();
+            }
             self.client.update("MailingList", &id, patch).await?;
         }
-        if request.list {
+        if request.list.is_some() {
             self.open_doors(&id).await?;
         }
         Ok(EngineForwarderId(id))

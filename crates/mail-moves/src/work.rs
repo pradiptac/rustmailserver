@@ -7,9 +7,9 @@ use resellermail_audit::Action;
 use resellermail_config::Portals;
 use resellermail_crypto::Sealer;
 use resellermail_mail_engine::{
-    AccountAccess, AccountSettings, AccountUses, CopyStep, DomainRef, EngineDomainId, ListWriters,
-    MailError, MirroredName, MoveDomain, MoveForwarder, MoveItem, MoveJob, MoveWhat, Mover, Movers,
-    Progress, RULES, Unconfirmed,
+    AccountAccess, AccountSettings, AccountUses, CopyStep, DomainRef, EngineDomainId, HiddenName,
+    ListWriters, MailError, MirroredName, MoveDomain, MoveForwarder, MoveItem, MoveJob, MoveWhat,
+    Mover, Movers, Progress, RULES, Unconfirmed,
 };
 use resellermail_nodes::Failure;
 use resellermail_notifications::QueueError;
@@ -1153,6 +1153,7 @@ impl Worker {
                    v.access IS NOT DISTINCT FROM 'refused' AS "refused!",
                    coalesce(b.kind = 'shared', false) AS "shared!",
                    coalesce(f.kind = 'list', false) AS "is_list!",
+                   CASE WHEN f.kind = 'list' THEN f.hidden_name END AS hidden_name,
                    coalesce(f.kind = 'list' AND f.everyone, false) AS "everyone!",
                    mail.recipients(f.id) AS destinations,
                    CASE WHEN f.internal_only THEN ARRAY(
@@ -1209,6 +1210,7 @@ impl Worker {
                     ListWriters::Only(domains.into_iter().collect())
                 });
                 MoveWhat::Forwarder(MoveForwarder {
+                    hidden_name: row.hidden_name.map(HiddenName::new),
                     destinations: row.destinations.unwrap_or_default(),
                     mirrored,
                     writers: row.is_list.then_some(writers),

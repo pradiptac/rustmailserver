@@ -303,7 +303,7 @@ async fn nothing_happens_with_a_wrong_number(
         domain: wrong.clone(),
         local_part: "mallory".into(),
         owner_ref,
-        list: false,
+        list: None,
         destinations: vec![account.address.clone()],
         mirrored: Vec::new(),
     };
@@ -941,7 +941,7 @@ async fn a_list_reaches_many() {
         domain: domain_ref(&world.domain),
         local_part: "all".into(),
         owner_ref: world.domain.owner_ref.unwrap(),
-        list: true,
+        list: Some(HiddenName::new(Uuid::new_v4())),
         destinations: ["anna", "zoe"]
             .into_iter()
             .map(|name| world.address(name))
@@ -1112,7 +1112,7 @@ async fn forwarding_address_lifecycle() {
         domain: domain_ref(&world.domain),
         local_part: "Sales".into(),
         owner_ref: Uuid::new_v4(),
-        list: false,
+        list: None,
         destinations: vec![anna.clone(), ben.clone(), outside.clone()],
         mirrored: Vec::new(),
     };
@@ -1126,7 +1126,7 @@ async fn forwarding_address_lifecycle() {
             .provide_forwarder(ForwarderRequest {
                 local_part: local_part.into(),
                 owner_ref,
-                list: false,
+                list: None,
                 ..request.clone()
             })
             .await;
@@ -1144,6 +1144,7 @@ async fn forwarding_address_lifecycle() {
         owner_ref: Some(request.owner_ref),
         destinations,
         mirrored: Vec::new(),
+        hidden_name: None,
     };
     assert_eq!(found, expected);
 
@@ -1213,7 +1214,7 @@ async fn deleted_forwarding_address_refuses_mail() {
         domain: domain_ref(&world.domain),
         local_part: "sales".into(),
         owner_ref: Uuid::new_v4(),
-        list: false,
+        list: None,
         destinations: vec![world.address("anna")],
         mirrored: Vec::new(),
     };
@@ -1678,7 +1679,7 @@ async fn second_domain_catch_all_and_lists_of_the_rules() {
         domain: home.clone(),
         local_part: "all".into(),
         owner_ref: Uuid::new_v4(),
-        list: true,
+        list: Some(HiddenName::new(Uuid::new_v4())),
         destinations: vec![main.address("anna"), main.address("ben")],
         mirrored: vec![there("all")],
     };

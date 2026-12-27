@@ -24,6 +24,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 const PASSWORD: &str = "moving-Horse-Battery-41";
+/// The server shows a list as a person with this number, 32 bits further up.
+const LIST_PRINCIPAL: u64 = 1;
 const MIB: u64 = 1024 * 1024;
 
 fn env(name: &str) -> String {
@@ -1824,7 +1826,7 @@ async fn a_domain_moves_with_everything() {
         domain: world.domain(Source),
         local_part: "team".into(),
         owner_ref: forwarder,
-        list: false,
+        list: None,
         destinations: vec![anna.clone(), "x@outside.test".into()],
         mirrored: Vec::new(),
     };
@@ -2076,7 +2078,7 @@ async fn a_domain_moves_with_everything() {
             domain: world.domain(Target),
             local_part: "news".into(),
             owner_ref: news_owner,
-            list: false,
+            list: None,
             destinations: vec![anna.clone()],
             mirrored: Vec::new(),
         })
@@ -2668,7 +2670,7 @@ impl Company {
             domain: self.world.domain(node),
             local_part: item.address.split('@').next().unwrap().into(),
             owner_ref: item.id,
-            list: true,
+            list: what.hidden_name,
             destinations: what.destinations.clone(),
             mirrored: what.mirrored.clone(),
         };
@@ -2686,6 +2688,7 @@ impl Company {
     /// Anna and somebody outside.
     async fn add_list(&mut self, name: &str, writers: ListWriters) {
         let what = MoveForwarder {
+            hidden_name: Some(HiddenName::new(Uuid::new_v4())),
             // Not Anna: she gets the mail to unknown names, and that would look the same.
             destinations: vec![format!("ben@{}", self.main), "x@outside.test".into()],
             mirrored: self.mirrored(&[name]),
@@ -3171,6 +3174,222 @@ async fn a_second_domain_can_be_taken_out_of_a_copy() {
         item.target_id = None;
     }
     company.remove().await;
+}
+
+/// Everything that a person can read in his mailbox, headers included.
+async fn read_all(node: Node, account: &str) -> String {
+    let mut all = String::new();
+    for email in node.emails(account).await {
+        let blob = email["blobId"].as_str().unwrap();
+        all += &String::from_utf8(download(node, account, blob).await).unwrap();
+    }
+    all
+}
+
+/// Somebody signed in writes to this address, and reads what became of it.
+async fn writes(node: Node, account: &AccountRef, to: &str, subject: &str) -> String {
+    let who = Some((&*account.address, PASSWORD));
+    let a = &*account.id;
+    let drafts = node.folder(a, "drafts").await;
+    let mail = node.store(a, &[mail(subject, &drafts)]).await;
+    let identity = json!({"accountId": a, "create": {"i": {"name": "", "email": account.address}}});
+    let identity = node.post(who, "Identity/set", identity).await;
+    let sent = json!({"accountId": a, "create": {"s": {
+        "identityId": identity["created"]["i"]["id"], "emailId": mail[0],
+        "envelope": {"mailFrom": {"email": account.address}, "rcptTo": [{"email": to}]}}}});
+    let answer = node.post(who, "EmailSubmission/set", sent).await;
+    assert!(answer["created"]["s"].is_object(), "{answer}");
+    let all = json!({"accountId": a, "ids": null});
+    let status = node.post(who, "EmailSubmission/get", all).await;
+    format!("{answer} {status}")
+}
+
+/// Whoever knows the hidden name of a list gets around the question who may write to it, because
+/// the server asks no rule when it passes mail on by itself. That cannot be refused there. So
+/// nobody may learn the name. It was made of the ID of the list, which former staff know.
+#[tokio::test]
+#[ignore = "needs two running servers; use scripts/test-move-engine.sh"]
+async fn who_knows_the_id_of_a_list_does_not_reach_it_past_its_rules() {
+    let mut world = World::new(&["member", "eve", "boss"]).await;
+    let (member, eve, boss) = (0, 1, 2);
+    let engine = Source.engine();
+    let home = world.domain(Source);
+    let name = world.main().name.clone();
+    let at = |local_part: &str| format!("{local_part}@{name}");
+    let account = |index: usize| AccountRef {
+        id: world.items[index].source_id.clone(),
+        address: world.items[index].address.clone(),
+    };
+    let (member, eve, boss) = (account(member), account(eve), account(boss));
+    // Nor may he get what nobody else gets: he reads mail to unknown names.
+    engine
+        .set_catch_all(&home, Some(&boss.address))
+        .await
+        .unwrap();
+
+    let list = Uuid::new_v4();
+    let request =
+        |local_part: &str, owner_ref, hidden: Option<Uuid>, to: &[String]| ForwarderRequest {
+            domain: home.clone(),
+            local_part: local_part.into(),
+            owner_ref,
+            list: hidden.map(HiddenName::new),
+            destinations: to.to_vec(),
+            mirrored: Vec::new(),
+        };
+    let staff = at("staff");
+    let only = ListWriters::Only([name.clone()].into());
+    engine.set_list(&staff, Some(&only)).await.unwrap();
+    let before = request(
+        "staff",
+        list,
+        Some(list),
+        std::slice::from_ref(&member.address),
+    );
+    let id = engine.provide_forwarder(before.clone()).await.unwrap();
+    let known = at(&HiddenName::new(list).local_part());
+
+    // Three ways past the rule: a forwarding address, a filter, and an address of another list.
+    let forwarder = Uuid::new_v4();
+    let way = request("way", forwarder, None, std::slice::from_ref(&known));
+    let forwarder = (engine.provide_forwarder(way).await.unwrap(), forwarder);
+    let other = Uuid::new_v4();
+    engine
+        .set_list(&at("other"), Some(&ListWriters::Everybody))
+        .await
+        .unwrap();
+    let to = [known.clone(), boss.address.clone()];
+    let nested = request("other", other, Some(Uuid::new_v4()), &to);
+    let other = (engine.provide_forwarder(nested).await.unwrap(), other);
+    let script = format!("redirect \"{known}\";\r\n");
+    let blob = Source.upload(&eve.id, script.into()).await;
+    let script = json!({"name": "way", "blobId": blob});
+    let script = Source.create("SieveScript", &eve.id, script).await;
+    let activate = json!({"accountId": eve.id, "onSuccessActivateScript": script});
+    Source.call("SieveScript/set", activate).await;
+
+    let ways = [at("way"), at("other"), eve.address.clone()];
+    let send = |when: &str| {
+        for way in &ways {
+            let answer = Source.deliver("y@outside.test", way, &message(&format!("{when} {way}")));
+            assert_eq!(answer, "250", "{way}");
+        }
+    };
+    send("old");
+    for way in &ways {
+        let subject = format!("old {way}");
+        eventually(&subject, || async {
+            has(Source, &member.id, &subject).await == 1
+        })
+        .await;
+    }
+    for email in Source.emails(&member.id).await {
+        let id = [email["id"].as_str().unwrap().to_owned()];
+        Source.destroy("Email", &member.id, &id).await;
+    }
+
+    // The same list with a name of its own. It stays the same object, and mail to it is never
+    // lost, also if the work is cut off in the middle.
+    let secret = HiddenName::new(Uuid::new_v4());
+    let after = ForwarderRequest {
+        list: Some(secret),
+        ..before.clone()
+    };
+    for _ in 0..2 {
+        assert_eq!(engine.provide_forwarder(after.clone()).await.unwrap(), id);
+        let there = engine.lookups().await.unwrap().doors;
+        assert_eq!(there.get(&staff), Some(&secret));
+    }
+    let all = engine.list_forwarders().await.unwrap();
+    let found = all.iter().find(|f| f.id == id).unwrap();
+    assert_eq!(
+        (&*found.address, found.hidden_name),
+        (&*staff, Some(secret))
+    );
+    // Now the three ways end: the server refuses the name like any that is unknown. The other
+    // member of the other list gets his copy, and Eve hears that her filter reached nobody.
+    send("new");
+    let subject = format!("new {}", at("other"));
+    eventually(&subject, || async {
+        has(Source, &boss.id, &subject).await == 1
+    })
+    .await;
+    eventually("a report to Eve", || async {
+        !Source.emails(&eve.id).await.is_empty()
+    })
+    .await;
+    let strangers = Source.deliver("y@outside.test", &staff, &message("no"));
+    assert!(strangers.starts_with("550 5.7.1"), "{strangers}");
+    for direct in [
+        known,
+        at(&secret.local_part()),
+        at(&secret.local_part().to_uppercase()),
+    ] {
+        let answer = Source.deliver("y@outside.test", &direct, &message("no"));
+        assert!(answer.starts_with("550 5.1.1"), "{answer}");
+    }
+    assert_eq!(Source.emails(&member.id).await.len(), 0);
+
+    // A colleague reaches it, and neither he nor a member learns the name.
+    let seen = writes(Source, &eve, &staff, "from a colleague").await;
+    eventually("the list works", || async {
+        has(Source, &member.id, "from a colleague").await == 1
+    })
+    .await;
+    // Later than all the others, and the only one.
+    assert_eq!(Source.emails(&member.id).await.len(), 1);
+    let mut seen = seen + &read_all(Source, &member.id).await;
+    // The public name is there, so the headers were really read.
+    assert!(seen.contains(&staff), "{seen}");
+    // Nor does the directory of the server say it, also when asked for a list by its number.
+    let who = Some((&*eve.address, PASSWORD));
+    let number = (0..100_000).find(|n| id_text(*n) == id.0).unwrap();
+    let by_number = id_text((LIST_PRINCIPAL << 32) | number);
+    for (method, arguments) in [
+        ("Principal/get", json!({"accountId": eve.id, "ids": null})),
+        (
+            "Principal/get",
+            json!({"accountId": eve.id, "ids": [by_number]}),
+        ),
+        ("Principal/query", json!({"accountId": eve.id})),
+        (
+            "Principal/query",
+            json!({"accountId": eve.id, "filter": {"email": staff}}),
+        ),
+        (
+            "x:MailingList/get",
+            json!({"accountId": eve.id, "ids": null}),
+        ),
+        (
+            "x:MailingList/get",
+            json!({"accountId": eve.id, "ids": [id.0]}),
+        ),
+        (
+            "x:MemoryLookupKeyValue/get",
+            json!({"accountId": eve.id, "ids": null}),
+        ),
+        ("Identity/get", json!({"accountId": eve.id, "ids": null})),
+    ] {
+        seen += &Source.post(who, method, arguments).await.to_string();
+    }
+    let looks_like_it = "resellermail-list-";
+    assert!(!seen.contains(looks_like_it), "{seen}");
+
+    engine.delete_forwarder(&id, list).await.unwrap();
+    let left = engine.lookups().await.unwrap().doors;
+    assert!(!left.contains_key(&staff), "{left:?}");
+    for (id, owner) in [forwarder, other] {
+        engine.delete_forwarder(&id, owner).await.unwrap();
+    }
+    for address in [staff, at("other")] {
+        engine.set_list(&address, None).await.unwrap();
+    }
+    engine.set_catch_all(&home, None).await.unwrap();
+    world
+        .items
+        .iter_mut()
+        .for_each(|item| item.target_id = None);
+    world.remove().await;
 }
 
 #[tokio::test]

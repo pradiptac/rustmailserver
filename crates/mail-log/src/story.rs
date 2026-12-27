@@ -18,6 +18,7 @@ use std::{
 };
 
 use resellermail_crypto::sha256;
+use resellermail_mail_engine::is_hidden;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
@@ -96,9 +97,16 @@ impl Directory {
         }
     }
 
-    /// The name that people know.
+    /// The name that people know. Of a list that the platform does not know by its hidden name,
+    /// just after a restore, only that it is one: whoever knows that name gets around its rules.
     fn public(&self, address: String) -> String {
-        self.hidden.get(&address).cloned().unwrap_or(address)
+        if let Some(known) = self.hidden.get(&address) {
+            return known.clone();
+        }
+        match address.rsplit_once('@') {
+            Some((_, domain)) if is_hidden(&address) => format!("resellermail-list@{domain}"),
+            _ => address,
+        }
     }
 
     /// What the owner of `list` wrote there, if mail to it goes to `address`: that address, or

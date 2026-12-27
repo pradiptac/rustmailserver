@@ -336,6 +336,8 @@ pub struct FakeEngine {
     pub forwarders: Mutex<BTreeMap<String, (Uuid, Vec<String>)>>,
     /// Names of the forwarding addresses in second domains.
     pub mirrored: Mutex<BTreeMap<String, Vec<MirroredName>>>,
+    /// What it calls a list, by the ID of the list.
+    pub hidden_names: Mutex<BTreeMap<Uuid, HiddenName>>,
     pub lookups: Mutex<Lookups>,
     /// The server was set up with an older version.
     pub old_rules: Mutex<bool>,
@@ -882,6 +884,7 @@ impl MailEngine for FakeEngine {
                 id: EngineForwarderId(address.clone()),
                 address: address.clone(),
                 owner_ref: Some(*owner),
+                hidden_name: self.hidden_names.lock().unwrap().get(owner).copied(),
                 destinations: to.clone(),
                 mirrored: self
                     .mirrored
@@ -919,7 +922,7 @@ impl MailEngine for FakeEngine {
             .lock()
             .unwrap()
             .insert(address.clone(), (request.owner_ref, request.destinations));
-        if request.list {
+        if let Some(hidden) = request.list {
             let domains = self.domains.lock().unwrap();
             let second = request.mirrored.iter().map(|name| {
                 let mut all = domains.values();
@@ -927,9 +930,11 @@ impl MailEngine for FakeEngine {
                 format!("{}@{}", name.local_part, domain.name)
             });
             let doors = &mut self.lookups.lock().unwrap().doors;
-            doors.retain(|_, list| *list != request.owner_ref);
+            let mut known = self.hidden_names.lock().unwrap();
+            let before = known.insert(request.owner_ref, hidden).unwrap_or(hidden);
+            doors.retain(|_, list| ![before, hidden].contains(list));
             let names = second.chain([address.clone()]);
-            doors.extend(names.map(|name| (name, request.owner_ref)));
+            doors.extend(names.map(|name| (name, hidden)));
         }
         self.mirrored
             .lock()
@@ -948,7 +953,8 @@ impl MailEngine for FakeEngine {
             .lock()
             .unwrap()
             .retain(|address, (owner, _)| *address != id.0 || *owner != owner_ref);
-        let led_there = |_: &String, list: &mut Uuid| *list != owner_ref;
+        let hidden = self.hidden_names.lock().unwrap().remove(&owner_ref);
+        let led_there = |_: &String, list: &mut HiddenName| Some(*list) != hidden;
         self.lookups.lock().unwrap().doors.retain(led_there);
         if !self.forwarders.lock().unwrap().contains_key(&id.0) {
             self.mirrored.lock().unwrap().remove(&id.0);

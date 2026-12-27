@@ -298,14 +298,15 @@ def make_people():
     members = {"ben@one.test": True, "carla@two.test": True, "ext@foreign.example": True}
     # The server has it under a hidden name, as the control plane makes it.
     key = uuid.uuid4()
-    hidden = f"resellermail-list-{key.hex}"
+    secret = uuid.uuid4()
+    hidden = f"resellermail-list-{secret.hex}"
     own = {"0": {"name": "team", "domainId": one, "enable": False}}
     team = call("x:MailingList/set", {"create": {"new": {
         "name": hidden, "domainId": one, "recipients": members, "aliases": own}}})["created"]["new"]["id"]
     known_list("team@one.test", f"{hidden}@one.test")
     sql(f"""INSERT INTO mail.mail_forwarders (id, customer_id, domain_id, local_part, destinations, engine_id, on_server,
-                applied_revision, next_run_at, kind) SELECT '{key}', customer_id, id, 'team', ARRAY['carla@two.test', 'ext@foreign.example'],
-                '{team}', true, 1, 'infinity', 'list' FROM mail.domains WHERE name = 'one.test';
+                applied_revision, next_run_at, kind, hidden_name) SELECT '{key}', customer_id, id, 'team', ARRAY['carla@two.test', 'ext@foreign.example'],
+                '{team}', true, 1, 'infinity', 'list', '{secret}' FROM mail.domains WHERE name = 'one.test';
         INSERT INTO mail.addresses (domain_id, customer_id, local_part, forwarder_id)
             SELECT domain_id, customer_id, 'team', id FROM mail.mail_forwarders WHERE local_part = 'team';
         INSERT INTO mail.list_members (forwarder_id, mailbox_id, customer_id, domain_id)
@@ -447,7 +448,7 @@ def shared_and_second_names():
     team = sql("SELECT engine_id FROM mail.mail_forwarders WHERE local_part = 'team'")
     names = {str(i): {"name": "team", "domainId": at, "enable": False} for i, at in enumerate((one, other))}
     call("x:MailingList/set", {"update": {team: {"aliases": names}}})
-    hidden = sql("SELECT 'resellermail-list-' || replace(id::text, '-', '') FROM mail.mail_forwarders WHERE local_part = 'team'")
+    hidden = sql("SELECT 'resellermail-list-' || replace(hidden_name::text, '-', '') FROM mail.mail_forwarders WHERE local_part = 'team'")
     known_list("team@uno.test", f"{hidden}@one.test")
     sql(f"""INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes, status, engine_id, applied_revision,
                 next_run_at, kind) SELECT uuidv7(), customer_id, id, 'support', 1000000000, 'active', '{group}', 1, 'infinity', 'shared'

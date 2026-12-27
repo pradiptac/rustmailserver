@@ -38,7 +38,10 @@ fn writers(engine: &FakeEngine, address: &str) -> Option<ListWriters> {
 /// The list to which the server lets mail for this name.
 fn door(engine: &FakeEngine, address: &str) -> Option<String> {
     let lookups = engine.lookups.lock().unwrap();
-    lookups.doors.get(address).map(Uuid::to_string)
+    let hidden = lookups.doors.get(address)?;
+    let known = engine.hidden_names.lock().unwrap();
+    let list = known.iter().find(|(_, name)| *name == hidden);
+    Some(list.expect("a list of this name").0.to_string())
 }
 
 fn only(domains: &[&str]) -> Option<ListWriters> {
@@ -65,7 +68,12 @@ fn everything(engine: &FakeEngine) -> String {
         .iter()
         .map(|(name, domain)| format!("{name} {} {:?}\n", domain.enabled, domain.catch_all));
     let all: String = domains.chain(accounts).chain(forwarders).collect();
-    format!("{all}{:#?}", then.lookups)
+    // The names of lists do not print themselves.
+    let doors = then.lookups.doors.iter();
+    let doors: String = doors
+        .map(|(name, list)| format!("{name} leads to {}\n", list.local_part()))
+        .collect();
+    format!("{all}{doors}{:#?}", then.lookups)
 }
 
 impl Lab {
