@@ -3,16 +3,18 @@
 import { useState } from "react";
 import { useMe } from "../../components/shell";
 import { Card, Loaded } from "../../components/ui";
+import type { MailArrives } from "../../lib/api-types";
 import { dateTime, number } from "../../lib/format";
 import { may } from "../../lib/roles";
 import { useApi } from "../../lib/use-api";
 import { Button } from "../../ui/button";
+import { nobodyWrote } from "../mail/arrives";
 import { TABLE } from "../mail/import-mailboxes";
 import { WhatIsMissing } from "./known";
 import { periodOf } from "./words";
 
 /** On the page of a domain: mail that was refused because nobody has the address. */
-export function UnknownAddresses({ domain }: { domain: string }) {
+export function UnknownAddresses({ domain, arrives }: { domain: string; arrives?: MailArrives | null }) {
   const allowed = may(useMe(), "mail-log:read");
   const [period, setPeriod] = useState<ReturnType<typeof periodOf> | null>(null);
   const found = useApi("/api/v1/domains/{id}/unknown-recipients", period ? { path: { id: domain }, query: period } : null);
@@ -30,7 +32,8 @@ export function UnknownAddresses({ domain }: { domain: string }) {
             <div className="space-y-4 text-sm">
               <WhatIsMissing known={data} from={period.from} what="Attempts" />
               {data.addresses.length === 0 ? (
-                <p>Nobody wrote to an unknown address.</p>
+                // Before the first report, the sentence above says that nothing is known.
+                data.since && <p className="max-w-prose">{nobodyWrote(arrives)}</p>
               ) : (
                 <>
                   <div className="overflow-x-auto rounded-lg border" role="region" aria-label="Unknown addresses" tabIndex={0}>

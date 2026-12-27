@@ -117,7 +117,10 @@ function Details({ list, changed }: { list: List; changed: (list: List) => void 
                   ["Created", date(list.created_at)],
                 ]}
               />
-              <p className="text-sm text-muted-foreground">At most 30 mails an hour go to a list. Replies go to whoever wrote, not to the list.</p>
+              <p className="text-sm text-muted-foreground">
+                At most 30 mails an hour go to a list, from all writers together. Further ones are refused for the moment: mail servers outside
+                try again by themselves, people here have to send theirs again later. Replies go to whoever wrote, not to the list.
+              </p>
             </div>
           </Card>
         </div>

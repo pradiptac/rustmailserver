@@ -178,6 +178,9 @@ pub struct DomainDetail {
     pub recommended: Vec<RecommendedRecord>,
     /// Domains in which every address of this one exists as well.
     pub second_domains: Vec<DomainLink>,
+    /// An import that is still being set up or copies old mail into this domain. Until it
+    /// waits for the MX record, that record should not be changed.
+    pub copying_import: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]

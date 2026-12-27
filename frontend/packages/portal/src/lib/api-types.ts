@@ -3665,6 +3665,12 @@ export interface components {
         /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_DomainDetail: {
             data: components["schemas"]["Domain"] & {
+                /**
+                 * Format: uuid
+                 * @description An import that is still being set up or copies old mail into this domain. Until it
+                 *     waits for the MX record, that record should not be changed.
+                 */
+                copying_import?: string | null;
                 /** @description Records that help mail programs to find their servers. Nothing depends on them. */
                 recommended: components["schemas"]["RecommendedRecord"][];
                 /**
@@ -5754,6 +5760,12 @@ export interface components {
             verified: number;
         };
         DomainDetail: components["schemas"]["Domain"] & {
+            /**
+             * Format: uuid
+             * @description An import that is still being set up or copies old mail into this domain. Until it
+             *     waits for the MX record, that record should not be changed.
+             */
+            copying_import?: string | null;
             /** @description Records that help mail programs to find their servers. Nothing depends on them. */
             recommended: components["schemas"]["RecommendedRecord"][];
             /**
@@ -12129,6 +12141,11 @@ export interface operations {
                 being_prepared?: boolean;
                 cursor?: string;
                 customer?: string;
+                /**
+                 * @description Only of customers that are neither suspended nor closed: others can get no new
+                 *     addresses.
+                 */
+                customer_active?: boolean;
                 limit?: number;
                 /**
                  * @description The mail server they are on. Needs `mail-nodes:read`, which only the

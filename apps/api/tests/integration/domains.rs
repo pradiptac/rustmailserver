@@ -1036,6 +1036,20 @@ async fn lists_are_filtered_and_paged() {
                 .is_empty()
         );
     }
+    // Domains of a customer that is closed stay, but can get no new addresses.
+    let mine = format!("customer_active=true&{by_customer}");
+    for query in ["customer_active=true", &mine] {
+        assert_eq!(names(&boss, query).await.0.len(), 6);
+    }
+    w.post(&format!("/api/v1/customers/{customer}/close"), json!({}))
+        .token(&boss)
+        .send()
+        .await
+        .expect(200);
+    for query in ["customer_active=true", &mine] {
+        assert!(names(&boss, query).await.0.is_empty(), "{query}");
+    }
+    assert_eq!(names(&boss, "customer_active=false").await.0.len(), 6);
 }
 
 async fn cloudflare(w: &World, token: &str, id: &str, step: &str, body: Value) -> Reply {

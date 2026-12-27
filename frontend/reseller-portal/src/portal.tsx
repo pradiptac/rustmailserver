@@ -115,7 +115,7 @@ const PORTAL: Portal = {
   ],
   inner: [
     { label: "New import", href: "/imports/new", needs: ["mailboxes:manage", "domains:read"] },
-    { label: "Import mailboxes", href: "/mailboxes/import", needs: ["mailboxes:manage"] },
+    { label: "Create many mailboxes", href: "/mailboxes/import", needs: ["mailboxes:manage"] },
     { label: "New subscription", href: "/subscriptions/new", needs: ["billing:manage"] },
     { label: "Wallet", href: "/wallets", needs: ["billing:read"] },
   ],

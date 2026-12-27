@@ -97,7 +97,7 @@ Paths are below `/api/v1`.
 
 | Endpoint | Notes |
 |---|---|
-| `GET /domains` | Filters `status`, `customer`, `reseller`, `search` (part of the name), `problems=true` (active, but DNS records are wrong or missing), `being_prepared=true`, and `mail_node`, which needs `mail-nodes:read` (otherwise `403`, whether there is such a server or not) |
+| `GET /domains` | Filters `status`, `customer`, `reseller`, `search` (part of the name), `problems=true` (active, but DNS records are wrong or missing), `being_prepared=true`, `customer_active=true` (without those of suspended and closed customers), and `mail_node`, which needs `mail-nodes:read` (otherwise `403`, whether there is such a server or not) |
 | `POST /domains` | `{"name": "example.com"}`, and `customer` unless the caller belongs to one. `409` if the customer has the domain already, is suspended, has 50 unproven ones, or has all domains of its plan. Says nothing about other customers with the same name |
 | `PUT /domains/{id}/mail-node` | `{"mail_node": id or null}`, only `SUPER_ADMIN`: the server on which the domain is to be placed. `409` once it is on one |
 | `GET /domains/{id}` | `being_prepared`: proven, and waiting for a mail server with room; the owner has nothing to do. `moving`: closed while it goes to another server, see [Moves](#moves-between-mail-servers); mailboxes and forwarding addresses have this field as well. With `records`: what to publish, and what was found. `recommended`: optional SRV records with which mail programs find their servers; nothing depends on them |
@@ -188,7 +188,7 @@ A list needs at least one member or destination (`422`). It counts as a forwardi
 |---|---|
 | `GET /mail-log` | One entry for each recipient, newest first. `address`: one complete address of the caller, also an alias, a list, a forwarding address or one in a second domain. **Required for everybody who is not the customer.** `from`, `to`: with an address as far back as the log goes, without one at most 7 days. `other`: part of the address of the other side, at least 3 characters. `direction`: `sent`, `received`, `passed_on`. `problems=true`: delayed, refused, expired, cancelled and not known |
 | `GET /mailboxes/{id}/sign-ins` | `last`: one time for each way, also from before the log. `sign_ins`: per day, way, address and result, at most 500 |
-| `GET /domains/{id}/unknown-recipients` | Mail that was refused because nobody has the address, most tries first, at most 200 |
+| `GET /domains/{id}/unknown-recipients` | Mail that was refused because nobody has the address, most tries first, at most 200. In the audit log: `mail_log.unknown_viewed`. While `mail_arrives` is not `here`, another provider refuses mail that we never see |
 
 - **All three** also say `kept_days`, `since` (nothing is known from before) and `gaps`. Always show the gaps: mail of that time can be missing in the log, but it was delivered.
 - **Each request is in the audit log of the customer:** whose mailbox and which days, and whether another address was looked for, but not which one, because that log is kept for years.
@@ -198,7 +198,7 @@ A list needs at least one member or destination (`422`). It counts as a forwardi
 
 ### Files
 
-`GET /mailboxes/export`, `/customers/export`, `/audit-logs/export` and `/usage/export` give CSV with the filters of their lists. At most 100,000 lines, otherwise `422` for `limit`. 10 an hour. Each is noted in the audit log of whoever takes it. The file of the mailboxes has the last sign-ins only with `mail-log:read`; then each customer in it finds `mail_log.sign_ins_viewed` in its own log. Times are those of India. What a spreadsheet would run as a formula gets an apostrophe in front (`crates/core/src/csv_file.rs`).
+`GET /mailboxes/export`, `/customers/export`, `/audit-logs/export` and `/usage/export` give CSV with the filters of their lists. At most 100,000 lines, otherwise `422` for `limit`. 10 an hour. Each is noted in the audit log of whoever takes it. The file of the mailboxes has the last sign-ins only with `mail-log:read`; then each customer in it finds `mail_log.sign_ins_exported` in its own log. The file of the audit log says everything in words, not with the names of the API. Times are those of India, and the first line says so. What a spreadsheet would run as a formula gets an apostrophe in front (`crates/core/src/csv_file.rs`).
 
 ### Abuse
 

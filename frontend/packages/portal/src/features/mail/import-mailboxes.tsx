@@ -54,8 +54,8 @@ export function ImportMailboxes() {
   return (
     <>
       <PageHeader
-        title="Import mailboxes"
-        hint="Create up to 200 mailboxes at once from a table."
+        title="Create many mailboxes"
+        hint="Up to 200 new mailboxes at once, from a table. To copy mail from another provider, use “Bring old mail”."
         back={links.mailboxes ? { href: links.mailboxes, label: "Mailboxes" } : undefined}
       />
       {result && <Created result={result} again={() => { setResult(null); setSaved(false); }} />}
@@ -118,9 +118,9 @@ function Upload({ done }: { done: (result: Result) => void }) {
     .map(([key, text]) => ({ row: parseInt(key, 10), column: key.slice(key.indexOf(".") + 1), text }))
     .sort((a, b) => a.row - b.row);
   return (
-    <Card title="2. Import the file">
+    <Card title="2. Choose the file">
       <form method="post" onSubmit={onSubmit} className="space-y-4 text-sm">
-        <ErrorAlert>{message ?? fields.csv ?? (cells.length > 0 && "Nothing was imported. Correct these cells and choose the file again.")}</ErrorAlert>
+        <ErrorAlert>{message ?? fields.csv ?? (cells.length > 0 && "Nothing was created. Correct these cells and choose the file again.")}</ErrorAlert>
         {cells.length > 0 && (
           <div className="overflow-x-auto rounded-lg border" role="region" aria-label="Errors in the file" tabIndex={0}>
             <table className={TABLE}>
@@ -146,7 +146,7 @@ function Upload({ done }: { done: (result: Result) => void }) {
         </div>
         <SubmitButton pending={pending} small>
           <FileUp className="size-4" aria-hidden />
-          Import mailboxes
+          Create mailboxes
         </SubmitButton>
       </form>
     </Card>
@@ -190,11 +190,11 @@ function Created({ result, again }: { result: Result; again: () => void }) {
         <p role="status">{number(done)} of {number(total)} ready. {done < total && "This goes on even if you leave this page."}</p>
         <Progress value={done} max={total} aria-label="Ready mailboxes" />
         {result.mailboxes.length === 0 && (
-          <p>This file was imported before, so nothing was created twice. Passwords are only shown the first time; set a new one where it is missing.</p>
+          <p>This file was used before, so nothing was created twice. Passwords are only shown the first time; set a new one where it is missing.</p>
         )}
         <div className="flex flex-wrap gap-2">
           {links.mailboxes && <Link href={`${links.mailboxes}?import=${result.id}`} className={buttonLook()}>Show these mailboxes</Link>}
-          <Button variant="outline" onClick={again}>Import another file</Button>
+          <Button variant="outline" onClick={again}>Use another file</Button>
         </div>
       </div>
     </Card>

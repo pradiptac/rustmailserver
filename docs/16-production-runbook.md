@@ -16,7 +16,7 @@ Take the steps in this order. Some need days, because others have to answer.
 
 ### 1. Weeks before
 
-- [ ] **Lawyer:** open-source licences (AGPL), privacy law, terms of use, how long [records are kept](11-security-assessment.md#how-long-records-are-kept).
+- [ ] **Lawyer:** open-source licences (AGPL), privacy law, terms of use, how long [records are kept](11-security-assessment.md#how-long-records-are-kept). Ask by name about the [mail log](11-security-assessment.md#the-mail-log): it says who wrote to whom, and we keep it for 30 days, while India may ask for 180.
 - [ ] **Accountant:** vouchers, service code, gaps in invoice numbers, whether you need e-invoicing.
 - [ ] **Razorpay account,** approved for live payments. A production server refuses test keys; those are for a development system.
 - [ ] **Server** as in [10](10-docker-deployment.md#the-server). Ask in writing: "Is port 25 open in both directions, and can I set the reverse DNS name?" Look its address up on blocklists before you keep it.
@@ -24,6 +24,7 @@ Take the steps in this order. Some need days, because others have to answer.
 - [ ] **Cloudflare tokens,** one for each use, each for its own domain only.
 - [ ] **Backup storage** at another company, [with versions switched on](15-monitoring-and-recovery.md#settings).
 - [ ] **Alarms:** an email address that is not ours, a Telegram bot and group (their token and number go into `.env` [after the installation](10-docker-deployment.md#install)), and an outside service that calls when the server is silent. **It must also watch the addresses of the admin, reseller and customer portal and of the webmail:** inside, only a fault of the proxy or its certificate is noticed, not a portal that is down.
+- [ ] **Microsoft,** if customers come from Microsoft 365: [register the app](10-docker-deployment.md#the-app-at-microsoft). Without it, everything else can be imported.
 - [ ] **Two people** who keep the [offline key](15-monitoring-and-recovery.md#the-key-that-must-not-be-on-the-machine) at different places.
 
 ### 2. The day of the installation
@@ -100,6 +101,7 @@ A direct customer who cannot pay online has to become the customer of a reseller
 | **Twice a year** | Practise a restore on another machine | [15](15-monitoring-and-recovery.md#practise) |
 | | Both people try the offline key | [15](15-monitoring-and-recovery.md#the-key-that-must-not-be-on-the-machine) |
 | **Once a year** | [Replace the secrets](10-docker-deployment.md#replacing-secrets) | At once if somebody leaves who could read `.env` |
+| | A new secret for the [app at Microsoft](10-docker-deployment.md#the-app-at-microsoft) | Before the old one ends; Microsoft shows the day. Then `scripts/deploy.sh apply`. If you forget it, imports from Microsoft 365 stand still, and the alarm `ImportStandsStill` says so |
 | | Domains, storage and tokens: when do they end? | At their providers. A domain that expires takes everything with it |
 
 **Before planned work** write to your resellers and direct customers yourself. The platform sends nothing. Their addresses are on their pages, as "Contact email".
@@ -134,6 +136,42 @@ Then, if the mail server will be away: Infrastructure → Mail servers → your 
 | Browsers warn about the certificate, or `PortalCertificate` | Mail or portals | [Certificates](10-docker-deployment.md#certificates) |
 
 What users notice when a single part fails, measured, and what to do: [15](15-monitoring-and-recovery.md#what-users-notice-when-a-single-part-fails).
+
+### A customer asks where an email is
+
+The answer is in "Find an email". Customers can look themselves: customer portal, Reports → Find an email. For you it is on the page of the mailbox: Mail → Mailboxes → the mailbox → "Find an email", or Mail → Shared mailboxes. It shows only who wrote to whom, when and what happened, never subject or content. **Each search is in the audit log of the customer,** so look only when asked.
+
+| It says | It means |
+|---|---|
+| On its way | Our server has it and is sending it |
+| Delayed | The other server did not take it yet. The reason and the next try are there. We try again by ourselves |
+| Arrived, Junk | In the mailbox here, or in its folder for spam. If it is not to be seen, somebody moved or deleted it |
+| Accepted | Another server took it. What it did then, only its people know, so the receiver looks into the spam folder and asks there. Or a rule of the mailbox moved or removed it, or it went on to a list or forwarding address; the sentence says which |
+| Not delivered, Given up | Refused, or tried for days without success. The sender got a message about it. The answer of the other server is under "Details" |
+| Cancelled | Somebody took it out of the queue, mostly because the sending of this mailbox was stopped |
+| Not known | Nobody reported how it ended |
+
+- **Nothing was found:** compare the spelling of both addresses first. Then it never reached us, or it was refused at the door as spam: that is not in the log. In both cases the sender got a message back, and its text says why. Ask for it.
+- **The log goes back 30 days** (`MAIL_LOG_DAYS`), and not further than the day it was switched on.
+- **"The log has a gap"** means that our reporting was down at that time. The mail was delivered all the same and can be missing in the list. Do not tell the customer that it never came.
+
+### An import stands still
+
+Look in this order; the first that fits is mostly it.
+
+1. **Admin portal, Mail → Bring old mail,** at the top. Are all imports stopped? Then the reason is there, and "Let imports go on" ends it. "The import worker gives no sign of life": `docker compose logs --tail 100 import-worker`, then `docker compose restart import-worker`. It goes on where it was.
+2. **The page of the import.** Each mailbox with a problem says what is wrong and what helps. Much of it passes by itself: a daily limit of the old provider ends the next day, too many failed sign-ins after an hour. A wrong password needs the customer.
+3. **"Now change the MX record"** is not a fault. Everything old is here, and the import waits for the domain.
+4. **Alarm `ImportStandsStill`** names one of three reasons: `microsoft` is the app or its secret, see [10](10-docker-deployment.md#the-app-at-microsoft). `mail_server`: ours does not answer, look at it first. `idle`: the worker runs and does nothing, so read its log.
+
+### A provider blocks us or complains
+
+Google, Zoho and others see all imports come from one address. If many fail there at once, or somebody writes to `abuse@` about sign-ins:
+
+1. **Stop at once:** admin portal, Mail → Bring old mail → "Stop all imports", with the reason. Nothing is lost, and mail in both directions goes on. Do not stop the container: that raises an alarm and explains nothing to customers.
+2. **Look who caused it.** An import with many wrong passwords is a mistake, or somebody who tries out stolen ones. Then "Stop" on its page, and look at the customer.
+3. **Answer the provider:** the owners of the mailboxes asked us to copy them and gave us their passwords. Ask when we may go on.
+4. "Let imports go on". Watch the first hour.
 
 ### Mail does not arrive elsewhere
 
@@ -218,6 +256,8 @@ The list of the blueprint, line by line. **Do not take money from a customer bef
 | Ledger of the wallets | Proven | |
 | Failure of a mail server | Proven | |
 | Disaster recovery documented | Proven | Practise it with real sizes |
+| Bringing old mail along | Simulated | One test import each from Google, Zoho, GoDaddy and Microsoft 365, with a small mailbox of your own: the servers in our tests are simulated. For Microsoft first [the app](10-docker-deployment.md#the-app-at-microsoft) |
+| How long the mail log is kept | You | The lawyer decides between 30 and 180 days, then `MAIL_LOG_DAYS`. The privacy notice has to name the log |
 | Monitoring and alarms | Simulated | One real alarm by email, one by Telegram, and the call of the watchdog. The outside service watches the addresses of the three portals and of the webmail: stop each once and wait for its call |
 
 An attack test by an outside company is not on the list. Have one done before you have many customers.
