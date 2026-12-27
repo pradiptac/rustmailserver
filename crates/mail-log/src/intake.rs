@@ -179,6 +179,13 @@ async fn note_gap(
     .fetch_one(tx.conn())
     .await?
     .last_at;
+    // A server that starts has lost what it had not reported yet. It says so itself, also if it
+    // was away for a moment only. Rather a gap too many: usually nothing was lost.
+    let started = events
+        .iter()
+        .filter(|event| event.kind == "server.startup")
+        .map(|event| event.at.min(now))
+        .max();
     let lost = events
         .iter()
         .filter(|event| {
@@ -191,11 +198,8 @@ async fn note_gap(
         })
         .map(|event| event.at.min(now))
         .max();
-    let gap = if first - known > QUIET {
-        Some(first)
-    } else {
-        lost.filter(|at| *at > known)
-    };
+    let quiet = Some(first).filter(|first| *first - known > QUIET);
+    let gap = quiet.max(started.max(lost).filter(|at| *at > known));
     if let Some(end) = gap {
         sqlx::query!(
             "INSERT INTO trace.gaps AS g (mail_node_id, from_at, to_at) VALUES ($1, $2, $3)

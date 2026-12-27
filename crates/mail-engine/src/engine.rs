@@ -254,6 +254,15 @@ pub enum ListWriters {
 /// succeeds. This is what lets a worker retry after [`MailError::Unavailable`].
 /// Such a retry needs [`Self::refresh`] before its result counts, see
 /// [`Unconfirmed`](crate::Unconfirmed).
+/// What became of messages that should leave the queue.
+#[derive(Debug, Default)]
+pub struct TakenOut {
+    /// They were not there any more.
+    pub gone: Vec<QueuedMessageId>,
+    /// Why some of them stay, such as [`MailError::Busy`].
+    pub problem: Option<MailError>,
+}
+
 #[async_trait::async_trait]
 pub trait MailEngine: Send + Sync {
     /// Checks that the server answers and accepts the credential.
@@ -352,10 +361,9 @@ pub trait MailEngine: Send + Sync {
     /// ones included. `anna@example.com` also finds mail of `joanna@example.com`: the
     /// server compares nothing else, and showing senders takes the right to read mail.
     async fn waiting_from(&self, sender: &str) -> Result<Vec<QueuedMessageId>, MailError>;
-    /// Removes them from the queue without telling the senders. Those that have left it
-    /// are skipped. Fails with [`MailError::Busy`] if one is just being delivered; the
-    /// others are removed.
-    async fn cancel_waiting(&self, messages: &[QueuedMessageId]) -> Result<(), MailError>;
+    /// Removes them from the queue without telling the senders. One that is just being
+    /// delivered stays, and the others are removed.
+    async fn cancel_waiting(&self, messages: &[QueuedMessageId]) -> Result<TakenOut, MailError>;
     /// Permanently destroys the mailbox and its mail. Retention periods must
     /// have ended before this is called. An account that is gone already is a
     /// success only on the server that has its domain.

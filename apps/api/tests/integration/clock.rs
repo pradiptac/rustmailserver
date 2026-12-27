@@ -680,6 +680,7 @@ const LEFT_ALONE: &[(&str, &str)] = &[
     ("trace.lists_written_to", "at"),
     ("trace.unproven", "at"),
     ("trace.batches", "at"),
+    ("trace.cancelled", "at"),
     ("trace.servers", "since last_at"),
     ("trace.gaps", "from_at to_at"),
 ];

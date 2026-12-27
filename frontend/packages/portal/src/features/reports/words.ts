@@ -42,6 +42,18 @@ export function outcome(message: Pick<LogMessage, "state" | "reason" | "directio
       return { tone: "error", word: "Not delivered", text: why(message.reason) };
     case "expired":
       return { tone: "error", word: "Given up", text: `Not delivered after many tries. ${why(message.reason)}` };
+    case "cancelled":
+      return {
+        tone: "error", word: "Cancelled",
+        text: message.reason === "sending_stopped"
+          ? "It was not delivered, because this mailbox was not allowed to send any more. Send it again when it can."
+          : "It was taken out of the queue and not delivered. Whoever wrote it can send it again.",
+      };
+    case "unknown":
+      return {
+        tone: "neutral", word: "Not known",
+        text: "Nobody reported how it ended, and it does not wait any more. Ask the recipient whether it is there.",
+      };
     case "junk":
       return { tone: "warning", word: "Junk", text: "It is in the junk folder." };
     case "sorted":

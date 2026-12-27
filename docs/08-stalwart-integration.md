@@ -196,7 +196,7 @@ Known limits:
 
 - **A ban covers all protocols:** too many wrong passwords in a mail program also close the webmail for that address.
 - **Failures also count per mailbox.** While somebody guesses the password of one mailbox from many addresses, its owner can sign in, but a single typo bans the owner's address for the hour.
-- **Visitors of the webmail** come through our gateway to a port of its own, 8081 (`stalwart_bootstrap.py visitors`, listener `webmail`). There the gateway says at the begin of each connection which address the visitor has (PROXY protocol). The server believes only this one address of the gateway (`overrideProxyTrustedNetworks`). The gateway takes the last entry of `X-Forwarded-For`, which our proxy writes. So bans, events and the mail log know each visitor, also in a two-step sign-in. A banned visitor gets error 502 of the gateway, and nobody else notices, not even over the same connection of the proxy. The gateway itself is never banned: it stands for what the webmail asks for itself.
+- **Visitors of the webmail** come through our gateway to a port of its own, 8081 (`stalwart_bootstrap.py visitors`, listener `webmail`). There the gateway says at the begin of each connection which address the visitor has (PROXY protocol). The server believes only this one address of the gateway (`overrideProxyTrustedNetworks`). The gateway takes the last entry of `X-Forwarded-For`, which our proxy writes. So bans, events and the mail log know each visitor, also in a two-step sign-in. A banned visitor gets error 502 of the gateway, and nobody else notices, not even over the same connection of the proxy. **With IPv6 a ban covers the whole /64,** and wrong passwords are counted for all of it together: that is one home or office, or one server, and a guesser there has more addresses than anybody can count. So a colleague in the same network is shut out too, as behind one IPv4 address. The next /64 notices nothing. The mail log shows the complete address. The gateway itself is never banned: it stands for what the webmail asks for itself.
 - **At port 8080** the address of the client is the last one in `X-Forwarded-For` (`clientIpSource: xForwardedFor`, `forwardedHops: 1`). It is only for our own processes now.
 - **Whoever reaches the HTTP port directly can claim any address** and get it banned. The port must therefore be reachable only from the proxy, the webmail and our own processes, see [10](10-docker-deployment.md#networks-of-the-mail-server).
 - **Our own processes** send no such header, so their own address counts. Their network is in `x:AllowedIp` and is never banned.
@@ -240,6 +240,12 @@ What the events of 1.3.2 are like, recorded from a running server (`crates/mail-
 **What it cannot know:** mail that is refused at the door as junk, because the event names no recipient. And an address of ours that does not exist, written in the webmail: the server takes it without any event.
 
 If the server reports nothing for 11 minutes, although a sign of life comes every 5, or says itself that it dropped reports, people see a gap.
+
+**A restart is always a gap,** from the last report until the start (`server.startup`). The server keeps its reports in memory only, so those that the worker had not taken yet are lost, also if it was away for a minute. Usually nothing is missing, but nobody can tell.
+
+**When we cancel mail** (a blocked mailbox, or the queue in the platform portal), the server reports nothing. So we write it into `trace.cancelled` before, and that it is done after. After a crash in between, the next attempt finds it there. If there is none, the log does not know the end. The block of a mailbox never waits for the log. If the server reports an end after all, its word counts.
+
+**The queue keeps a message for 3 days** (`x:MtaDeliverySchedule`, the value of Stalwart, which we do not change), from the time that its sender chose, at most 30 days ahead. Whoever changes it also changes `trace.state_now`. If the last word about a message is "on its way" or "delayed" and this time is over, the log says "not known". That happens after a gap.
 
 ## Several mail servers
 

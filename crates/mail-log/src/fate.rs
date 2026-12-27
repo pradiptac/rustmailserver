@@ -26,6 +26,11 @@ pub enum State {
     Refused,
     /// Given up after many tries.
     Expired,
+    /// We took it out of the queue before it was delivered. This one and the next are never
+    /// stored, see `trace.state_now`.
+    Cancelled,
+    /// The queue cannot have it any more, and nobody told us how it ended.
+    Unknown,
 }
 
 macro_rules! texts {
@@ -50,6 +55,8 @@ texts!(State {
     ToList = "to_list",
     Refused = "refused",
     Expired = "expired",
+    Cancelled = "cancelled",
+    Unknown = "unknown",
 });
 
 impl State {
@@ -59,7 +66,13 @@ impl State {
             Self::Waiting => 0,
             Self::Delayed => 1,
             Self::Sorted => 2,
-            Self::Delivered | Self::Junk | Self::ToList | Self::Refused | Self::Expired => 3,
+            Self::Delivered
+            | Self::Junk
+            | Self::ToList
+            | Self::Refused
+            | Self::Expired
+            | Self::Cancelled
+            | Self::Unknown => 3,
         }
     }
 }
@@ -88,6 +101,8 @@ pub enum Reason {
     Folder,
     /// The mailbox had the same message already.
     Duplicate,
+    /// Cancelled, because the mailbox must not send any more.
+    SendingStopped,
 }
 
 texts!(Reason {
@@ -102,6 +117,7 @@ texts!(Reason {
     Insecure = "insecure",
     Folder = "folder",
     Duplicate = "duplicate",
+    SendingStopped = "sending_stopped",
 });
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

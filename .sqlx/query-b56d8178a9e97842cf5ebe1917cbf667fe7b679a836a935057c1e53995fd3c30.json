@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE trace.cancelled c SET done = true FROM infrastructure.mail_nodes n\n             WHERE n.name = $1 AND c.mail_node_id = n.id AND c.message = ANY($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b56d8178a9e97842cf5ebe1917cbf667fe7b679a836a935057c1e53995fd3c30"
+}

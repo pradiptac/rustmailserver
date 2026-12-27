@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.message FROM trace.cancelled c\n             JOIN infrastructure.mail_nodes n ON n.id = c.mail_node_id\n             WHERE n.name = $1 AND c.message = ANY($2) AND NOT c.done",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "message",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "trace.cancelled",
+            "name": "message"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a39ef2c5428a211f934cf4a66df74221c27a6e5bd61e8d92c5a752baa05d5861"
+}
