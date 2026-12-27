@@ -140,6 +140,16 @@ impl From<MailboxError> for Failure {
             MailboxError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
             MailboxError::Moving(message) => ApiError::new(ErrorCode::Conflict, message),
             MailboxError::Invalid { field, message } => ApiError::invalid(field, message),
+            MailboxError::SignInsNotKnown(first) => ApiError::invalid(
+                "unused_since",
+                first.map_or_else(
+                    || "No sign-ins are known yet.".to_owned(),
+                    |day| {
+                        let (day, month, year) = (day.day(), day.month(), day.year());
+                        format!("Sign-ins are known only since {day} {month} {year}.")
+                    },
+                ),
+            ),
             MailboxError::Rows(rows) => ApiError::invalid_fields(rows),
             MailboxError::Rbac(error) => return error.into(),
             MailboxError::Auth(error) => return error.into(),

@@ -95,7 +95,17 @@ pub async fn mailboxes(
         unused_since: params.unused_since,
     };
     let file = state.mailboxes.export(&actor, &filter, &client).await?;
-    Ok(csv_file("mailboxes.csv", file))
+    // Several of them lie in one folder.
+    let name = if filter.unused_since.is_some() {
+        "unused-mailboxes.csv"
+    } else if filter.nearly_full {
+        "nearly-full-mailboxes.csv"
+    } else if filter.kind == Some(MailboxKind::Shared) {
+        "shared-mailboxes.csv"
+    } else {
+        "mailboxes.csv"
+    };
+    Ok(csv_file(name, file))
 }
 
 #[derive(Deserialize, IntoParams)]

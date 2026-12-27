@@ -119,13 +119,15 @@ function Found({ list, from }: { list: ReturnType<typeof useList<"/api/v1/mail-l
       {list.whole?.since !== null && <DataTable<LogMessage>
         list={list}
         label="Emails that were found"
-        empty="No email was found. Check the spelling of the addresses, or choose a longer time."
+        empty="No email was found. Check the spelling of the addresses, or choose a longer time. Perhaps it was refused, see below."
         columns={[
           { header: "Time", cell: (row) => <span className="tabular-nums xl:whitespace-nowrap">{dateTime(row.at)}</span> },
           {
             header: "Email",
             cell: (row) => (
               <span className="block font-normal break-all xl:min-w-52">
+                {/* An email between two mailboxes of the company is here twice. */}
+                <span className="block font-medium">{DIRECTIONS[row.direction]}</span>
                 <span className="block"><span className="text-muted-foreground">From</span> {row.from ?? "the mail server (automatic notice)"}</span>
                 <span className="block"><span className="text-muted-foreground">To</span> {row.to}</span>
                 {row.list && <span className="block"><span className="text-muted-foreground">By</span> {row.list}</span>}
@@ -144,6 +146,13 @@ function Found({ list, from }: { list: ReturnType<typeof useList<"/api/v1/mail-l
           },
         ]}
       />}
+      {list.whole?.since !== null && (
+        <p className="max-w-prose text-sm text-muted-foreground">
+          An email that our server refused at once is not listed here, for example one to a list that only takes email of your own
+          people. The sender got an error message with the reason: ask for it. Refused email to an address that nobody has is on the
+          page of the domain, under “Refused: unknown addresses”.
+        </p>
+      )}
       {shown && <Message message={shown} close={() => setShown(null)} />}
     </section>
   );

@@ -142,7 +142,9 @@ A section of the menu in the customer portal: "Find an email", "Sign-ins", "Near
 - **Gaps are always shown** (`reports/known.tsx`), above the rows and also when there are none. If nothing was ever reported, the page says that instead of "nothing was found".
 - **One plain sentence for each recipient** (`outcome()` in `reports/words.ts`). "Accepted" is not "Arrived": another server does not tell where it puts an email. "Cancelled" says only to the owner of a mailbox that its sending was stopped; everybody else reads that the email was not delivered.
 - **The answer of a foreign server** is text under "Details", never a link.
-- **"Unused"** needs sign-ins of the whole time. If they are not known for that long yet, the page says so without an error.
+- **"Unused"** needs sign-ins of the whole time. If they are not known for that long yet, the page says since when they are known, without an error, and at the shortest time it does not ask for a shorter one. The table shows the last sign-in, or "Never".
+- **Sent and received:** an email between two mailboxes of one company is there twice, so each row says "Sent", "Received" or "Passed on".
+- **What a rule refused at once** is not in the log: the server reports neither sender nor recipient. The page says so and where to look.
 - **Files:** `components/export.tsx` downloads a list with its filters as CSV. Support staff do not get the button.
 - **Test:** `node scripts/portal-tests/reports.mjs`.
 

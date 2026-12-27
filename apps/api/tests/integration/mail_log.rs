@@ -622,6 +622,30 @@ async fn mail_to_addresses_that_nobody_has() {
         (&found[0]["tries"], &found[0]["servers"]),
         (&json!(4), &json!(1))
     );
+    // Mail for the domain goes to another provider: a rule refuses, and names him in its answer.
+    let at = OffsetDateTime::now_utc();
+    let refusal = |script: &str, details: &str| {
+        let data = json!({"script": script, "details": details, "listenerId": "smtp",
+                          "remoteIp": "192.0.2.8"});
+        event("sieve.action-reject", at, &data)
+    };
+    let text = |address: &str| format!("550 5.1.1 Mailbox does not exist: {address}");
+    s.take(&batch(&[
+        refusal("resellermail-unknown", &text("Jhon@one.test")),
+        // By a rule that somebody wrote, of a domain that is not here, and for another reason.
+        refusal("mine", &text("faked@one.test")),
+        refusal("resellermail-unknown", &text("x@foreign.example")),
+        refusal(
+            "resellermail-unknown",
+            "550 5.2.1 This mailbox does not accept mail.",
+        ),
+    ]))
+    .await;
+    let reply = s.get(&s.owner, &path).await.expect(200);
+    let names = reply.data()["addresses"].as_array().unwrap().iter();
+    let mut names: Vec<&str> = names.map(|one| one["address"].as_str().unwrap()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["jhon@one.test", "nobody@one.test"]);
     // Whoever guesses names does not fill the table.
     let at = OffsetDateTime::now_utc();
     let guess = |n: i32| {
@@ -1073,12 +1097,12 @@ async fn file(s: &Scene, token: &str, path: &str) -> Vec<String> {
 async fn lists_as_files() {
     let s = Scene::new().await;
     s.take_all().await;
-    s.w.sql("UPDATE mail.mailboxes SET display_name = '=1+1', used_bytes = 950 WHERE local_part = 'anna'")
+    s.w.sql("UPDATE mail.mailboxes SET display_name = '=1+1', used_bytes = 1572864, quota_bytes = 1073741824 WHERE local_part = 'anna'")
         .await;
     let mailboxes = file(&s, &s.seller, "mailboxes/export").await;
     assert_eq!(
         mailboxes[0],
-        "Address,Name,Kind,Customer,State,Aliases,Used (bytes),Allowed (bytes),Used (%),Last sign-in,Created"
+        "Address,Name,Kind,Customer,State,Aliases,Used (MB),Allowed (MB),Used (%),Last sign-in (IST),Created (IST)"
     );
     assert_eq!(mailboxes.len(), 4);
     let anna = mailboxes
@@ -1095,9 +1119,9 @@ async fn lists_as_files() {
             "Person",
             "active",
             "info@one.test",
-            "950",
-            "1000",
-            "95"
+            "1.5",
+            "1024",
+            "0"
         ]
     );
     assert_eq!(cells[9].len(), "2027-01-31 14:05:00".len(), "{anna}");
@@ -1114,6 +1138,21 @@ async fn lists_as_files() {
     let people = file(&s, &s.seller, "mailboxes/export?kind=person").await;
     assert_eq!(people.len(), 3);
     assert!(people.iter().all(|line| !line.starts_with("bob@")));
+    for (query, name) in [
+        ("", "mailboxes"),
+        ("?kind=person", "mailboxes"),
+        ("?kind=shared", "shared-mailboxes"),
+        ("?nearly_full=true", "nearly-full-mailboxes"),
+    ] {
+        let reply = s
+            .get(&s.other_seller, &format!("mailboxes/export{query}"))
+            .await;
+        let reply = reply.expect(200);
+        assert_eq!(
+            reply.headers["content-disposition"],
+            format!("attachment; filename=\"{name}.csv\"")
+        );
+    }
     s.get(&s.seller, "mailboxes/export?kind=robot")
         .await
         .expect(422);
@@ -1121,7 +1160,7 @@ async fn lists_as_files() {
         file(&s, &s.seller, "mailboxes/export?nearly_full=true")
             .await
             .len(),
-        2
+        1
     );
     assert_eq!(file(&s, &s.platform, "mailboxes/export").await.len(), 6);
 
@@ -1131,7 +1170,7 @@ async fn lists_as_files() {
         "Name,State,Reseller,Email,Phone,Domains,Mailboxes,Used (bytes),Created (IST)"
     );
     assert_eq!(customers.len(), 2);
-    assert!(customers[1].contains(",1,3,950,"), "{}", customers[1]);
+    assert!(customers[1].contains(",1,3,1572864,"), "{}", customers[1]);
     s.get(&s.owner, "customers/export")
         .await
         .expect_error(403, "FORBIDDEN");
@@ -1156,7 +1195,7 @@ async fn lists_as_files() {
     );
     // Each file is noted for whoever took it.
     for (action, count) in [
-        ("mailbox.list_exported", 8),
+        ("mailbox.list_exported", 12),
         ("customer.list_exported", 1),
         ("audit_log.exported", 1),
     ] {
@@ -1202,13 +1241,47 @@ async fn mailboxes_that_are_nearly_full_or_unused() {
     // Nothing is known yet.
     let reply = s.get(&s.owner, &format!("mailboxes?{}", unused(3))).await;
     let reply = reply.expect_error(422, "VALIDATION_FAILED");
-    assert!(reply.body["error"]["fields"]["unused_since"].is_string());
+    let known = |reply: &Reply| reply.body["error"]["fields"]["unused_since"].clone();
+    assert_eq!(known(&reply), "No sign-ins are known yet.");
     s.take_all().await;
     s.w.sql("UPDATE trace.servers SET since = now() - interval '10 days'")
         .await;
-    s.get(&s.owner, &format!("mailboxes?{}", unused(20)))
+    let reply = s.get(&s.owner, &format!("mailboxes?{}", unused(20))).await;
+    let reply = reply.expect_error(422, "VALIDATION_FAILED");
+    // The first whole day in India.
+    let first: String = sqlx::query_scalar(
+        "SELECT to_char((min(since) AT TIME ZONE 'Asia/Kolkata')::date + 1, 'FMDD FMMonth YYYY') FROM trace.servers",
+    )
+    .fetch_one(&s.w.root)
+    .await
+    .unwrap();
+    assert_eq!(
+        known(&reply),
+        format!("Sign-ins are known only since {first}.")
+    );
+    // One came before and stayed away, the others never did.
+    s.w.sql(
+        "INSERT INTO trace.last_sign_ins (mailbox_id, way, customer_id, at)
+         SELECT id, 'imap', customer_id, now() - interval '9 days' FROM mail.mailboxes WHERE local_part = 'full'",
+    )
+    .await;
+    let list = s
+        .get(&s.owner, &format!("mailboxes?{}", unused(3)))
         .await
-        .expect(422);
+        .expect(200);
+    for one in list.data().as_array().unwrap() {
+        let came = one["address"] == "full@one.test";
+        assert_eq!(one["last_sign_in_at"].is_string(), came, "{one}");
+    }
+    let plain = s.get(&s.owner, "mailboxes").await.expect(200);
+    assert!(
+        plain
+            .data()
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|one| one["last_sign_in_at"].is_null())
+    );
     s.w.sql("UPDATE mail.mailboxes SET kind = 'shared' WHERE local_part = 'dev'")
         .await;
     let own = addresses(&s.owner, &unused(3)).await;
@@ -1262,7 +1335,7 @@ async fn sign_ins_in_lists_need_the_right_to_the_log() {
         let lines = file(&s, token, "mailboxes/export").await;
         assert_eq!(
             lines[0],
-            "Address,Name,Kind,Customer,State,Aliases,Used (bytes),Allowed (bytes),Used (%),Created"
+            "Address,Name,Kind,Customer,State,Aliases,Used (MB),Allowed (MB),Used (%),Created (IST)"
         );
         assert!(lines.iter().all(|line| line.split(',').count() == 10));
     }

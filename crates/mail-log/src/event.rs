@@ -60,6 +60,9 @@ pub struct Data {
     pub code: Option<i16>,
     #[serde(deserialize_with = "lenient")]
     pub details: Option<String>,
+    /// Name of a rule.
+    #[serde(deserialize_with = "lenient")]
+    script: Option<String>,
     #[serde(deserialize_with = "lenient")]
     pub reason: Option<String>,
     #[serde(deserialize_with = "lenient")]
@@ -150,6 +153,16 @@ impl Data {
             None => &[],
         };
         all.iter().filter_map(|to| address(to))
+    }
+
+    /// Whom a rule refused because nobody has the address. For a domain whose mail goes to
+    /// another provider, `scripts/stalwart_bootstrap.py` has such a rule, and the event has its
+    /// answer and no recipient. Rules that people write have other names.
+    pub fn refused_by_rule(&self) -> Option<String> {
+        let of_ours = self.script.as_deref() == Some("resellermail-unknown");
+        let details = self.details.as_deref().filter(|_| of_ours)?;
+        let text = details.strip_prefix("550 5.1.1 Mailbox does not exist: ")?;
+        address(text.trim_end())
     }
 
     pub fn next_try(&self) -> Option<OffsetDateTime> {

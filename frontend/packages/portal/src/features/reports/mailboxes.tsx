@@ -16,7 +16,12 @@ import { Progress } from "../../ui/progress";
 import { MailboxBadge } from "../mail/states";
 import { isShared, type MailboxFilters } from "./filters";
 
-function Table({ list, empty }: { list: ReturnType<typeof useList<"/api/v1/mailboxes">>; empty: string }) {
+function Table({ list, empty, unused }: {
+  list: ReturnType<typeof useList<"/api/v1/mailboxes">>;
+  empty: string;
+  /** Only the list with `unused_since` knows the last sign-ins. */
+  unused?: boolean;
+}) {
   return (
     <DataTable<Mailbox>
       list={list}
@@ -24,6 +29,10 @@ function Table({ list, empty }: { list: ReturnType<typeof useList<"/api/v1/mailb
       empty={empty}
       columns={[
         { header: "Address", cell: (row) => <span className="block min-w-44 break-all"><LinkTo to={isShared(row) ? "sharedMailbox" : "mailbox"} id={row.id}>{row.address}</LinkTo></span> },
+        unused === true && {
+          header: "Last sign-in",
+          cell: (row) => row.last_sign_in_at ? <span className="whitespace-nowrap">{date(row.last_sign_in_at)}</span> : <>Never</>,
+        },
         { header: "Name", cell: (row) => <span className="block break-words">{row.display_name || "–"}</span> },
         {
           header: "Storage",
@@ -38,7 +47,8 @@ function Table({ list, empty }: { list: ReturnType<typeof useList<"/api/v1/mailb
             );
           },
         },
-        { header: "Created", cell: (row) => <span className="whitespace-nowrap">{date(row.created_at)}</span> },
+        // Two dates beside each other are too wide for tablets.
+        !unused && { header: "Created", cell: (row) => <span className="whitespace-nowrap">{date(row.created_at)}</span> },
         { header: "Status", cell: (row) => <MailboxBadge box={row} /> },
       ]}
     />
@@ -64,7 +74,7 @@ export function NearlyFull() {
   );
 }
 
-const TIMES = [["30", "For 30 days"], ["60", "For 60 days"], ["90", "For 90 days"], ["180", "For half a year"]] as const;
+const TIMES = [["7", "For a week"], ["30", "For 30 days"], ["60", "For 60 days"], ["90", "For 90 days"], ["180", "For half a year"]] as const;
 const DAY = 86_400_000;
 
 /** Mailboxes that are paid for but nobody opens. */
@@ -90,14 +100,17 @@ export function UnusedMailboxes() {
       {tooEarly ? (
         <Alert role="status" tone="info">
           <p className="font-medium">This is not known yet for such a long time.</p>
-          <p>We have not recorded sign-ins for that long. Come back later, or choose a shorter time.</p>
+          <p>
+            {(list.error as ApiFailure).fields.unused_since}{" "}
+            {chosen === TIMES[0][0] ? "Come back in a few days." : "Choose a shorter time, or come back later."}
+          </p>
         </Alert>
       ) : (
-        <Table list={list} empty={`Every mailbox was opened since ${date(since)}.`} />
+        <Table unused list={list} empty={`Every mailbox was opened since ${date(since)}.`} />
       )}
       {list.rows.length > 0 && (
         <p className="max-w-prose text-sm text-muted-foreground">
-          Mail still arrives in these mailboxes. Before you delete one, ask who it belongs to: some only collect mail, for example for a machine.
+          “Never” means: not since we record sign-ins. Mail still arrives in these mailboxes. Before you delete one, ask who it belongs to: some only collect mail, for example for a machine.
         </p>
       )}
     </>

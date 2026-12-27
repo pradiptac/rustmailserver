@@ -137,7 +137,7 @@ Limits, events and rules count the account and are the same on 465 and 587. Port
 A new customer keeps the old MX for some days. During this time all mail has to reach the same place.
 
 - **The list `elsewhere`** names active domains whose public MX is not ours. Mail that people of other customers send there goes to the public MX, like mail from anywhere. The rules for it are in `route` and `allowRelaying`.
-- **Whoever has no mailbox here yet** gets mail there as well, also from colleagues who have one. The script `resellermail-unknown` still refuses such names to strangers, who reach the public MX without us.
+- **Whoever has no mailbox here yet** gets mail there as well, also from colleagues who have one. The script `resellermail-unknown` still refuses such names to strangers, who reach the public MX without us. For a refusal by a script the server reports `sieve.action-reject` with the answer and no recipient, so the answer of this script names him. From that the mail log has the address for "Refused: unknown addresses".
 - **Mail inside the domain** to an existing mailbox stays here.
 - **`moved` wins:** a server that a domain has left passes the mail to the new one, which decides.
 - **Who decides:** the worker, from the lookup of the MX. See [09](09-provisioning-workflow.md#mail-before-the-mx-changes).

@@ -62,9 +62,12 @@ export function outcome(message: Pick<LogMessage, "state" | "reason" | "directio
       return { tone: "success", word: "Accepted", text: "It went on to the list or forwarding address." };
     case "delivered":
       // Whether it is in the inbox or in the junk folder there, nobody tells us.
-      if (message.other_server) return { tone: "success", word: "Accepted", text: "The other server took it." };
+      if (message.other_server) return { tone: "success", word: "Accepted", text: "Their mail server has it. If they do not see it, ask them to look in junk mail." };
       if (message.reason === "folder") return arrived("It is in the mailbox. A rule put it into another folder.");
       if (message.reason === "duplicate") return arrived("The same message was in the mailbox already.");
+      // A list or a forwarding address has no mailbox of its own.
+      if (message.direction === "passed_on") return arrived("It was passed on and is in the mailbox of the recipient.");
+      if (message.direction === "sent") return arrived("It is in the mailbox of the recipient.");
       return arrived("It is in the mailbox.");
     default:
       return { tone: "neutral", word: "Not known", text: "What happened to it is not known." };

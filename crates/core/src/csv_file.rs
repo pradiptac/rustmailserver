@@ -50,6 +50,16 @@ impl CsvFile {
     }
 }
 
+/// Binary, as the portals and the mail server count: 1 GB is 1024 MB. At most two places, and
+/// never 0 for something that is there.
+pub fn megabytes(bytes: i64) -> String {
+    const MB: i128 = 1024 * 1024;
+    let hundredths = (i128::from(bytes) * 100 + MB / 2) / MB;
+    let hundredths = hundredths.max(i128::from(bytes > 0));
+    let text = format!("{}.{:02}", hundredths / 100, hundredths % 100);
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
 /// A spreadsheet runs a text that begins like a formula. An apostrophe makes it text.
 pub fn harmless(text: &str) -> String {
     if text.starts_with(['=', '+', '-', '@', '\t', '\r', '\n']) {
@@ -62,6 +72,22 @@ pub fn harmless(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sizes_can_be_read() {
+        for (bytes, text) in [
+            (0, "0"),
+            (1, "0.01"),
+            (1385, "0.01"),
+            (1024 * 1024, "1"),
+            (1536 * 1024, "1.5"),
+            (500 * 1024 * 1024, "500"),
+            (1_073_741_824, "1024"),
+            (i64::MAX, "8796093022208"),
+        ] {
+            assert_eq!(megabytes(bytes), text);
+        }
+    }
 
     #[test]
     fn no_cell_is_a_formula() {

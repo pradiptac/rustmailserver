@@ -1,7 +1,9 @@
 use std::collections::{BTreeSet, HashMap};
 
 use resellermail_audit::{Action, Event, iso, record};
-use resellermail_core::{Client, CsvFile, CustomerId, LINES_AT_ONCE, MailboxId, Page, PageRequest};
+use resellermail_core::{
+    Client, CsvFile, CustomerId, LINES_AT_ONCE, MailboxId, Page, PageRequest, megabytes,
+};
 use resellermail_rbac::{Access, Identity, Permission, ScopedTx, Tenant};
 use resellermail_tenants::{
     SuspensionReason, refuse_while_moving, resolve_customer, resolve_reseller,
@@ -138,6 +140,7 @@ impl Row {
             import: self.import_id,
             missing_since: self.missing_since.filter(|_| platform),
             last_error: self.last_error.filter(|_| platform),
+            last_sign_in_at: None,
         })
     }
 }
@@ -202,18 +205,14 @@ async fn check(tx: &mut ScopedTx, filter: &MailboxFilter) -> Result<(), MailboxE
     }
     if let Some(day) = filter.unused_since {
         // Before that nobody wrote sign-ins down, so all mailboxes would look unused.
-        let known = sqlx::query_scalar!(
-            r#"SELECT coalesce(min(since) <= $1::date::timestamp AT TIME ZONE 'Asia/Kolkata', false)
-                   AS "known!" FROM trace.servers"#,
-            day
+        let first = sqlx::query_scalar!(
+            "SELECT ((min(since) AT TIME ZONE 'Asia/Kolkata') - interval '1 microsecond')::date + 1
+             FROM trace.servers"
         )
         .fetch_one(tx.conn())
         .await?;
-        if !known {
-            return Err(MailboxError::Invalid {
-                field: "unused_since",
-                message: "Sign-ins are not known since this day. Choose a later day.",
-            });
+        if first.is_none_or(|first| day < first) {
+            return Err(MailboxError::SignInsNotKnown(first));
         }
     }
     Ok(())
@@ -575,12 +574,15 @@ impl Mailboxes {
         check(&mut tx, filter).await?;
         let platform = tx.scope().filter().all;
         let rows = select(&mut tx, filter, page).await?;
+        let mut signed_in = HashMap::new();
         if let Some(day) = filter.unused_since {
             let mut customers: BTreeSet<Uuid> = rows.iter().map(|row| row.customer_id).collect();
             // Also when no mailbox is unused: that says something as well.
             if let Tenant::Customer(own) = actor.tenant {
                 customers.insert(own.as_uuid());
             }
+            let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+            signed_in = last_sign_ins(&mut tx, &ids).await?;
             let detail = json!({"unused_since": day.to_string()});
             let action = Action::SignInsViewed;
             self.note_sign_ins(&mut tx, actor, client, action, &customers, &detail)
@@ -592,8 +594,14 @@ impl Mailboxes {
             items: page
                 .items
                 .into_iter()
-                .map(|row| row.into_mailbox(platform))
-                .collect::<Result<_, _>>()?,
+                .map(|row| {
+                    let last_sign_in_at = signed_in.get(&row.id).copied();
+                    Ok(Mailbox {
+                        last_sign_in_at,
+                        ..row.into_mailbox(platform)?
+                    })
+                })
+                .collect::<Result<_, MailboxError>>()?,
             next: page.next,
         })
     }
@@ -651,13 +659,13 @@ impl Mailboxes {
             "Customer",
             "State",
             "Aliases",
-            "Used (bytes)",
-            "Allowed (bytes)",
+            "Used (MB)",
+            "Allowed (MB)",
             "Used (%)",
-            "Last sign-in",
-            "Created",
+            "Last sign-in (IST)",
+            "Created (IST)",
         ];
-        let shown = |place: usize| sign_ins || columns.get(place) != Some(&"Last sign-in");
+        let shown = |place: usize| sign_ins || columns.get(place) != Some(&"Last sign-in (IST)");
         let head = columns.iter().enumerate();
         let head: Vec<&str> = head
             .filter_map(|(place, name)| shown(place).then_some(*name))
@@ -689,8 +697,8 @@ impl Mailboxes {
                     &row.customer_name,
                     &row.state,
                     &row.aliases.join(" "),
-                    &row.used_bytes.map(|n| n.to_string()).unwrap_or_default(),
-                    &row.quota_bytes.to_string(),
+                    &row.used_bytes.map(megabytes).unwrap_or_default(),
+                    &megabytes(row.quota_bytes),
                     &percent.map(|n| n.to_string()).unwrap_or_default(),
                     &signed_in.get(&row.id).copied().map(iso).unwrap_or_default(),
                     &iso(row.created_at),

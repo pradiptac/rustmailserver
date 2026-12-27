@@ -39,7 +39,7 @@ use resellermail_mail_engine::{AccountAccess, AccountUses};
 use resellermail_rbac::{Identity, Permission, RbacError, ScopedTx, Tenant};
 use resellermail_tenants::{SuspensionReason, TenantError};
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 const MIB: i64 = 1024 * 1024;
@@ -71,6 +71,10 @@ pub enum MailboxError {
         field: &'static str,
         message: &'static str,
     },
+    /// Nobody can say who was unused for so long. The first whole day of the log in India, if
+    /// anything was reported.
+    #[error("sign-ins are not known for so long")]
+    SignInsNotKnown(Option<Date>),
     /// Rows of an import, as `row.column`.
     #[error("invalid rows")]
     Rows(BTreeMap<String, &'static str>),
@@ -400,6 +404,10 @@ pub struct Mailbox {
     /// Why the last step on the mail server failed; it is repeated. Only for
     /// the platform.
     pub last_error: Option<String>,
+    /// By any way, to about an hour. Only in the list with `unused_since`, and absent there if
+    /// nobody has signed in since the mail log began.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub last_sign_in_at: Option<OffsetDateTime>,
 }
 
 /// What signed-in users can see and do.
