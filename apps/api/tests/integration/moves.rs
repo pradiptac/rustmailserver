@@ -26,6 +26,8 @@ use crate::{
     world::{PASSWORD, Reply, World},
 };
 
+mod company;
+
 // Refusals ----------------------------------------------------------------------
 
 /// Every way to change a domain or what is in it. `(method, path, body)`.
@@ -225,6 +227,8 @@ struct Lab {
     servers: Arc<Servers>,
     /// Of the platform.
     admin: String,
+    /// Of the customer.
+    token: String,
     customer: Uuid,
     domain: String,
     target: Uuid,
@@ -238,6 +242,8 @@ struct Lab {
     /// Letters to it do not count any more.
     destroyed: Mutex<Option<&'static str>>,
     letters: AtomicUsize,
+    /// With everything that a company can have beside mailboxes.
+    company: Option<company::Company>,
 }
 
 /// What happens when the worker reaches a point.
@@ -276,6 +282,8 @@ impl Lab {
         .execute(&w.root)
         .await
         .unwrap();
+        // Its provisioning worker says that it knows lists and second domains.
+        w.provision_on(TARGET, servers.engine(TARGET)).await;
         w.sql(
             "UPDATE mail.domain_dns_records r SET value = CASE purpose
                  WHEN 'mx' THEN '10 ' || d.mail_code || '.names.test'
@@ -290,6 +298,7 @@ impl Lab {
             w,
             servers,
             admin,
+            token: token.clone(),
             customer,
             domain,
             target,
@@ -299,6 +308,7 @@ impl Lab {
             refused: AtomicBool::default(),
             destroyed: Mutex::default(),
             letters: AtomicUsize::default(),
+            company: None,
         };
         for record in read(&lab.w, &token, &lab.domain).await["records"]
             .as_array()
@@ -371,9 +381,16 @@ impl Lab {
     /// Of the latest move; "removed" if a cancelled one has left nothing.
     async fn status(&self) -> String {
         self.one(
-            "SELECT CASE WHEN status = 'cancelled' AND clean_at IS NULL THEN 'removed'
+            // Of a second domain the copy goes by itself.
+            "SELECT CASE WHEN m.ended_at IS NOT NULL AND EXISTS (
+                             SELECT 1 FROM infrastructure.mail_moves f WHERE f.main_move_id = m.id
+                               AND (f.ended_at IS NULL OR f.status = 'cancelled'
+                                    AND f.clean_at IS NOT NULL))
+                         THEN CASE status WHEN 'finished' THEN 'opened' ELSE status END
+                         WHEN status = 'cancelled' AND clean_at IS NULL THEN 'removed'
                          ELSE status END
-             FROM infrastructure.mail_moves ORDER BY id DESC LIMIT 1",
+             FROM infrastructure.mail_moves m
+             WHERE main_move_id IS NULL ORDER BY id DESC LIMIT 1",
         )
         .await
     }
@@ -381,9 +398,24 @@ impl Lab {
     async fn node(&self) -> String {
         self.one(
             "SELECT n.name FROM mail.domains d
-             JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id",
+             JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
+             WHERE d.name = 'example.com'",
         )
         .await
+    }
+
+    /// A letter to an address of any kind.
+    fn letter_from(&self, node: &str, sender: &str, address: &str) -> Vec<String> {
+        let text = format!("letter {}", self.letters.fetch_add(1, Ordering::SeqCst));
+        let got = self.servers.deliver_from(node, sender, address, &text);
+        for name in &got {
+            if *self.destroyed.lock().unwrap() != Some(name.as_str()) {
+                let mut expected = self.expected.lock().unwrap();
+                let content = expected.entry(name.clone()).or_default();
+                content.letters.insert(text.clone(), false);
+            }
+        }
+        got
     }
 
     /// Someone writes to this address, where the DNS leads.
@@ -500,7 +532,9 @@ impl Lab {
 
     /// `true` if it was possible. Then the mailboxes open again at once.
     async fn cancel(&self) -> bool {
-        let id: Uuid = self.one("SELECT id FROM infrastructure.mail_moves").await;
+        let id: Uuid = self
+            .one("SELECT id FROM infrastructure.mail_moves WHERE main_move_id IS NULL ORDER BY id DESC LIMIT 1")
+            .await;
         let status = self.status().await;
         let reply = self
             .send("POST", &format!("/mail-moves/{id}/cancel"), Value::Null)
@@ -513,7 +547,7 @@ impl Lab {
             reply.body
         );
         let moving: bool = self
-            .one("SELECT moving_since IS NOT NULL FROM mail.domains")
+            .one("SELECT moving_since IS NOT NULL FROM mail.domains WHERE name = 'example.com'")
             .await;
         assert_eq!(moving, status == "redirecting");
         if possible {
@@ -529,8 +563,9 @@ impl Lab {
     }
 
     async fn event(&self, number: usize) {
+        self.company_disturbed();
         let moving: bool = self
-            .one("SELECT moving_since IS NOT NULL FROM mail.domains")
+            .one("SELECT moving_since IS NOT NULL FROM mail.domains WHERE name = 'example.com'")
             .await;
         let mailbox = async |name: &str| -> Uuid {
             let sql = format!(
@@ -550,6 +585,9 @@ impl Lab {
             }
             !moving
         };
+        if number >= company::EVENTS {
+            return self.company_event(number - company::EVENTS, moving).await;
+        }
         let everybody = vec![ANNA, BEN, CARL];
         match number % 8 {
             0 => {
@@ -648,6 +686,7 @@ impl Lab {
                 let node = self.node().await;
                 self.letter_to(&node, ANNA);
                 self.letter_to(&node, BEN);
+                self.company_letters(&node);
                 if status == "redirecting" && turn % 2 == 0 {
                     // Accepted before the redirection.
                     let text = format!("late {turn}");
@@ -672,17 +711,25 @@ impl Lab {
             if opened == 2 {
                 self.name_leads_to("192.0.2.2").await;
                 self.w
-                    .sql("UPDATE infrastructure.mail_moves SET clean_at = now()")
+                    .sql("UPDATE infrastructure.mail_moves SET clean_at = now() WHERE clean_at IS NOT NULL")
                     .await;
             }
             if opened == 10
                 && self
-                    .one("SELECT suspension_reason IS NOT NULL FROM mail.domains")
+                    .one("SELECT bool_or(suspension_reason IS NOT NULL) FROM mail.domains")
                     .await
             {
+                let held: Vec<String> = self
+                    .one("SELECT array_agg(name) FILTER (WHERE suspension_reason IS NOT NULL) FROM mail.domains")
+                    .await;
                 // The old copy waits, however often the worker looks.
                 assert_eq!(self.error().await, None);
-                assert!(self.servers.mailbox(SOURCE, ANNA).is_some());
+                for name in held {
+                    assert!(self.servers.engine(SOURCE).has(&name).is_some(), "{name}");
+                    if name == "example.com" {
+                        assert!(self.servers.mailbox(SOURCE, ANNA).is_some());
+                    }
+                }
                 self.lift().await;
                 self.provision().await;
             }
@@ -698,7 +745,7 @@ impl Lab {
             self.check().await;
         }
         let error: Option<String> = self
-            .one("SELECT last_error FROM infrastructure.mail_moves")
+            .one("SELECT last_error FROM infrastructure.mail_moves WHERE main_move_id IS NULL")
             .await;
         panic!("the move does not end: {} {error:?}", self.status().await);
     }
@@ -706,6 +753,18 @@ impl Lab {
     /// Everything is on this server, exactly once, and nothing on the other.
     async fn all_is_on(&self, node: &str) {
         self.provision().await;
+        // A domain opens when its mailboxes have, two seconds later, and only then does the server
+        // hear about its settings. Without help: the platform itself has to come back in time.
+        for _ in 0..40 {
+            let waits = "SELECT EXISTS (SELECT 1 FROM mail.domains WHERE status = 'active'
+                             AND (applied_settings <> settings_revision
+                                  OR engine_enabled IS DISTINCT FROM (suspension_reason IS NULL)))";
+            if !self.one::<bool>(waits).await {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            self.provision().await;
+        }
         self.check().await;
         self.check_blocked();
         assert_eq!(self.node().await, node);
@@ -726,6 +785,7 @@ impl Lab {
         assert!(empty.accounts.lock().unwrap().is_empty());
         assert!(empty.forwarders.lock().unwrap().is_empty());
         assert!(!self.servers.is_redirected("example.com"));
+        self.company_is_on(node).await;
         let engine = self.servers.engine(node);
         let known: Vec<(String, String, String, i64)> = sqlx::query_as(
             "SELECT v.address, m.engine_id, v.access, m.quota_bytes FROM mail.mailboxes m
@@ -751,7 +811,9 @@ impl Lab {
             assert_eq!(account.settings.access, wanted, "{address}");
         }
         let suspended: bool = self
-            .one("SELECT suspension_reason IS NOT NULL FROM mail.domains")
+            .one(
+                "SELECT suspension_reason IS NOT NULL FROM mail.domains WHERE name = 'example.com'",
+            )
             .await;
         assert_eq!(engine.has("example.com"), Some(!suspended));
         let refused: bool = self
@@ -1087,12 +1149,12 @@ impl Lab {
     }
 
     async fn error(&self) -> Option<String> {
-        self.one("SELECT last_error FROM infrastructure.mail_moves ORDER BY id DESC LIMIT 1")
+        self.one("SELECT last_error FROM infrastructure.mail_moves WHERE main_move_id IS NULL ORDER BY id DESC LIMIT 1")
             .await
     }
 
     async fn reason(&self) -> Option<String> {
-        self.one("SELECT cancel_reason FROM infrastructure.mail_moves ORDER BY id DESC LIMIT 1")
+        self.one("SELECT cancel_reason FROM infrastructure.mail_moves WHERE main_move_id IS NULL ORDER BY id DESC LIMIT 1")
             .await
     }
 
@@ -1167,15 +1229,9 @@ async fn a_move_is_planned_only_if_everything_is_ready() {
             "permanent mail names",
         ),
         (
-            "UPDATE mail.domains SET catch_all_mailbox_id = (SELECT id FROM mail.mailboxes LIMIT 1)",
-            "UPDATE mail.domains SET catch_all_mailbox_id = NULL",
-            "Mail to unknown names",
-        ),
-        (
-            "INSERT INTO mail.domains (id, customer_id, name, status, main_domain_id, next_run_at)
-             SELECT uuidv7(), customer_id, 'second.test', 'pending', id, now() FROM mail.domains",
-            "DELETE FROM mail.domains WHERE name = 'second.test'",
-            "with a second name",
+            "UPDATE infrastructure.mail_nodes SET rules_version = 2 WHERE name = 'node02'",
+            "UPDATE infrastructure.mail_nodes SET rules_version = 1000 WHERE name = 'node02'",
+            "was set up by an older version",
         ),
     ] {
         lab.w.sql(before).await;
@@ -1211,12 +1267,15 @@ async fn a_move_is_planned_only_if_everything_is_ready() {
     // Cancelled before a worker did anything: nothing keeps the next plan.
     assert!(lab.cancel().await);
     lab.plan().await;
-    // Nor can it get what a move cannot bring along.
+    // What belongs to the domain moves with it, so it can still be changed.
     let mailbox: Uuid = lab.one("SELECT id FROM mail.mailboxes LIMIT 1").await;
     let path = format!("/domains/{}/catch-all", lab.domain);
-    let reply = lab.send("PUT", &path, json!({"mailbox": mailbox})).await;
-    assert_eq!(reply.status, 409, "{}", reply.body);
-    assert!(reply.body.to_string().contains("about to be moved"));
+    lab.send("PUT", &path, json!({"mailbox": mailbox}))
+        .await
+        .expect(200);
+    // And a domain that has one can be planned.
+    assert!(lab.cancel().await);
+    lab.plan().await;
 }
 
 #[tokio::test]
@@ -1353,62 +1412,10 @@ async fn a_move_that_cannot_work_ends_before_people_notice() {
     assert_eq!(lab.servers.engine(TARGET).has("example.com"), None);
 }
 
-/// The copy would not know who is in them. This ends with the version that copies them.
-#[tokio::test]
-#[ignore = "needs services"]
-async fn a_domain_with_shared_mailboxes_or_lists_stays_where_it_is() {
-    let lab = Lab::new().await;
-    let shared = json!({"address": "support@example.com", "kind": "shared", "members": []});
-    let list = json!({"address": "all@example.com", "everyone": true});
-    for (path, body) in [("/mailboxes", shared), ("/lists", list)] {
-        let made = lab.send("POST", path, body.clone()).await.expect(202);
-        let id = id_of(made.data());
-        lab.w.provision_later().await;
-        let refused = lab.send("POST", "/mail-moves", lab.request(48)).await;
-        refused.expect_error(409, "CONFLICT");
-        let path = format!("{path}/{id}?permanent=true");
-        let gone = lab.send("DELETE", &path, Value::Null).await;
-        assert!(gone.status.is_success(), "{}", gone.body);
-        for _ in 0..3 {
-            lab.w.provision_later().await;
-        }
-    }
-
-    // Made after the plan: people keep working on the old server.
-    lab.plan().await;
-    let body = json!({"address": "all@example.com", "everyone": true});
-    lab.send("POST", "/lists", body).await.expect(202);
-    lab.w.provision_later().await;
-    let worker = lab.w.move_worker(&lab.servers, PATIENT);
-    lab.until(&worker, "copying").await;
-    for _ in 0..5 {
-        lab.turn(&worker).await;
-        assert_eq!(lab.status().await, "copying");
-    }
-    assert_eq!(
-        lab.error().await.as_deref(),
-        Some("shared_mailboxes_or_lists")
-    );
-    lab.w
-        .sql(
-            "UPDATE infrastructure.mail_moves SET close_at = now() - interval '31 minutes',
-                 next_run_at = now()
-             WHERE status = 'copying'",
-        )
-        .await;
-    lab.step(&worker, None).await;
-    lab.until(&worker, "removed").await;
-    let closed: i64 = lab
-        .one("SELECT count(*) FROM infrastructure.mail_moves WHERE closed_at IS NOT NULL")
-        .await;
-    assert_eq!(closed, 0);
-    lab.all_is_on(SOURCE).await;
-}
-
 /// The item of this mailbox, as the platform sees it.
 async fn shown_item(lab: &Lab, address: &str) -> Value {
     let id: Uuid = lab
-        .one("SELECT id FROM infrastructure.mail_moves ORDER BY id DESC LIMIT 1")
+        .one("SELECT id FROM infrastructure.mail_moves WHERE main_move_id IS NULL ORDER BY id DESC LIMIT 1")
         .await;
     let path = format!("/mail-moves/{id}");
     let shown = lab.send("GET", &path, Value::Null).await.expect(200);
@@ -1741,7 +1748,7 @@ async fn whatever_is_changed_on_the_way_is_so_on_the_new_server() {
         assert_eq!(target.access(BEN), Some(AccountAccess::Full), "{step}");
         lab.name_leads_to("192.0.2.2").await;
         lab.w
-            .sql("UPDATE infrastructure.mail_moves SET clean_at = now()")
+            .sql("UPDATE infrastructure.mail_moves SET clean_at = now() WHERE clean_at IS NOT NULL")
             .await;
         lab.until(&worker, "finished").await;
         lab.all_is_on(TARGET).await;
@@ -1776,7 +1783,7 @@ async fn a_mailbox_that_must_not_send_does_not_send_from_the_new_server() {
         assert_eq!(target.access(BEN), Some(AccountAccess::Full), "{step}");
         lab.name_leads_to("192.0.2.2").await;
         lab.w
-            .sql("UPDATE infrastructure.mail_moves SET clean_at = now()")
+            .sql("UPDATE infrastructure.mail_moves SET clean_at = now() WHERE clean_at IS NOT NULL")
             .await;
         lab.until(&worker, "finished").await;
         lab.all_is_on(TARGET).await;
@@ -1972,7 +1979,7 @@ async fn the_old_copy_is_deleted_only_if_nothing_is_missing_elsewhere() {
     assert!(lab.servers.engine(SOURCE).account(ANNA).is_some());
     let copy = lab.servers.engine(SOURCE);
     lab.w
-        .sql("UPDATE infrastructure.mail_moves SET clean_at = now()")
+        .sql("UPDATE infrastructure.mail_moves SET clean_at = now() WHERE clean_at IS NOT NULL")
         .await;
 
     // The clock may be wrong: the week is perhaps not over.
@@ -2123,7 +2130,7 @@ async fn the_old_copy_of_a_suspended_domain_waits_and_of_a_deleted_one_goes() {
 
     lab.name_leads_to("192.0.2.2").await;
     lab.w
-        .sql("UPDATE infrastructure.mail_moves SET clean_at = now()")
+        .sql("UPDATE infrastructure.mail_moves SET clean_at = now() WHERE clean_at IS NOT NULL")
         .await;
     lab.turn(&worker).await;
     assert_eq!(

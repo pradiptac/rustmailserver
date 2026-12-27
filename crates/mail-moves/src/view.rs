@@ -70,6 +70,25 @@ pub enum MoveStep {
     Compare,
 }
 
+/// One of the domains that move together.
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = MailMoveDomain)]
+pub struct MoveDomain {
+    pub id: Uuid,
+    pub name: String,
+    /// The others are second domains of this one.
+    pub main: bool,
+    /// The same for all until they have opened. After that the old copy of each is
+    /// deleted by itself. `cancelled` alone: it left the main domain during the copy.
+    pub status: MoveStatus,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub clean_at: Option<OffsetDateTime>,
+    /// `no_second_domain`, `domain_deleted`, or as for the whole move.
+    pub cancel_reason: Option<String>,
+    pub failures: i16,
+    pub last_error: Option<String>,
+}
+
 /// How many moves there are, for the first page of the portal.
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 #[schema(as = MailMoveCounts)]
@@ -96,6 +115,8 @@ pub struct Move {
     pub id: Uuid,
     pub domain: Uuid,
     pub domain_name: String,
+    /// Names of its second domains, which move with it.
+    pub second_domains: Vec<String>,
     pub customer: Uuid,
     pub customer_name: String,
     pub source: MoveNode,
@@ -141,11 +162,13 @@ pub struct Move {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 #[schema(as = MailMoveItemKind)]
 pub enum ItemKind {
     Mailbox,
+    SharedMailbox,
     Forwarder,
+    List,
 }
 
 /// The two servers compared, in numbers. They agree if the last three are 0.
@@ -206,7 +229,9 @@ pub struct MoveDetail {
     pub summary: Move,
     /// Of all mailboxes together, once the domain is closed.
     pub comparison: Option<Compared>,
-    /// Mailboxes and forwarding addresses, by address.
+    /// The main domain first.
+    pub domains: Vec<MoveDomain>,
+    /// Mailboxes, forwarding addresses and lists of all these domains, by address.
     pub items: Vec<MoveItemView>,
 }
 
@@ -215,6 +240,7 @@ pub struct MoveFilter {
     pub status: Option<MoveStatus>,
     /// Old or new server.
     pub node: Option<Uuid>,
+    /// Also as a second domain.
     pub domain: Option<Uuid>,
     /// Part of the name of the domain.
     pub search: Option<String>,
@@ -224,6 +250,7 @@ struct Row {
     id: Uuid,
     domain_id: Uuid,
     domain_name: String,
+    second_domains: Vec<String>,
     customer_id: Uuid,
     customer_name: String,
     source_node_id: Uuid,
@@ -263,6 +290,7 @@ impl TryFrom<Row> for Move {
             id: row.id,
             domain: row.domain_id,
             domain_name: row.domain_name,
+            second_domains: row.second_domains,
             customer: row.customer_id,
             customer_name: row.customer_name,
             source: MoveNode {
@@ -311,7 +339,8 @@ async fn select(
     let all = tx.scope().filter().all;
     sqlx::query_as!(
         Row,
-        r#"SELECT m.id, m.domain_id, d.name AS domain_name, m.customer_id, c.name AS customer_name,
+        r#"SELECT m.id, m.domain_id, d.name AS domain_name,
+               infrastructure.moves_along(m.id) AS "second_domains!", m.customer_id, c.name AS customer_name,
                m.source_node_id, s.name AS source_name, m.target_node_id, t.name AS target_name,
                m.status, m.redirected_at IS NOT NULL AS "redirected!", m.close_at, m.short_notice, m.created_at, m.closed_at, m.opened_at,
                m.clean_at, m.ended_at, m.cancel_reason, m.messages_found, m.messages_copied,
@@ -328,12 +357,15 @@ async fn select(
            JOIN customer.customers c ON c.id = m.customer_id
            JOIN infrastructure.mail_nodes s ON s.id = m.source_node_id
            JOIN infrastructure.mail_nodes t ON t.id = m.target_node_id
-           WHERE $1 AND ($2::uuid IS NULL OR m.id = $2)
+           WHERE $1 AND m.main_move_id IS NULL AND ($2::uuid IS NULL OR m.id = $2)
              AND ($3::text IS NULL OR m.status = $3)
              AND ($4::uuid IS NULL OR $4 IN (m.source_node_id, m.target_node_id))
-             AND ($5::uuid IS NULL OR m.domain_id = $5)
+             AND ($5::uuid IS NULL OR m.domain_id = $5 OR EXISTS (
+                      SELECT 1 FROM infrastructure.mail_moves f
+                      WHERE f.main_move_id = m.id AND f.domain_id = $5))
              AND ($6::uuid IS NULL OR m.id < $6)
-             AND ($9::text IS NULL OR strpos(d.name, lower($9)) > 0)
+             AND ($9::text IS NULL OR strpos(d.name, lower($9)) > 0
+                  OR strpos(array_to_string(infrastructure.moves_along(m.id), ' '), lower($9)) > 0)
            ORDER BY m.id DESC LIMIT $8"#,
         all,
         id,
@@ -362,13 +394,14 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<MoveDetail, Move
         r#"SELECT i.item_id, i.kind, i.messages_found, i.messages_copied, i.copied_at, i.comparison,
                i.problem, i.problem_message,
                i.compared_at IS NOT NULL AS "compared!",
-               coalesce(b.local_part, f.local_part) || '@' || d.name AS "address!"
+               coalesce(b.local_part, f.local_part) || '@' || d.name AS "address!",
+               coalesce(b.kind = 'shared' OR f.kind = 'list', false) AS "of_many!"
            FROM infrastructure.mail_move_items i
            JOIN infrastructure.mail_moves m ON m.id = i.move_id
            JOIN mail.domains d ON d.id = m.domain_id
            LEFT JOIN mail.mailboxes b ON i.kind = 'mailbox' AND b.id = i.item_id
            LEFT JOIN mail.mail_forwarders f ON i.kind = 'forwarder' AND f.id = i.item_id
-           WHERE i.move_id = $1 ORDER BY 10, i.item_id"#,
+           WHERE i.move_id = $1 OR m.main_move_id = $1 ORDER BY 10, i.item_id"#,
         id
     )
     .fetch_all(tx.conn())
@@ -377,9 +410,11 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<MoveDetail, Move
     .map(|item| {
         Ok(MoveItemView {
             id: item.item_id,
-            kind: match item.kind.as_str() {
-                "mailbox" => ItemKind::Mailbox,
-                "forwarder" => ItemKind::Forwarder,
+            kind: match (item.kind.as_str(), item.of_many) {
+                ("mailbox", false) => ItemKind::Mailbox,
+                ("mailbox", true) => ItemKind::SharedMailbox,
+                ("forwarder", false) => ItemKind::Forwarder,
+                ("forwarder", true) => ItemKind::List,
                 _ => return Err(MoveError::Data("kind of an item")),
             },
             address: item.address,
@@ -393,7 +428,32 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<MoveDetail, Move
         })
     })
     .collect::<Result<_, MoveError>>()?;
+    let domains = sqlx::query!(
+        r#"SELECT d.id, d.name, m.main_move_id IS NULL AS "main!", m.status, m.clean_at,
+               m.cancel_reason, m.failures, m.last_error
+           FROM infrastructure.mail_moves m JOIN mail.domains d ON d.id = m.domain_id
+           WHERE m.id = $1 OR m.main_move_id = $1
+           ORDER BY m.main_move_id NULLS FIRST, d.name, m.id"#,
+        id
+    )
+    .fetch_all(tx.conn())
+    .await?
+    .into_iter()
+    .map(|row| {
+        Ok(MoveDomain {
+            id: row.id,
+            name: row.name,
+            main: row.main,
+            status: MoveStatus::parse(&row.status)?,
+            clean_at: row.clean_at,
+            cancel_reason: row.cancel_reason,
+            failures: row.failures,
+            last_error: row.last_error,
+        })
+    })
+    .collect::<Result<_, MoveError>>()?;
     Ok(MoveDetail {
+        domains,
         comparison: compared(row.comparison.take())?,
         summary: row.try_into()?,
         items,
@@ -432,7 +492,7 @@ impl Moves {
                          AND w.seen_at > now() - make_interval(secs => $2)))
                        AS "waiting_for_worker!"
                FROM infrastructure.mail_moves m
-               WHERE $1 AND (m.ended_at IS NULL
+               WHERE $1 AND m.main_move_id IS NULL AND (m.ended_at IS NULL
                              OR (m.status = 'cancelled' AND m.clean_at IS NOT NULL))"#,
             tx.scope().filter().all,
             SILENCE_SECONDS

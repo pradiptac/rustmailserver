@@ -337,9 +337,9 @@ Only for the platform: `mail-nodes:read` to see, `mail-nodes:manage` to change. 
 
 | Endpoint | Notes |
 |---|---|
-| `GET /mail-moves` | Filters `status`, `node` (old or new server), `domain` and `search` (part of the name of the domain) |
+| `GET /mail-moves` | Filters `status`, `node` (old or new server), `domain` and `search` (part of a name); both also find second domains. `second_domains` go along with the domain |
 | `POST /mail-moves` | `domain`, `mail_node`, `close_at`, optional `short_notice`. `409` says what is missing |
-| `GET /mail-moves/{id}` | With `items` and the numbers of the comparison |
+| `GET /mail-moves/{id}` | With `items`, the numbers of the comparison and `domains`: the main one first, each with its own `status` once they are open |
 | `PATCH /mail-moves/{id}` | New `close_at`, optional `short_notice`; only before the domain is closed |
 | `POST /mail-moves/{id}/cancel` | While `planned`, `copying` or `closing`; afterwards `409` |
 | `POST /mail-nodes/{id}/drain` | `mail_nodes`, `close_at`, `per_day`, optional `short_notice`. Plans at most 200 domains per request; repeat it while `more` is `true`. `left` names domains that cannot move and why |
@@ -348,7 +348,9 @@ Only for the platform: `mail-nodes:read` to see, `mail-nodes:manage` to change. 
 - **`step`:** only while `redirecting`: `redirect` until the new server takes the mail, then `compare`.
 - **`waits_for_worker`:** there is work for the move worker, but it does not run. Start it.
 - **`dns_by_hand`:** the platform has no key for its own DNS zone. A person must change the address of the permanent name right after the status is `opened`.
-- **`cancel_reason`:** `person`, `not_ready`, `took_too_long`, `domain_deleted`, or why something cannot move, as in `problem` of the items.
+- **A second domain** cannot be moved alone: `409` with the name of its main domain, which takes it along.
+- **`kind` of an item:** `mailbox`, `shared_mailbox`, `forwarder`, `list`.
+- **`cancel_reason`:** `person`, `not_ready`, `took_too_long`, `domain_deleted`, `no_second_domain` (of a single domain in `domains`: it left the main one during the copy), or why something cannot move, as in `problem` of the items.
 - **`problem` of an item:** `encrypted_mailbox` (its key cannot be read; the owner switches the encryption off), `folders_too_deep` (more than 10 levels; the owner moves them up), `unknown_kind_of_mailbox` (look at it on the server), `refused_message` (the new server does not accept a message; `problem_message` is its ID on the old server, and the owner has to delete it).
 - **While a domain is closed,** every change of it, its mailboxes, aliases, app passwords and forwarding addresses, and moving its customer, answers `409` with the time to try again. Suspending and checking the DNS are always possible. The domain, its mailboxes and its forwarding addresses then have `moving: true`, for everyone who may read them.
 - **Audit:** `mail_move.planned`, `.changed`, `.cancelled`, `.closed`, `.opened`, `.finished`, for the platform only, because they name servers.

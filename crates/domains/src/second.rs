@@ -93,17 +93,14 @@ pub(crate) async fn let_go(tx: &mut ScopedTx, id: DomainId, name: &str) -> Resul
 }
 
 impl Domains {
-    /// Neither closed for a move nor waiting for one: moves do not know second domains and
-    /// catch-all yet. And on a server that was set up for them. To be called with the lock
-    /// on the domain, which planning a move takes as well.
+    /// Not closed for a move, and on a server that was set up for this. To be called with the
+    /// lock on the domain. A move that only copies takes what changes along.
     async fn may_use(&self, tx: &mut ScopedTx, id: Uuid) -> Result<(), DomainError> {
         refuse_while_moving(tx.conn(), id).await?;
         // Customers do not see moves and mail servers.
         let mut system = self.db.begin_system().await?;
         let state = sqlx::query!(
-            r#"SELECT n.rules_version >= $2 AS "has_rules!",
-                      EXISTS (SELECT 1 FROM infrastructure.mail_moves
-                              WHERE domain_id = d.id AND ended_at IS NULL) AS "moves!"
+            r#"SELECT n.rules_version >= $2 AS "has_rules!"
                FROM mail.domains d JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
                WHERE d.id = $1"#,
             id,
@@ -113,15 +110,32 @@ impl Domains {
         .await?
         .ok_or(DomainError::NotFound)?;
         system.commit().await?;
-        if state.moves {
-            return Err(DomainError::Conflict(
-                "This domain is about to be moved to another server. Try again after that.",
-            ));
-        }
         if !state.has_rules {
             return Err(DomainError::Conflict(
                 "The mail server of this domain is still being updated for this. Try again later, \
                  or ask your provider.",
+            ));
+        }
+        Ok(())
+    }
+
+    /// A second domain goes where its main one goes, and not on a way of its own. Planning a
+    /// move takes the lock on the domain as well.
+    async fn refuse_own_move(&self, id: Uuid) -> Result<(), DomainError> {
+        // Customers do not see moves.
+        let mut system = self.db.begin_system().await?;
+        let moves = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM infrastructure.mail_moves
+                              WHERE domain_id = $1 AND main_move_id IS NULL AND ended_at IS NULL
+                                AND opened_at IS NULL) AS "moves!""#,
+            id
+        )
+        .fetch_one(system.conn())
+        .await?;
+        system.commit().await?;
+        if moves {
+            return Err(DomainError::Conflict(
+                "This domain is about to be moved to another server. Try again after that.",
             ));
         }
         Ok(())
@@ -188,6 +202,7 @@ impl Domains {
         }
         self.may_use(&mut tx, before.domain.id).await?;
         self.may_use(&mut tx, main).await?;
+        self.refuse_own_move(before.domain.id).await?;
         let together = sqlx::query_scalar!(
             r#"SELECT count(DISTINCT mail_node_id) = 1 AS "same!" FROM mail.domains
                WHERE id = $1 OR id = $2"#,
@@ -242,6 +257,7 @@ impl Domains {
         if before.domain.status == DomainStatus::Deleting {
             return Err(DomainError::Conflict("This domain is being deleted."));
         }
+        refuse_while_moving(tx.conn(), before.domain.id).await?;
         sqlx::query!("SELECT mail.end_mirror($1)", id.as_uuid())
             .execute(tx.conn())
             .await?;
@@ -331,6 +347,7 @@ impl Domains {
         if before.domain.catch_all.is_none() {
             return Ok(before);
         }
+        refuse_while_moving(tx.conn(), before.domain.id).await?;
         self.store_catch_all(tx, actor, before, None, client).await
     }
 

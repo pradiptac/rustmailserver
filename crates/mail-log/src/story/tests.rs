@@ -62,6 +62,7 @@ fn known() -> Directory {
             ("one.test".to_owned(), (one, ONE)),
             ("two.test".to_owned(), (two, TWO)),
         ]),
+        left: HashMap::new(),
         hidden: HashMap::from([(HIDDEN.to_owned(), "team@one.test".to_owned())]),
     }
 }
@@ -293,6 +294,98 @@ fn a_full_mailbox_and_junk() {
 }
 
 /// Without the message itself, only whoever got it is told.
+/// A domain leaves this server while a message waits for it: whatever is reported first, only the
+/// entry of the new server is shown, and only if that one took the message.
+#[test]
+fn mail_that_is_passed_on_to_the_new_server() {
+    let id = queue_id_at(OffsetDateTime::from_unix_timestamp(1_798_200_000).unwrap());
+    let report = |kind: &str, to: Value, seconds: i64, more: Value| {
+        let at = OffsetDateTime::from_unix_timestamp(1_798_200_000 + seconds).unwrap();
+        let at = at.format(&time::format_description::well_known::Rfc3339);
+        let mut data =
+            json!({"queueId": id, "spanId": 7, "from": "friend@foreign.example", "to": to});
+        data.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        let batch =
+            json!({"events": [{"id": "1", "type": kind, "createdAt": at.unwrap(), "data": data}]});
+        event::read(batch.to_string().as_bytes()).unwrap().remove(0)
+    };
+    let queued = report(
+        "queue.message-queued",
+        json!(["anna@one.test", "carla@two.test"]),
+        0,
+        json!({}),
+    );
+    let there = json!({"hostname": "mail2.platform.test", "queueName": "remote", "code": 250,
+                       "details": "Unexpected response for RCPT TO:<anna@one.test>: Code: 451, Enhanced code: 4.3.0, Message: later"});
+    let later = report(
+        "delivery.dsn-temp-fail",
+        json!("anna@one.test"),
+        5,
+        there.clone(),
+    );
+    let taken = report(
+        "delivery.dsn-success",
+        json!("anna@one.test"),
+        9,
+        there.clone(),
+    );
+    let mut no = there;
+    no["details"] = json!(
+        "Unexpected response for RCPT TO:<anna@one.test>: Code: 550, Enhanced code: 5.1.1, Message: no"
+    );
+    let refused = report("delivery.dsn-perm-fail", json!("anna@one.test"), 9, no);
+    let here = known();
+    let mut gone = known();
+    for (address, place) in here.places.clone() {
+        if let ("one.test", Place::Mailbox(holder)) = (address.rsplit_once('@').unwrap().1, place) {
+            gone.places.remove(&address);
+            gone.left.insert(address, holder);
+        }
+    }
+    let told = |reports: &[(&Directory, &Event)]| {
+        let mut rows = Rows::new();
+        for (known, event) in reports {
+            let mut story = Story::new(NODE, known, rows, BTreeMap::new(), HashMap::new());
+            story.tell(std::slice::from_ref(event));
+            rows = story.rows;
+        }
+        let of = |holder| rows.values().find(|row| row.holder == holder).cloned();
+        assert_eq!(rows.len(), 1 + usize::from(of(CARLA).is_some()));
+        if let Some(carla) = of(CARLA) {
+            assert_eq!(carla.fate.state, State::Waiting);
+        }
+        of(ANNA).unwrap()
+    };
+    // Before and after our own tables know that it has left.
+    for known in [&here, &gone] {
+        for reports in [
+            [(&here, &queued), (known, &later), (known, &taken)],
+            [(known, &taken), (known, &later), (&here, &queued)],
+            [(known, &later), (known, &taken), (known, &later)],
+        ] {
+            let row = told(&reports);
+            assert_eq!(
+                (row.fate.state, row.fate.other_server),
+                (State::Delivered, Some(true))
+            );
+        }
+        let row = told(&[(&here, &queued), (known, &later)]);
+        assert_eq!(
+            (row.fate.state, row.fate.other_server),
+            (State::Delayed, None)
+        );
+        // Nobody else has an entry of this one.
+        let row = told(&[(&here, &queued), (known, &refused)]);
+        assert_eq!(
+            (row.fate.state, row.fate.other_server),
+            (State::Refused, None)
+        );
+        assert!(row.fate.why.is_some_and(|why| why.answer.is_none()));
+    }
+}
+
 #[test]
 fn a_lost_report_about_the_message() {
     let mut batches = recorded();

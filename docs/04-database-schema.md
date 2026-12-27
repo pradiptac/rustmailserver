@@ -199,7 +199,7 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 
 | Table | Content |
 |---|---|
-| `deliveries` | One row for one recipient **and one customer**. Mail between two customers makes two rows, and neither says anything about recipients of the other. `received` never has the answer of a server; the database refuses it. One partition for each day |
+| `deliveries` | One row for one recipient **and one customer**. Mail between two customers makes two rows, and neither says anything about recipients of the other. `received` never has the answer of a server; the database refuses it. `received` with `other_server` was passed on to the new mail server of the domain, which has its own row; nobody is shown it. One partition for each day |
 | `sign_ins` | Per mailbox, day, way, address and result: how often, first and last time. At most 50 addresses with wrong passwords a day, the others are one row. By day |
 | `last_sign_ins` | One time for each mailbox and way. Stays as long as the mailbox |
 | `unknown_recipients` | Mail to names that nobody has, at most 200 a day for each domain. By day |

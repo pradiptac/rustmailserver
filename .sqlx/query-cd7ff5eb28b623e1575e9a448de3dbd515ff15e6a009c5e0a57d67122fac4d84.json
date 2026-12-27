@@ -1,0 +1,114 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id, d.name, d.customer_id, d.status, d.mail_node_id, d.engine_id,\n               main.name AS \"main_name?\",\n               d.moving_since IS NOT NULL AS \"closed!\",\n               (SELECT ended_at IS NULL FROM infrastructure.mail_moves\n                WHERE domain_id = d.id AND (ended_at IS NULL OR\n                      (status = 'cancelled' AND clean_at IS NOT NULL))\n                ORDER BY ended_at NULLS FIRST LIMIT 1) AS earlier\n           FROM mail.domains d LEFT JOIN mail.domains main ON main.id = d.main_domain_id\n           WHERE d.status <> 'deleted' AND (d.id = $1 OR d.main_domain_id = $1)\n           ORDER BY d.id <> $1, d.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "mail_node_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "mail_node_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "engine_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "engine_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "main_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "closed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "earlier",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "cd7ff5eb28b623e1575e9a448de3dbd515ff15e6a009c5e0a57d67122fac4d84"
+}

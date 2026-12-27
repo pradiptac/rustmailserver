@@ -25,8 +25,9 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::{
-    Comparison, CopyStep, EngineDomainId, MailEngine as _, MailError, MoveItem, MoveJob, Mover,
-    Movers, PassOn, Progress, StalwartEngine, client::JmapClient, stalwart::normalize_domain,
+    Comparison, CopyStep, EngineDomainId, MailEngine as _, MailError, MoveDomain, MoveItem,
+    MoveJob, Mover, Movers, PassOn, Progress, StalwartEngine, client::JmapClient,
+    stalwart::normalize_domain,
 };
 use keys::ShortKeys;
 pub use lost::StalwartLostMailbox;
@@ -113,13 +114,14 @@ impl Movers for StalwartMovers {
     }
 
     async fn open(&self, job: &MoveJob) -> Result<Box<dyn Mover>, MailError> {
+        let mut job = job.clone();
+        for domain in &mut job.domains {
+            domain.name = normalize_domain(&domain.name)?;
+        }
         let mover = StalwartMover {
             source: self.node(&job.source)?,
             target: self.node(&job.target)?,
-            job: MoveJob {
-                domain: normalize_domain(&job.domain)?,
-                ..job.clone()
-            },
+            job,
             keys: ShortKeys::new(),
             verified: self.verified.clone(),
         };
@@ -144,13 +146,23 @@ struct StalwartMover {
     verified: Verified,
 }
 
+impl StalwartMover {
+    fn domain(&self, id: Uuid) -> Result<&MoveDomain, MailError> {
+        let found = self.job.domains.iter().find(|domain| domain.id == id);
+        found.ok_or_else(|| MailError::Conflict("the domain is not part of this move".into()))
+    }
+}
+
 #[async_trait::async_trait]
 impl Mover for StalwartMover {
-    async fn prepare_domain(&self) -> Result<EngineDomainId, MailError> {
-        self.prepare_domain_().await
+    async fn prepare_domain(&self, domain: Uuid) -> Result<EngineDomainId, MailError> {
+        self.prepare_domain_(self.domain(domain)?).await
     }
-    async fn switch_target(&self, enabled: bool) -> Result<(), MailError> {
-        self.switch_target_(enabled).await
+    async fn prepare_rules(&self) -> Result<(), MailError> {
+        self.prepare_rules_().await
+    }
+    async fn switch_target(&self, domain: Uuid, enabled: bool) -> Result<(), MailError> {
+        self.switch_target_(self.domain(domain)?, enabled).await
     }
     async fn refresh(&self) -> Result<(), MailError> {
         self.source.engine.refresh().await?;
@@ -182,8 +194,8 @@ impl Mover for StalwartMover {
     async fn silence(&self, item: &MoveItem, silent: bool) -> Result<(), MailError> {
         self.silence_(item, silent).await
     }
-    async fn redirect(&self, refused: bool) -> Result<(), MailError> {
-        self.redirect_(refused).await
+    async fn redirect(&self, domain: Uuid, refused: bool) -> Result<(), MailError> {
+        self.redirect_(self.domain(domain)?, refused).await
     }
     async fn leave_source(&self) -> Result<(), MailError> {
         self.leave_source_().await

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO infrastructure.mail_move_items (move_id, kind, item_id, source_engine_id)\n                 SELECT m.id, 'mailbox', b.id, b.engine_id\n                 FROM infrastructure.mail_moves m JOIN mail.mailboxes b ON b.domain_id = m.domain_id\n                 WHERE m.id = ANY($1) AND b.status = 'active' AND b.engine_id IS NOT NULL\n                 UNION ALL\n                 SELECT m.id, 'forwarder', f.id, f.engine_id\n                 FROM infrastructure.mail_moves m\n                 JOIN mail.mail_forwarders f ON f.domain_id = m.domain_id\n                 WHERE m.id = ANY($1) AND f.status = 'active' AND f.engine_id IS NOT NULL\n                   AND f.on_server IS NOT FALSE\n                 ON CONFLICT (move_id, kind, item_id) DO UPDATE\n                     SET source_engine_id = excluded.source_engine_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a73f1f5bd0b878cfa1b7403583ba188540f9c7fe473cf7c9c04781998a6a2b61"
+}

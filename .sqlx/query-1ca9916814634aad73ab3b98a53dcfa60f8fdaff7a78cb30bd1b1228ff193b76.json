@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO infrastructure.mail_move_items (move_id, kind, item_id, source_engine_id)\n         SELECT m.id, 'forwarder', f.id, f.engine_id FROM mail.mail_forwarders f\n         JOIN infrastructure.mail_moves m ON m.domain_id = f.domain_id\n         WHERE m.id = ANY($1) AND f.status <> 'deleted' AND f.engine_id IS NOT NULL\n         ON CONFLICT (move_id, kind, item_id) DO UPDATE\n             SET source_engine_id = excluded.source_engine_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1ca9916814634aad73ab3b98a53dcfa60f8fdaff7a78cb30bd1b1228ff193b76"
+}

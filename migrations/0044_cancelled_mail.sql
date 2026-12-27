@@ -14,10 +14,12 @@ CREATE TABLE trace.cancelled (
 CREATE INDEX ON trace.cancelled (mailbox_id) WHERE mailbox_id IS NOT NULL;
 CREATE INDEX ON trace.cancelled (at);
 
--- As for `trace.gaps`: it says nothing about a customer.
+-- Whoever sees a row of the message. Not by the mail server of the domain, which may have changed.
 ALTER TABLE trace.cancelled ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
 CREATE POLICY scope ON trace.cancelled USING ((SELECT identity.sees_everything())
-    OR mail_node_id IN (SELECT d.mail_node_id FROM mail.domains d));
+    OR EXISTS (SELECT 1 FROM trace.deliveries d
+               WHERE d.mail_node_id = cancelled.mail_node_id AND d.id >= cancelled.message
+                 AND d.id <= (left(cancelled.message::text, 19) || 'ffff-ffffffffffff')::uuid));
 
 -- The message that a row of `trace.deliveries` belongs to.
 CREATE FUNCTION trace.message_of(id uuid) RETURNS uuid

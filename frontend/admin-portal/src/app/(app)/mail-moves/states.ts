@@ -27,6 +27,7 @@ const CANCELLED: Record<string, string> = {
   not_ready: "The domain could not be closed in time, because the copy was not ready. Start the move worker earlier next time, and plan a new move.",
   took_too_long: "The last copy took longer than an hour, and the customer should not wait any longer. Plan a new move for a quieter time.",
   domain_deleted: "The domain is no longer active on the platform.",
+  no_second_domain: "It is no second name of the main domain any more, so it stayed where it was.",
 };
 export const whyCancelled = (reason: string) =>
   reason in PROBLEMS ? `Something in the domain cannot move. ${whyNot(reason)} See below which mailbox it is. Plan a new move afterwards.` : (CANCELLED[reason] ?? `${words(reason)}.`);
@@ -39,7 +40,10 @@ const FAILED: Record<string, string> = {
   unauthorized: "A mail server did not accept the key of the move worker. Check its settings.",
   forbidden: "The key of the move worker lacks a right on a mail server. Set the server up again.",
   target_not_active: "The new server is not in use any more. Put it into use again, or cancel the move.",
-  mail_names: "The DNS records of the customer no longer show the permanent mail names, and the domain is only closed when they do. Ask the customer to correct them, or cancel the move.",
+  mail_names: "The DNS records of a domain do not show the permanent mail names, and the move only goes on when those of all its domains do. Ask the customer to correct them, or cancel the move.",
+  old_rules: "The new server was set up by an older version and does not know lists and second domains yet. Set it up again, as described for upgrades. The move goes on by itself after that.",
+  other_server: "A second name of the domain is on another mail server. End that it is a second name, or cancel this move and bring the two together first.",
+  earlier_copy: "A second name of the domain still has the copy of an earlier move. It goes on when the move worker has deleted that one.",
   difference: "The two servers do not hold the same yet. What differs is copied again. If this stays, look at the comparison below and at both servers.",
   incomplete: "Something in the domain was not compared yet, so it stays closed. You do not have to do anything, unless this stays.",
   refused_message: "The new server does not accept a message, so the domain stays closed. Delete the message on the old server; see below which one it is.",

@@ -30,7 +30,15 @@ export function MovesTable({ list, empty }: {
         label="Moves"
         empty={empty}
         columns={[
-          { header: "Domain", cell: (row) => <LinkTo to="mailMove" id={row.id}>{row.domain_name}</LinkTo> },
+          {
+            header: "Domain",
+            cell: (row) => (
+              <>
+                <LinkTo to="mailMove" id={row.id}>{row.domain_name}</LinkTo>
+                {row.second_domains.length > 0 && <span className="mt-1 block max-w-prose text-muted-foreground">with {row.second_domains.join(", ")}</span>}
+              </>
+            ),
+          },
           { header: "Customer", cell: (row) => <LinkTo to="customer" id={row.customer}>{row.customer_name}</LinkTo> },
           { header: "From", cell: (row) => row.source.name },
           { header: "To", cell: (row) => row.target.name },

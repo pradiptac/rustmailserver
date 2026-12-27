@@ -374,6 +374,8 @@ impl MailLog {
              FROM trace.deliveries
              WHERE customer_id = $1 AND ($2::uuid IS NULL OR holder_id = $2)
                AND day BETWEEN $3 AND $4 AND id >= $5 AND id < $6
+               -- Passed on to the new mail server of the domain, which has an entry of its own.
+               AND NOT (direction = 'received' AND other_server IS TRUE)
                AND ($7::text IS NULL OR direction = $7)
                AND (NOT $8 OR state IN ('delayed', 'refused', 'expired') OR state = 'waiting'
                     AND trace.state_now(mail_node_id, id, day, state, next_try) <> 'waiting')
@@ -600,7 +602,9 @@ impl MailLog {
         Ok(UnknownAddresses { addresses, known })
     }
 
-    /// Of the mail servers where the customer has domains now.
+    /// Of the mail servers where the customer's domains are, and of those where they were, each
+    /// for its time. Which servers these are, a customer may not read, so the platform does,
+    /// for the domains that the customer sees.
     async fn known(
         &self,
         tx: &mut ScopedTx,
@@ -609,31 +613,62 @@ impl MailLog {
     ) -> Result<Known, LogError> {
         let oldest = OffsetDateTime::now_utc().date().midnight().assume_utc()
             - Duration::days(self.kept_days.into());
-        let since = sqlx::query_scalar!(
-            "SELECT min(since) FROM trace.servers WHERE mail_node_id IN
-                 (SELECT mail_node_id FROM mail.domains WHERE customer_id = $1)",
+        let domains = sqlx::query_scalar!(
+            "SELECT id FROM mail.domains WHERE customer_id = $1",
             customer
-        )
-        .fetch_one(tx.conn())
-        .await?
-        .map(|since| since.max(oldest));
-        // A server that says nothing at this moment has a gap that is still open.
-        let gaps = sqlx::query_as!(
-            Gap,
-            r#"WITH nodes AS (SELECT DISTINCT mail_node_id AS id FROM mail.domains WHERE customer_id = $1),
-                    all_gaps AS (
-                        SELECT from_at, to_at FROM trace.gaps WHERE mail_node_id IN (SELECT id FROM nodes)
-                        UNION ALL
-                        SELECT last_at, now() FROM trace.servers WHERE mail_node_id IN (SELECT id FROM nodes)
-                            AND last_at < now() - interval '11 minutes')
-               SELECT from_at AS "from!", to_at AS "to!" FROM all_gaps
-               WHERE to_at > $2 AND from_at < $3 ORDER BY from_at DESC LIMIT 100"#,
-            customer,
-            days.from,
-            days.to
         )
         .fetch_all(tx.conn())
         .await?;
+        let mut own = self.db.begin_system().await?;
+        let stays = sqlx::query!(
+            r#"WITH moves AS (
+                   SELECT domain_id, source_node_id, target_node_id, opened_at,
+                          lag(opened_at, 1, '-infinity') OVER (PARTITION BY domain_id
+                                                               ORDER BY opened_at) AS before
+                   FROM infrastructure.mail_moves
+                   WHERE domain_id = ANY($1) AND opened_at IS NOT NULL),
+               stays AS (
+                   SELECT source_node_id AS node, before AS begins, opened_at AS ends FROM moves
+                   UNION
+                   SELECT d.mail_node_id, coalesce((SELECT max(opened_at) FROM moves m
+                                                    WHERE m.domain_id = d.id), '-infinity'), 'infinity'
+                   FROM mail.domains d WHERE d.id = ANY($1) AND d.mail_node_id IS NOT NULL)
+               SELECT t.node AS "node!", greatest(s.since, t.begins) AS "begins!",
+                      least(now(), t.ends) AS "ends!"
+               FROM stays t JOIN trace.servers s ON s.mail_node_id = t.node
+               WHERE greatest(s.since, t.begins) < t.ends"#,
+            &domains
+        )
+        .fetch_all(own.conn())
+        .await?;
+        let since = stays
+            .iter()
+            .map(|stay| stay.begins)
+            .min()
+            .map(|since| since.max(oldest));
+        // A server that says nothing at this moment has a gap that is still open.
+        let gaps = sqlx::query_as!(
+            Gap,
+            r#"WITH stays AS (SELECT * FROM unnest($1::uuid[], $2::timestamptz[], $3::timestamptz[])
+                                       AS t (node, begins, ends)),
+                    all_gaps AS (
+                        SELECT mail_node_id, from_at, to_at FROM trace.gaps
+                        UNION ALL
+                        SELECT mail_node_id, last_at, now() FROM trace.servers
+                        WHERE last_at < now() - interval '11 minutes')
+               SELECT DISTINCT greatest(g.from_at, t.begins) AS "from!", least(g.to_at, t.ends) AS "to!"
+               FROM all_gaps g JOIN stays t ON t.node = g.mail_node_id
+               WHERE g.to_at > t.begins AND g.from_at < t.ends AND g.to_at > $4 AND g.from_at < $5
+               ORDER BY 1 DESC LIMIT 100"#,
+            &stays.iter().map(|stay| stay.node).collect::<Vec<_>>(),
+            &stays.iter().map(|stay| stay.begins).collect::<Vec<_>>(),
+            &stays.iter().map(|stay| stay.ends).collect::<Vec<_>>(),
+            days.from,
+            days.to
+        )
+        .fetch_all(own.conn())
+        .await?;
+        own.commit().await?;
         Ok(Known {
             kept_days: self.kept_days,
             since,

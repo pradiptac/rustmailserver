@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT array_agg(m.domain_id) AS \"domains!\",\n               bool_and(d.mail_node_id = m.source_node_id AND d.moving_since IS NOT NULL\n                   AND d.status = 'active' AND m.target_engine_id IS NOT NULL) AS \"right!\",\n               bool_or(m.target_enabled IS DISTINCT FROM NOT mail.domain_refuses_mail(d.id))\n                   AS \"changed!\"\n           FROM infrastructure.mail_moves m JOIN mail.domains d ON d.id = m.domain_id\n           WHERE m.id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "domains!",
+        "type_info": "UuidArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "right!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "changed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "0ee4fd4e673ae2b20bef5ddc0ca6d4d7c6155df0f17dad86679f6d8cb3574d05"
+}

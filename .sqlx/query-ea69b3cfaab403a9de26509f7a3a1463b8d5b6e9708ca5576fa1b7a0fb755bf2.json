@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_moves m\n             SET messages_found = i.found, messages_copied = i.copied\n             FROM (SELECT coalesce(sum(messages_found), 0)::bigint AS found,\n                          coalesce(sum(messages_copied), 0)::bigint AS copied\n                   FROM infrastructure.mail_move_items\n                   WHERE move_id IN (SELECT id FROM infrastructure.mail_moves\n                                     WHERE id = $1 OR (main_move_id = $1 AND ended_at IS NULL))) i\n             WHERE m.id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ea69b3cfaab403a9de26509f7a3a1463b8d5b6e9708ca5576fa1b7a0fb755bf2"
+}

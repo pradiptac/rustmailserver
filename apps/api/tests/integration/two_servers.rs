@@ -9,11 +9,13 @@ use std::{
 };
 
 use resellermail_mail_engine::{
-    AccountAccess, Comparison, CopyStep, EngineDomain, EngineDomainId, MailError, MoveItem,
-    MoveJob, MoveWhat, Mover, Movers, PassOn, Progress,
+    AccountAccess, Comparison, CopyStep, DomainRef, EngineDomain, EngineDomainId, ListWriters,
+    MailError, MirroredName, MoveDomain, MoveItem, MoveJob, MoveWhat, Mover, Movers, PassOn,
+    Progress,
 };
 use serde_json::json;
 use tokio::sync::Notify;
+use uuid::Uuid;
 
 use crate::internet::{Account, FakeEngine};
 
@@ -199,6 +201,66 @@ impl Servers {
         }
     }
 
+    /// The same for an address of any kind, written by `sender`. Returns the mailboxes that
+    /// got the letter.
+    pub fn deliver_from(&self, node: &str, sender: &str, to: &str, text: &str) -> Vec<String> {
+        let (_, domain) = to.rsplit_once('@').unwrap();
+        let first = self.passes_on(node, domain);
+        let node = first.as_deref().unwrap_or(node);
+        if first.is_some() && self.passes_on(node, domain).is_some()
+            || self.engine(node).has(domain) != Some(true)
+        {
+            return Vec::new();
+        }
+        let mut all: Vec<String> = Vec::new();
+        for address in self.behind(node, sender, to) {
+            let account = self.account(node, &address);
+            // As the real one, which knows who has got it already.
+            if let Some(account) = account
+                && account.settings.access != AccountAccess::Refused
+                && !all.contains(&address)
+            {
+                self.store(node, &account.id, text);
+                all.push(address);
+            }
+        }
+        all
+    }
+
+    /// Mailboxes on this server that are meant by an address.
+    fn behind(&self, node: &str, sender: &str, to: &str) -> Vec<String> {
+        let engine = self.engine(node);
+        let (local_part, domain) = to.rsplit_once('@').unwrap();
+        let domain = engine.domains.lock().unwrap()[domain].clone();
+        let named = |names: &[MirroredName]| {
+            let mut names = names.iter();
+            names.any(|name| name.local_part == local_part && name.domain.id == domain.id)
+        };
+        let accounts = engine.accounts.lock().unwrap().clone();
+        let mut found = accounts
+            .iter()
+            .filter(|(address, account)| *address == to || named(&account.settings.mirrored));
+        if let Some((address, _)) = found.next() {
+            return vec![address.clone()];
+        }
+        let mirrored = engine.mirrored.lock().unwrap().clone();
+        let forwarders = engine.forwarders.lock().unwrap().clone();
+        let mut lists = forwarders.iter().filter(|(address, _)| {
+            *address == to || mirrored.get(*address).is_some_and(|names| named(names))
+        });
+        if let Some((_, (_, destinations))) = lists.next() {
+            let of = sender.rsplit_once('@').unwrap().1;
+            return match engine.lookups.lock().unwrap().lists.get(to) {
+                Some(ListWriters::Only(own)) if !own.contains(of) => Vec::new(),
+                _ => destinations.clone(),
+            };
+        }
+        match domain.catch_all {
+            Some(address) if address != to => self.behind(node, sender, &address),
+            _ => Vec::new(),
+        }
+    }
+
     /// Accepted by the source, and stored in the mailbox some time later.
     pub fn accept(&self, address: &str, text: &str) {
         let mut queue = self.queue.lock().unwrap();
@@ -244,7 +306,7 @@ impl Movers for FakeMovers {
         self.0.enter("tidy", "").await
     }
     async fn open(&self, job: &MoveJob) -> Result<Box<dyn Mover>, MailError> {
-        self.0.enter("open", &job.domain).await?;
+        self.0.enter("open", &job.domains[0].name).await?;
         Ok(Box::new(FakeMover {
             servers: Arc::clone(&self.0),
             job: job.clone(),
@@ -329,14 +391,18 @@ impl FakeMover {
         ))
     }
 
+    fn domain(&self, id: Uuid) -> &MoveDomain {
+        let mut domains = self.job.domains.iter();
+        domains
+            .find(|domain| domain.id == id)
+            .expect("not of this move")
+    }
+
     /// As the real one: only while the source passes on to a target that accepts.
-    fn check_replaced(&self) -> Result<(), MailError> {
-        let accepted = self
-            .target()
-            .has(&self.job.domain)
-            .unwrap_or(self.job.deleted);
-        let redirected = self.servers.is_redirected(&self.job.domain);
-        if self.source().has(&self.job.domain).is_none() || (accepted && redirected) {
+    fn check_replaced(&self, domain: &MoveDomain) -> Result<(), MailError> {
+        let accepted = self.target().has(&domain.name).unwrap_or(domain.deleted);
+        let redirected = self.servers.is_redirected(&domain.name);
+        if self.source().has(&domain.name).is_none() || (accepted && redirected) {
             Ok(())
         } else {
             Err(conflict())
@@ -356,6 +422,7 @@ impl FakeMover {
                 .is_some_and(|(owner, _)| *owner == item.id)
             {
                 forwarders.remove(&item.address);
+                engine.mirrored.lock().unwrap().remove(&item.address);
             }
             return;
         }
@@ -369,44 +436,89 @@ impl FakeMover {
             boxes.remove(&(node.to_owned(), found));
         }
     }
+
+    /// With the IDs of the new server.
+    fn names_there(&self, names: &[MirroredName]) -> Vec<MirroredName> {
+        let there = |name: &MirroredName| MirroredName {
+            local_part: name.local_part.clone(),
+            domain: DomainRef {
+                id: self.id_there(&self.domain(name.domain.owner_ref).name),
+                owner_ref: name.domain.owner_ref,
+            },
+        };
+        names.iter().map(there).collect()
+    }
+
+    fn id_there(&self, name: &str) -> EngineDomainId {
+        let domains = self.target().domains.lock().unwrap();
+        domains.get(name).expect("not prepared").id.clone()
+    }
 }
 
 #[async_trait::async_trait]
 impl Mover for FakeMover {
-    async fn prepare_domain(&self) -> Result<EngineDomainId, MailError> {
-        self.servers
-            .enter("prepare_domain", &self.job.domain)
-            .await?;
+    async fn prepare_domain(&self, id: Uuid) -> Result<EngineDomainId, MailError> {
+        let domain = self.domain(id);
+        self.servers.enter("prepare_domain", &domain.name).await?;
+        if *self.target().old_rules.lock().unwrap() {
+            return Err(conflict());
+        }
         let id = {
             let mut domains = self.target().domains.lock().unwrap();
-            let domain = domains
-                .entry(self.job.domain.clone())
+            let there = domains
+                .entry(domain.name.clone())
                 .or_insert_with(|| EngineDomain {
                     // As if it were the same number as at the source.
-                    id: self.job.source_domain.clone(),
-                    name: self.job.domain.clone(),
+                    id: domain.source.clone(),
+                    name: domain.name.clone(),
                     enabled: false,
-                    owner_ref: Some(self.job.domain_id),
+                    owner_ref: Some(domain.id),
                     catch_all: None,
                 });
-            if domain.owner_ref != Some(self.job.domain_id) {
+            if there.owner_ref != Some(domain.id) {
                 return Err(conflict());
             }
-            domain.id.clone()
+            there.id.clone()
         };
         self.servers.point().await;
         Ok(id)
     }
 
-    async fn switch_target(&self, enabled: bool) -> Result<(), MailError> {
+    async fn prepare_rules(&self) -> Result<(), MailError> {
+        self.servers.enter("prepare_rules", "").await?;
+        for domain in &self.job.domains {
+            {
+                let mut there = self.target().domains.lock().unwrap();
+                let there = there.get_mut(&domain.name).ok_or(MailError::NotFound)?;
+                there.catch_all.clone_from(&domain.catch_all);
+                let mut lookups = self.target().lookups.lock().unwrap();
+                let lookups = &mut *lookups;
+                for (wanted, names) in [
+                    (domain.quiet, &mut lookups.quiet),
+                    (domain.elsewhere, &mut lookups.elsewhere),
+                ] {
+                    if wanted {
+                        names.insert(domain.name.clone());
+                    } else {
+                        names.remove(&domain.name);
+                    }
+                }
+            }
+            self.servers.point().await;
+        }
+        Ok(())
+    }
+
+    async fn switch_target(&self, id: Uuid, enabled: bool) -> Result<(), MailError> {
+        let domain = self.domain(id);
         self.servers
-            .enter("switch_target", &enabled.to_string())
+            .enter("switch_target", &format!("{enabled} {}", domain.name))
             .await?;
         self.target()
             .domains
             .lock()
             .unwrap()
-            .get_mut(&self.job.domain)
+            .get_mut(&domain.name)
             .ok_or(MailError::NotFound)?
             .enabled = enabled;
         self.servers.changed(self.target()).await;
@@ -433,12 +545,39 @@ impl Mover for FakeMover {
     async fn prepare_item(&self, item: &MoveItem) -> Result<String, MailError> {
         self.servers.enter("prepare_item", &item.address).await?;
         let id = match &item.what {
-            MoveWhat::Forwarder(destinations) => {
-                let mut forwarders = self.target().forwarders.lock().unwrap();
-                forwarders.insert(item.address.clone(), (item.id, destinations.clone()));
+            MoveWhat::Forwarder(forwarder) => {
+                assert!(!forwarder.destinations.is_empty(), "it would swallow mail");
+                let names = self.names_there(&forwarder.mirrored);
+                let domains = names.iter().map(|name| {
+                    let domain = self.domain(name.domain.owner_ref);
+                    format!("{}@{}", name.local_part, domain.name)
+                });
+                let all: Vec<_> = domains.chain([item.address.clone()]).collect();
+                if let Some(writers) = &forwarder.writers {
+                    // First who may write to it.
+                    let entries = all.iter().map(|name| (name.clone(), writers.clone()));
+                    let mut lookups = self.target().lookups.lock().unwrap();
+                    lookups.lists.retain(|name, _| !all.contains(name));
+                    lookups.lists.extend(entries);
+                }
+                self.servers.point().await;
+                let entry = (item.id, forwarder.destinations.clone());
+                let target = self.target();
+                target
+                    .forwarders
+                    .lock()
+                    .unwrap()
+                    .insert(item.address.clone(), entry);
+                target
+                    .mirrored
+                    .lock()
+                    .unwrap()
+                    .insert(item.address.clone(), names);
                 item.address.clone()
             }
-            MoveWhat::Mailbox(settings) => {
+            MoveWhat::Mailbox(settings) | MoveWhat::Shared(settings) => {
+                let shared = matches!(item.what, MoveWhat::Shared(_));
+                let names = self.names_there(&settings.mirrored);
                 assert!(
                     matches!(
                         settings.access,
@@ -451,6 +590,7 @@ impl Mover for FakeMover {
                 if source.id != item.source_id {
                     return Err(conflict());
                 }
+                assert_eq!(source.members.is_some(), shared, "{}", item.address);
                 let mut accounts = self.target().accounts.lock().unwrap();
                 let count = accounts.len() + 1;
                 let account = accounts.entry(item.address.clone()).or_insert_with(|| {
@@ -458,11 +598,14 @@ impl Mover for FakeMover {
                     account.id = count.to_string();
                     account.new_for = Some(item.id);
                     account.credentials.clear();
+                    // Nobody can open it yet.
+                    account.members = source.members.as_ref().map(|_| Vec::new());
                     account
                 });
                 assert_eq!(account.new_for, Some(item.id));
                 account.settings = settings.clone();
                 account.settings.quota_bytes = 0;
+                account.settings.mirrored = names;
                 account.password = source.password;
                 account.two_step = source.two_step;
                 account.id.clone()
@@ -606,33 +749,36 @@ impl Mover for FakeMover {
         Ok(())
     }
 
-    async fn redirect(&self, refused: bool) -> Result<(), MailError> {
-        self.servers.enter("redirect", &self.job.domain).await?;
-        if self.target().has(&self.job.domain) != Some(true) && !refused {
+    async fn redirect(&self, id: Uuid, refused: bool) -> Result<(), MailError> {
+        let domain = &self.domain(id).name;
+        self.servers.enter("redirect", domain).await?;
+        if self.target().has(domain) != Some(true) && !refused {
             return Err(conflict());
         }
-        let domain = self.job.domain.clone();
         self.servers
-            .set_passed_on(&self.job.source, &domain, Some(&self.job.target));
+            .set_passed_on(&self.job.source, domain, Some(&self.job.target));
         self.servers.point().await;
         Ok(())
     }
 
     async fn leave_source(&self) -> Result<(), MailError> {
-        self.servers.enter("leave_source", &self.job.domain).await?;
-        if !self.servers.is_redirected(&self.job.domain) {
-            return Err(conflict());
+        self.servers.enter("leave_source", "").await?;
+        for domain in &self.job.domains {
+            if !self.servers.is_redirected(&domain.name) {
+                return Err(conflict());
+            }
+            let source = self.source();
+            source
+                .lookups
+                .lock()
+                .unwrap()
+                .elsewhere
+                .remove(&domain.name);
+            if let Some(domain) = source.domains.lock().unwrap().get_mut(&domain.name) {
+                domain.enabled = false;
+            }
+            self.servers.changed(source).await;
         }
-        if let Some(domain) = self
-            .source()
-            .domains
-            .lock()
-            .unwrap()
-            .get_mut(&self.job.domain)
-        {
-            domain.enabled = false;
-        }
-        self.servers.changed(self.source()).await;
         Ok(())
     }
 
@@ -662,49 +808,58 @@ impl Mover for FakeMover {
 
     async fn clean_item(&self, item: &MoveItem) -> Result<(), MailError> {
         self.servers.enter("clean_item", &item.address).await?;
-        self.check_replaced()?;
+        self.check_replaced(self.domain(item.domain))?;
         self.remove(self.source(), &self.job.source, item, Some(&item.source_id));
         self.servers.point().await;
         Ok(())
     }
 
     async fn clean_source(&self) -> Result<(), MailError> {
-        self.servers.enter("clean_source", &self.job.domain).await?;
-        if self.source().has(&self.job.domain).is_some() {
-            self.check_replaced()?;
-            remove_domain(self.source(), &self.job)?;
+        self.servers.enter("clean_source", "").await?;
+        for domain in &self.job.domains {
+            if self.source().has(&domain.name).is_some() {
+                self.check_replaced(domain)?;
+                remove_domain(self.source(), domain)?;
+            }
+            self.servers.point().await;
+            self.servers
+                .set_passed_on(&self.job.source, &domain.name, None);
+            self.servers.point().await;
         }
-        self.servers.point().await;
-        self.servers
-            .set_passed_on(&self.job.source, &self.job.domain, None);
-        self.servers.point().await;
         Ok(())
     }
 
     async fn drop_target(&self) -> Result<(), MailError> {
-        self.servers.enter("drop_target", &self.job.domain).await?;
-        assert!(
-            !self.servers.is_redirected(&self.job.domain),
-            "mail would be lost"
-        );
-        let end = format!("@{}", self.job.domain);
-        let engine = self.target();
-        engine.accounts.lock().unwrap().retain(|address, account| {
-            let ours = address.ends_with(&end);
-            if ours {
-                let key = (self.job.target.clone(), account.id.clone());
-                self.servers.boxes.lock().unwrap().remove(&key);
-            }
-            !ours
-        });
-        engine
-            .forwarders
-            .lock()
-            .unwrap()
-            .retain(|address, _| !address.ends_with(&end));
-        self.servers.point().await;
-        remove_domain(engine, &self.job)?;
-        self.servers.point().await;
+        self.servers.enter("drop_target", "").await?;
+        for domain in &self.job.domains {
+            assert!(
+                !self.servers.is_redirected(&domain.name),
+                "mail would be lost"
+            );
+            let end = format!("@{}", domain.name);
+            let engine = self.target();
+            engine.accounts.lock().unwrap().retain(|address, account| {
+                let ours = address.ends_with(&end);
+                if ours {
+                    let key = (self.job.target.clone(), account.id.clone());
+                    self.servers.boxes.lock().unwrap().remove(&key);
+                }
+                !ours
+            });
+            engine
+                .forwarders
+                .lock()
+                .unwrap()
+                .retain(|address, _| !address.ends_with(&end));
+            engine
+                .mirrored
+                .lock()
+                .unwrap()
+                .retain(|address, _| !address.ends_with(&end));
+            self.servers.point().await;
+            remove_domain(engine, domain)?;
+            self.servers.point().await;
+        }
         Ok(())
     }
 
@@ -713,9 +868,10 @@ impl Mover for FakeMover {
     }
 }
 
-/// Refused while something is in it, as on the real server.
-fn remove_domain(engine: &FakeEngine, job: &MoveJob) -> Result<(), MailError> {
-    let end = format!("@{}", job.domain);
+/// Refused while something is in it, as on the real server. What belongs to other domains
+/// only loses its names in it.
+fn remove_domain(engine: &FakeEngine, domain: &MoveDomain) -> Result<(), MailError> {
+    let end = format!("@{}", domain.name);
     let used = engine
         .accounts
         .lock()
@@ -732,11 +888,23 @@ fn remove_domain(engine: &FakeEngine, job: &MoveJob) -> Result<(), MailError> {
         return Err(MailError::InUse);
     }
     let mut domains = engine.domains.lock().unwrap();
-    if domains
-        .get(&job.domain)
-        .is_some_and(|found| found.owner_ref == Some(job.domain_id))
-    {
-        domains.remove(&job.domain);
+    let Some(found) = domains.get(&domain.name) else {
+        return Ok(());
+    };
+    if found.owner_ref != Some(domain.id) {
+        return Ok(());
     }
+    for account in engine.accounts.lock().unwrap().values_mut() {
+        let names = &mut account.settings.mirrored;
+        names.retain(|name| name.domain.id != found.id);
+    }
+    for names in engine.mirrored.lock().unwrap().values_mut() {
+        names.retain(|name| name.domain.id != found.id);
+    }
+    let mut lookups = engine.lookups.lock().unwrap();
+    lookups.quiet.remove(&domain.name);
+    lookups.elsewhere.remove(&domain.name);
+    lookups.lists.retain(|address, _| !address.ends_with(&end));
+    domains.remove(&domain.name);
     Ok(())
 }

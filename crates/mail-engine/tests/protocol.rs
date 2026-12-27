@@ -703,7 +703,34 @@ async fn a_list_is_hidden_behind_its_names() {
         {"id": "r", "name": "resellermail-sender", "contents": "# ResellerMail rules 3\n"},
         {"id": "s", "name": "resellermail-recipient", "contents": "# ResellerMail rules 3\n"},
     ], "notFound": []});
-    let server = server(vec![
+    let doors = json!({"list": [
+        {"id": "o", "namespace": "doors", "key": "old@example.test",
+            "value": format!("{hidden}@example.test")},
+        {"id": "f", "namespace": "doors", "key": "info@example.test",
+            "value": "resellermail-list-00000000000000000000000000000008@example.test"},
+    ], "notFound": []});
+    let object = "x:MemoryLookupKeyValue";
+    let all = || {
+        [
+            (
+                "x:MemoryLookupKeyValue/query",
+                reply(&format!("{object}/query"), json!({"ids": ["o", "f"]})),
+            ),
+            (
+                "x:MemoryLookupKeyValue/query",
+                reply(&format!("{object}/query"), json!({"ids": []})),
+            ),
+            (
+                "x:MemoryLookupKeyValue/get",
+                reply(&format!("{object}/get"), doors.clone()),
+            ),
+        ]
+    };
+    let reload = || {
+        let made = json!({"created": {"new": {"id": "a"}}});
+        ("x:Action/set", reply("x:Action/set", made))
+    };
+    let mut script = vec![
         ("x:Domain/get", found(uuid::Uuid::nil())),
         (
             "x:SieveSystemScript/get",
@@ -726,19 +753,23 @@ async fn a_list_is_hidden_behind_its_names() {
         ),
         ("x:MailingList/get", reply("x:MailingList/get", there)),
         ("x:Domain/get", found(uuid::Uuid::nil())),
-        (
-            "x:MemoryLookupKeyValue/set",
-            reply(
-                "x:MemoryLookupKeyValue/set",
-                json!({"created": {"new": {"id": "e"}}}),
-            ),
-        ),
-        (
-            "x:Action/set",
-            reply("x:Action/set", json!({"created": {"new": {"id": "a"}}})),
-        ),
-    ])
-    .await;
+    ];
+    // A name that the list had before must not lead to it any more.
+    script.extend(all());
+    script.extend(all());
+    let gone = json!({"destroyed": ["o"]});
+    script.push((
+        "x:MemoryLookupKeyValue/set",
+        reply("x:MemoryLookupKeyValue/set", gone),
+    ));
+    script.push(reload());
+    let made = json!({"created": {"new": {"id": "e"}}});
+    script.push((
+        "x:MemoryLookupKeyValue/set",
+        reply("x:MemoryLookupKeyValue/set", made),
+    ));
+    script.push(reload());
+    let server = server(script).await;
     let list = ForwarderRequest {
         list: true,
         ..forwarder(owner)
@@ -755,7 +786,9 @@ async fn a_list_is_hidden_behind_its_names() {
         let calls = sent
             .iter()
             .filter_map(|body| body["methodCalls"][0].as_array());
-        let mut made = calls.filter(|call| call[0] == format!("x:{object}/set"));
+        let mut made = calls.filter(|call| {
+            call[0] == format!("x:{object}/set") && !call[1]["create"]["new"].is_null()
+        });
         made.next().unwrap()[1]["create"]["new"].clone()
     };
     let list = made("MailingList");
@@ -773,6 +806,12 @@ async fn a_list_is_hidden_behind_its_names() {
             &json!(format!("{hidden}@example.test"))
         ]
     );
+    let destroyed: Vec<&Value> = sent
+        .iter()
+        .map(|body| &body["methodCalls"][0][1]["destroy"])
+        .filter(|ids| !ids.is_null())
+        .collect();
+    assert_eq!(destroyed, [&json!(["o"])]);
 }
 
 #[tokio::test]

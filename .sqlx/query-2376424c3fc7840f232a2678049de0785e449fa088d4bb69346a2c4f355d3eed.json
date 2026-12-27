@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.address AS \"address!\", a.forwarder_id AS \"forwarder!\"\n               FROM unnest($1::text[], $2::text[], $3::text[]) AS t (address, local, domain)\n               JOIN mail.domains d ON d.name = t.domain AND d.status <> 'deleted'\n                   AND (d.mail_node_id = $4 OR EXISTS (\n                 SELECT 1 FROM infrastructure.mail_moves v WHERE v.domain_id = d.id\n                   AND v.target_node_id = $4 AND v.status = 'redirecting'))\n               JOIN mail.addresses a ON a.domain_id = d.id AND a.local_part = t.local\n               WHERE a.forwarder_id IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "forwarder!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.addresses",
+            "name": "forwarder_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      true
+    ]
+  },
+  "hash": "2376424c3fc7840f232a2678049de0785e449fa088d4bb69346a2c4f355d3eed"
+}

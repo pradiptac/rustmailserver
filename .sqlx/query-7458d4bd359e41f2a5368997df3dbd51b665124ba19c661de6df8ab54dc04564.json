@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains SET moving_since = NULL, next_run_at = now()\n             WHERE id IN (SELECT domain_id FROM infrastructure.mail_moves WHERE id = ANY($1))\n             RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7458d4bd359e41f2a5368997df3dbd51b665124ba19c661de6df8ab54dc04564"
+}

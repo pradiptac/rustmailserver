@@ -251,15 +251,47 @@ async fn look_up(
     )
     .fetch_all(tx.conn())
     .await?;
+    let missing: Vec<String> = texts
+        .iter()
+        .filter(|text| !accounts.iter().any(|row| row.engine_id == **text))
+        .cloned()
+        .collect();
+    let moving = if missing.is_empty() {
+        Vec::new()
+    } else {
+        // A domain changes its server in our tables a moment after its mail does. And reports of
+        // the old server can come late; an hour later its numbers may belong to others.
+        sqlx::query!(
+            r#"SELECT CASE WHEN v.target_node_id = $1 THEN i.target_engine_id
+                           ELSE i.source_engine_id END AS "engine_id!",
+                      m.id, m.customer_id, m.domain_id
+               FROM infrastructure.mail_moves v
+               JOIN infrastructure.mail_move_items i ON i.move_id = v.id AND i.kind = 'mailbox'
+               JOIN mail.mailboxes m ON m.id = i.item_id AND m.status <> 'deleted'
+               WHERE v.target_node_id = $1 AND v.status = 'redirecting'
+                     AND i.target_engine_id = ANY($2)
+                  OR v.source_node_id = $1 AND v.status = 'opened'
+                     AND v.opened_at > now() - interval '1 hour' AND i.source_engine_id = ANY($2)"#,
+            node,
+            &missing
+        )
+        .fetch_all(tx.conn())
+        .await?
+    };
+    let moving = moving
+        .into_iter()
+        .map(|row| (row.engine_id, row.id, row.customer_id, row.domain_id));
     let accounts = accounts
         .into_iter()
-        .filter_map(|row| {
+        .map(|row| (row.engine_id, row.id, row.customer_id, row.domain_id))
+        .chain(moving)
+        .filter_map(|(engine_id, id, customer, domain)| {
             let holder = Holder {
-                id: row.id,
-                customer: row.customer_id,
-                domain: row.domain_id,
+                id,
+                customer,
+                domain,
             };
-            Some((*by_text.get(&row.engine_id)?, holder))
+            Some((*by_text.get(&engine_id)?, holder))
         })
         .collect();
 
@@ -273,8 +305,15 @@ async fn look_up(
         .collect();
     let names: Vec<String> = names.into_iter().map(str::to_owned).collect();
     let domains = sqlx::query!(
-        "SELECT id, name, customer_id FROM mail.domains
-         WHERE name = ANY($2) AND mail_node_id = $1 AND status <> 'deleted'",
+        // Also those that arrive at this moment, and those that have left and whose mail is passed on.
+        r#"SELECT d.id, d.name, d.customer_id,
+                  d.mail_node_id IS DISTINCT FROM $1 AND v.target_node_id IS DISTINCT FROM $1 AS "left!"
+           FROM mail.domains d
+           LEFT JOIN infrastructure.mail_moves v ON v.domain_id = d.id
+               AND (v.target_node_id = $1 AND v.status = 'redirecting'
+                    OR v.source_node_id = $1 AND v.status = 'opened')
+           WHERE d.name = ANY($2) AND d.status <> 'deleted'
+             AND (d.mail_node_id = $1 OR v.id IS NOT NULL)"#,
         node,
         &names
     )
@@ -324,6 +363,12 @@ async fn look_up(
             places.insert(name.clone(), Place::List(Arc::clone(list)));
         }
     }
+    let has_left = |address: &str| {
+        split(address)
+            .and_then(|(_, domain)| ours.get(domain))
+            .is_some_and(|domain| domain.left)
+    };
+    let mut left = HashMap::new();
     let found = found.into_iter().filter_map(|row| {
         let place = match (row.forwarder_id, row.mailbox) {
             (Some(id), _) => Place::List(Arc::clone(&lists.get(&id)?.1)),
@@ -334,17 +379,25 @@ async fn look_up(
             }),
             (None, None) => return None,
         };
+        if has_left(&row.name) {
+            if let Place::Mailbox(holder) = place {
+                left.insert(row.name, holder);
+            }
+            return None;
+        }
         Some((row.name, place))
     });
     places.extend(found);
     follow(tx, node, &mut places).await?;
     let domains = domains
         .into_iter()
+        .filter(|row| !row.left)
         .map(|row| (row.name, (row.id, row.customer_id)))
         .collect();
     Ok(Directory {
         accounts,
         places,
+        left,
         domains,
         hidden,
     })
@@ -381,7 +434,10 @@ async fn follow(
         let found = sqlx::query!(
             r#"SELECT t.address AS "address!", a.forwarder_id AS "forwarder!"
                FROM unnest($1::text[], $2::text[], $3::text[]) AS t (address, local, domain)
-               JOIN mail.domains d ON d.name = t.domain AND d.mail_node_id = $4
+               JOIN mail.domains d ON d.name = t.domain AND d.status <> 'deleted'
+                   AND (d.mail_node_id = $4 OR EXISTS (
+                 SELECT 1 FROM infrastructure.mail_moves v WHERE v.domain_id = d.id
+                   AND v.target_node_id = $4 AND v.status = 'redirecting'))
                JOIN mail.addresses a ON a.domain_id = d.id AND a.local_part = t.local
                WHERE a.forwarder_id IS NOT NULL"#,
             &to,
@@ -418,7 +474,11 @@ async fn lists(
                         JOIN mail.mailboxes m ON m.id = l.mailbox_id AND m.status = 'active'
                         WHERE l.forwarder_id = f.id) AS "members!"
            FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id
-           WHERE f.id = ANY($1) AND d.mail_node_id = $2 AND f.status <> 'deleted'"#,
+           WHERE f.id = ANY($1) AND f.status <> 'deleted'
+             -- Also of a domain that arrives here at this moment.
+             AND (d.mail_node_id = $2 OR EXISTS (
+                 SELECT 1 FROM infrastructure.mail_moves v WHERE v.domain_id = d.id
+                   AND v.target_node_id = $2 AND v.status = 'redirecting'))"#,
         ids,
         node
     )
