@@ -1148,7 +1148,7 @@ async fn sign_ins_in_lists_need_the_right_to_the_log() {
             .all(|entry| entry["detail"]["unused_since"] == day.to_string()),
         "{seen:?}"
     );
-    let exported = of("mailboxes.exported");
+    let exported = of("mailbox.list_exported");
     assert_eq!(exported.len(), 2, "{exported:?}");
     assert_eq!(exported[0]["detail"]["last_sign_ins"], true);
     assert_eq!(exported[1]["detail"]["last_sign_ins"], false);
