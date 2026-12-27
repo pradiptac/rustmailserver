@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT f.id AS \"id!\", f.customer_id AS \"customer_id!\", f.domain_id AS \"domain_id!\",\n               f.local_part || '@' || d.name AS \"address!\", f.destinations AS \"destinations!\",\n               f.automatic AS \"automatic!\", f.kind AS \"kind!\",\n               f.status AS \"status!\", f.server_work AS \"server_work!\",\n               d.moving_since IS NOT NULL AS \"moving!\",\n               f.created_at AS \"created_at!\", f.last_error,\n               (SELECT c.sending_blocked_at FROM customer.customers c WHERE c.id = f.customer_id)\n                   AS customer_sending_blocked_at,\n               (SELECT c.name FROM customer.customers c WHERE c.id = f.customer_id) AS \"customer_name!\"\n           FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id\n           WHERE f.id = $4 AND f.status <> 'deleted' AND ($1 OR f.customer_id = $3\n               OR f.customer_id IN (\n                   SELECT c.id FROM customer.customers c\n                   JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n                   WHERE h.ancestor_id = $2))",
+  "query": "\n        WITH customers AS MATERIALIZED (\n            SELECT c.id FROM customer.customers c\n            WHERE ($1 OR c.id = $3\n                   OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                        WHERE ancestor_id = $2))\n              AND ($9::uuid IS NULL OR c.reseller_id IN (\n                   SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $9)))\n        SELECT f.id AS \"id!\", f.customer_id AS \"customer_id!\", f.domain_id AS \"domain_id!\",\n           f.local_part || '@' || d.name AS \"address!\", f.destinations AS \"destinations!\", f.left_out AS \"left_out!\",\n           f.everyone AS \"everyone!\", f.internal_only AS \"internal_only!\",\n           CASE WHEN f.everyone\n                THEN (SELECT count(*) FROM mail.mailboxes m WHERE m.domain_id = f.domain_id\n                      AND m.kind = 'person' AND m.state = 'active')\n                ELSE (SELECT count(*) FROM mail.list_members l WHERE l.forwarder_id = f.id)\n                END AS \"members!\",\n           f.status AS \"status!\", f.server_work AS \"server_work!\",\n           d.moving_since IS NOT NULL AS \"moving!\",\n           f.created_at AS \"created_at!\", f.last_error,\n           (SELECT c.sending_blocked_at FROM customer.customers c WHERE c.id = f.customer_id)\n               AS customer_sending_blocked_at,\n           (SELECT c.name FROM customer.customers c WHERE c.id = f.customer_id) AS \"customer_name!\"\n        FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id\n        WHERE f.kind = 'list' AND f.status <> 'deleted'\n          AND (($1 AND $9::uuid IS NULL) OR f.customer_id IN (SELECT id FROM customers))\n          AND ($4::uuid IS NULL OR f.customer_id = $4)\n          AND ($5::uuid IS NULL OR f.domain_id = $5)\n          AND ($6::text IS NULL OR strpos(f.local_part || '@' || d.name, lower($6)) > 0)\n          AND ($7::uuid IS NULL OR f.id < $7)\n          AND ($10::uuid IS NULL OR f.id = $10)\n        ORDER BY f.id DESC LIMIT $8\n        ",
   "describe": {
     "columns": [
       {
@@ -55,28 +55,45 @@
       },
       {
         "ordinal": 5,
-        "name": "automatic!",
-        "type_info": "Bool",
+        "name": "left_out!",
+        "type_info": "TextArray",
         "origin": {
           "Table": {
             "table": "mail.mail_forwarders",
-            "name": "automatic"
+            "name": "left_out"
           }
         }
       },
       {
         "ordinal": 6,
-        "name": "kind!",
-        "type_info": "Text",
+        "name": "everyone!",
+        "type_info": "Bool",
         "origin": {
           "Table": {
             "table": "mail.mail_forwarders",
-            "name": "kind"
+            "name": "everyone"
           }
         }
       },
       {
         "ordinal": 7,
+        "name": "internal_only!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "internal_only"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "members!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
         "name": "status!",
         "type_info": "Text",
         "origin": {
@@ -87,7 +104,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 10,
         "name": "server_work!",
         "type_info": "Bool",
         "origin": {
@@ -98,13 +115,13 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 11,
         "name": "moving!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 10,
+        "ordinal": 12,
         "name": "created_at!",
         "type_info": "Timestamptz",
         "origin": {
@@ -115,7 +132,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 13,
         "name": "last_error",
         "type_info": "Text",
         "origin": {
@@ -126,13 +143,13 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 14,
         "name": "customer_sending_blocked_at",
         "type_info": "Timestamptz",
         "origin": "Expression"
       },
       {
-        "ordinal": 13,
+        "ordinal": 15,
         "name": "customer_name!",
         "type_info": "Text",
         "origin": "Expression"
@@ -142,6 +159,12 @@
       "Left": [
         "Bool",
         "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Int8",
         "Uuid",
         "Uuid"
       ]
@@ -155,6 +178,8 @@
       false,
       false,
       false,
+      null,
+      false,
       false,
       null,
       false,
@@ -163,5 +188,5 @@
       null
     ]
   },
-  "hash": "7ba5642ce1e6dd2455fb2ff0bb6cef47c57c8af8a56ef3d97fc0a808af2c198d"
+  "hash": "e16427da9f61c947c350425168eac0778611969c8b6ac503830bd88e66ef6947"
 }

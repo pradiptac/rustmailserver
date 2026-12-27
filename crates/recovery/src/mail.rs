@@ -1043,7 +1043,7 @@ impl Work<'_> {
                 continue;
             };
             let wanted = sqlx::query!(
-                r#"SELECT f.local_part, mail.recipients(f.id) AS "destinations!", f.status = 'active'
+                r#"SELECT f.local_part, f.kind = 'list' AS "is_list!", mail.recipients(f.id) AS "destinations!", f.status = 'active'
                        AND mail.customer_forwards(c.status, c.suspension_reason,
                                                   c.sending_blocked_at, f.automatic) AS "wanted!"
                    FROM mail.mail_forwarders f JOIN customer.customers c ON c.id = f.customer_id
@@ -1065,6 +1065,7 @@ impl Work<'_> {
                     domain: home.own(domain.id),
                     local_part: wanted.local_part,
                     owner_ref,
+                    list: wanted.is_list,
                     destinations: wanted.destinations,
                     mirrored: Vec::new(),
                 };

@@ -258,7 +258,7 @@ def as_user(address, calls):
 def web(address, path, body, kind="application/json"):
     secret = base64.b64encode(f"{address}:{PASSWORD}".encode()).decode()
     headers = {"Content-Type": kind, "Authorization": f"Basic {secret}"}
-    url = os.environ["MOVE_SOURCE_URL"] + path
+    url = os.environ["STALWART_URL"] + path
     return DIRECT.open(urllib.request.Request(url, body, headers), timeout=60)
 
 
@@ -392,6 +392,21 @@ def listed(kind, **entries):
     call("x:Action/set", {"create": {"new": {"@type": "ReloadLookupStores"}}})
 
 
+def mailing_list(address, members, writers, second=None):
+    """As the control plane makes one: the server has it under a hidden name, and the names that
+    people know are switched off. `writers` are domains, or "*"."""
+    name, at = address.split("@")
+    hidden = f"resellermail-list-{uuid.uuid4().hex}"
+    names = [address] + ([f"{name}@{second}"] if second else [])
+    aliases = {str(i): {"name": name, "domainId": domain(one.split("@")[1]), "enable": False}
+               for i, one in enumerate(names)}
+    provide("MailingList", hidden, {
+        "domainId": domain(at), "recipients": dict.fromkeys(members, True), "aliases": aliases})
+    listed("lists", **dict.fromkeys(names, writers))
+    listed("doors", **dict.fromkeys(names, f"{hidden}@{at}"))
+    return hidden
+
+
 def change_domain(name, **change):
     call("x:Domain/set", {"update": {domain(name): change}})
 
@@ -521,13 +536,11 @@ def lists():
         mailbox(one, [one.replace(at, second)])
     boss = f"boss@{TWO}"
     account = mailbox(boss)
-    for name in ("inside", "open", "often"):
-        provide("MailingList", name + RUN, {
-            "domainId": domain(at), "recipients": dict.fromkeys(people, True),
-            "aliases": {"0": {"name": name + RUN, "domainId": domain(second)}}})
     inside, public, often = (f"{name}{RUN}@{at}" for name in ("inside", "open", "often"))
     ours = f"|{at}|{second}|"
-    listed("lists", **{inside: ours, inside.replace(at, second): ours, public: "*", often: "*"})
+    hidden = mailing_list(inside, people, ours, second)
+    mailing_list(public, people, "*", second)
+    mailing_list(often, people, "*", second)
     only = "550 5.7.1 Only people of this organisation can write"
     note = lambda to, subject=RUN: text(stranger, to, subject)
     check("a stranger cannot write to a list for own people", send(None, inside, note(inside), stranger, 25), only)
@@ -543,17 +556,68 @@ def lists():
     check("also with the name of the second domain",
           send(second_name, inside, text(second_name, inside, "from the second")), "")
     check("everybody has it", bool(until(lambda: all(arrived(one, "to all of us") for one in people))))
+    raw = arrived(people[0], "to all of us")
+    check("the hidden name of a list is in no message", bool(raw) and hidden not in str(raw), True)
+    for who, port in ((stranger, 25), (people[0], 465), (boss, 465)):
+        check("nobody can write to the hidden name", send(
+            None if port == 25 else who, f"{hidden}@{at}", text(who, "x", RUN), who, port), "550 5.1.1")
     for one in (public, inside):
         check("a list has no +x", send(people[0], one.replace("@", "+x@"), text(people[0], one, RUN)), "550 5.1.1")
     check("a stranger can write to a list for everybody", send(None, public, note(public, "public"), stranger, 25), "")
     check("a person keeps +x", send(None, people[0].replace("@", "+x@"), note("x"), stranger, 25), "")
     taken = 0
-    for _ in range(33):
-        said = send(people[2], often, text(people[2], often, "often"))
+    for number in range(33):
+        # Its second name is no second way.
+        name = often.replace(at, second) if number % 2 else often
+        said = send(people[2], name, text(people[2], name, "often"))
         taken += not said
     check(f"after 30 mails to one list the next waits: {taken}", taken in (30, 31), True)
     check("the person is told to try later", said, "452 4.4.5")
     check("other addresses still get mail", send(people[2], public, text(people[2], public, RUN)), "")
+    around_a_list(inside, inside.replace(at, second), public, people, stranger)
+
+
+def around_a_list(closed, second, public, people, stranger):
+    """The server passes mail on by itself, and asks no rule for a recipient then. Another
+    customer must not lead strangers into a list that way, nor past its limit."""
+    other = f"around{RUN}.example"
+    person, taker = f"ben@{other}", f"taker@{other}"
+    account = mailbox(person)
+    mailbox(taker)
+    into = {}
+    for number, to in enumerate((closed, closed.replace("@", "+x@"), second, public)):
+        into[to] = f"way{number}@{other}"
+        provide("MailingList", f"way{number}", {"domainId": domain(other), "recipients": {to: True, taker: True}})
+        send(None, into[to], text(stranger, into[to], f"way {number}"), stranger, 25)
+    check("a forwarding address still reaches its other destinations",
+          bool(until(lambda: all(arrived(taker, f"way {number}") for number in range(4)))))
+    # A list of the other customer, for everybody, with such a destination.
+    mailing_list(f"own@{other}", [closed, taker], "*")
+    send(None, f"own@{other}", text(stranger, "own", "way list"), stranger, 25)
+
+    copy = lambda to: f'require ["copy"]; redirect :copy "{to}";'
+    for number, to in enumerate((closed, second, public)):
+        check("a person can make such a filter", own_filter(person, account, copy(to)))
+        send(None, person, text(stranger, person, f"way filter {number}"), stranger, 25)
+        until(lambda: arrived(person, f"way filter {number}"))
+    # Whoever gets the mail to unknown names.
+    change_domain(other, catchAllAddress=person)
+    send(None, f"nobody@{other}", text(stranger, "nobody", "way catch-all"), stranger, 25)
+    check("the catch-all has it", bool(until(lambda: arrived(person, "way catch-all"))))
+    # Answers of the server go to whoever the envelope names.
+    for number, script in enumerate((
+            'require ["vacation"]; vacation :days 1 :subject "way absent" "I am away";',
+            'require ["reject"]; reject "way refused";')):
+        check("a person can make this filter", own_filter(person, account, script))
+        send(None, person, text(closed, person, f"way answer {number}"), closed, 25)
+    until(lambda: arrived(person, "way answer 0"))
+    # All that was sent before is through when this one is.
+    time.sleep(3)
+    send(people[0], closed, text(people[0], closed, "last one"))
+    check("people of the list still get its mail", bool(until(lambda: all(arrived(p, "last one") for p in people))))
+    subjects = [str(raw["Subject"]) for p in people for raw in inbox(p)]
+    check("no way leads around the rules of a list",
+          [subject for subject in subjects if re.search("way|absent|refused", subject)], [])
 
 
 def elsewhere():
@@ -949,7 +1013,7 @@ def between_servers():
     moved = f"moved{RUN}.example"
     os.environ["STALWART_URL"] = os.environ["MOVE_TARGET_URL"]
     domain.cache_clear()
-    mailbox(f"eva@{moved}")
+    account = mailbox(f"eva@{moved}")
     mailbox(f"shut@{moved}", permissions={
         "@type": "Merge", "disabledPermissions": {"emailReceive": True}, "enabledPermissions": {}})
     os.environ["STALWART_URL"] = os.environ["MOVE_SOURCE_URL"]
@@ -965,14 +1029,41 @@ def between_servers():
     check("so does mail of a customer on the old one",
           (send(anna, f"eva@{moved}", text(anna, "eva", "neighbour")),
            bool(until(lambda: arrived(f"eva@{moved}", "neighbour", TARGET)))), ("", True))
-    listed = f"list@{ONE}"
+    # Lists: nobody gets into one from the other server either.
+    closed_here, closed_there = f"inner@{ONE}", f"inner@{moved}"
+    mailing_list(closed_here, [anna], f"|{ONE}|")
+    os.environ["STALWART_URL"] = os.environ["MOVE_TARGET_URL"]
+    domain.cache_clear()
+    eva = f"eva@{moved}"
+    mailing_list(closed_there, [eva], f"|{moved}|")
+    check("eva makes a filter to the list here", own_filter(
+        eva, account, f'require ["copy"]; redirect :copy "{closed_here}";'))
+    provide("MailingList", "across", {"domainId": domain(moved), "recipients": {closed_here: True, eva: True}})
+    listed("moved", **{ONE: "source"})
+    os.environ["STALWART_URL"] = os.environ["MOVE_SOURCE_URL"]
+    domain.cache_clear()
+    send(None, f"across@{moved}", text(stranger, "across", "way across"), stranger, 25)
+    send(None, closed_there, text(stranger, closed_there, "way there"), stranger, 25)
+    send(anna, closed_there, text(anna, closed_there, "way of anna"))
+    provide("MailingList", "back", {"domainId": domain(ONE), "recipients": {closed_there: True, eva: True}})
+    send(None, f"back@{ONE}", text(stranger, "back", "way back"), stranger, 25)
+    check("the mail for a person comes over", bool(until(lambda: (
+        arrived(eva, "way across", TARGET) and arrived(eva, "way back", TARGET)))))
+    send(anna, closed_here, text(anna, closed_here, "own way"))
+    check("the list works for its own people", bool(until(lambda: arrived(anna, "own way"))))
+    time.sleep(5)
+    for who, host in ((anna, SOURCE), (eva, TARGET)):
+        got = sorted({str(raw["Subject"]) for raw in inbox(who, host) if "way" in str(raw["Subject"])})
+        check(f"no way into a list on another server: {who}", got,
+              ["own way"] if who == anna else ["way across", "way back"])
+    listed_too = f"list@{ONE}"
     provide("MailingList", "list", {"domainId": domain(ONE), "recipients": {
         f"eva@{moved}": True, f"anna@{ONE}": True, f"listed{RUN}@outside.test": True}})
-    send(None, listed, text("shop@else.test", listed, "to all"), "shop@else.test", 25)
+    send(None, listed_too, text("shop@else.test", listed_too, "to all"), "shop@else.test", 25)
     check("a forwarding address reaches all its destinations", bool(until(lambda: (
         arrived(f"eva@{moved}", "to all", TARGET) and arrived(anna, "to all") and outside(f"listed{RUN}@outside.test")))))
     # A list that a customer writes to: the sender in the header stays that of the writer.
-    check("a customer can write to a forwarding address", send(anna, listed, text(anna, listed, "hi all")), "")
+    check("a customer can write to a forwarding address", send(anna, listed_too, text(anna, listed_too, "hi all")), "")
 
 
 ONE, TWO = f"one{RUN}.example", f"two{RUN}.example"

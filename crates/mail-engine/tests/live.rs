@@ -303,6 +303,7 @@ async fn nothing_happens_with_a_wrong_number(
         domain: wrong.clone(),
         local_part: "mallory".into(),
         owner_ref,
+        list: false,
         destinations: vec![account.address.clone()],
         mirrored: Vec::new(),
     };
@@ -940,6 +941,7 @@ async fn a_list_reaches_many() {
         domain: domain_ref(&world.domain),
         local_part: "all".into(),
         owner_ref: world.domain.owner_ref.unwrap(),
+        list: true,
         destinations: ["anna", "zoe"]
             .into_iter()
             .map(|name| world.address(name))
@@ -948,6 +950,9 @@ async fn a_list_reaches_many() {
         mirrored: Vec::new(),
     };
     let all = world.address("all");
+    // First the rules: without them the server would not know what to do with the list.
+    let writers = Some(&ListWriters::Everybody);
+    world.engine.set_list(&all, writers).await.unwrap();
     let mut expected = 0;
     for count in [500, 5000, 2] {
         let began = Instant::now();
@@ -975,6 +980,7 @@ async fn a_list_reaches_many() {
     let owner_ref = world.domain.owner_ref.unwrap();
     let id = world.engine.provide_forwarder(list(2)).await.unwrap();
     world.engine.delete_forwarder(&id, owner_ref).await.unwrap();
+    world.engine.set_list(&all, None).await.unwrap();
     world.remove().await;
 }
 
@@ -1106,6 +1112,7 @@ async fn forwarding_address_lifecycle() {
         domain: domain_ref(&world.domain),
         local_part: "Sales".into(),
         owner_ref: Uuid::new_v4(),
+        list: false,
         destinations: vec![anna.clone(), ben.clone(), outside.clone()],
         mirrored: Vec::new(),
     };
@@ -1119,6 +1126,7 @@ async fn forwarding_address_lifecycle() {
             .provide_forwarder(ForwarderRequest {
                 local_part: local_part.into(),
                 owner_ref,
+                list: false,
                 ..request.clone()
             })
             .await;
@@ -1205,6 +1213,7 @@ async fn deleted_forwarding_address_refuses_mail() {
         domain: domain_ref(&world.domain),
         local_part: "sales".into(),
         owner_ref: Uuid::new_v4(),
+        list: false,
         destinations: vec![world.address("anna")],
         mirrored: Vec::new(),
     };
@@ -1669,6 +1678,7 @@ async fn second_domain_catch_all_and_lists_of_the_rules() {
         domain: home.clone(),
         local_part: "all".into(),
         owner_ref: Uuid::new_v4(),
+        list: true,
         destinations: vec![main.address("anna"), main.address("ben")],
         mirrored: vec![there("all")],
     };
@@ -1676,7 +1686,9 @@ async fn second_domain_catch_all_and_lists_of_the_rules() {
     assert_eq!(engine.provide_forwarder(list.clone()).await.unwrap(), id);
     let of_list = async || {
         let all = engine.list_forwarders().await.unwrap();
-        all.into_iter().find(|f| f.id == id).unwrap().mirrored
+        let found = all.into_iter().find(|f| f.id == id).unwrap();
+        assert_eq!(found.address, main.address("all"));
+        found.mirrored
     };
     assert_eq!(of_list().await, [there("all")]);
     let without = ForwarderRequest {

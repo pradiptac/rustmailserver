@@ -432,13 +432,20 @@ async fn a_change_without_an_answer_is_made_again() {
         .unwrap();
     };
     to("node02").await;
-    w.internet.zones.lock().unwrap().slow_change = Duration::from_millis(300);
-    let killed = tokio::time::timeout(Duration::from_millis(200), own.publish_once()).await;
-    assert!(killed.is_err());
-    w.internet.zones.lock().unwrap().slow_change = Duration::ZERO;
+    w.internet.zones.lock().unwrap().slow_change = Duration::from_secs(30);
     let name = name_of(&w, &id).await;
     let there = |ip: &str| (name.clone(), "A".to_owned(), ip.to_owned());
-    assert!(w.internet.own_entries().contains(&there("192.0.2.2")));
+    // Cloudflare has made the change, but nobody has heard it.
+    let made = async {
+        while !w.internet.own_entries().contains(&there("192.0.2.2")) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::select! {
+        () = made => {}
+        done = own.publish_once() => panic!("nobody was killed: {done:?}"),
+    }
+    w.internet.zones.lock().unwrap().slow_change = Duration::ZERO;
 
     // The move is taken back. The zone does not lead to the first server any more.
     to("node01").await;

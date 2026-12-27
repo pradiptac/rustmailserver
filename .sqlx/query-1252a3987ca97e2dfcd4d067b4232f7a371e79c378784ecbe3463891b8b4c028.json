@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mail_forwarders\n             SET on_server = $2, engine_id = CASE WHEN $2 THEN engine_id END, applied_revision = $3,\n                 left_out = $5\n             WHERE id = $1 AND leased_until = $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Int8",
+        "Timestamptz",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1252a3987ca97e2dfcd4d067b4232f7a371e79c378784ecbe3463891b8b4c028"
+}

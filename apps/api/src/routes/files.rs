@@ -60,11 +60,14 @@ pub struct MailboxFileParams {
     search: Option<String>,
     /// Only those that use 90 percent of their storage or more.
     nearly_full: Option<bool>,
-    /// Only active ones of persons without a sign-in since this day, in Indian time.
+    /// Only active ones of persons without a sign-in since this day, in Indian time. Needs
+    /// `mail-log:read` as well, and is noted in the audit log.
     unused_since: Option<Date>,
 }
 
 /// Mailboxes in your scope as a CSV file of at most 100,000 lines.
+///
+/// The last sign-ins are in it only with `mail-log:read`.
 #[utoipa::path(get, path = "/api/v1/mailboxes/export", tag = "mailboxes",
     params(MailboxFileParams), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, content_type = "text/csv", body = String,

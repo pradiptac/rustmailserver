@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT f.id, f.customer_id, f.domain_id, f.everyone, f.destinations,\n                  ARRAY(SELECT l.mailbox_id FROM mail.list_members l\n                        JOIN mail.mailboxes m ON m.id = l.mailbox_id AND m.status = 'active'\n                        WHERE l.forwarder_id = f.id) AS \"members!\"\n           FROM mail.mail_forwarders f WHERE f.id = ANY($1)",
+  "query": "SELECT f.id, f.customer_id, f.domain_id, f.everyone, f.destinations,\n                  f.local_part || '@' || d.name AS \"address!\",\n                  ARRAY(SELECT l.mailbox_id FROM mail.list_members l\n                        JOIN mail.mailboxes m ON m.id = l.mailbox_id AND m.status = 'active'\n                        WHERE l.forwarder_id = f.id) AS \"members!\"\n           FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id\n           WHERE f.id = ANY($1) AND d.mail_node_id = $2 AND f.status <> 'deleted'",
   "describe": {
     "columns": [
       {
@@ -60,6 +60,12 @@
       },
       {
         "ordinal": 5,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
         "name": "members!",
         "type_info": "UuidArray",
         "origin": "Expression"
@@ -67,7 +73,8 @@
     ],
     "parameters": {
       "Left": [
-        "UuidArray"
+        "UuidArray",
+        "Uuid"
       ]
     },
     "nullable": [
@@ -76,8 +83,9 @@
       false,
       false,
       false,
+      null,
       null
     ]
   },
-  "hash": "0accd36cd8b2cbfd0fd3d7e3d0861acc6e92cf329611375bad006f994c4be6e3"
+  "hash": "a4a9dc5097374cd089c160721858feb376eb073a8986967ab4f952b2b6a197f1"
 }

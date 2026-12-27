@@ -288,6 +288,62 @@ async fn a_stolen_mailbox_is_blocked_and_its_waiting_mail_cancelled() {
     assert!(!s.w.engine.waiting.lock().unwrap().contains_key(&500));
 }
 
+/// Ben shares support@ with others. Whoever stole his password writes as support@.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn whoever_signed_in_is_blocked_and_not_the_shared_mailbox() {
+    let s = Scene::new().await;
+    let ben = s.mailbox("ben@example.com", 1001).await;
+    let shared = json!({"address": "support@example.com", "kind": "shared",
+                        "members": [s.anna, ben]});
+    let made = s.call(&s.owner, "POST", "/mailboxes", shared).await;
+    let shared = id_of(made.expect(202).data());
+    s.w.provision().await;
+    let now = OffsetDateTime::now_utc();
+    // Mail that waits: one of the thief, one of Anna, both as support@.
+    *s.w.engine.waiting.lock().unwrap() =
+        [(100, "support@example.com"), (900, "support@example.com")]
+            .map(|(id, from)| (id, from.to_owned()))
+            .into();
+    let sign_in = |account: u64, span: u64| {
+        let data = json!({"accountId": account, "spanId": span, "listenerId": "submissions",
+                          "remoteIp": "192.0.2.7"});
+        s.event(now, "auth.success", &data)
+    };
+    let by = |mut sent: Value, span: u64| {
+        sent["data"]["spanId"] = json!(span);
+        sent
+    };
+    // The connection is known from an earlier batch.
+    s.report(&[sign_in(1000, 70), sign_in(1001, 71)]).await;
+    s.report(&[by(s.sent(now, "support@example.com", &outside(1), 900), 70)])
+        .await;
+    let mut events = Vec::new();
+    for number in 0..30 {
+        let to = [format!("p{number}@elsewhere.test")];
+        events.push(by(
+            s.sent(now, "support@example.com", &to, 100 + number),
+            71,
+        ));
+        let refused = json!({"queueId": 100 + number, "to": to[0], "from": "support@example.com"});
+        if number < 20 {
+            events.push(s.event(now, "delivery.dsn-perm-fail", &refused));
+        }
+    }
+    s.report(&events).await;
+    assert_eq!(s.detect().await, 1);
+
+    let access = |address: &str| s.w.engine.access(address);
+    assert_eq!(access("ben@example.com"), Some(AccountAccess::NoSending));
+    assert_eq!(access(ANNA), Some(AccountAccess::Full));
+    assert_eq!(s.only_case().await["mailbox"]["address"], "ben@example.com");
+    let shared = s.read(&s.owner, &format!("/mailboxes/{shared}")).await;
+    assert_eq!(shared["sending_block"], Value::Null);
+    // Only the mail of the thief is taken away.
+    let waiting: Vec<u64> = s.w.engine.waiting.lock().unwrap().keys().copied().collect();
+    assert_eq!(waiting, [900]);
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn a_message_that_is_being_delivered_is_cancelled_later() {

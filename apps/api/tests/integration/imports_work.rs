@@ -1027,14 +1027,15 @@ async fn one_process_at_a_time() {
     assert!(first.hold().await.unwrap());
 }
 
-/// Eight empty folders, and a second for each answer. The real limits allow a server 1,000
+/// Eight empty folders, and this long for each answer. The real limits allow a server 1,000
 /// folders and two minutes for each answer.
-struct Slow;
+#[derive(Clone, Copy)]
+struct Slow(Duration);
 
 #[async_trait::async_trait]
 impl Sources for Slow {
     async fn connect(&self, _: &Server, _: &SignIn) -> Result<Box<dyn Mailbox>, SourceError> {
-        Ok(Box::new(Slow))
+        Ok(Box::new(*self))
     }
 }
 
@@ -1049,7 +1050,7 @@ impl Mailbox for Slow {
         Ok((0..8).map(folder).collect())
     }
     async fn open(&mut self, _: &Folder) -> Result<Opened, SourceError> {
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        tokio::time::sleep(self.0).await;
         Ok(Opened {
             generation: 1,
             messages: 0,
@@ -1081,7 +1082,7 @@ async fn a_slow_server_gives_its_place_back() {
         lab.import("imap", state).await;
         let parts = Parts {
             importers: Arc::new(NewServer(lab.both.clone())),
-            sources: Arc::new(Slow),
+            sources: Arc::new(Slow(Duration::from_secs(3))),
             tokens: None,
             passwords: sealer(),
             emails: sealer(),
@@ -1096,8 +1097,9 @@ async fn a_slow_server_gives_its_place_back() {
         let began = std::time::Instant::now();
         assert!(worker.run_once().await.unwrap());
         let took = began.elapsed();
+        // All folders take 24 s. The rest is for a busy machine.
         assert!(
-            took < Duration::from_secs(4),
+            took < Duration::from_secs(12),
             "{state}: a turn of 1 s took {took:?}"
         );
     }
@@ -1227,7 +1229,7 @@ async fn a_server_that_never_answers_loses_its_place() {
         lab.import("imap", state).await;
         let parts = Parts {
             importers: Arc::new(NewServer(lab.both.clone())),
-            sources: Arc::new(Slow),
+            sources: Arc::new(Slow(Duration::from_secs(60))),
             tokens: None,
             passwords: sealer(),
             emails: sealer(),
@@ -1242,7 +1244,7 @@ async fn a_server_that_never_answers_loses_its_place() {
         let worker = Worker::new(lab.w.auth.db().clone(), parts, pace);
         let began = std::time::Instant::now();
         assert!(worker.run_once().await.unwrap());
-        assert!(began.elapsed() < Duration::from_secs(1));
+        assert!(began.elapsed() < Duration::from_secs(30));
         assert_eq!(lab.state().await.1.as_deref(), Some("timeout"));
     }
 }

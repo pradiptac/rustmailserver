@@ -8216,7 +8216,7 @@
           {
             "name": "unused_since",
             "in": "query",
-            "description": "Only active ones of persons without a sign-in since this day, in Indian time.",
+            "description": "Only active ones of persons without a sign-in since this day, in Indian time. Needs\n`mail-log:read` as well, and is noted in the audit log.",
             "required": false,
             "schema": {
               "type": "string",
@@ -8346,6 +8346,7 @@
           "mailboxes"
         ],
         "summary": "Mailboxes in your scope as a CSV file of at most 100,000 lines.",
+        "description": "The last sign-ins are in it only with `mail-log:read`.",
         "operationId": "get_mailboxes_export",
         "parameters": [
           {
@@ -8426,7 +8427,7 @@
           {
             "name": "unused_since",
             "in": "query",
-            "description": "Only active ones of persons without a sign-in since this day, in Indian time.",
+            "description": "Only active ones of persons without a sign-in since this day, in Indian time. Needs\n`mail-log:read` as well, and is noted in the audit log.",
             "required": false,
             "schema": {
               "type": "string",
@@ -16810,6 +16811,7 @@
               "domain",
               "address",
               "destinations",
+              "left_out",
               "automatic",
               "status",
               "pending",
@@ -16867,6 +16869,13 @@
                   "null"
                 ],
                 "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+              },
+              "left_out": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Destinations that get nothing, because the mail server does not pass mail on to them."
               },
               "moving": {
                 "type": "boolean",
@@ -17788,6 +17797,7 @@
               "everyone",
               "internal_only",
               "destinations",
+              "left_out",
               "members",
               "status",
               "pending",
@@ -17846,6 +17856,13 @@
                   "null"
                 ],
                 "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+              },
+              "left_out": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Destinations that get nothing, because the mail server does not pass mail on to them."
               },
               "members": {
                 "type": "integer",
@@ -22732,6 +22749,7 @@
           "domain",
           "address",
           "destinations",
+          "left_out",
           "automatic",
           "status",
           "pending",
@@ -22789,6 +22807,13 @@
               "null"
             ],
             "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+          },
+          "left_out": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Destinations that get nothing, because the mail server does not pass mail on to them."
           },
           "moving": {
             "type": "boolean",
@@ -24289,6 +24314,7 @@
                 "domain",
                 "address",
                 "destinations",
+                "left_out",
                 "automatic",
                 "status",
                 "pending",
@@ -24346,6 +24372,13 @@
                     "null"
                   ],
                   "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+                },
+                "left_out": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Destinations that get nothing, because the mail server does not pass mail on to them."
                 },
                 "moving": {
                   "type": "boolean",
@@ -25133,6 +25166,7 @@
                 "everyone",
                 "internal_only",
                 "destinations",
+                "left_out",
                 "members",
                 "status",
                 "pending",
@@ -25191,6 +25225,13 @@
                     "null"
                   ],
                   "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+                },
+                "left_out": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Destinations that get nothing, because the mail server does not pass mail on to them."
                 },
                 "members": {
                   "type": "integer",
@@ -28588,6 +28629,7 @@
           "everyone",
           "internal_only",
           "destinations",
+          "left_out",
           "members",
           "status",
           "pending",
@@ -28646,6 +28688,13 @@
               "null"
             ],
             "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+          },
+          "left_out": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Destinations that get nothing, because the mail server does not pass mail on to them."
           },
           "members": {
             "type": "integer",

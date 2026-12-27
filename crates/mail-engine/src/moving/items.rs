@@ -225,6 +225,7 @@ impl StalwartMover {
                     domain: self.owned(&domain),
                     local_part: local_part(item)?,
                     owner_ref: item.id,
+                    list: false,
                     destinations: destinations.clone(),
                     mirrored: Vec::new(),
                 };
@@ -454,6 +455,7 @@ impl StalwartMover {
             domain: self.owned(&domain),
             local_part: local_part(item)?,
             owner_ref: item.id,
+            list: false,
             destinations: vec![item.address.clone()],
             mirrored: Vec::new(),
         };

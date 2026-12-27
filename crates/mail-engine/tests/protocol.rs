@@ -647,6 +647,7 @@ fn forwarder(owner_ref: uuid::Uuid) -> ForwarderRequest {
         domain: domain_of(uuid::Uuid::nil()),
         local_part: "Sales".into(),
         owner_ref,
+        list: false,
         destinations: vec!["Anna@example.test".into(), "anna@example.test".into()],
         mirrored: Vec::new(),
     }
@@ -686,6 +687,92 @@ async fn repeated_forwarder_is_recognised_and_a_foreign_one_refused() {
             assert!(matches!(result, Err(MailError::Conflict(_))), "{result:?}");
         }
     }
+}
+
+/// The server passes mail on by itself for a forwarding address of somebody else, and asks no
+/// rule then. So it must not know a list by the name that people know.
+#[tokio::test]
+async fn a_list_is_hidden_behind_its_names() {
+    let owner = uuid::Uuid::from_u128(7);
+    let hidden = "resellermail-list-00000000000000000000000000000007";
+    let there = json!({"list": [{"id": "l", "emailAddress": format!("{hidden}@example.test"),
+        "domainId": "c", "description": format!("resellermail:{owner}"),
+        "recipients": {"anna@example.test": true},
+        "aliases": {"0": {"name": "sales", "domainId": "c", "enable": false}}}], "notFound": []});
+    let rules = json!({"list": [
+        {"id": "r", "name": "resellermail-sender", "contents": "# ResellerMail rules 3\n"},
+        {"id": "s", "name": "resellermail-recipient", "contents": "# ResellerMail rules 3\n"},
+    ], "notFound": []});
+    let server = server(vec![
+        ("x:Domain/get", found(uuid::Uuid::nil())),
+        (
+            "x:SieveSystemScript/get",
+            reply("x:SieveSystemScript/get", rules),
+        ),
+        (
+            "x:MtaOutboundStrategy/get",
+            reply(
+                "x:MtaOutboundStrategy/get",
+                json!({"list": [
+            {"id": "singleton", "route": "key_exists('elsewhere', rcpt_domain)"}], "notFound": []}),
+            ),
+        ),
+        (
+            "x:MailingList/set",
+            reply(
+                "x:MailingList/set",
+                json!({"created": {"new": {"id": "l"}}}),
+            ),
+        ),
+        ("x:MailingList/get", reply("x:MailingList/get", there)),
+        ("x:Domain/get", found(uuid::Uuid::nil())),
+        (
+            "x:MemoryLookupKeyValue/set",
+            reply(
+                "x:MemoryLookupKeyValue/set",
+                json!({"created": {"new": {"id": "e"}}}),
+            ),
+        ),
+        (
+            "x:Action/set",
+            reply("x:Action/set", json!({"created": {"new": {"id": "a"}}})),
+        ),
+    ])
+    .await;
+    let list = ForwarderRequest {
+        list: true,
+        ..forwarder(owner)
+    };
+    engine(&server).provide_forwarder(list).await.unwrap();
+    let sent: Vec<Value> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|request| request.body_json().unwrap())
+        .collect();
+    let made = |object: &str| {
+        let calls = sent
+            .iter()
+            .filter_map(|body| body["methodCalls"][0].as_array());
+        let mut made = calls.filter(|call| call[0] == format!("x:{object}/set"));
+        made.next().unwrap()[1]["create"]["new"].clone()
+    };
+    let list = made("MailingList");
+    assert_eq!(list["name"], hidden);
+    assert_eq!(
+        list["aliases"],
+        json!({"0": {"name": "sales", "domainId": "c", "enable": false}})
+    );
+    let door = made("MemoryLookupKeyValue");
+    assert_eq!(
+        [&door["namespace"], &door["key"], &door["value"]],
+        [
+            &json!("doors"),
+            &json!("sales@example.test"),
+            &json!(format!("{hidden}@example.test"))
+        ]
+    );
 }
 
 #[tokio::test]
