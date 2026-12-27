@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.mailboxes SET password_sealed = NULL, problem = 'password_gone',\n             problem_names = NULL, told_at = NULL\n         WHERE ended_at IS NULL AND password_sealed IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "bdae8fe80e25e18eec41273245df16519deb6d91fcf3aa79329c50d500f3fa2f"
+}

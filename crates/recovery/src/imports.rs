@@ -11,6 +11,39 @@ use crate::{
 };
 
 impl Run<'_> {
+    /// What the servers reported to the platform after the moment is gone, and they do not
+    /// report it again. The log must not look as if nothing had happened.
+    pub async fn mail_log(&mut self) -> Result<(), RecoveryError> {
+        for node in self.situation.nodes.clone() {
+            // With the platform back as well, the gap says it.
+            if self.situation.platform().is_none() && self.situation.until(&node).is_some() {
+                self.step(&format!("mail_log:{node}"), async |step| {
+                    let known = sqlx::query_scalar!(
+                        r#"SELECT EXISTS (SELECT 1 FROM trace.servers s
+                               JOIN infrastructure.mail_nodes n ON n.id = s.mail_node_id
+                               WHERE n.name = $1) AS "known!""#,
+                        node
+                    )
+                    .fetch_one(step.conn())
+                    .await?;
+                    if known {
+                        step.check(format!(
+                            "The mail log still names the mail that {node} has lost, as delivered"
+                        ));
+                    }
+                    Ok(())
+                })
+                .await?;
+            }
+        }
+        let name = format!("mail_log:{PLATFORM}");
+        if let Some(since) = self.situation.platform() {
+            self.step(&name, async |step| platform_log(step, since).await)
+                .await?;
+        }
+        Ok(())
+    }
+
     pub async fn imports(&mut self) -> Result<(), RecoveryError> {
         for node in self.situation.nodes.clone() {
             if let Some(until) = self.situation.until(&node) {
@@ -26,6 +59,35 @@ impl Run<'_> {
         }
         Ok(())
     }
+}
+
+async fn platform_log(step: &mut Step, since: OffsetDateTime) -> Result<(), RecoveryError> {
+    let servers = sqlx::query!(
+        r#"WITH known AS (SELECT mail_node_id, least(last_at, $1) AS from_at FROM trace.servers),
+           noted AS (
+               INSERT INTO trace.gaps AS g (mail_node_id, from_at, to_at)
+               SELECT mail_node_id, from_at, now() FROM known
+               ON CONFLICT (mail_node_id, from_at) DO UPDATE
+                   SET to_at = greatest(g.to_at, EXCLUDED.to_at)),
+           -- Or the next event would make a second gap.
+           up_to_now AS (UPDATE trace.servers SET last_at = now())
+           SELECT n.id, n.name, k.from_at AS "from_at!" FROM known k
+           JOIN infrastructure.mail_nodes n ON n.id = k.mail_node_id ORDER BY n.name"#,
+        since
+    )
+    .fetch_all(step.conn())
+    .await?;
+    for server in servers {
+        let text = format!(
+            "The mail log of {} says that it knows nothing of the time from {} until now: what \
+             the server reported after the platform's last backup is lost",
+            server.name, server.from_at
+        );
+        let node = ("mail_node", server.id);
+        step.changed("mail_log_gap", node, &server.name, text)
+            .await?;
+    }
+    Ok(())
 }
 
 /// What the server has lost was copied after this moment.
@@ -89,10 +151,19 @@ async fn mail_server(
     Ok(())
 }
 
+struct Open {
+    id: Uuid,
+    job_id: Uuid,
+    password: bool,
+    address: String,
+    customer: String,
+}
+
 /// The mail servers can have more than the notes say.
 async fn platform(step: &mut Step, since: OffsetDateTime) -> Result<(), RecoveryError> {
-    let open = sqlx::query!(
-        r#"SELECT i.id, i.job_id, i.state, m.local_part || '@' || d.name AS "address!", c.name AS customer
+    let open = sqlx::query_as!(
+        Open,
+        r#"SELECT i.id, i.job_id, i.password_sealed IS NOT NULL AS "password!", m.local_part || '@' || d.name AS "address!", c.name AS customer
            FROM imports.mailboxes i JOIN mail.mailboxes m ON m.id = i.mailbox_id
            JOIN mail.domains d ON d.id = m.domain_id
            JOIN customer.customers c ON c.id = i.customer_id
@@ -115,15 +186,47 @@ async fn platform(step: &mut Step, since: OffsetDateTime) -> Result<(), Recovery
         )
         .await?;
     }
-    if !open.is_empty() {
-        let list: Vec<String> = open
+    // Whoever stopped an import since, or whose import has ended, was promised that his
+    // password is deleted. Nobody knows who that was, so all of them are.
+    sqlx::query!(
+        "UPDATE imports.mailboxes SET password_sealed = NULL, problem = 'password_gone',
+             problem_names = NULL, told_at = NULL
+         WHERE ended_at IS NULL AND password_sealed IS NOT NULL"
+    )
+    .execute(step.conn())
+    .await?;
+    // An end that somebody asked for, or that is due, would come before the customer is back.
+    sqlx::query!(
+        "UPDATE imports.jobs j SET finish_requested_at = NULL,
+             state = CASE WHEN state = 'finishing' THEN 'running' ELSE state END,
+             switched_at = greatest(switched_at, now() - interval '7 days')
+         WHERE j.ended_at IS NULL AND j.microsoft_tenant IS NULL
+           AND (j.state = 'finishing' OR j.switched_at < now() - interval '7 days')
+           AND EXISTS (SELECT 1 FROM imports.mailboxes i WHERE i.job_id = j.id
+                       AND i.ended_at IS NULL AND i.password_sealed IS NULL)"
+    )
+    .execute(step.conn())
+    .await?;
+    let (waiting, going): (Vec<_>, Vec<_>) = open.iter().partition(|import| import.password);
+    let list = |imports: &[&_]| -> String {
+        let all = imports
             .iter()
-            .map(|import| format!("{} ({})", import.address, import.customer))
-            .collect();
+            .map(|import: &&Open| format!("{} ({})", import.address, import.customer));
+        all.collect::<Vec<_>>().join(", ")
+    };
+    if !waiting.is_empty() {
+        step.check(format!(
+            "The passwords for these imports of old mail are deleted, because some of them may \
+             have been deleted already after {since}. Their customers get an email and enter them \
+             again within a week, or stop the import. Then it goes on, and nothing comes twice: {}",
+            list(&waiting)
+        ));
+    }
+    if !going.is_empty() {
         step.check(format!(
             "These imports of old mail go on, and nothing comes twice. If one of them was stopped \
              after {since}, stop it once more: {}",
-            list.join(", ")
+            list(&going)
         ));
     }
     step.check(format!(

@@ -427,6 +427,16 @@ async fn mail_from_before_the_customer_had_the_address_stays_where_it_is() {
     let mailbox = Mailbox::of(&case.domain);
     case.bring_back(&request, &mailbox).await.unwrap();
 
+    // A shared mailbox has the address now: its members never saw the mail of the person.
+    destroy(&case, &again).await;
+    let body = json!({"address": ANNA, "kind": "shared", "members": []});
+    let call = case.w.post("/api/v1/mailboxes", body).token(&case.token);
+    let shared = call.send().await.expect(202).data()["id"].clone();
+    case.w.provision_later().await;
+    assert!(case.refused(&request).await.contains("did not have"));
+    destroy(&case, shared.as_str().unwrap()).await;
+    let again = create(&case.w, &case.token, ANNA).await;
+
     // Now the domain belongs to somebody else.
     destroy(&case, &again).await;
     let path = format!("/api/v1/domains/{}", case.domain);

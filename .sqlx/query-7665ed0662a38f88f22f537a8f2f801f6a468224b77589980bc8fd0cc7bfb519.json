@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains d SET main_domain_id = NULL, suspended_with_main = false,\n                 mailboxes_compared_at = NULL, settings_revision = d.settings_revision + 1\n             FROM mail.domains o WHERE d.id = $1 AND o.id = d.main_domain_id RETURNING o.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7665ed0662a38f88f22f537a8f2f801f6a468224b77589980bc8fd0cc7bfb519"
+}

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use resellermail_mail_engine::{
     AccountAccess, AccountKind, AccountRef, DomainRef, EngineAccount, EngineDomain,
-    EngineForwarder, ForwarderRequest, ListWriters, MailEngine, TwoStep,
+    EngineForwarder, Lookups, MailEngine, TwoStep,
 };
 use resellermail_mailboxes::{CancelError, cancel_mail_of};
 use time::OffsetDateTime;
@@ -16,7 +16,7 @@ use crate::{
     RecoveryError,
     after::{NoteKind, Run, Server, Situation, Step, unhurried},
     gone::erase_again,
-    groups,
+    groups::{self, ListSettings, Older},
     pass_on::Held,
 };
 
@@ -107,7 +107,7 @@ const fn closedness(access: AccountAccess) -> u8 {
     }
 }
 
-fn local_part(address: &str) -> &str {
+pub(crate) fn local_part(address: &str) -> &str {
     address.rsplit_once('@').map_or(address, |(name, _)| name)
 }
 
@@ -136,12 +136,12 @@ pub(crate) async fn shut_out(
 }
 
 /// Everything that is on the mail servers besides the accounts.
-struct Servers {
+pub(crate) struct Servers {
     domains: BTreeMap<String, Vec<EngineDomain>>,
     /// By server and domain.
     forwarders: BTreeMap<String, BTreeMap<String, Vec<EngineForwarder>>>,
-    /// By server and address, who may write to a list.
-    lists: BTreeMap<String, BTreeMap<String, ListWriters>>,
+    /// By server, who may write to its lists.
+    lists: BTreeMap<String, Lookups>,
 }
 
 impl Servers {
@@ -155,7 +155,11 @@ impl Servers {
         all.filter(|found| found.domain.owner_ref == Some(owner))
             .collect()
     }
-    fn forwarders(&self, found: &Found<'_>) -> &[EngineForwarder] {
+    pub(crate) fn on(&self, node: &str) -> impl Iterator<Item = Found<'_>> {
+        let on = self.domains.get_key_value(node).into_iter();
+        on.flat_map(|(node, domains)| domains.iter().map(move |domain| Found { node, domain }))
+    }
+    pub(crate) fn forwarders(&self, found: &Found<'_>) -> &[EngineForwarder] {
         let node = self.forwarders.get(found.node);
         let of_domain = node.and_then(|all| all.get(&found.domain.name));
         of_domain.map_or(&[], Vec::as_slice)
@@ -210,6 +214,7 @@ impl Run<'_> {
             stray_redirections(step, redirected.as_ref()).await
         })
         .await?;
+        self.second_domains(&servers).await?;
         let mut failed = Vec::new();
         for domain in self.domains(&servers).await? {
             let name = format!("domain:{}", domain.id);
@@ -455,7 +460,7 @@ pub(crate) struct Work<'a> {
     servers: &'a Servers,
 }
 
-impl Work<'_> {
+impl<'a> Work<'a> {
     async fn domain(&self, step: &mut Step, domain: &Domain) -> Result<(), RecoveryError> {
         sqlx::query!(
             "SELECT id FROM mail.domains WHERE id = $1 FOR UPDATE",
@@ -513,6 +518,7 @@ impl Work<'_> {
                 continue;
             };
             self.switch_off(step, domain.id, one).await?;
+            self.older(domain, one)?.catch_all(step, &[]).await?;
             let name_in_use = if *name == domain.name {
                 domain.name_in_use
             } else {
@@ -582,7 +588,7 @@ impl Work<'_> {
         &self,
         step: &mut Step,
         domain: &Domain,
-        found: &[Found<'_>],
+        found: &[Found<'a>],
     ) -> Result<(), RecoveryError> {
         let [one] = found else {
             if !found.is_empty() {
@@ -707,11 +713,11 @@ impl Work<'_> {
         &self,
         step: &mut Step,
         domain: &Domain,
-        found: &[Found<'_>],
+        found: &[Found<'a>],
     ) -> Result<(), RecoveryError> {
         let node = domain.node.as_deref().unwrap_or_default();
         let home = found.iter().find(|f| f.node == node);
-        let elsewhere: Vec<Found<'_>> = found.iter().filter(|f| f.node != node).copied().collect();
+        let elsewhere: Vec<Found<'a>> = found.iter().filter(|f| f.node != node).copied().collect();
         let server = self.situation.compare(node);
         // The old copy after a move: switched off as it should be, or again as it was before,
         // because its server went back to a moment before the move.
@@ -797,7 +803,7 @@ impl Work<'_> {
         &self,
         step: &mut Step,
         domain: &Domain,
-        found: &[Found<'_>],
+        found: &[Found<'a>],
     ) -> Result<(), RecoveryError> {
         sqlx::query!(
             "UPDATE mail.domains
@@ -818,10 +824,22 @@ impl Work<'_> {
             if domain.suspended {
                 self.switch_off(step, domain.id, one).await?;
             }
-            let accounts = self.accounts(domain.id, one).await?;
+            let mut accounts = self.accounts(domain.id, one).await?;
+            let newer = self.situation.compare(one.node) == Some(Server::Newer);
+            let older = self.older(domain, one)?;
+            if !newer {
+                older.names(step, &mut accounts).await?;
+            }
             self.close(step, domain, one, &accounts).await?;
-            if self.situation.compare(one.node) == Some(Server::Newer) {
+            if newer {
                 closed_there(step, domain, one.node, &accounts).await?;
+            } else {
+                let forwarders = self.servers.forwarders(one);
+                older.members(step, &accounts).await?;
+                older
+                    .lists(step, forwarders, self.servers.lists.get(one.node))
+                    .await?;
+                older.catch_all(step, &accounts).await?;
             }
         }
         Ok(())
@@ -934,7 +952,7 @@ impl Work<'_> {
         &self,
         step: &mut Step,
         domain: &Domain,
-        home: &Found<'_>,
+        home: &Found<'a>,
         server: Server,
     ) -> Result<(), RecoveryError> {
         let node = home.node;
@@ -1000,11 +1018,16 @@ impl Work<'_> {
         &self,
         step: &mut Step,
         domain: &Domain,
-        home: &Found<'_>,
+        home: &Found<'a>,
         server: Server,
     ) -> Result<(), RecoveryError> {
-        let on_server = self.accounts(domain.id, home).await?;
+        let mut on_server = self.accounts(domain.id, home).await?;
         let replaced = accounts(step, domain, home.node, server, &on_server).await?;
+        let older = self.older(domain, home)?;
+        let is_older = matches!(server, Server::Older(_));
+        if is_older {
+            older.names(step, &mut on_server).await?;
+        }
         self.close(step, domain, home, &on_server).await?;
         if step.apply {
             let engine = self.all.engine(home.node)?;
@@ -1014,65 +1037,28 @@ impl Work<'_> {
             for account in old {
                 shut_out(engine, home.node, &account.account).await?;
             }
-            if matches!(server, Server::Older(_)) {
-                groups::restore_members(step, engine, domain.id, home.node, &on_server).await?;
-            }
         }
-        let on_server = self.servers.forwarders(home);
+        if is_older {
+            older.members(step, &on_server).await?;
+        }
+        let on_lists = self.servers.forwarders(home);
         let lists = self.servers.lists.get(home.node);
-        forwarders(step, domain, home.node, Some(server), on_server, lists).await?;
-        if step.apply && matches!(server, Server::Older(_)) {
-            self.redirect(step, domain, home, on_server).await?;
+        forwarders(step, domain, home.node, Some(server), on_lists, lists).await?;
+        if is_older {
+            older.lists(step, on_lists, lists).await?;
+            return older.catch_all(step, &on_server).await;
         }
-        Ok(())
+        groups::take_over_catch_all(step, domain.id, &domain.name, home).await
     }
 
-    /// Addresses of an older server that pass mail on to somebody who was taken away since.
-    /// The other changes can wait for the worker.
-    async fn redirect(
-        &self,
-        step: &mut Step,
-        domain: &Domain,
-        home: &Found<'_>,
-        on_server: &[EngineForwarder],
-    ) -> Result<(), RecoveryError> {
-        let engine = self.all.engine(home.node)?;
-        let failed = |error| Run::unreachable(home.node, error);
-        for found in on_server {
-            let Some(owner_ref) = found.owner_ref else {
-                continue;
-            };
-            let wanted = sqlx::query!(
-                r#"SELECT f.local_part, f.kind = 'list' AS "is_list!", mail.recipients(f.id) AS "destinations!", f.status = 'active'
-                       AND mail.customer_forwards(c.status, c.suspension_reason,
-                                                  c.sending_blocked_at, f.automatic) AS "wanted!"
-                   FROM mail.mail_forwarders f JOIN customer.customers c ON c.id = f.customer_id
-                   WHERE f.id = $1 AND f.domain_id = $2"#,
-                owner_ref,
-                domain.id
-            )
-            .fetch_optional(step.conn())
-            .await?;
-            let Some(wanted) = wanted else {
-                continue;
-            };
-            let now: BTreeSet<&String> = wanted.destinations.iter().collect();
-            if !wanted.wanted || now.is_empty() {
-                let gone = engine.delete_forwarder(&found.id, owner_ref).await;
-                gone.map_err(failed)?;
-            } else if now != found.destinations.iter().collect() {
-                let request = ForwarderRequest {
-                    domain: home.own(domain.id),
-                    local_part: wanted.local_part,
-                    owner_ref,
-                    list: wanted.is_list,
-                    destinations: wanted.destinations,
-                    mirrored: Vec::new(),
-                };
-                engine.provide_forwarder(request).await.map_err(failed)?;
-            }
-        }
-        Ok(())
+    /// Every copy that is not the newer one, before anybody can reach it.
+    fn older(&self, domain: &Domain, found: &Found<'a>) -> Result<Older<'a>, RecoveryError> {
+        Ok(Older {
+            engine: self.all.engine(found.node)?,
+            found: *found,
+            domain: domain.id,
+            until: self.situation.until(found.node),
+        })
     }
 
     async fn create_again(
@@ -1599,8 +1585,27 @@ async fn take_over(
     Ok(())
 }
 
+/// A name that a second domain has only from its main one gives way to one of its own.
+async fn make_room(step: &mut Step, domain: Uuid, name: &str) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM mail.addresses WHERE domain_id = $1 AND local_part = $2 AND mirrored",
+        domain,
+        name
+    )
+    .execute(step.conn())
+    .await?;
+    Ok(())
+}
+
 /// `false`: something else has this address.
 async fn add_alias(step: &mut Step, mailbox: Uuid, name: &str) -> Result<bool, sqlx::Error> {
+    let domain = sqlx::query_scalar!(
+        "SELECT domain_id FROM mail.mailboxes WHERE id = $1",
+        mailbox
+    )
+    .fetch_one(step.conn())
+    .await?;
+    make_room(step, domain, name).await?;
     let added = sqlx::query!(
         "INSERT INTO mail.addresses (domain_id, local_part, customer_id, mailbox_id, alias)
          SELECT domain_id, $2, customer_id, id, true FROM mail.mailboxes WHERE id = $1
@@ -1789,6 +1794,7 @@ pub(crate) async fn adopt(
     let settings = &account.settings;
     let address = &account.account.address;
     let name = local_part(address);
+    make_room(step, domain.id, name).await?;
     let taken = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM mail.addresses
                WHERE domain_id = $1 AND local_part = $2) AS "taken!""#,
@@ -1900,7 +1906,7 @@ async fn revive(
          WHERE m.domain_id = $1 AND m.status = 'deleted' AND (m.kind = 'shared') = $4
            AND (m.local_part = $2 OR m.local_part = m.id::text AND m.engine_id = $3)
            AND NOT EXISTS (SELECT 1 FROM mail.addresses a
-                           WHERE a.domain_id = $1 AND a.local_part = $2)
+                           WHERE a.domain_id = $1 AND a.local_part = $2 AND NOT a.mirrored)
          ORDER BY m.local_part = $2 DESC, m.deleted_at DESC LIMIT 1 FOR UPDATE",
         domain.id,
         name,
@@ -1932,6 +1938,7 @@ async fn revive(
     )
     .execute(step.conn())
     .await?;
+    make_room(step, domain.id, name).await?;
     sqlx::query!(
         "INSERT INTO mail.addresses (domain_id, local_part, customer_id, mailbox_id)
          SELECT domain_id, local_part, customer_id, id FROM mail.mailboxes WHERE id = $1",
@@ -1955,7 +1962,7 @@ pub(crate) async fn forwarders(
     node: &str,
     server: Option<Server>,
     on_server: &[EngineForwarder],
-    lists: Option<&BTreeMap<String, ListWriters>>,
+    lists: Option<&Lookups>,
 ) -> Result<(), RecoveryError> {
     let marks: Vec<Uuid> = on_server.iter().filter_map(|f| f.owner_ref).collect();
     let mut left = sqlx::query_as!(
@@ -2002,9 +2009,8 @@ pub(crate) async fn forwarders(
         }
         if known.is_list && server == Some(Server::Newer) {
             let now = groups::recipients(step, domain.id, &domain.name, found).await?;
-            let writers = lists.and_then(|lists| lists.get(address));
-            let internal_only = writers.map(|who| matches!(who, ListWriters::Only(_)));
-            if groups::take_over_recipients(step, known.id, &now, internal_only).await? {
+            let settings = ListSettings::of(address, lists);
+            if groups::take_over_recipients(step, known.id, &now, settings).await? {
                 let text = format!(
                     "{address}: this list was changed after the platform's last backup: who gets \
                      its mail or who may write to it. Taken over from {node}."
@@ -2095,19 +2101,20 @@ async fn adopt_forwarder(
     domain: &Domain,
     node: &str,
     found: &EngineForwarder,
-    lists: Option<&BTreeMap<String, ListWriters>>,
+    lists: Option<&Lookups>,
 ) -> Result<bool, RecoveryError> {
     let Some(id) = found.owner_ref else {
         return Ok(false);
     };
     // Only lists have such an entry.
-    if let Some(writers) = lists.and_then(|lists| lists.get(&found.address)) {
-        return adopt_list(step, domain, node, found, id, writers).await;
+    if let Some(settings) = ListSettings::of(&found.address, lists) {
+        return adopt_list(step, domain, node, found, id, settings).await;
     }
     if !(1..=5).contains(&found.destinations.len()) {
         return Ok(false);
     }
     let name = local_part(&found.address);
+    make_room(step, domain.id, name).await?;
     let added = sqlx::query!(
         "INSERT INTO mail.mail_forwarders (id, customer_id, domain_id, local_part, destinations,
              engine_id, on_server)
@@ -2158,13 +2165,14 @@ async fn adopt_list(
     node: &str,
     found: &EngineForwarder,
     id: Uuid,
-    writers: &ListWriters,
+    settings: ListSettings,
 ) -> Result<bool, RecoveryError> {
     let now = groups::recipients(step, domain.id, &domain.name, found).await?;
     if now.outside.len() > 5 {
         return Ok(false);
     }
     let name = local_part(&found.address);
+    make_room(step, domain.id, name).await?;
     let added = sqlx::query!(
         "WITH list AS (
              INSERT INTO mail.mail_forwarders (id, customer_id, domain_id, local_part,
@@ -2180,7 +2188,7 @@ async fn adopt_list(
         name,
         &now.outside,
         found.id.0,
-        matches!(writers, ListWriters::Only(_))
+        settings.internal_only
     )
     .execute(step.conn())
     .await?
@@ -2188,13 +2196,19 @@ async fn adopt_list(
     if added == 0 {
         return Ok(false);
     }
-    groups::take_over_recipients(step, id, &now, None).await?;
+    groups::take_over_recipients(step, id, &now, Some(settings)).await?;
     let address = &found.address;
+    let who = if settings.everyone {
+        "Every mailbox is a member".to_owned()
+    } else {
+        format!(
+            "{} addresses get its mail",
+            now.members.len() + now.outside.len()
+        )
+    };
     let text = format!(
-        "{address}: this list was created on {node} after the platform's last backup. Taken over \
-         with the {} addresses that get its mail now. If every mailbox is to be a member, also \
-         later ones, choose that again.",
-        now.members.len() + now.outside.len()
+        "{address}: this list was created on {node} after the platform's last backup. Taken over. \
+         {who}."
     );
     step.changed("list_taken_over", ("forwarder", id), address, text)
         .await?;

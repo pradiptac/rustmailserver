@@ -9,7 +9,13 @@ use serde_json::json;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{AfterRestore, Note, RecoveryError, after::Step, groups, mail, pass_on::Held};
+use crate::{
+    AfterRestore, Note, NoteKind, RecoveryError,
+    after::{PLATFORM, Run, Server, Step},
+    groups::{self, Older},
+    mail::{self, Found},
+    pass_on::Held,
+};
 
 /// Where a held domain belongs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +65,45 @@ async fn record(
         detail: json!({"change": what, "subject": subject, "server": node}),
     };
     resellermail_audit::record(tx.conn(), event).await
+}
+
+/// A main domain and its second names have to be on one server, and each is decided alone.
+async fn with_it(
+    tx: &mut SystemTx,
+    domain: Uuid,
+    name: &str,
+    node: Option<&str>,
+) -> Result<Vec<Note>, sqlx::Error> {
+    let others = sqlx::query_scalar!(
+        "SELECT o.name FROM mail.domains d JOIN mail.domains o ON o.id <> d.id
+             AND (o.id = d.main_domain_id OR coalesce(o.main_domain_id, o.id)
+                                             = coalesce(d.main_domain_id, d.id))
+         LEFT JOIN infrastructure.mail_nodes n ON n.id = o.mail_node_id
+         WHERE d.id = $1 AND o.status IN ('verified', 'active')
+           AND (n.name <> $2 OR o.next_run_at > now() + interval '1 year'
+                OR EXISTS (SELECT 1 FROM infrastructure.mail_moves m
+                           WHERE m.domain_id = o.id AND m.held_since IS NOT NULL)
+                OR (o.moving_since IS NOT NULL AND NOT EXISTS (
+                    SELECT 1 FROM infrastructure.mail_moves m WHERE m.domain_id = o.id
+                    AND m.status IN ('closing', 'redirecting'))))
+         ORDER BY o.name",
+        domain,
+        node
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    if others.is_empty() {
+        return Ok(Vec::new());
+    }
+    let text = format!(
+        "{name} belongs together with {}: one is a second name of the other. That works only on \
+         the same server, so say the same for each of them.",
+        others.join(", ")
+    );
+    Ok(vec![Note {
+        kind: NoteKind::Decide,
+        text,
+    }])
 }
 
 impl AfterRestore {
@@ -147,8 +192,9 @@ impl AfterRestore {
                 .execute(tx.conn())
                 .await?;
                 record(&mut tx, "move_goes_on", row.id, name, None).await?;
+                let notes = with_it(&mut tx, row.id, name, None).await?;
                 tx.commit().await?;
-                return Ok(Vec::new());
+                return Ok(notes);
             }
             Place::On(node) => node,
         };
@@ -159,7 +205,10 @@ impl AfterRestore {
             )));
         }
         let since = Self::copy_is_from(&mut tx, row.id, node).await?;
-        let accounts = self.point_to(&mut tx, row.id, node, &found).await?;
+        // Whether the copy is newer than what the platform knows.
+        let platform = Self::platform_is_from(&mut tx, row.id).await?;
+        let newer = platform.is_some_and(|back| since.is_none_or(|since| since > back));
+        let mut accounts = self.point_to(&mut tx, row.id, node, &found, newer).await?;
         // Those that passed its mail on, or would have, also if they have no copy now.
         let from: BTreeSet<String> = held
             .iter()
@@ -190,7 +239,50 @@ impl AfterRestore {
             .await?;
         }
         record(&mut tx, "domain_settled", row.id, name, Some(node)).await?;
+        let alone = with_it(&mut tx, row.id, name, Some(node)).await?;
         let mut step = Step::of(tx);
+        step.notes = alone;
+        let copy = Found {
+            node,
+            domain: &found,
+        };
+        let engine = self.engine(node)?;
+        let lists = groups::lists_of(engine).await;
+        let lists = lists.map_err(|error| Run::unreachable(node, error))?;
+        let mut forwarders = engine
+            .list_forwarders()
+            .await
+            .map_err(|error| Run::unreachable(node, error))?;
+        let end = format!("@{name}");
+        forwarders.retain(|forwarder| forwarder.address.ends_with(&end));
+        if newer {
+            let domain = mail::one_domain(step.conn(), row.id)
+                .await?
+                .ok_or(RecoveryError::Data("a held domain"))?;
+            groups::take_over_members(&mut step, row.id, node, &accounts).await?;
+            let server = Some(Server::Newer);
+            mail::forwarders(
+                &mut step,
+                &domain,
+                node,
+                server,
+                &forwarders,
+                lists.as_ref(),
+            )
+            .await?;
+            groups::take_over_catch_all(&mut step, row.id, name, &copy).await?;
+        } else {
+            let older = Older {
+                engine,
+                found: copy,
+                domain: row.id,
+                until: since,
+            };
+            older.names(&mut step, &mut accounts).await?;
+            older.members(&mut step, &accounts).await?;
+            older.lists(&mut step, &forwarders, lists.as_ref()).await?;
+            older.catch_all(&mut step, &accounts).await?;
+        }
         mail::keep_blocks_of_sending(&mut step, row.id, node, &accounts).await?;
         self.old_passwords(&mut step, row.id, node, since, &accounts)
             .await?;
@@ -287,6 +379,26 @@ impl AfterRestore {
         Ok(())
     }
 
+    /// To which moment the platform went back in the recovery that holds the domain.
+    async fn platform_is_from(
+        tx: &mut SystemTx,
+        domain: Uuid,
+    ) -> Result<Option<OffsetDateTime>, sqlx::Error> {
+        sqlx::query_scalar!(
+            r#"SELECT min(s.until) FROM infrastructure.recoveries r,
+                   jsonb_to_recordset(r.servers) s(server text, until timestamptz)
+               WHERE s.server = $2 AND (r.finished_at IS NULL OR r.finished_at >= coalesce(
+                   (SELECT max(h.held_since) FROM infrastructure.mail_moves h
+                    WHERE h.domain_id = $1),
+                   (SELECT d.moving_since FROM mail.domains d WHERE d.id = $1),
+                   now() - interval '30 days'))"#,
+            domain,
+            PLATFORM
+        )
+        .fetch_one(tx.conn())
+        .await
+    }
+
     /// Since when this server no longer gets the changes of a domain: it was restored, or
     /// the domain has moved away.
     async fn copy_is_from(
@@ -322,6 +434,8 @@ impl AfterRestore {
         domain: Uuid,
         node: &str,
         found: &EngineDomain,
+        // Then the caller compares the forwarding addresses.
+        newer: bool,
     ) -> Result<Vec<EngineAccount>, RecoveryError> {
         let engine = self.engine(node)?;
         let failed = |error| RecoveryError::Mail {
@@ -372,8 +486,9 @@ impl AfterRestore {
             "UPDATE mail.mail_forwarders SET on_server = NULL, engine_id = NULL,
                  revision = revision + 1, next_run_at = now(), leased_until = NULL, failures = 0,
                  last_error = NULL
-             WHERE domain_id = $1 AND status <> 'deleted'",
-            domain
+             WHERE domain_id = $1 AND status <> 'deleted' AND NOT $2",
+            domain,
+            newer
         )
         .execute(tx.conn())
         .await?;
@@ -440,7 +555,7 @@ impl AfterRestore {
         };
         let engine = self.engine(node)?;
         let own = DomainRef {
-            id: found.id,
+            id: found.id.clone(),
             owner_ref: id,
         };
         let accounts = engine.describe_accounts(&own).await.map_err(failed)?;
@@ -457,6 +572,24 @@ impl AfterRestore {
         mail::keep_blocks_of_sending(&mut step, id, node, &accounts).await?;
         let newer = Some(crate::after::Server::Newer);
         mail::forwarders(&mut step, &domain, node, newer, &forwarders, lists.as_ref()).await?;
+        let copy = Found {
+            node,
+            domain: &found,
+        };
+        groups::take_over_catch_all(&mut step, id, name, &copy).await?;
+        let mirrored = accounts.iter().flat_map(|one| &one.settings.mirrored);
+        let mirrored = mirrored.chain(forwarders.iter().flat_map(|one| &one.mirrored));
+        let seconds: BTreeSet<&str> = mirrored.map(|name| name.domain.id.0.as_str()).collect();
+        if !seconds.is_empty() {
+            let all = engine.list_domains().await.map_err(failed)?;
+            let names = all.iter().filter(|one| seconds.contains(one.id.0.as_str()));
+            let names: Vec<&str> = names.map(|one| one.name.as_str()).collect();
+            step.check(format!(
+                "{name}: had the second names {}. The platform does not know that, so mail to them \
+                 is refused from now on. Make them second names again.",
+                names.join(", ")
+            ));
+        }
         let notes = std::mem::take(&mut step.notes);
         step.commit().await?;
         Ok(Adopted {

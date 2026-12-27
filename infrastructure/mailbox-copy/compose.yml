@@ -106,15 +106,16 @@ secrets:
   move_env: { file: "${COPY_SECRETS}/move_env" }
 
 networks:
-  # Fixed, because the key of the worker is for this network only.
+  # Fixed, because the key of the worker is for this network only. The numbers up to 7 belong to
+  # the platform itself.
   copy:
     internal: true
     driver_opts: &alone { com.docker.network.bridge.gateway_mode_ipv4: isolated }
-    ipam: { config: [{ subnet: "${DOCKER_SUBNET:-10.213}.6.0/25" }] }
+    ipam: { config: [{ subnet: "${DOCKER_SUBNET:-10.213}.8.0/25" }] }
   database:
     internal: true
     driver_opts: *alone
-    ipam: { config: [{ subnet: "${DOCKER_SUBNET:-10.213}.6.128/25" }] }
+    ipam: { config: [{ subnet: "${DOCKER_SUBNET:-10.213}.8.128/25" }] }
   storage: { external: true, name: "${COPY_OF:?}_backup-storage" }
   platform: { external: true, name: "${COPY_OF}_data" }
   servers: { external: true, name: "${COPY_OF}_mail-admin" }

@@ -600,7 +600,23 @@ impl MailEngine for FakeEngine {
             let entry = (address.to_owned(), writers.clone());
             self.lookups.lock().unwrap().lists.extend([entry]);
         } else {
-            self.lookups.lock().unwrap().lists.remove(address);
+            let mut lookups = self.lookups.lock().unwrap();
+            lookups.lists.remove(address);
+            lookups.doors.remove(address);
+        }
+        self.answer().await;
+        Ok(())
+    }
+    async fn set_everyone(&self, address: &str, everyone: bool) -> Result<(), MailError> {
+        self.called(format!("everyone {address} {everyone}"))?;
+        let entry = address.to_owned();
+        {
+            let mut lookups = self.lookups.lock().unwrap();
+            if everyone {
+                lookups.everyone.insert(entry);
+            } else {
+                lookups.everyone.remove(&entry);
+            }
         }
         self.answer().await;
         Ok(())
@@ -893,6 +909,18 @@ impl MailEngine for FakeEngine {
             .lock()
             .unwrap()
             .insert(address.clone(), (request.owner_ref, request.destinations));
+        if request.list {
+            let domains = self.domains.lock().unwrap();
+            let second = request.mirrored.iter().map(|name| {
+                let mut all = domains.values();
+                let domain = all.find(|d| d.id == name.domain.id).unwrap();
+                format!("{}@{}", name.local_part, domain.name)
+            });
+            let doors = &mut self.lookups.lock().unwrap().doors;
+            doors.retain(|_, list| *list != request.owner_ref);
+            let names = second.chain([address.clone()]);
+            doors.extend(names.map(|name| (name, request.owner_ref)));
+        }
         self.mirrored
             .lock()
             .unwrap()
@@ -910,6 +938,8 @@ impl MailEngine for FakeEngine {
             .lock()
             .unwrap()
             .retain(|address, (owner, _)| *address != id.0 || *owner != owner_ref);
+        let led_there = |_: &String, list: &mut Uuid| *list != owner_ref;
+        self.lookups.lock().unwrap().doors.retain(led_there);
         self.answer().await;
         Ok(())
     }

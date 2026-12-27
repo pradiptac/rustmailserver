@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mail.addresses WHERE domain_id = $1 AND local_part = $2 AND mirrored",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cf1896006e5b4270cfe9c45d093fb42b417e0e653dcc93bbd025de456e45e54d"
+}

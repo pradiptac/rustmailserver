@@ -188,6 +188,8 @@ struct ClaimedForwarder {
     is_list: bool,
     /// Of a list: domains whose people may write to it, or `None` for everybody.
     writers: Option<Vec<String>>,
+    /// Of a list: every mailbox of the domain is a member.
+    everyone: bool,
     /// Its addresses in second domains.
     other_addresses: Vec<String>,
     domain_id: Uuid,
@@ -952,7 +954,7 @@ impl Worker {
                         CASE WHEN f.internal_only THEN ARRAY(
                             SELECT o.name FROM mail.domains o
                             WHERE o.customer_id = f.customer_id AND o.status = 'active'
-                            ORDER BY 1) END AS writers,
+                            ORDER BY 1) END AS writers, f.everyone,
                         ARRAY(SELECT a.local_part || '@' || o.name FROM mail.addresses a
                               JOIN mail.domains o ON o.id = a.domain_id
                               WHERE a.forwarder_id = f.id AND a.mirrored
@@ -1082,10 +1084,27 @@ impl Worker {
             Some(domains) => ListWriters::Only(domains.iter().cloned().collect()),
             None => ListWriters::Everybody,
         };
-        for address in [&forwarder.address]
-            .into_iter()
-            .chain(&forwarder.other_addresses)
-        {
+        let mut names = forwarder.other_addresses.clone();
+        names.push(forwarder.address.clone());
+        if !exists {
+            // After a restore an old list can end while a newer one has its name.
+            let mut tx = self.db.begin_system().await?;
+            let taken = sqlx::query_scalar!(
+                r#"SELECT a.local_part || '@' || d.name AS "name!"
+                   FROM mail.addresses a JOIN mail.domains d ON d.id = a.domain_id
+                   JOIN mail.mail_forwarders f ON f.id = a.forwarder_id
+                   WHERE f.kind = 'list' AND f.status = 'active' AND f.id <> $1
+                     AND a.local_part || '@' || d.name = ANY($2)"#,
+                forwarder.id,
+                &names
+            )
+            .fetch_all(tx.conn())
+            .await?;
+            tx.commit().await?;
+            names.retain(|name| !taken.contains(name));
+        }
+        let own = names.contains(&forwarder.address);
+        for address in &names {
             match self
                 .engine
                 .set_list(address, exists.then_some(&writers))
@@ -1096,7 +1115,14 @@ impl Worker {
                 result => result?,
             }
         }
-        Ok(())
+        if !own {
+            return Ok(());
+        }
+        let everyone = exists && forwarder.everyone;
+        match self.engine.set_everyone(&forwarder.address, everyone).await {
+            Err(MailError::Forbidden(_)) if !exists => Ok(()),
+            result => Ok(result?),
+        }
     }
 
     /// `None` before a call whose answer may get lost.
@@ -1255,14 +1281,14 @@ impl Worker {
     /// when it is no second domain any more.
     async fn forget_lists(&self, domain: Uuid, name: &str) -> Result<(), StepError> {
         let lists = match tokio::time::timeout(STEP_TIMEOUT, self.engine.lookups()).await {
-            Ok(Ok(lookups)) => lookups.lists,
+            Ok(Ok(lookups)) => lookups,
             // A key from before there were lists.
             Ok(Err(MailError::Forbidden(_))) => return Ok(()),
             Ok(Err(error)) => return Err(error.into()),
             Err(_) => return Err(StepError::Timeout),
         };
         let end = format!("@{name}");
-        for address in lists.into_keys() {
+        for address in lists.lists.into_keys() {
             let Some(local_part) = address.strip_suffix(&end) else {
                 continue;
             };
@@ -1285,6 +1311,9 @@ impl Worker {
             .await?;
             if !known {
                 self.engine.set_list(&address, None).await?;
+                if lists.everyone.contains(&address) {
+                    self.engine.set_everyone(&address, false).await?;
+                }
             }
             tx.commit().await?;
         }

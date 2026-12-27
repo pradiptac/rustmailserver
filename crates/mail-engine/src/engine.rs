@@ -234,6 +234,10 @@ pub struct Lookups {
     pub quiet: BTreeSet<String>,
     /// Addresses of [`MailEngine::set_list`].
     pub lists: BTreeMap<String, ListWriters>,
+    /// Addresses of [`MailEngine::set_everyone`].
+    pub everyone: BTreeSet<String>,
+    /// Names of lists that are open, with the list (`owner_ref`) they lead to.
+    pub doors: BTreeMap<String, Uuid>,
 }
 
 /// Who can write to a list.
@@ -310,6 +314,9 @@ pub trait MailEngine: Send + Sync {
     /// address it is.
     async fn set_list(&self, address: &str, writers: Option<&ListWriters>)
     -> Result<(), MailError>;
+    /// Notes at a list that every mailbox of its domain is a member. No rule asks for it:
+    /// after a restore of the platform nobody else knows.
+    async fn set_everyone(&self, address: &str, everyone: bool) -> Result<(), MailError>;
     async fn lookups(&self) -> Result<Lookups, MailError>;
 
     /// The account starts closed ([`AccountAccess::Refused`]).
