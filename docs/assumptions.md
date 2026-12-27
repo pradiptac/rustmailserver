@@ -23,9 +23,7 @@
 | Mail from and to the internet is delivered | First real mail server with port 25 open | before the first external customer |
 | Razorpay behaves as documented | Test mode with real test keys | before the first online payment |
 | Cloudflare accepts our own entries as documented: 200 changes in one request, comments, a TTL of 60 seconds | A real zone with a real key. So far only against our copy of its interface | before the zone is used |
-| A domain can move between nodes without losing mail | Trial with Stalwart's migration tooling | 8 |
 | PostgreSQL as mail store is fast enough | Load test with realistic mailboxes; compare RocksDB | before 8 |
-| An existing JMAP webmail works with this version | Trial of candidates | 7 |
 
 ## Decided
 

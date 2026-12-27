@@ -28,6 +28,7 @@ pub async fn list(
     })
 }
 
+/// One mail server.
 #[utoipa::path(get, path = "/api/v1/mail-nodes/{id}", tag = "mail nodes",
     params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<MailNode>), (status = 403, body = ApiError),

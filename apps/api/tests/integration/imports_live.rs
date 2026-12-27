@@ -278,7 +278,15 @@ impl Live {
 
     /// Starts the real program in the network of the servers.
     async fn start(&self) {
-        // The lease of a killed one has ended.
+        // The lease of a killed one has ended. That takes three minutes, and what counts of them:
+        // for five seconds the mail server does not say what a request brought that was broken
+        // off while it was stored.
+        if self
+            .is("EXISTS (SELECT 1 FROM imports.batches WHERE done_at IS NULL)")
+            .await
+        {
+            tokio::time::sleep(Duration::from_secs(6)).await;
+        }
         self.lab
             .w
             .sql(

@@ -1,6 +1,8 @@
 # 02. Repository structure
 
 ```text
+API.md                     every operation of the API, made from the contract by scripts/api-types.sh
+FEATURES.md                everything the product can do, by hand
 apps/
   api/                     HTTP API; commands `migrate`, `create-admin`, `reset-admin-mfa`, `mfa-setup-code`, `export-customer`, `renew-encryption`, `check-encryption`, `openapi`
   provisioning-worker/     domains, mailboxes and forwarding addresses, with their usage

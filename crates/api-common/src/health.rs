@@ -43,6 +43,7 @@ pub fn router(checks: Checks) -> Router {
         .with_state(checks)
 }
 
+/// The process runs.
 #[utoipa::path(get, path = "/health/live", tag = "health",
     responses((status = 200, description = "Process is running", body = HealthReport)))]
 pub async fn live() -> impl IntoResponse {
@@ -83,6 +84,7 @@ pub async fn evaluate(checks: &Checks) -> BTreeMap<&'static str, HealthStatus> {
     components
 }
 
+/// The parts that the API needs answer, each with its state.
 #[utoipa::path(get, path = "/health/ready", tag = "health",
     responses(
         (status = 200, description = "Everything answers that this process needs. A component can be down that it can do without: Redis", body = HealthReport),

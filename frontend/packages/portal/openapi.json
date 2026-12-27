@@ -2703,6 +2703,7 @@
         "tags": [
           "customers"
         ],
+        "summary": "One customer.",
         "operationId": "get_customers_id",
         "parameters": [
           {
@@ -3651,6 +3652,7 @@
         "tags": [
           "domains"
         ],
+        "summary": "One domain, with the DNS records it needs and what was found.",
         "operationId": "get_domains_id",
         "parameters": [
           {
@@ -5014,6 +5016,7 @@
         "tags": [
           "forwarders"
         ],
+        "summary": "One forwarding address.",
         "operationId": "get_forwarders_id",
         "parameters": [
           {
@@ -6581,6 +6584,7 @@
         "tags": [
           "lists"
         ],
+        "summary": "One list.",
         "operationId": "get_lists_id",
         "parameters": [
           {
@@ -7549,6 +7553,7 @@
         "tags": [
           "mail nodes"
         ],
+        "summary": "One mail server.",
         "operationId": "get_mail_nodes_id",
         "parameters": [
           {
@@ -8714,6 +8719,7 @@
         "tags": [
           "mailboxes"
         ],
+        "summary": "One mailbox.",
         "operationId": "get_mailboxes_id",
         "parameters": [
           {
@@ -11253,6 +11259,7 @@
         "tags": [
           "payments"
         ],
+        "summary": "One request for money, and whether it was paid.",
         "operationId": "get_payment_requests_id",
         "parameters": [
           {
@@ -11433,6 +11440,7 @@
         "tags": [
           "payments"
         ],
+        "summary": "One payment.",
         "operationId": "get_payments_id",
         "parameters": [
           {
@@ -11716,6 +11724,7 @@
         "tags": [
           "billing"
         ],
+        "summary": "One plan.",
         "operationId": "get_plans_id",
         "parameters": [
           {
@@ -12220,6 +12229,7 @@
         "tags": [
           "resellers"
         ],
+        "summary": "One reseller.",
         "operationId": "get_resellers_id",
         "parameters": [
           {
@@ -13142,6 +13152,7 @@
         "tags": [
           "billing"
         ],
+        "summary": "One subscription.",
         "operationId": "get_subscriptions_id",
         "parameters": [
           {
@@ -14490,6 +14501,7 @@
         "tags": [
           "users"
         ],
+        "summary": "One user.",
         "operationId": "get_users_id",
         "parameters": [
           {
@@ -14576,6 +14588,7 @@
         "tags": [
           "users"
         ],
+        "summary": "Rename a user.",
         "operationId": "patch_users_id",
         "parameters": [
           {
@@ -14837,6 +14850,7 @@
         "tags": [
           "users"
         ],
+        "summary": "Set the personal permissions of a user.",
         "operationId": "put_users_id_permissions",
         "parameters": [
           {
@@ -14909,6 +14923,7 @@
         "tags": [
           "users"
         ],
+        "summary": "Let a blocked user sign in again.",
         "operationId": "post_users_id_restore",
         "parameters": [
           {
@@ -15685,6 +15700,7 @@
         "tags": [
           "health"
         ],
+        "summary": "The process runs.",
         "operationId": "get_health_live",
         "responses": {
           "200": {
@@ -15705,6 +15721,7 @@
         "tags": [
           "health"
         ],
+        "summary": "The parts that the API needs answer, each with its state.",
         "operationId": "get_health_ready",
         "responses": {
           "200": {

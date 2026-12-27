@@ -64,7 +64,7 @@ The shared parts do this; a new screen gets it by using them.
 
 ## Version
 
-One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compares them. Raise it with every release and describe the change in `CHANGELOG.md`. The middle number is the development phase.
+One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compares them. Raise it with every release and describe the change in `CHANGELOG.md` and `FEATURES.md`. The middle number is the development phase.
 
 ## Security
 

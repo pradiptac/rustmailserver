@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.mailboxes i SET lease_id = NULL,\n             leased_until = CASE WHEN EXISTS (SELECT 1 FROM imports.batches b\n                     WHERE b.import_mailbox_id = i.id AND b.done_at IS NULL)\n                 THEN i.leased_until END\n         WHERE i.id = $1 AND i.lease_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d693c44ba3fce6c5b8b0278baf26d2ad5bf536487869bdf8613c0d5d6a6b42d5"
+}

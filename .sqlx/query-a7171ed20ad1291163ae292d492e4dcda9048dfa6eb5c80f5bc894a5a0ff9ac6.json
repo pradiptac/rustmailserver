@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.mailboxes SET state = 'stopped', problem = 'blocked', ended_at = now(),\n                 password_sealed = NULL\n             WHERE id = $1 AND lease_id = $2 AND ended_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a7171ed20ad1291163ae292d492e4dcda9048dfa6eb5c80f5bc894a5a0ff9ac6"
+}

@@ -65,6 +65,7 @@ pub async fn list(
     })
 }
 
+/// One payment.
 #[utoipa::path(get, path = "/api/v1/payments/{id}", tag = "payments",
     params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Payment>), (status = 403, body = ApiError),
@@ -151,6 +152,7 @@ pub async fn requests(
     })
 }
 
+/// One request for money, and whether it was paid.
 #[utoipa::path(get, path = "/api/v1/payment-requests/{id}", tag = "payments",
     params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<PaymentRequest>), (status = 403, body = ApiError),

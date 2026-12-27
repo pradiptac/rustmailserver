@@ -107,6 +107,7 @@ pub async fn create(
     Ok((StatusCode::ACCEPTED, ApiResponse { data }))
 }
 
+/// One list.
 #[utoipa::path(get, path = "/api/v1/lists/{id}", tag = "lists", operation_id = "list",
     params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<List>), (status = 404, body = ApiError)))]

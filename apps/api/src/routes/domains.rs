@@ -108,6 +108,7 @@ pub async fn add(
     Ok((StatusCode::CREATED, ApiResponse { data }))
 }
 
+/// One domain, with the DNS records it needs and what was found.
 #[utoipa::path(get, path = "/api/v1/domains/{id}", tag = "domains",
     params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<DomainDetail>), (status = 404, body = ApiError)))]

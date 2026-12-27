@@ -134,6 +134,8 @@ struct Ending {
     refused: bool,
     /// Counts against somebody who looks for servers.
     unreached: bool,
+    /// Our mail server refused the last request, so nothing of it is still under way.
+    answered: bool,
 }
 
 impl Ending {
@@ -166,11 +168,13 @@ impl Ending {
                     },
                     refused,
                     unreached: claimed.state == "checking" && unreached(error.as_str()).is_some(),
+                    answered: false,
                 }
             }
             StepError::Mail(MailError::Busy) => Self {
                 problem: Some("mail_server"),
                 error: Some("busy"),
+                answered: true,
                 pause: later(pace.retry / 6, pace.retry),
                 ..Self::default()
             },
@@ -661,7 +665,11 @@ impl Worker {
         // it is due at once.
         let released = sqlx::query!(
             "UPDATE imports.mailboxes SET
-                 leased_until = NULL, lease_id = NULL,
+                 -- As in `give_back`.
+                 leased_until = CASE WHEN $12 AND EXISTS (SELECT 1 FROM imports.batches b
+                         WHERE b.import_mailbox_id = mailboxes.id AND b.done_at IS NULL)
+                     THEN leased_until END,
+                 lease_id = NULL,
                  next_run_at = now() + make_interval(secs => $4),
                  problem = $5, problem_names = $6,
                  -- An error that goes by is no reason to tell of unread folders once more.
@@ -684,7 +692,8 @@ impl Worker {
             ending.error,
             claimed.source_user,
             &FOR_A_PERSON.map(str::to_owned),
-            claimed.server_changes
+            claimed.server_changes,
+            !ending.answered
         )
         .execute(tx.conn())
         .await?
@@ -716,13 +725,14 @@ impl Worker {
         let mut tx = self.db.begin_system().await?;
         sqlx::query!(
             "UPDATE imports.mailboxes SET state = 'stopped', problem = 'blocked', ended_at = now(),
-                 password_sealed = NULL, leased_until = NULL, lease_id = NULL
+                 password_sealed = NULL
              WHERE id = $1 AND lease_id = $2 AND ended_at IS NULL",
             claimed.id,
             claimed.lease
         )
         .execute(tx.conn())
         .await?;
+        give_back(&mut tx, claimed).await?;
         tx.commit().await?;
         tracing::warn!(import_mailbox = %claimed.id, "stopped, because the new mailbox is blocked");
         Ok(())
@@ -1076,10 +1086,16 @@ impl Worker {
     }
 }
 
+/// With a batch without an answer the mailbox stays taken until the lease ends, as after a kill.
+/// The request can still run, and for five seconds the mail server does not count what a request
+/// brought that was broken off while it was stored. Whoever counts at once sends it all again.
 async fn give_back(tx: &mut SystemTx, claimed: &Claimed) -> Result<(), sqlx::Error> {
     sqlx::query!(
-        "UPDATE imports.mailboxes SET leased_until = NULL, lease_id = NULL
-         WHERE id = $1 AND lease_id = $2",
+        "UPDATE imports.mailboxes i SET lease_id = NULL,
+             leased_until = CASE WHEN EXISTS (SELECT 1 FROM imports.batches b
+                     WHERE b.import_mailbox_id = i.id AND b.done_at IS NULL)
+                 THEN i.leased_until END
+         WHERE i.id = $1 AND i.lease_id = $2",
         claimed.id,
         claimed.lease
     )

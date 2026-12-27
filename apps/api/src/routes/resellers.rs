@@ -92,6 +92,7 @@ pub async fn create(
     Ok((StatusCode::CREATED, ApiResponse { data }))
 }
 
+/// One reseller.
 #[utoipa::path(get, path = "/api/v1/resellers/{id}", tag = "resellers",
     params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Reseller>), (status = 404, body = ApiError)))]

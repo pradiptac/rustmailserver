@@ -307,7 +307,7 @@ With a wrong clock everything would look old. So nothing goes because of its age
 | Figures of DMARC reports | Per domain and day | 90 days |
 | Storage per mailbox | Per day | 90 days, and gone with the mailbox |
 | Deleted mailboxes and forwarding addresses | Address, name, destinations | 1 year, then only the ID stays. Longer while a case about it is open |
-| Messages of the payment provider | Email address and phone number of the payer | 1 year, then empty |
+| Messages of the payment provider | Email address and phone number of the payer | 90 days, then empty |
 | Reports of a restore | Addresses | 1 year, also those of an erased customer |
 | List of closed and erased customers, outside of the database | ID and time, no name | Never deleted: without it, a restore brings them back |
 | Usage per customer and day | Numbers only | 3 years |

@@ -138,6 +138,7 @@ pub async fn create(
     Ok((StatusCode::ACCEPTED, ApiResponse { data }))
 }
 
+/// One mailbox.
 #[utoipa::path(get, path = "/api/v1/mailboxes/{id}", tag = "mailboxes",
     params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Mailbox>), (status = 404, body = ApiError)))]

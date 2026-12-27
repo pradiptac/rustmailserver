@@ -14,7 +14,7 @@ node scripts/portal-tests/accessibility.mjs # WCAG 2.2 AA of all screens, ONLY=c
 node scripts/test-webmail.mjs # webmail, proxy and brands (Playwright)
 node scripts/portal-tests/admin.mjs # each portal in a browser; also customer.mjs, reseller-portal.mjs, groups.mjs, imports.mjs, reports.mjs, one after another
 python3 scripts/demo-data.py # demo resellers, customers and mailboxes for development
-scripts/api-types.sh         # after every change of the API: contract and types of the portals
+scripts/api-types.sh         # after every change of the API: contract, API.md and types of the portals
 scripts/test-live.sh         # mail engine against the running Stalwart
 scripts/test-imports.sh      # old mail from another server, worker killed at every step
 python3 scripts/test-mailboxes.py # mailbox lifecycle through the API, worker killed
@@ -68,6 +68,7 @@ cd frontend && pnpm lint && pnpm typecheck && pnpm build
 7. Left menu of every portal: icons on every entry, sections as an accordion with one open at a time.
 8. Footer at the bottom of the page body, not in the menu: "© year name · version" and "Developed by Altis Infonet Private Limited", linked to https://www.altisinfonet.com. In a branded portal the name is that of the brand.
 9. One version number in `Cargo.toml` and `frontend/package.json`. Raise it with every release and describe the change in `CHANGELOG.md`. The middle number is the phase.
+10. **`API.md` and `FEATURES.md` are always current.** `API.md` is made from the contract by `scripts/api-types.sh`, so every route needs a summary. Change `FEATURES.md` by hand together with every new, changed or removed feature. `scripts/api-md.py --check` refuses an old `API.md` and a `FEATURES.md` of another version; CI runs it.
 
 ## Code rules
 

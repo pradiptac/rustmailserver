@@ -55,6 +55,7 @@ pub async fn list(
     })
 }
 
+/// One subscription.
 #[utoipa::path(get, path = "/api/v1/subscriptions/{id}", tag = "billing",
     params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Subscription>), (status = 404, body = ApiError)))]

@@ -46,6 +46,8 @@ jobs:
       - run: cargo test --locked --workspace
       - name: Committed description of the API is current
         run: cargo run --locked -q -p resellermail-api -- openapi | diff - frontend/packages/portal/openapi.json
+      - name: API.md and FEATURES.md are current
+        run: python3 scripts/api-md.py --check
 
   integration:
     runs-on: ubuntu-24.04

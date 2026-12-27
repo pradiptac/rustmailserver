@@ -96,6 +96,7 @@ pub async fn create(
     Ok((StatusCode::ACCEPTED, ApiResponse { data }))
 }
 
+/// One forwarding address.
 #[utoipa::path(get, path = "/api/v1/forwarders/{id}", tag = "forwarders",
     params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Forwarder>), (status = 404, body = ApiError)))]

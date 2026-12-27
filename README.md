@@ -84,6 +84,8 @@ python3 scripts/test-nodes.py  # two mail servers write to each other; after scr
 
 ## Documentation
 
+[Features](FEATURES.md) ·
+[All routes](API.md) ·
 [Architecture](docs/01-architecture.md) ·
 [Repository](docs/02-repository-structure.md) ·
 [Workspace](docs/03-rust-workspace.md) ·

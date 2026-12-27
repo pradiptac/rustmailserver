@@ -563,6 +563,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** One customer. */
         get: operations["get_customers_id"];
         put?: never;
         post?: never;
@@ -761,6 +762,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** One domain, with the DNS records it needs and what was found. */
         get: operations["get_domains_id"];
         put?: never;
         post?: never;
@@ -1013,6 +1015,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** One forwarding address. */
         get: operations["get_forwarders_id"];
         put?: never;
         post?: never;
@@ -1323,6 +1326,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** One list. */
         get: operations["get_lists_id"];
         put?: never;
         post?: never;
@@ -1488,6 +1492,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** One mail server. */
         get: operations["get_mail_nodes_id"];
         put?: never;
         post?: never;
@@ -1630,6 +1635,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** One mailbox. */
         get: operations["get_mailboxes_id"];
         put?: never;
         post?: never;
@@ -2356,6 +2362,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** One request for money, and whether it was paid. */
         get: operations["get_payment_requests_id"];
         put?: never;
         post?: never;
@@ -2392,6 +2399,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** One payment. */
         get: operations["get_payments_id"];
         put?: never;
         post?: never;
@@ -2452,6 +2460,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** One plan. */
         get: operations["get_plans_id"];
         put?: never;
         post?: never;
@@ -2530,6 +2539,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** One reseller. */
         get: operations["get_resellers_id"];
         put?: never;
         post?: never;
@@ -2693,6 +2703,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** One subscription. */
         get: operations["get_subscriptions_id"];
         put?: never;
         post?: never;
@@ -2987,6 +2998,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** One user. */
         get: operations["get_users_id"];
         put?: never;
         post?: never;
@@ -2997,6 +3009,7 @@ export interface paths {
         delete: operations["delete_users_id"];
         options?: never;
         head?: never;
+        /** Rename a user. */
         patch: operations["patch_users_id"];
         trace?: never;
     };
@@ -3063,6 +3076,7 @@ export interface paths {
          *     What this person was given on top of the role, and what you could give.
          */
         get: operations["get_users_id_permissions"];
+        /** Set the personal permissions of a user. */
         put: operations["put_users_id_permissions"];
         post?: never;
         delete?: never;
@@ -3080,6 +3094,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Let a blocked user sign in again. */
         post: operations["post_users_id_restore"];
         delete?: never;
         options?: never;
@@ -3282,6 +3297,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** The process runs. */
         get: operations["get_health_live"];
         put?: never;
         post?: never;
@@ -3298,6 +3314,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** The parts that the API needs answer, each with its state. */
         get: operations["get_health_ready"];
         put?: never;
         post?: never;

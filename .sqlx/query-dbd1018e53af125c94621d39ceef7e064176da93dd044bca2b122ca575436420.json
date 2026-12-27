@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.mailboxes SET\n                 -- As in `give_back`.\n                 leased_until = CASE WHEN $12 AND EXISTS (SELECT 1 FROM imports.batches b\n                         WHERE b.import_mailbox_id = mailboxes.id AND b.done_at IS NULL)\n                     THEN leased_until END,\n                 lease_id = NULL,\n                 next_run_at = now() + make_interval(secs => $4),\n                 problem = $5, problem_names = $6,\n                 -- An error that goes by is no reason to tell of unread folders once more.\n                 told_at = CASE WHEN problem IS DISTINCT FROM $5\n                         AND NOT coalesce(problem = 'folders_unread' AND $5 <> ALL($10), false)\n                     THEN NULL ELSE told_at END,\n                 refused_at = CASE WHEN $7 THEN now() ELSE refused_at END,\n                 failures = CASE WHEN $8::text IS NULL THEN failures ELSE least(failures + 1, 1000) END,\n                 last_error = $8\n             WHERE id = $1 AND lease_id = $2 AND ended_at IS NULL\n               AND password_sealed IS NOT DISTINCT FROM $3 AND source_user = $9\n               AND server_changes = $11",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bytea",
+        "Float8",
+        "Text",
+        "TextArray",
+        "Bool",
+        "Text",
+        "Text",
+        "TextArray",
+        "Int4",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dbd1018e53af125c94621d39ceef7e064176da93dd044bca2b122ca575436420"
+}

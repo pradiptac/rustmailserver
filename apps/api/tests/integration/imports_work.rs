@@ -1829,6 +1829,76 @@ async fn a_new_import_waits_for_the_batch_of_the_one_before() {
     assert!(open_batches > 5, "{open_batches}");
 }
 
+/// A turn that is broken off leaves its last request behind, and for a few seconds the mail server
+/// does not say what that brought. Whoever counts at once would send the batch a second time.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_batch_without_an_answer_is_not_counted_at_once() {
+    for (breaks_off, goes_on) in [
+        (
+            "UPDATE imports.switch SET stopped_at = now(), reason = 'x'",
+            "UPDATE imports.switch SET stopped_at = NULL, reason = NULL",
+        ),
+        // Entered anew by a person: due at once.
+        (
+            "UPDATE mail.mailboxes SET suspension_reason = 'admin', suspension_rank = 1;
+             UPDATE imports.mailboxes SET password_sealed = password_sealed || ''::bytea,
+                 server_changes = server_changes + 1, next_run_at = now()",
+            "UPDATE mail.mailboxes SET suspension_reason = NULL, suspension_rank = NULL",
+        ),
+    ] {
+        let mut open_batches = 0;
+        for point in 1..40 {
+            let lab = Lab::new().await;
+            lab.w.sql("UPDATE imports.jobs SET hold_days = 0").await;
+            lab.old(|old| {
+                for n in 0..6 {
+                    old.mail("INBOX", &mail(n), lab.now - 30 * DAY + n as i64 / 5);
+                }
+            });
+            lab.both.points.die_after(point);
+            let worker = lab.worker(Pace {
+                heartbeat: Duration::from_millis(50),
+                ..PATIENT
+            });
+            let working = tokio::spawn(async move { while worker.run_once().await.unwrap() {} });
+            tokio::select! {
+                () = lab.both.points.stopped.notified() => {}
+                () = tokio::time::sleep(Duration::from_secs(3)) => {}
+            }
+            if working.is_finished() {
+                break;
+            }
+            lab.w.sql(breaks_off).await;
+            let ended = tokio::time::timeout(Duration::from_secs(5), working).await;
+            ended.unwrap().unwrap();
+            lab.both.points.live();
+            let open = "SELECT EXISTS (SELECT 1 FROM imports.batches WHERE done_at IS NULL)";
+            let open: bool = sqlx::query_scalar(open)
+                .fetch_one(&lab.w.root)
+                .await
+                .unwrap();
+            lab.w.sql(goes_on).await;
+            let before = lab.texts();
+            lab.w
+                .sql("UPDATE imports.mailboxes SET next_run_at = now()")
+                .await;
+            lab.work(PATIENT).await;
+            if open {
+                open_batches += 1;
+                assert_eq!(
+                    lab.texts(),
+                    before,
+                    "{point}: its last request may still run"
+                );
+            }
+            lab.later().await;
+            lab.assert_same();
+        }
+        assert!(open_batches > 3, "{open_batches}");
+    }
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn passwords_are_asked_for_again_in_good_time() {

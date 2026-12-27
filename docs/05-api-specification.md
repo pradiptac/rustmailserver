@@ -1,6 +1,6 @@
 # 05. API specification
 
-The generated contract is served at `/api/v1/openapi.json`, and `resellermail-api openapi` prints it without needing any settings. Every operation has a unique `operationId` made of method and path, such as `post_customers_id_suspend`. This page fixes the conventions and lists the planned groups.
+The generated contract is served at `/api/v1/openapi.json`, and `resellermail-api openapi` prints it without needing any settings. Every operation has a unique `operationId` made of method and path, such as `post_customers_id_suspend`. [API.md](../API.md) lists every operation with its fields; it is made from the contract. This page has the conventions, the rules and the reasons.
 
 ## Available now
 

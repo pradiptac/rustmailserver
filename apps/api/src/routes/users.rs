@@ -98,6 +98,7 @@ pub async fn invite(
     Ok((StatusCode::CREATED, ApiResponse { data: user }))
 }
 
+/// One user.
 #[utoipa::path(get, path = "/api/v1/users/{id}", tag = "users", params(("id" = Uuid, Path)),
     security(("access_token" = [])),
     responses((status = 200, body = ApiResponse<User>), (status = 404, body = ApiError)))]
@@ -115,6 +116,7 @@ pub struct RenameUser {
     display_name: String,
 }
 
+/// Rename a user.
 #[utoipa::path(patch, path = "/api/v1/users/{id}", tag = "users", params(("id" = Uuid, Path)),
     request_body = RenameUser, security(("access_token" = [])),
     responses((status = 200, body = ApiResponse<User>), (status = 404, body = ApiError)))]
@@ -204,6 +206,7 @@ pub async fn roles(
     Ok(ApiResponse { data })
 }
 
+/// Set the personal permissions of a user.
 #[utoipa::path(put, path = "/api/v1/users/{id}/permissions", tag = "users",
     params(("id" = Uuid, Path)), request_body = SetPermissions, security(("access_token" = [])),
     responses((status = 200, body = ApiResponse<User>), (status = 403, body = ApiError),
@@ -263,6 +266,7 @@ pub async fn block(
     Ok(ApiResponse { data: user })
 }
 
+/// Let a blocked user sign in again.
 #[utoipa::path(post, path = "/api/v1/users/{id}/restore", tag = "users",
     params(("id" = Uuid, Path)), security(("access_token" = [])),
     responses((status = 200, body = ApiResponse<User>), (status = 404, body = ApiError)))]

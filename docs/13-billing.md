@@ -142,4 +142,4 @@ sequenceDiagram
 
 ## Not included
 
-Screens (Phase 7), payouts, billing of end customers for resellers, automatic debits, coupons, trials, other currencies, e-invoicing, exports, sending limits by plan.
+Payouts, billing of end customers for resellers, automatic debits, coupons, trials, other currencies, e-invoicing, billing data as a file, sending limits by plan.

@@ -89,6 +89,7 @@ pub async fn create(
     Ok((StatusCode::CREATED, ApiResponse { data }))
 }
 
+/// One customer.
 #[utoipa::path(get, path = "/api/v1/customers/{id}", tag = "customers",
     params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Customer>), (status = 404, body = ApiError)))]
