@@ -98,14 +98,15 @@ def groups(people):
     secret = sql(f"SELECT hidden_name FROM mail.mail_forwarders WHERE id = '{everybody}'")
     shown = json.dumps([call("GET", part) for part in (path, f"{path}/members", "/lists", "/audit-logs?limit=200")])
     expect("the secret name is shown", any(name in shown for name in (secret, secret.replace("-", ""))), False)
-    ben = f"ben@{TWO}"
+    # Both of this domain: what the filter sends to others goes to their old provider.
+    colleague = f"n39@{ONE}"
     known = [f"resellermail-list-{name}@{ONE}" for name in (everybody, everybody.replace("-", ""))]
     for number, name in enumerate([*known, f"resellermail-list-{secret}@{ONE}"]):
         call("POST", "/forwarders", {"address": f"way{number}@{ONE}", "destinations": [name]}, 422)
-    own_filter(anna, 'require ["copy"];' + "".join(f'redirect :copy "{name}";' for name in [*known, ben]))
-    expect("sending", send(ben, anna, "around the rule"), True)
+    own_filter(anna, 'require ["copy"];' + "".join(f'redirect :copy "{name}";' for name in [*known, colleague]))
+    expect("sending", send(second, anna, "around the rule"), True)
     # The filter ran, and what it sent to the others would have arrived just as fast.
-    arrives(ben, "around the rule")
+    arrives(colleague, "around the rule")
     time.sleep(5)
     expect("the list got it", "around the rule" in inbox(first), False)
     expect("sending", send(anna, f"everybody@{ONE}", "to two again"), True)

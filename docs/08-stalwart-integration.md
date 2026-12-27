@@ -244,7 +244,7 @@ What the events of 1.3.2 are like, recorded from a running server (`crates/mail-
 - **When a domain moves,** the new server's reports count from the moment the old one passes mail on, before the domain has changed its server in our tables, and late reports of the old one count for an hour. A message that waited at the old server has two numbers, one on each. The old one's entry then has `other_server` for a direction of `received`: it stays, so that the order of the reports does not matter, but no list and no export shows it. If the new server refuses the message, only the old entry exists, and it is shown. The begin and the gaps of the log are those of each server for the time the domain was there.
 - **Events come again and in any order.** Everything about one recipient is joined so that the order does not matter; the tests try them all.
 - **A missing code** of a two-step sign-in is an event of the level `trace`, so this webhook has that level. It names its events one by one, none with content of mail.
-- **HTTP sign-ins** are remembered by the server for about an hour, so in the webmail "last sign-in" is exact to an hour.
+- **HTTP sign-ins** are remembered by the server for about an hour, so in the webmail "last sign-in" is exact to an hour. Whoever uses the same password in the webmail from another address within that hour is not in the list of sign-ins; wrong passwords always are.
 
 **What it cannot know:** mail that is refused at the door as junk, because the event names no recipient. And an address of ours that does not exist, written in the webmail: the server takes it without any event.
 

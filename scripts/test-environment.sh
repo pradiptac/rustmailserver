@@ -370,15 +370,17 @@ for target in "postgres 5432" "redis 6379" "api 8000"; do
   [[ "$(ways webmail-gateway $target)" == closed ]] || fail "the gateway reaches $target"
 done
 pass "the gateway reaches the mail servers and nothing else"
-# It connects to servers of strangers, so whoever takes it over must not get to ours from there.
-for target in "redis 6379" "api 8000" "webmail-gateway 8080" "proxy 8080"; do
+# It connects to servers of strangers, so whoever takes it over must get little from there.
+# The API is in the network of the database as well, and treats it like any visitor: production
+# believes only the network of the proxy about addresses.
+for target in "redis 6379" "webmail-gateway 8080" "proxy 8080"; do
   # shellcheck disable=SC2086
   [[ "$(ways import-worker $target)" == closed ]] || fail "the import worker reaches $target"
 done
 alone="$(docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' "$(docker inspect -f '{{range $name, $n := .NetworkSettings.Networks}}{{$name}} {{end}}' \
   "$(compose ps -q import-worker)" | tr ' ' '\n' | grep 'import-out$')")"
 [[ "$(wc -w <<<"$alone")" == 1 ]] || fail "others are in the network of the import worker: $alone"
-pass "the import worker is alone on its way out, and reaches neither the API nor Redis"
+pass "the import worker is alone on its way out, and reaches neither Redis nor the ways of visitors"
 # The way into the figures from the internet would be the proxy.
 [[ "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' -H "Host: webmail.localhost" -K - \
   "http://$(compose port proxy 8080)/metrics/prometheus" <<<"user = metrics:$(value STALWART_METRICS_PASSWORD)")" != 200 ]] ||

@@ -338,6 +338,9 @@ async function bans() {
 const near = "198.51.100.";
 
 async function guessing(network, IPAddress) {
+  // Somebody new: for an hour the mail server does not report the same password again.
+  const visitor = `visitor@w${RUN}.example`;
+  ids[visitor] = await makeMailbox(visitor);
   const image = JSON.parse(docker("inspect", compose("ps", "-q", "api").trim()))[0].Config.Image;
   const from = (address, script) =>
     docker("run", "--rm", "--network", network, "--ip", address, "--entrypoint", "sh", image, "-c", script).trim();
@@ -347,7 +350,7 @@ async function guessing(network, IPAddress) {
   const [guesser, victim] = [`${near}${first}`, `${near}${first + 80}`];
   // It pretends to be the victim, as an attacker would.
   const guess = `for i in $(seq 105); do ${curl} -H "X-Forwarded-For: ${victim}" -u ${BEN}:wrong$i ${url}; done`;
-  const right = `${curl} -u ${ANNA}:${PASSWORD} ${url}`;
+  const right = `${curl} -u ${visitor}:${PASSWORD} ${url}`;
   const codes = from(guesser, `${guess}; ${right}`).split(" ");
   assert.equal(codes[0], "401");
   // The mail server takes no connection any more, so the gateway answers.
@@ -355,7 +358,7 @@ async function guessing(network, IPAddress) {
   assert.equal(from(victim, right), "200");
   // Each with the own address, and not with what the guesser claimed.
   const seen = async (address, result) => {
-    const mailbox = result === "ok" ? ids[ANNA] : ids[BEN];
+    const mailbox = result === "ok" ? ids[visitor] : ids[BEN];
     await sleep(2500); // the API answers only so many of these questions a minute
     const { sign_ins } = await call("GET", `/mailboxes/${mailbox}/sign-ins`);
     return sign_ins.some((one) => one.way === "webmail" && one.result === result && one.address === address);
