@@ -18,7 +18,7 @@ import { useFilters } from "../../lib/use-filters";
 import { Button } from "../../ui/button";
 import { CustomerSendingBlocked } from "../abuse/sending";
 import { NoDomain } from "./mailbox-list";
-import { AddressField, Webmail, addressesIn, typedAddress, useActiveDomains, useIsCustomer, type Within } from "./parts";
+import { AddressField, Destination, Webmail, addressesIn, typedAddress, useActiveDomains, useIsCustomer, type Within } from "./parts";
 
 type Open = "create" | { edit: Forwarder } | { remove: Forwarder } | null;
 
@@ -69,7 +69,7 @@ export function ForwarderList({ customer, reseller, domain, section }: Within) {
           {
             header: "Goes to",
             cell: (row) => (
-              <ul className="space-y-0.5">{row.destinations.map((to) => <li key={to} className="break-all">{to}</li>)}</ul>
+              <ul className="space-y-0.5">{row.destinations.map((to) => <Destination key={to} to={to} leftOut={row.left_out} className="break-all" />)}</ul>
             ),
           },
           !own && !customer && { header: "Customer", cell: (row) => <LinkTo to="customer" id={row.customer}>{row.customer_name}</LinkTo> },

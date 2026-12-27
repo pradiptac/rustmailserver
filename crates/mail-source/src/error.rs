@@ -98,6 +98,8 @@ impl SourceError {
             Self::Throttled => "throttled",
             Self::FolderGone => "folder_gone",
             Self::AllMailHidden => "all_mail_hidden",
+            // The sizes in its lists are wrong, or it never stops.
+            Self::TooMuch(Limit::Bytes) => "wrong_sizes",
             Self::TooMuch(_) => "too_much",
             Self::Protocol => "protocol",
         }

@@ -276,10 +276,18 @@ impl Older<'_> {
             let Some(wanted) = wanted.filter(|_| step.apply) else {
                 continue;
             };
+            // Names that lead to this list on the server.
+            let doors: BTreeSet<String> = lists
+                .iter()
+                .flat_map(|all| &all.doors)
+                .filter(|(_, list)| **list == owner_ref)
+                .map(|(name, _)| name.clone())
+                .collect();
             let now: BTreeSet<&String> = wanted.destinations.iter().collect();
             if !wanted.wanted || now.is_empty() {
                 let gone = self.engine.delete_forwarder(&found.id, owner_ref).await;
                 gone.map_err(|error| self.failed(error))?;
+                self.names_end(step, owner_ref, &doors).await?;
                 continue;
             }
             let second = sqlx::query!(
@@ -296,6 +304,14 @@ impl Older<'_> {
                     row.local_part == name.local_part && row.domain_id == name.domain.owner_ref
                 })
             });
+            let mut names = BTreeSet::from([found.address.clone()]);
+            names.extend(second.iter().filter_map(|row| {
+                let has = mirrored.iter().any(|name| {
+                    row.local_part == name.local_part && row.domain_id == name.domain.owner_ref
+                });
+                has.then(|| format!("{}@{}", row.local_part, row.name))
+            }));
+            let doors_differ = wanted.is_list && lists.is_some() && doors != names;
             if wanted.is_list {
                 let writers = match wanted.writers {
                     Some(domains) => ListWriters::Only(domains.into_iter().collect()),
@@ -311,16 +327,50 @@ impl Older<'_> {
                     }
                 }
             }
-            if now != found.destinations.iter().collect() || mirrored.len() < found.mirrored.len() {
+            if now != found.destinations.iter().collect()
+                || mirrored.len() < found.mirrored.len()
+                || doors_differ
+            {
                 let request = ForwarderRequest {
                     domain: self.own(),
                     local_part: wanted.local_part,
                     owner_ref,
+                    list: wanted.is_list,
                     destinations: wanted.destinations,
                     mirrored,
                 };
                 let provided = self.engine.provide_forwarder(request).await;
                 provided.map_err(|error| self.failed(error))?;
+            }
+            let closed = doors.difference(&names).cloned().collect();
+            self.names_end(step, owner_ref, &closed).await?;
+        }
+        Ok(())
+    }
+
+    /// Takes away who may write to these names of a list. If another list has one by now, the
+    /// server tells senders to come back until the worker opens it.
+    async fn names_end(
+        &self,
+        step: &mut Step,
+        list: Uuid,
+        names: &BTreeSet<String>,
+    ) -> Result<(), RecoveryError> {
+        for name in names {
+            let taken = sqlx::query_scalar!(
+                r#"SELECT EXISTS (SELECT 1 FROM mail.addresses a
+                       JOIN mail.domains d ON d.id = a.domain_id
+                       JOIN mail.mail_forwarders f ON f.id = a.forwarder_id
+                       WHERE f.kind = 'list' AND f.status = 'active' AND f.id <> $1
+                         AND a.local_part || '@' || d.name = $2) AS "taken!""#,
+                list,
+                name
+            )
+            .fetch_one(step.conn())
+            .await?;
+            if !taken {
+                let set = self.engine.set_list(name, None).await;
+                set.map_err(|error| self.failed(error))?;
             }
         }
         Ok(())

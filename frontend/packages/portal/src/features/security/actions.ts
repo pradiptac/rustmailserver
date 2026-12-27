@@ -114,7 +114,7 @@ const ACTIONS = {
   },
   "Reports and files": {
     "mail_log.searched": "Searched for an email",
-    "mail_log.sign_ins_viewed": "Looked at the sign-ins of a mailbox",
+    "mail_log.sign_ins_viewed": "Looked at sign-ins to mailboxes",
     "mailbox.list_exported": "Downloaded the list of mailboxes",
     "audit_log.exported": "Downloaded the audit log",
     "customer.list_exported": "Downloaded the list of customers",

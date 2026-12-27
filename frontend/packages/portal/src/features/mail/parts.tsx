@@ -19,6 +19,18 @@ export type Within = {
   section?: boolean;
 };
 
+/** One address that gets the mail, and what to do if it gets none. */
+export function Destination({ to, leftOut, className }: { to: string; leftOut: string[]; className: string }) {
+  return (
+    <li className={className}>
+      {to}
+      {leftOut.includes(to) && (
+        <span className="block text-sm text-muted-foreground">Gets no mail from here: it does not take mail that is passed on. Choose another address.</span>
+      )}
+    </li>
+  );
+}
+
 /** Customers look at their own things, so names of customers say nothing there. */
 export const useIsCustomer = () => useMe().tenant.kind === "customer";
 

@@ -227,8 +227,16 @@ pub async fn take(db: &Db, node: &str, body: &[u8]) -> Result<Taken, IngestError
     };
     let found = find(&mut tx, node, &events).await?;
     remember_connections(&mut tx, node, &events, &found, now).await?;
-    remember_messages(&mut tx, node, &events, &found, now).await?;
-    let (connections, messages) = known(&mut tx, node, &events).await?;
+    let connections = known_connections(&mut tx, node, &events).await?;
+    // Whoever writes as a shared mailbox signs in as himself. So he is counted, and not all
+    // who use that mailbox. The webmail names no connection: there it is the sender.
+    let sent_by = |data: &Data| {
+        let connection = data.span_id.and_then(|id| connections.get(&number(id)));
+        let sender = || found.senders.get(data.from.as_ref()?);
+        connection.or_else(sender).copied()
+    };
+    remember_messages(&mut tx, node, &events, sent_by, now).await?;
+    let messages = known_messages(&mut tx, node, &events).await?;
 
     let mut counts: BTreeMap<(Uuid, OffsetDateTime), (Uuid, Counts)> = BTreeMap::new();
     let mut networks: BTreeMap<(Uuid, Date, IpNetwork), (Uuid, i32, OffsetDateTime)> =
@@ -248,10 +256,7 @@ pub async fn take(db: &Db, node: &str, body: &[u8]) -> Result<Taken, IngestError
         };
         let owner = match event.kind.as_str() {
             "auth.success" | "auth.failed" => account(),
-            "queue.authenticated-message-queued" => data
-                .from
-                .as_ref()
-                .and_then(|from| found.senders.get(from).copied()),
+            "queue.authenticated-message-queued" => sent_by(data),
             "smtp.mailbox-does-not-exist" | "smtp.rate-limit-exceeded" => connection(),
             "delivery.dsn-perm-fail" => data
                 .queue_id
@@ -473,7 +478,7 @@ async fn remember_messages(
     tx: &mut SystemTx,
     node: Uuid,
     events: &[Event],
-    found: &Found,
+    sent_by: impl Fn(&Data) -> Option<Owner>,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
     let mut messages = BTreeMap::new();
@@ -482,7 +487,7 @@ async fn remember_messages(
         if event.kind != "queue.authenticated-message-queued" {
             continue;
         }
-        let owner = data.from.as_ref().and_then(|from| found.senders.get(from));
+        let owner = sent_by(data);
         if let (Some(owner), Some(id)) = (owner, data.queue_id) {
             // The report about a failure comes after the end.
             let expires = data.expires.map_or(now, |expires| expires.0) + Duration::DAY;
@@ -508,16 +513,18 @@ async fn remember_messages(
     Ok(())
 }
 
-/// Whose connections and messages the events are about. Also from earlier batches.
-async fn known(
+/// Whose connections the events are about. Also from earlier batches.
+async fn known_connections(
     tx: &mut SystemTx,
     node: Uuid,
     events: &[Event],
-) -> Result<(HashMap<i64, Owner>, HashMap<String, Owner>), sqlx::Error> {
+) -> Result<HashMap<i64, Owner>, sqlx::Error> {
     let spans: BTreeSet<i64> = events
         .iter()
-        .filter(|event| event.kind.starts_with("smtp."))
-        .filter_map(|event| event.data.span_id.map(number))
+        .filter(|event| {
+            event.kind.starts_with("smtp.") || event.kind == "queue.authenticated-message-queued"
+        })
+        .filter_map(|event| event.data.span_id.filter(|id| *id != 0).map(number))
         .collect();
     let spans: Vec<i64> = spans.into_iter().collect();
     let connections = sqlx::query!(
@@ -529,6 +536,26 @@ async fn known(
     )
     .fetch_all(tx.conn())
     .await?;
+    Ok(connections
+        .into_iter()
+        .map(|row| {
+            (
+                row.span_id,
+                Owner {
+                    mailbox: row.id,
+                    customer: row.customer_id,
+                },
+            )
+        })
+        .collect())
+}
+
+/// Whose messages the events are about.
+async fn known_messages(
+    tx: &mut SystemTx,
+    node: Uuid,
+    events: &[Event],
+) -> Result<HashMap<String, Owner>, sqlx::Error> {
     let ids: BTreeSet<String> = events
         .iter()
         .filter(|event| event.kind == "delivery.dsn-perm-fail")
@@ -544,17 +571,18 @@ async fn known(
     )
     .fetch_all(tx.conn())
     .await?;
-    let owner = |mailbox, customer| Owner { mailbox, customer };
-    Ok((
-        connections
-            .into_iter()
-            .map(|row| (row.span_id, owner(row.id, row.customer_id)))
-            .collect(),
-        messages
-            .into_iter()
-            .map(|row| (row.queue_id, owner(row.id, row.customer_id)))
-            .collect(),
-    ))
+    Ok(messages
+        .into_iter()
+        .map(|row| {
+            (
+                row.queue_id,
+                Owner {
+                    mailbox: row.id,
+                    customer: row.customer_id,
+                },
+            )
+        })
+        .collect())
 }
 
 /// In the order of the key, so that batches of two servers do not wait for each other in

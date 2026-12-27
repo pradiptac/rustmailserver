@@ -1332,7 +1332,7 @@ def moved_part():
 
 ONE, TWO = f"one{RUN}.example", f"two{RUN}.example"
 # What must be refused whenever `take` was the last change.
-CLOSED = {"team": f"team@{A}", "nobody": f"nobody@{A}", "old name": f"anna@{ONE}"}
+CLOSED = {"team": f"team@{A}", "nobody": f"nobody@{A}", "old name": f"anna@{ONE}", "old list": f"team@{ONE}"}
 
 
 def written():
@@ -1355,7 +1355,7 @@ def give():
     call("PUT", f"/domains/{world['one']}/main", {"main": world["a"]})
     call("PUT", f"/domains/{world['a']}/catch-all", {"mailbox": box["carl"]})
     written()
-    expect("what works", behaves(), ["open", "open", "taken", "taken", "taken", "refused"])
+    expect("what works", behaves(), ["open", "open", "taken", "taken", "taken", "taken", "refused"])
 
 
 def take():
@@ -1370,7 +1370,7 @@ def take():
     expect("what works", behaves(), RIGHT)
 
 
-RIGHT = ["open", "closed", "refused", "refused", "refused", "taken"]
+RIGHT = ["open", "closed", "refused", "refused", "refused", "refused", "taken"]
 letters = 0
 
 
@@ -1412,7 +1412,7 @@ def restore_while_strangers_write(*servers):
     print(f"              {dict(said)}", flush=True)
     expect("what a stranger got through", [a for a in answers if a[1] == "taken"], [])
     enter()
-    expect("what must not work after the restore", behaves()[:5], RIGHT[:5])
+    expect("what must not work after the restore", behaves()[:6], RIGHT[:6])
     # What was added comes back a little later, from the worker.
     until("everything that is right", lambda: behaves() == RIGHT, 90)
     return report

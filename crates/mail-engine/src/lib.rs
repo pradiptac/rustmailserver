@@ -47,5 +47,5 @@ pub use mover::*;
 pub use moving::{MoveNode, StalwartLostMailbox, StalwartMovers};
 pub use queue::*;
 pub use reports::*;
-pub use stalwart::StalwartEngine;
+pub use stalwart::{StalwartEngine, hidden_list, hidden_name};
 pub use unconfirmed::Unconfirmed;

@@ -177,7 +177,7 @@ Only administrators may call it, in a session of their own. Every change is audi
 
 ## Mail log
 
-It shows who writes to whom, so `mail-log:read` is a permission of its own. No API key can have it, and staff only if an administrator gives it.
+It shows who writes to whom, so `mail-log:read` is a permission of its own. No API key can have it, and staff only if an administrator gives it. Last sign-ins in the list and the file of mailboxes need it as well.
 
 - **The customer** searches all its mailboxes at once.
 - **A reseller, the platform and support** enter one complete address. An address that does not exist and one of somebody else get the same answer. Support reads it only in a customer that it has opened.

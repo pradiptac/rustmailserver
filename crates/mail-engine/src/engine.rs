@@ -179,6 +179,9 @@ pub struct ForwarderRequest {
     pub local_part: String,
     /// Platform ID of the address, an ownership marker as for domains.
     pub owner_ref: Uuid,
+    /// The server passes mail on to it only if somebody writes to the address himself, and the
+    /// rules of [`MailEngine::set_list`] are asked each time.
+    pub list: bool,
     /// Addresses on this server or outside.
     pub destinations: Vec<String>,
     /// Its names in second domains.
@@ -219,7 +222,7 @@ pub struct EngineForwarder {
 
 /// The rules of `scripts/stalwart_bootstrap.py` that a server needs for catch-all, second
 /// domains, lists only for own people, and domains whose mail still goes elsewhere.
-pub const RULES: u32 = 2;
+pub const RULES: u32 = 3;
 
 /// What the rules of the server look up, as a whole. Only for the comparison after a
 /// restore.
@@ -233,6 +236,8 @@ pub struct Lookups {
     pub lists: BTreeMap<String, ListWriters>,
     /// Addresses of [`MailEngine::set_everyone`].
     pub everyone: BTreeSet<String>,
+    /// Names of lists that are open, with the list (`owner_ref`) they lead to.
+    pub doors: BTreeMap<String, Uuid>,
 }
 
 /// Who can write to a list.

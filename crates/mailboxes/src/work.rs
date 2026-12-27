@@ -198,6 +198,8 @@ struct ClaimedForwarder {
     domain: String,
     local_part: String,
     destinations: Vec<String>,
+    /// Destinations that are a list of another customer.
+    left_out: Vec<String>,
     deleting: bool,
     /// The customer is blocked for abuse.
     refused: bool,
@@ -959,6 +961,7 @@ impl Worker {
                               ORDER BY 1) AS "other_addresses!",
                         d.name AS domain, f.local_part,
                         mail.recipients(f.id) AS "destinations!",
+                        mail.left_out(f.customer_id, f.destinations) AS "left_out!",
                         f.status = 'deleting' AS "deleting!",
                         NOT mail.customer_forwards(c.status, c.suspension_reason, c.sending_blocked_at, f.automatic)
                             AS "refused!",
@@ -998,6 +1001,7 @@ impl Worker {
                 domain: domain_ref(forwarder.domain_id, forwarder.domain_engine_id.as_deref())?,
                 local_part: forwarder.local_part.clone(),
                 owner_ref: forwarder.id,
+                list: forwarder.is_list,
                 destinations: if wanted {
                     forwarder.destinations.clone()
                 } else {
@@ -1062,6 +1066,7 @@ impl Worker {
             record(&mut tx, action, resource, customer, address).await?;
         }
         tx.commit().await?;
+        self.tell_others(forwarder).await?;
         Ok(())
     }
 
@@ -1079,10 +1084,27 @@ impl Worker {
             Some(domains) => ListWriters::Only(domains.iter().cloned().collect()),
             None => ListWriters::Everybody,
         };
-        for address in [&forwarder.address]
-            .into_iter()
-            .chain(&forwarder.other_addresses)
-        {
+        let mut names = forwarder.other_addresses.clone();
+        names.push(forwarder.address.clone());
+        if !exists {
+            // After a restore an old list can end while a newer one has its name.
+            let mut tx = self.db.begin_system().await?;
+            let taken = sqlx::query_scalar!(
+                r#"SELECT a.local_part || '@' || d.name AS "name!"
+                   FROM mail.addresses a JOIN mail.domains d ON d.id = a.domain_id
+                   JOIN mail.mail_forwarders f ON f.id = a.forwarder_id
+                   WHERE f.kind = 'list' AND f.status = 'active' AND f.id <> $1
+                     AND a.local_part || '@' || d.name = ANY($2)"#,
+                forwarder.id,
+                &names
+            )
+            .fetch_all(tx.conn())
+            .await?;
+            tx.commit().await?;
+            names.retain(|name| !taken.contains(name));
+        }
+        let own = names.contains(&forwarder.address);
+        for address in &names {
             match self
                 .engine
                 .set_list(address, exists.then_some(&writers))
@@ -1092,6 +1114,9 @@ impl Worker {
                 Err(MailError::Forbidden(_)) if !exists => {}
                 result => result?,
             }
+        }
+        if !own {
+            return Ok(());
         }
         let everyone = exists && forwarder.everyone;
         match self.engine.set_everyone(&forwarder.address, everyone).await {
@@ -1129,17 +1154,49 @@ impl Worker {
         let mut tx = self.result_for(forwarder).await?;
         sqlx::query!(
             "UPDATE mail.mail_forwarders
-             SET on_server = $2, engine_id = CASE WHEN $2 THEN engine_id END, applied_revision = $3
+             SET on_server = $2, engine_id = CASE WHEN $2 THEN engine_id END, applied_revision = $3,
+                 left_out = $5
              WHERE id = $1 AND leased_until = $4",
             forwarder.id,
             on_server,
             forwarder.revision,
-            forwarder.leased_until
+            forwarder.leased_until,
+            &forwarder.left_out
         )
         .execute(tx.conn())
         .await?;
         tx.commit().await?;
+        self.tell_others(forwarder).await?;
         Ok(())
+    }
+
+    /// Addresses of other customers may lead to this one. When it becomes a list, nothing is
+    /// passed on to it any more, and again once it is none. In a transaction of its own, so
+    /// that two customers never wait for each other. If it is lost, the next daily look
+    /// at those addresses finds it.
+    async fn tell_others(&self, forwarder: &ClaimedForwarder) -> Result<(), sqlx::Error> {
+        if !forwarder.is_list {
+            return Ok(());
+        }
+        let mut names = forwarder.other_addresses.clone();
+        names.push(forwarder.address.clone());
+        let mut tx = self.db.begin_system().await?;
+        sqlx::query!(
+            "WITH others AS (
+                 SELECT id FROM mail.mail_forwarders
+                 WHERE status = 'active' AND customer_id <> $1
+                   AND mail.without_extensions(destinations) && $2
+                   AND left_out <> mail.left_out(customer_id, destinations)
+                 ORDER BY id FOR NO KEY UPDATE
+             )
+             UPDATE mail.mail_forwarders f SET revision = revision + 1, next_run_at = now()
+             FROM others WHERE f.id = others.id",
+            forwarder.customer_id,
+            &names
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await
     }
 
     // Comparison ------------------------------------------------------------

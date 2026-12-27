@@ -1,0 +1,363 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH busy AS MATERIALIZED (\n                SELECT i.customer_id, j.host FROM imports.mailboxes i\n                JOIN imports.jobs j ON j.id = i.job_id WHERE i.leased_until > now()\n            ), due AS (\n                SELECT i.id FROM imports.mailboxes i\n                JOIN imports.jobs j ON j.id = i.job_id\n                JOIN mail.mailboxes m ON m.id = i.mailbox_id\n                JOIN mail.domains d ON d.id = m.domain_id\n                WHERE NOT imports.stopped() AND i.ended_at IS NULL AND i.next_run_at <= now()\n                  AND (i.leased_until IS NULL OR i.leased_until <= now())\n                  AND i.refused_at IS NULL\n                  AND (i.password_sealed IS NOT NULL OR j.microsoft_tenant IS NOT NULL)\n                  AND (i.state = 'checking'\n                       OR i.state = 'running' AND j.state IN ('running', 'waiting_for_mx', 'finishing'))\n                  AND (SELECT count(*) FROM busy WHERE busy.customer_id = i.customer_id) < $3\n                  AND (SELECT count(*) FROM busy WHERE busy.host = j.host) < $4\n                  AND ((SELECT count(*) FROM busy) < $5\n                       OR NOT EXISTS (SELECT 1 FROM busy WHERE busy.customer_id = i.customer_id))\n                -- A customer with hundreds of mailboxes does not come before all others.\n                -- Somebody waits for the answer of a check.\n                ORDER BY EXISTS (SELECT 1 FROM busy WHERE busy.customer_id = i.customer_id),\n                    i.state = 'checking' DESC, i.next_run_at\n                -- The domain as well: whoever closes it for a move waits for this, or was first,\n                -- and then the statement below sees it.\n                LIMIT 1 FOR UPDATE OF i SKIP LOCKED FOR SHARE OF d SKIP LOCKED\n            )\n            UPDATE imports.mailboxes i\n            SET lease_id = $1, leased_until = now() + make_interval(secs => $2)\n            FROM due, imports.jobs j, mail.mailboxes m, mail.domains d\n            LEFT JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n            WHERE i.id = due.id AND j.id = i.job_id AND m.id = i.mailbox_id AND d.id = m.domain_id\n            RETURNING i.id, i.lease_id AS \"lease!\", i.customer_id, i.state, j.provider,\n                j.protocol, j.host, j.port, j.microsoft_tenant, j.include_junk, j.include_trash,\n                j.pop3_seen,\n                CASE WHEN j.hold_days > 0 AND j.switched_at IS NULL AND j.finish_requested_at IS NULL\n                     THEN now() - make_interval(days => j.hold_days) END AS hold_after,\n                j.created_at AS job_created_at, i.source_user, i.last_error,\n                -- What it was proven with can be gone by now, and belong to somebody else.\n                (j.microsoft_tenant IS NULL OR EXISTS (\n                    SELECT 1 FROM mail.domains o WHERE o.customer_id = i.customer_id\n                      AND o.status = 'active' AND i.source_user LIKE '%@%'\n                      AND o.name = lower(split_part(i.source_user, '@', -1)))) AS \"own_source!\",\n                i.password_sealed, i.careful,\n                i.rounds,\n                coalesce(i.round_started_at > coalesce(i.round_done_at, '-infinity'), false)\n                    AS \"round_open!\",\n                i.failures, m.local_part || '@' || d.name AS \"address!\",\n                ARRAY(SELECT a.local_part || '@' || d.name FROM mail.addresses a\n                      WHERE a.mailbox_id = m.id AND a.alias) AS \"aliases!\",\n                m.engine_id, n.name AS \"node?\", imports.hindrance(m.id) AS hindrance,\n                CASE WHEN i.day = (now() AT TIME ZONE 'UTC')::date THEN i.day_bytes ELSE 0 END\n                    AS \"day_bytes!\",\n                (SELECT coalesce(sum(o.day_bytes), 0)::bigint FROM imports.mailboxes o\n                 JOIN mail.mailboxes om ON om.id = o.mailbox_id\n                 JOIN mail.domains od ON od.id = om.domain_id\n                 WHERE o.day = (now() AT TIME ZONE 'UTC')::date\n                   AND od.mail_node_id = d.mail_node_id) AS \"node_day_bytes!\",\n                coalesce(n.storage_bytes * 0.8 < (\n                    SELECT sum(om.used_bytes) FROM mail.mailboxes om\n                    JOIN mail.domains od ON od.id = om.domain_id\n                    WHERE od.mail_node_id = n.id AND om.status <> 'deleted'), false) AS \"node_full!\",\n                (SELECT count(*) FROM imports.failed_sign_ins f\n                 WHERE f.customer_id = i.customer_id AND f.at > now() - interval '1 hour'\n                   AND f.source = sha256(convert_to(j.host || E'\\n' || lower(i.source_user), 'UTF8')))\n                    AS \"failed_by_source!\",\n                (SELECT count(*) FROM imports.failed_sign_ins f\n                 WHERE f.customer_id = i.customer_id AND f.at > now() - interval '1 hour')\n                    AS \"failed_by_customer!\",\n                (SELECT count(*) FROM imports.failed_sign_ins f WHERE f.at > now() - interval '1 hour'\n                   AND f.source = sha256(convert_to(j.host || E'\\n' || lower(i.source_user), 'UTF8')))\n                    AS \"failed_by_all!\",\n                (SELECT count(*) FROM customer.customers c\n                 JOIN reseller.reseller_hierarchy up ON up.descendant_id = c.reseller_id\n                 JOIN reseller.resellers top ON top.id = up.ancestor_id AND top.parent_id IS NULL\n                 JOIN reseller.reseller_hierarchy down ON down.ancestor_id = top.id\n                 JOIN customer.customers other ON other.reseller_id = down.descendant_id\n                 JOIN imports.failed_sign_ins f ON f.customer_id = other.id\n                 WHERE c.id = i.customer_id AND f.at > now() - interval '1 hour')\n                    AS \"failed_by_reseller!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "imports.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "lease!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "imports.mailboxes",
+            "name": "lease_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "imports.mailboxes",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "imports.mailboxes",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "provider",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "provider"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "protocol",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "protocol"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "host",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "host"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "port",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "port"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "microsoft_tenant",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "microsoft_tenant"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "include_junk",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "include_junk"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "include_trash",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "include_trash"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "pop3_seen",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "pop3_seen"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "hold_after",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "job_created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "source_user",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "imports.mailboxes",
+            "name": "source_user"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "last_error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "imports.mailboxes",
+            "name": "last_error"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "own_source!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
+        "name": "password_sealed",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "imports.mailboxes",
+            "name": "password_sealed"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "careful",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "imports.mailboxes",
+            "name": "careful"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "rounds",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "imports.mailboxes",
+            "name": "rounds"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "round_open!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 21,
+        "name": "failures",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "imports.mailboxes",
+            "name": "failures"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 23,
+        "name": "aliases!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 24,
+        "name": "engine_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "engine_id"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "node?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "hindrance",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 27,
+        "name": "day_bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 28,
+        "name": "node_day_bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 29,
+        "name": "node_full!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 30,
+        "name": "failed_by_source!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 31,
+        "name": "failed_by_customer!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 32,
+        "name": "failed_by_all!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 33,
+        "name": "failed_by_reseller!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      true,
+      null,
+      true,
+      false,
+      false,
+      null,
+      false,
+      null,
+      null,
+      true,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "06911007c0128dd839d8ee3b50fdc7ffacf30a8310ba3071a9bc11f80cd3278d"
+}

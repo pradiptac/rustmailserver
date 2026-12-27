@@ -15,26 +15,35 @@ use resellermail_notifications::QueueError;
 use resellermail_rbac::{Db, SystemTx};
 use secrecy::{ExposeSecret, SecretBox, SecretString};
 use time::OffsetDateTime;
-use tokio::{sync::Semaphore, time::Instant};
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::{
     SILENCE_SECONDS, password_context,
+    patience::{Patient, by},
     place::{Rules, place},
     turn::Turn,
 };
 
 const CALL_TIMEOUT: Duration = Duration::from_secs(600);
-/// Mailboxes at the same time, besides those of the whole process.
+/// Mailboxes at the same time. Each has the content of one message in memory, or of a few small
+/// ones: 75 MB at most, twice while it is prepared. The container has 1 GB.
+pub const PLACES: usize = 4;
 const PER_CUSTOMER: i64 = 2;
 const PER_HOST: i64 = 3;
+/// The last place is for a customer that has none yet: two slow servers of two customers would
+/// keep all others waiting.
+const SHARED_PLACES: i64 = PLACES as i64 - 1;
 /// Failed sign-ins in an hour.
 const FAILED_PER_SOURCE: i64 = 5;
 const FAILED_PER_CUSTOMER: i64 = 20;
+/// For one old mailbox, by all customers together. More than for one, or a stranger who guesses
+/// would keep the owner out as soon.
+const FAILED_PER_SOURCE_BY_ALL: i64 = 15;
+/// By all customers of a reseller and of those below it.
+const FAILED_PER_RESELLER: i64 = 100;
 /// For one of our mail servers: its backups grow as well.
 const NODE_BYTES_A_DAY: i64 = 50_000_000_000;
-/// Messages that are in memory at the same time, in MB.
-pub(crate) const MEMORY: usize = 100;
 
 pub(crate) const MINUTE: Duration = Duration::from_secs(60);
 pub(crate) const HOUR: Duration = Duration::from_secs(3600);
@@ -44,6 +53,9 @@ pub(crate) const HOUR: Duration = Duration::from_secs(3600);
 pub struct Pace {
     /// After this time a mailbox makes room for others.
     pub turn: Duration,
+    /// The old server has no longer than this in one turn, whatever it does. The largest
+    /// message has to come in this time.
+    pub longest: Duration,
     pub heartbeat: Duration,
     /// Longer than any single request to a mail server, so that nobody else copies into a
     /// mailbox while the last request of a killed process still runs there.
@@ -59,6 +71,7 @@ impl Default for Pace {
     fn default() -> Self {
         Self {
             turn: MINUTE,
+            longest: 10 * MINUTE,
             heartbeat: Duration::from_secs(15),
             lease: Duration::from_secs(180),
             often: 3 * HOUR,
@@ -135,6 +148,9 @@ impl Ending {
                         6 * HOUR
                     } else if matches!(error, SourceError::Throttled) {
                         later(15 * pace.retry, 6 * HOUR)
+                    } else if matches!(error, SourceError::TooMuch(_)) {
+                        // It costs us the most of all.
+                        later(15 * pace.retry, 24 * HOUR)
                     } else {
                         later(pace.retry, 6 * HOUR)
                     },
@@ -193,6 +209,9 @@ pub(crate) struct Claimed {
     pub hold_after: Option<OffsetDateTime>,
     pub job_created_at: OffsetDateTime,
     pub source_user: String,
+    /// For Microsoft 365: its address is in a domain that the customer still has here.
+    pub own_source: bool,
+    pub last_error: Option<String>,
     pub password_sealed: Option<Vec<u8>>,
     pub careful: bool,
     pub rounds: i32,
@@ -210,12 +229,21 @@ pub(crate) struct Claimed {
     pub node_full: bool,
     pub failed_by_source: i64,
     pub failed_by_customer: i64,
+    pub failed_by_all: i64,
+    pub failed_by_reseller: i64,
 }
 
 impl Claimed {
     fn source(&self) -> Vec<u8> {
         let text = format!("{}\n{}", self.host, self.source_user.to_lowercase());
         sha256(text.as_bytes()).to_vec()
+    }
+
+    /// After an answer that broke off: maybe because of one message, and the others can come.
+    pub fn one_by_one(&self) -> bool {
+        const BROKEN: [&str; 4] = ["wrong_sizes", "timeout", "connection_lost", "protocol"];
+        let last = self.last_error.as_deref();
+        self.failures > 0 && last.is_some_and(|last| BROKEN.contains(&last))
     }
 
     pub fn is_pop3(&self) -> bool {
@@ -254,7 +282,6 @@ pub struct Worker {
     pub(crate) db: Db,
     parts: Arc<Parts>,
     pub(crate) pace: Pace,
-    pub(crate) memory: Arc<Semaphore>,
     /// This process.
     instance: Uuid,
 }
@@ -296,7 +323,6 @@ impl Worker {
             db,
             parts: Arc::new(parts),
             pace,
-            memory: Arc::new(Semaphore::new(MEMORY)),
             instance: Uuid::now_v7(),
         }
     }
@@ -397,8 +423,12 @@ impl Worker {
                        OR i.state = 'running' AND j.state IN ('running', 'waiting_for_mx', 'finishing'))
                   AND (SELECT count(*) FROM busy WHERE busy.customer_id = i.customer_id) < $3
                   AND (SELECT count(*) FROM busy WHERE busy.host = j.host) < $4
+                  AND ((SELECT count(*) FROM busy) < $5
+                       OR NOT EXISTS (SELECT 1 FROM busy WHERE busy.customer_id = i.customer_id))
+                -- A customer with hundreds of mailboxes does not come before all others.
                 -- Somebody waits for the answer of a check.
-                ORDER BY i.state = 'checking' DESC, i.next_run_at
+                ORDER BY EXISTS (SELECT 1 FROM busy WHERE busy.customer_id = i.customer_id),
+                    i.state = 'checking' DESC, i.next_run_at
                 -- The domain as well: whoever closes it for a move waits for this, or was first,
                 -- and then the statement below sees it.
                 LIMIT 1 FOR UPDATE OF i SKIP LOCKED FOR SHARE OF d SKIP LOCKED
@@ -413,7 +443,13 @@ impl Worker {
                 j.pop3_seen,
                 CASE WHEN j.hold_days > 0 AND j.switched_at IS NULL AND j.finish_requested_at IS NULL
                      THEN now() - make_interval(days => j.hold_days) END AS hold_after,
-                j.created_at AS job_created_at, i.source_user, i.password_sealed, i.careful,
+                j.created_at AS job_created_at, i.source_user, i.last_error,
+                -- What it was proven with can be gone by now, and belong to somebody else.
+                (j.microsoft_tenant IS NULL OR EXISTS (
+                    SELECT 1 FROM mail.domains o WHERE o.customer_id = i.customer_id
+                      AND o.status = 'active' AND i.source_user LIKE '%@%'
+                      AND o.name = lower(split_part(i.source_user, '@', -1)))) AS "own_source!",
+                i.password_sealed, i.careful,
                 i.rounds,
                 coalesce(i.round_started_at > coalesce(i.round_done_at, '-infinity'), false)
                     AS "round_open!",
@@ -438,12 +474,24 @@ impl Worker {
                     AS "failed_by_source!",
                 (SELECT count(*) FROM imports.failed_sign_ins f
                  WHERE f.customer_id = i.customer_id AND f.at > now() - interval '1 hour')
-                    AS "failed_by_customer!"
+                    AS "failed_by_customer!",
+                (SELECT count(*) FROM imports.failed_sign_ins f WHERE f.at > now() - interval '1 hour'
+                   AND f.source = sha256(convert_to(j.host || E'\n' || lower(i.source_user), 'UTF8')))
+                    AS "failed_by_all!",
+                (SELECT count(*) FROM customer.customers c
+                 JOIN reseller.reseller_hierarchy up ON up.descendant_id = c.reseller_id
+                 JOIN reseller.resellers top ON top.id = up.ancestor_id AND top.parent_id IS NULL
+                 JOIN reseller.reseller_hierarchy down ON down.ancestor_id = top.id
+                 JOIN customer.customers other ON other.reseller_id = down.descendant_id
+                 JOIN imports.failed_sign_ins f ON f.customer_id = other.id
+                 WHERE c.id = i.customer_id AND f.at > now() - interval '1 hour')
+                    AS "failed_by_reseller!"
             "#,
             Uuid::new_v4(),
             self.pace.lease.as_secs_f64(),
             PER_CUSTOMER,
-            PER_HOST
+            PER_HOST,
+            SHARED_PLACES
         )
         .fetch_optional(tx.conn())
         .await?;
@@ -574,11 +622,16 @@ impl Worker {
         hindered(claimed.hindrance.as_deref())?;
         if claimed.failed_by_source >= FAILED_PER_SOURCE
             || claimed.failed_by_customer >= FAILED_PER_CUSTOMER
+            || claimed.failed_by_all >= FAILED_PER_SOURCE_BY_ALL
+            || claimed.failed_by_reseller >= FAILED_PER_RESELLER
         {
             return Err(StepError::Wait {
                 why: "too_many_sign_ins",
                 pause: 15 * MINUTE,
             });
+        }
+        if !claimed.own_source {
+            return Err(StepError::Person("microsoft_domain"));
         }
         let node = claimed.node.as_ref();
         let node = node.filter(|node| self.parts.nodes.contains(node));
@@ -613,17 +666,26 @@ impl Worker {
                 });
             }
         }
-        let mut source = self.connect(claimed).await?;
+        let began = Instant::now();
+        let until = began + self.pace.longest;
+        let mut source: Box<dyn Mailbox> = Box::new(Patient {
+            inner: self.connect(claimed, until).await?,
+            until,
+        });
         if is_check {
-            self.check(claimed, &mut *source).await?;
+            self.check(claimed, &mut *source, began).await?;
         } else {
-            self.copy(claimed, &*importer, &mut *source).await?;
+            self.copy(claimed, &*importer, &mut *source, began).await?;
         }
         source.close().await;
         Ok(())
     }
 
-    async fn connect(&self, claimed: &Claimed) -> Result<Box<dyn Mailbox>, StepError> {
+    async fn connect(
+        &self,
+        claimed: &Claimed,
+        until: Instant,
+    ) -> Result<Box<dyn Mailbox>, StepError> {
         let secret = match (claimed.microsoft_tenant, &claimed.password_sealed) {
             (Some(tenant), _) => {
                 let tokens = self.parts.tokens.as_ref();
@@ -647,7 +709,7 @@ impl Worker {
             user: claimed.source_user.clone(),
             secret,
         };
-        let connected = self.parts.sources.connect(&server, &sign_in).await;
+        let connected = by(until, self.parts.sources.connect(&server, &sign_in)).await;
         if let (Err(SourceError::SignIn(_)), Some(tenant), Some(tokens)) =
             (&connected, claimed.microsoft_tenant, &self.parts.tokens)
         {
@@ -673,12 +735,22 @@ impl Worker {
         })
     }
 
-    /// Signs in and counts what is there.
-    async fn check(&self, claimed: &Claimed, source: &mut dyn Mailbox) -> Result<(), StepError> {
+    /// The sign-in works. Counts what is there, if that is quickly done: nobody needs the number.
+    async fn check(
+        &self,
+        claimed: &Claimed,
+        source: &mut dyn Mailbox,
+        began: Instant,
+    ) -> Result<(), StepError> {
         let rules = rules(claimed);
         let all = source.folders().await?;
         let (mut messages, mut bytes) = (0_i64, 0_i64);
-        for folder in all.iter().filter(|f| place(f, &all, rules).is_some()) {
+        let mut complete = true;
+        'folders: for folder in all.iter().filter(|f| place(f, &all, rules).is_some()) {
+            if began.elapsed() >= self.pace.turn {
+                complete = false;
+                break;
+            }
             source.open(folder).await?;
             let mut after: Option<MessageId> = None;
             loop {
@@ -688,6 +760,10 @@ impl Worker {
                 for message in page.iter().filter(|message| !message.flags.deleted) {
                     messages += 1;
                     bytes = bytes.saturating_add(i64::try_from(message.bytes).unwrap_or(i64::MAX));
+                }
+                if began.elapsed() >= self.pace.turn {
+                    complete = false;
+                    break 'folders;
                 }
             }
         }
@@ -704,8 +780,8 @@ impl Worker {
                AND i.password_sealed IS NOT DISTINCT FROM $5 AND i.source_user = $6",
             claimed.id,
             claimed.lease,
-            messages,
-            bytes,
+            complete.then_some(messages),
+            complete.then_some(bytes),
             claimed.password_sealed,
             claimed.source_user
         )
@@ -721,6 +797,7 @@ impl Worker {
         claimed: &Claimed,
         importer: &dyn Importer,
         source: &mut dyn Mailbox,
+        began: Instant,
     ) -> Result<(), StepError> {
         if !claimed.round_open {
             let mut tx = self.begin(claimed).await?;
@@ -734,17 +811,26 @@ impl Worker {
             .await?;
             tx.commit().await?;
         }
-        let turn = Turn::begin(self, claimed, importer, source).await?;
+        let turn = Turn::begin(self, claimed, importer, source, began).await?;
         let part = turn.run().await?;
         let mut tx = self.begin(claimed).await?;
         if part == Part::Done {
             self.end_round(&mut tx, claimed).await?;
         } else {
+            // One that kept its place for long leaves it to others for as long.
+            let took = began.elapsed();
+            let rest = if took > self.pace.turn + MINUTE {
+                took
+            } else {
+                Duration::ZERO
+            };
             sqlx::query!(
-                "UPDATE imports.mailboxes SET next_run_at = now(), problem = NULL,
-                     problem_names = NULL, told_at = NULL, failures = 0, last_error = NULL
+                "UPDATE imports.mailboxes SET next_run_at = now() + make_interval(secs => $2),
+                     problem = NULL, problem_names = NULL, told_at = NULL, failures = 0,
+                     last_error = NULL
                  WHERE id = $1",
-                claimed.id
+                claimed.id,
+                rest.as_secs_f64()
             )
             .execute(tx.conn())
             .await?;

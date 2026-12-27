@@ -36,6 +36,8 @@ pub struct List {
     pub internal_only: bool,
     /// Members elsewhere.
     pub destinations: Vec<String>,
+    /// Destinations that get nothing, because the mail server does not pass mail on to them.
+    pub left_out: Vec<String>,
     /// Those who were chosen, or with `everyone` all who can get mail now.
     pub members: i64,
     pub status: ForwarderStatus,
@@ -102,6 +104,7 @@ struct Row {
     everyone: bool,
     internal_only: bool,
     destinations: Vec<String>,
+    left_out: Vec<String>,
     members: i64,
     status: String,
     server_work: bool,
@@ -122,6 +125,7 @@ impl Row {
             everyone: self.everyone,
             internal_only: self.internal_only,
             destinations: self.destinations,
+            left_out: self.left_out,
             members: self.members,
             status: ForwarderStatus::parse(&self.status)?,
             pending: self.server_work,
@@ -155,7 +159,7 @@ async fn select(
               AND ($9::uuid IS NULL OR c.reseller_id IN (
                    SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $9)))
         SELECT f.id AS "id!", f.customer_id AS "customer_id!", f.domain_id AS "domain_id!",
-           f.local_part || '@' || d.name AS "address!", f.destinations AS "destinations!",
+           f.local_part || '@' || d.name AS "address!", f.destinations AS "destinations!", f.left_out AS "left_out!",
            f.everyone AS "everyone!", f.internal_only AS "internal_only!",
            CASE WHEN f.everyone
                 THEN (SELECT count(*) FROM mail.mailboxes m WHERE m.domain_id = f.domain_id

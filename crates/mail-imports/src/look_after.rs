@@ -17,7 +17,7 @@ use crate::{
 const PIECES: i32 = 5000;
 
 /// Goes on only if a person does something.
-const FOR_A_PERSON: [&str; 17] = [
+const FOR_A_PERSON: [&str; 18] = [
     "sign_in_refused",
     "app_password_needed",
     "switched_off",
@@ -30,6 +30,7 @@ const FOR_A_PERSON: [&str; 17] = [
     "password_gone",
     "microsoft_consent",
     "microsoft_permission",
+    "microsoft_domain",
     "mailbox_full",
     "encrypted_mailbox",
     "mailbox_deleted",

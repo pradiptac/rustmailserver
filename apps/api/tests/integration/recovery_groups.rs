@@ -35,6 +35,12 @@ fn writers(engine: &FakeEngine, address: &str) -> Option<ListWriters> {
     engine.lookups.lock().unwrap().lists.get(address).cloned()
 }
 
+/// The list to which the server lets mail for this name.
+fn door(engine: &FakeEngine, address: &str) -> Option<String> {
+    let lookups = engine.lookups.lock().unwrap();
+    lookups.doors.get(address).map(Uuid::to_string)
+}
+
 fn only(domains: &[&str]) -> Option<ListWriters> {
     Some(ListWriters::Only(
         domains.iter().map(|&d| d.into()).collect(),
@@ -155,9 +161,21 @@ async fn an_older_server_opens_nothing_that_was_closed_since() {
         catch_all(engine, "example.net").unwrap(),
         "anna@example.net"
     );
-    let backup = ServerThen::of(engine);
+    // One of this name is deleted and made again. The other was cut off before its door.
+    let open = json!({"members": [anna], "internal_only": false});
+    let again = lab.list("again", open.clone()).await;
+    let cut = lab.list("cut", open.clone()).await;
+    lab.work().await;
+    let mut backup = ServerThen::of(engine);
+    assert_eq!(door(engine, "news@example.net").unwrap(), news);
+    backup.lookups.doors.remove("cut@example.com").unwrap();
     let since = now(w).await;
 
+    lab.send("DELETE", &format!("/lists/{again}"), Value::Null)
+        .await;
+    lab.work().await;
+    let inside = json!({"members": [ben], "internal_only": true});
+    let new = lab.list("again", inside).await;
     lab.change_list(&news, json!({"internal_only": true})).await;
     lab.change_list(&team, json!({"members": [ben]})).await;
     lab.main("example.net", None).await;
@@ -182,6 +200,13 @@ async fn an_older_server_opens_nothing_that_was_closed_since() {
     let ours = &["example.biz", "example.com", "example.net", "example.org"];
     assert_eq!(writers(engine, "news@example.com"), only(ours));
     assert_eq!(second_names(engine, "news@example.com"), names(&[]));
+    // A name leads to its list as long as it has a door, whatever the list itself says.
+    assert_eq!(door(engine, "news@example.com").unwrap(), news);
+    for closed in ["news@example.net", "team@example.net", "again@example.com"] {
+        assert_eq!(door(engine, closed), None, "{closed}");
+    }
+    assert_eq!(writers(engine, "news@example.net"), None);
+    assert_eq!(door(engine, "cut@example.com").unwrap(), cut);
     assert_eq!(second_names(engine, "anna@example.com"), names(&[]));
     let anna = engine.account("anna@example.com").unwrap();
     assert_eq!(anna.settings.aliases, names(&[]));
@@ -195,6 +220,7 @@ async fn an_older_server_opens_nothing_that_was_closed_since() {
     );
 
     lab.work().await;
+    assert_eq!(door(engine, "again@example.com").unwrap(), new);
     assert_eq!(everything(engine), right);
 }
 
@@ -233,6 +259,7 @@ async fn an_older_server_gives_nobody_the_mail_of_the_next_owner() {
     assert_eq!(catch_all(engine, "example.net"), None);
     assert_eq!(second_names(engine, "anna@example.com"), names(&[]));
     assert_eq!(second_names(engine, "team@example.com"), names(&[]));
+    assert_eq!(door(engine, "team@example.net"), None);
     // Those of the next owner are no longer our people.
     assert_eq!(writers(engine, "team@example.com"), only(&["example.com"]));
 }

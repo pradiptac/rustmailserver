@@ -35,7 +35,8 @@ pub struct ListParams {
     search: Option<String>,
     /// Only those that use 90 percent of their storage or more.
     nearly_full: Option<bool>,
-    /// Only active ones of persons without a sign-in since this day, in Indian time.
+    /// Only active ones of persons without a sign-in since this day, in Indian time. Needs
+    /// `mail-log:read` as well, and is noted in the audit log.
     unused_since: Option<Date>,
 }
 
@@ -47,6 +48,7 @@ pub struct ListParams {
 pub async fn list(
     State(state): State<AppState>,
     Caller(actor): Caller,
+    ClientInfo(client): ClientInfo,
     Params(params): Params<ListParams>,
 ) -> Result<ListResponse<Mailbox>> {
     let who = actor.user_id.to_string();
@@ -66,7 +68,7 @@ pub async fn list(
         nearly_full: params.nearly_full.unwrap_or_default(),
         unused_since: params.unused_since,
     };
-    let page = state.mailboxes.list(&actor, &filter, page).await?;
+    let page = state.mailboxes.list(&actor, &filter, page, &client).await?;
     Ok(ListResponse {
         data: page.items,
         page: PageInfo {

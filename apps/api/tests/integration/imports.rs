@@ -511,6 +511,36 @@ async fn checking_again_and_taking_mailboxes_out() {
     }
 }
 
+/// However often it is changed: 60 days after the first one all of them are over.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_new_password_does_not_make_the_time_longer() {
+    let p = place(&["anna"]).await;
+    let made = p.create(&["anna"]).await;
+    let import = id(&made);
+    let one = format!("/imports/{import}/mailboxes/{}", id(&made["mailboxes"][0]));
+    p.sql(
+        "UPDATE imports.mailboxes SET password_at = now() - interval '59 days' WHERE job_id = $1",
+        import,
+    )
+    .await;
+    let change = json!({"password": "another"});
+    p.call("PATCH", &one, change.clone()).await.expect(202);
+    let old = "SELECT count(*) FROM imports.mailboxes
+               WHERE customer_id = $1 AND password_at < now() - interval '58 days'";
+    assert_eq!(p.w.count(old, p.customer).await, 1);
+    p.sql(
+        "UPDATE imports.mailboxes SET password_at = now() - interval '61 days' WHERE job_id = $1",
+        import,
+    )
+    .await;
+    let reply = p
+        .call("PATCH", &one, change)
+        .await
+        .expect_error(409, "CONFLICT");
+    assert!(reply.body.to_string().contains("60 days"));
+}
+
 impl Place {
     async fn create_in_other_domain(&self) -> String {
         let node = self.w.check_node().await;
@@ -559,7 +589,8 @@ async fn failures_page_by_page_without_subjects() {
              WHERE job_id = $1 RETURNING *)
          INSERT INTO imports.failures (folder_id, message, import_mailbox_id, customer_id, sent_at,
              bytes, kind)
-         SELECT f.id, n, f.import_mailbox_id, f.customer_id, now(), n, 'too_big'
+         SELECT f.id, n, f.import_mailbox_id, f.customer_id, now(), n,
+                CASE n WHEN 1 THEN 'refused' ELSE 'unreadable' END
          FROM f CROSS JOIN generate_series(1, 2) n",
         import,
     )
@@ -571,6 +602,8 @@ async fn failures_page_by_page_without_subjects() {
         .expect(200);
     assert_eq!(first.data().as_array().unwrap().len(), 3);
     assert_eq!(first.data()[0]["folder"], json!(["Projects", "2024"]));
+    let shown = first.data().to_string();
+    assert!(shown.contains("unreadable") && shown.contains("refused"));
     let next = first.body["page"]["next_cursor"].as_str().unwrap();
     let last = p
         .call("GET", &format!("{path}?limit=3&cursor={next}"), Value::Null)

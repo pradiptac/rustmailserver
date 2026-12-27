@@ -65,6 +65,8 @@ pub struct Forwarder {
     pub address: String,
     /// Of a list, only those that are not its members.
     pub destinations: Vec<String>,
+    /// Destinations that get nothing, because the mail server does not pass mail on to them.
+    pub left_out: Vec<String>,
     /// `postmaster@` or `abuse@`, made by us. Leads to the oldest mailbox of the domain
     /// until the destinations are changed, and cannot be deleted.
     pub automatic: bool,
@@ -109,6 +111,7 @@ struct Row {
     domain_id: Uuid,
     address: String,
     destinations: Vec<String>,
+    left_out: Vec<String>,
     automatic: bool,
     status: String,
     server_work: bool,
@@ -127,6 +130,7 @@ impl Row {
             domain: self.domain_id,
             address: self.address,
             destinations: self.destinations,
+            left_out: self.left_out,
             automatic: self.automatic,
             kind: match self.kind.as_str() {
                 "forwarder" => ForwarderKind::Forwarder,
@@ -150,7 +154,7 @@ async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Forwarder, MailboxError> {
     sqlx::query_as!(
         Row,
         r#"SELECT f.id AS "id!", f.customer_id AS "customer_id!", f.domain_id AS "domain_id!",
-               f.local_part || '@' || d.name AS "address!", f.destinations AS "destinations!",
+               f.local_part || '@' || d.name AS "address!", f.destinations AS "destinations!", f.left_out AS "left_out!",
                f.automatic AS "automatic!", f.kind AS "kind!",
                f.status AS "status!", f.server_work AS "server_work!",
                d.moving_since IS NOT NULL AS "moving!",
@@ -335,7 +339,7 @@ impl Mailboxes {
                        SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $9))
             )
             SELECT f.id AS "id!", f.customer_id AS "customer_id!", f.domain_id AS "domain_id!",
-               f.local_part || '@' || d.name AS "address!", f.destinations AS "destinations!",
+               f.local_part || '@' || d.name AS "address!", f.destinations AS "destinations!", f.left_out AS "left_out!",
                f.automatic AS "automatic!", f.kind AS "kind!",
                f.status AS "status!", f.server_work AS "server_work!",
                d.moving_since IS NOT NULL AS "moving!",
