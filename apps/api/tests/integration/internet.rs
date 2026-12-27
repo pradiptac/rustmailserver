@@ -322,6 +322,8 @@ pub struct FakeEngine {
     pub fails: Mutex<Option<MailError>>,
     /// Takes effect, but the answer never arrives.
     pub hangs: Mutex<bool>,
+    /// Told when a call begins to hang.
+    pub hung: tokio::sync::Notify,
     /// A call without an answer was stored, and the server still acts on the old
     /// state, as the real one may.
     pub stale: Mutex<bool>,
@@ -377,6 +379,7 @@ impl FakeEngine {
         tokio::time::sleep(slow).await;
         if *self.hangs.lock().unwrap() {
             *self.stale.lock().unwrap() = true;
+            self.hung.notify_waiters();
             std::future::pending::<()>().await;
         }
     }

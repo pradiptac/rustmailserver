@@ -1350,9 +1350,10 @@ async fn killed_in_the_middle_it_goes_on() {
     let mut deaths = 0;
     *w.engine.hangs.lock().unwrap() = true;
     loop {
-        let run = tokio::time::timeout(Duration::from_millis(1500), went.run(w, true)).await;
-        if run.is_ok() {
-            break;
+        let hung = w.engine.hung.notified();
+        tokio::select! {
+            _ = went.run(w, true) => break,
+            () = hung => {}
         }
         deaths += 1;
         assert!(deaths < 10);
