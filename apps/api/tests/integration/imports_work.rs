@@ -93,9 +93,23 @@ impl Lab {
 
     /// A new import of the mailbox, as the API makes it.
     pub(crate) async fn import(&mut self, protocol: &str, state: &str) {
+        self.import_from("anna", protocol, state).await;
+    }
+
+    async fn import_of(&mut self, user: &str) {
+        self.import_from(user, "imap", "running").await;
+    }
+
+    async fn import_from(&mut self, user: &str, protocol: &str, state: &str) {
         self.job = Uuid::now_v7();
         self.id = Uuid::now_v7();
         let sealed = sealer().seal(&password_context(self.id), OLD_PASSWORD.as_bytes());
+        // The trigger looks at earlier imports, and sees nothing without a scope.
+        let mut tx = self.w.root.begin().await.unwrap();
+        sqlx::query("SELECT set_config('app.scope', 'system', true)")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
         sqlx::query(
             "INSERT INTO imports.jobs (id, customer_id, domain_id, provider, protocol, host, port,
                  state, started_at)
@@ -107,15 +121,14 @@ impl Lab {
         .bind(&self.domain)
         .bind(protocol)
         .bind(state)
-        .execute(&self.w.root)
+        .execute(&mut *tx)
         .await
         .unwrap();
         sqlx::query(
             "INSERT INTO imports.mailboxes (id, job_id, customer_id, mailbox_id, source_user,
-                 password_sealed, password_at, state, careful)
-             SELECT $1, $2, $3, m.id, 'anna', $4, now(),
-                 CASE $5 WHEN 'checking' THEN 'checking' ELSE 'running' END,
-                 EXISTS (SELECT 1 FROM imports.mailboxes i WHERE i.mailbox_id = m.id)
+                 password_sealed, password_at, state)
+             SELECT $1, $2, $3, m.id, $6, $4, now(),
+                 CASE $5 WHEN 'checking' THEN 'checking' ELSE 'running' END
              FROM mail.mailboxes m WHERE m.local_part = 'anna'",
         )
         .bind(self.id)
@@ -123,9 +136,11 @@ impl Lab {
         .bind(self.customer)
         .bind(sealed.unwrap())
         .bind(state)
-        .execute(&self.w.root)
+        .bind(user)
+        .execute(&mut *tx)
         .await
         .unwrap();
+        tx.commit().await.unwrap();
     }
 
     /// The customer enters the password in the portal.
@@ -1458,4 +1473,318 @@ async fn review_a_second_old_mailbox_loses_nothing() {
     lab.all().await;
     let texts = lab.texts();
     assert_eq!(texts.len(), 2, "{texts:?}");
+}
+
+async fn hours_until_the_next(lab: &Lab) -> i64 {
+    lab.number("(extract(epoch FROM next_run_at - now()) / 3600)")
+        .await
+}
+
+/// The other folders come first, and the one that never opens is named, not forgotten.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_unread_folder_is_named_until_it_opens() {
+    let lab = Lab::new().await;
+    lab.old(|old| {
+        old.folder("Zoo", None);
+        old.mail("Projects", &mail(1), lab.now - 30 * DAY);
+        old.mail("Zoo", &mail(2), lab.now - 30 * DAY);
+        old.cannot_open = vec!["Projects".into()];
+    });
+    lab.work(PATIENT).await;
+    lab.is("running", Some("folder_refused")).await;
+    assert_eq!(lab.texts().len(), 1);
+    assert_eq!(lab.number("rounds").await, 0);
+    // Not forgotten after a few more attempts, and told once.
+    for _ in 0..4 {
+        lab.later().await;
+    }
+    lab.is("running", Some("folders_unread")).await;
+    assert_eq!(lab.number("rounds").await, 1);
+    let emails = lab.emails().await;
+    assert_eq!(emails.len(), 2, "{emails:#?}");
+    let all = emails.join("\n");
+    assert!(all.contains("Something could not be copied"), "{all}");
+    assert!(all.contains("does not let us read some folders"), "{all}");
+    // An error in between and further rounds are no reason to tell it again.
+    lab.old(|old| old.fails = Some(SourceError::Timeout));
+    lab.later().await;
+    lab.old(|old| old.fails = None);
+    lab.later().await;
+    lab.is("running", Some("folders_unread")).await;
+    assert_eq!(lab.emails().await.len(), 2);
+
+    let token = crate::domains::admin_of(&lab.w, lab.customer).await;
+    let path = format!("/api/v1/imports/{}", lab.job);
+    let shown = lab.w.get(&path).token(&token).send().await.expect(200);
+    let one = &shown.data()["mailboxes"][0];
+    assert_eq!(one["unread_folders"], json!([["Projects"]]));
+
+    // The end says it as well.
+    lab.w
+        .sql("UPDATE imports.jobs SET finish_requested_at = now(), state = 'finishing'")
+        .await;
+    lab.later().await;
+    assert_eq!(lab.job().await, "ended");
+    lab.is("ended", Some("folders_unread")).await;
+    let last = lab.emails().await.pop().unwrap();
+    assert!(last.contains("not complete") && last.contains("some folders"));
+    let shown = lab.w.get(&path).token(&token).send().await.expect(200);
+    assert_eq!(shown.data()["counts"]["problems"], 1);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_folder_that_opens_again_is_read() {
+    let lab = Lab::new().await;
+    lab.old(|old| {
+        old.mail("Projects", &mail(1), lab.now - 30 * DAY);
+        old.cannot_open = vec!["Projects".into()];
+    });
+    for _ in 0..5 {
+        lab.later().await;
+    }
+    lab.is("running", Some("folders_unread")).await;
+    lab.old(|old| old.cannot_open.clear());
+    lab.later().await;
+    lab.is("running", None).await;
+    lab.assert_same();
+    // One that is really gone is no loss of ours.
+    lab.old(|old| old.cannot_open = vec!["Projects".into()]);
+    for _ in 0..5 {
+        lab.later().await;
+    }
+    lab.is("running", Some("folders_unread")).await;
+    lab.old(|old| old.folders.retain(|f| f.folder.name == "INBOX"));
+    lab.later().await;
+    lab.is("running", None).await;
+}
+
+/// Each connection begins at the start again, and a turn is too short for the folder.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_server_that_always_renumbers_is_named() {
+    let lab = Lab::new().await;
+    lab.old(|old| {
+        for n in 0..600 {
+            old.mail("INBOX", &mail(n), lab.now - 30 * DAY + n as i64);
+        }
+        old.mail("Projects", &mail(700), lab.now - 30 * DAY);
+        old.renumbers = true;
+    });
+    lab.w.sql("UPDATE imports.jobs SET hold_days = 0").await;
+    let worker = lab.worker(SHORT_TURNS);
+    let mut turns = 0;
+    while lab.number("rounds").await == 0 {
+        assert!(worker.run_once().await.unwrap());
+        turns += 1;
+        assert!(turns < 40);
+    }
+    lab.is("running", Some("folders_unread")).await;
+    assert!(lab.texts().contains_key(&mail(700)));
+    // With enough time in one connection nothing is wrong with it.
+    lab.later().await;
+    lab.is("running", None).await;
+    lab.assert_same();
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_mx_change_during_a_sign_in_brings_the_last_days_at_once() {
+    let lab = Lab::new().await;
+    lab.old(|old| old.mail("INBOX", &mail(1), lab.now - DAY));
+    let (began, goes_on) = (
+        Arc::new(tokio::sync::Notify::new()),
+        Arc::new(tokio::sync::Notify::new()),
+    );
+    *lab.both.slow_sign_in.lock().unwrap() = Some((began.clone(), goes_on.clone()));
+    let worker = lab.worker(PATIENT);
+    let working = tokio::spawn(async move { worker.run_once().await.unwrap() });
+    began.notified().await;
+    lab.mx_seen().await;
+    goes_on.notify_one();
+    working.await.unwrap();
+    lab.assert_same();
+    assert_eq!(lab.number("held_messages").await, 0);
+    assert_eq!(hours_until_the_next(&lab).await, 3);
+}
+
+/// Asked for the end in the middle of a round that holds mail back.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_round_that_held_mail_back_is_not_the_last_one() {
+    let lab = Lab::new().await;
+    lab.old(|old| {
+        old.mail("INBOX", &mail(1), lab.now - DAY);
+        old.mail("Projects", &mail(2), lab.now - DAY);
+    });
+    let worker = lab.worker(SHORT_TURNS);
+    worker.run_once().await.unwrap();
+    assert!(lab.texts().is_empty());
+    lab.w
+        .sql("UPDATE imports.jobs SET finish_requested_at = now(), state = 'finishing'")
+        .await;
+    while worker.run_once().await.unwrap() {
+        let held = lab.number("held_messages").await;
+        assert!(lab.state().await.0 != "ended" || held == 0);
+    }
+    lab.look().await;
+    assert_eq!(lab.job().await, "ended");
+    lab.assert_same();
+}
+
+async fn stopped(lab: &Lab) {
+    lab.w
+        .sql("UPDATE imports.mailboxes SET state = 'stopped', ended_at = now(), password_sealed = NULL
+              WHERE ended_at IS NULL;
+              UPDATE imports.jobs SET state = 'stopped', ended_at = now()")
+        .await;
+}
+
+/// POP3 takes the time from the message, IMAP from the server.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn imap_after_pop3_brings_nothing_twice() {
+    let mut lab = Lab::new().await;
+    lab.w.sql("DELETE FROM imports.jobs").await;
+    lab.import("pop3", "running").await;
+    lab.old(|old| {
+        for n in 0..5 {
+            old.mail("INBOX", &mail(n), lab.now - 30 * DAY + n as i64);
+        }
+    });
+    lab.all().await;
+    lab.assert_same();
+    stopped(&lab).await;
+    lab.old(|old| {
+        for mail in &mut old.find("INBOX").mails {
+            mail.at += 100;
+        }
+        old.mail("Projects", &mail(9), lab.now - 30 * DAY);
+    });
+    lab.import("imap", "running").await;
+    lab.w
+        .sql("UPDATE imports.mailboxes SET source_user = 'anna@old.example' WHERE ended_at IS NULL")
+        .await;
+    lab.all().await;
+    lab.assert_same();
+}
+
+/// Thirty days after its end the notes of an import are gone.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn without_notes_a_doubled_message_is_better_than_a_missing_one() {
+    for user in ["anna", "info"] {
+        let mut lab = Lab::new().await;
+        lab.old(|old| old.mail("INBOX", &mail(1), lab.now - 30 * DAY));
+        lab.all().await;
+        stopped(&lab).await;
+        lab.w.sql("DELETE FROM imports.folders").await;
+        lab.w
+            .sql("UPDATE imports.mailboxes SET source_user = 'anna'")
+            .await;
+        if user == "info" {
+            lab.old(|old| old.find("INBOX").mails[0].text = mail(2));
+        }
+        lab.import_of(user).await;
+        lab.all().await;
+        lab.is("running", None).await;
+        // The same mailbox: nothing twice. Another one: nothing is missing.
+        let expected = if user == "anna" { 1 } else { 2 };
+        assert_eq!(lab.texts().values().sum::<usize>(), expected, "{user}");
+    }
+}
+
+/// The process is stopped with a batch on its way, and the customer begins again at once.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_new_import_waits_for_the_batch_of_the_one_before() {
+    let mut open_batches = 0;
+    for point in 1..40 {
+        let mut lab = Lab::new().await;
+        lab.w.sql("UPDATE imports.jobs SET hold_days = 0").await;
+        lab.old(|old| {
+            for n in 0..12 {
+                old.mail("INBOX", &mail(n), lab.now - 30 * DAY + n as i64 / 5);
+            }
+        });
+        lab.both.points.die_after(point);
+        let worker = lab.worker(PATIENT);
+        let died = tokio::select! {
+            () = lab.both.points.stopped.notified() => true,
+            () = async { while worker.run_once().await.unwrap() {} } => false,
+        };
+        lab.both.points.live();
+        if !died {
+            break;
+        }
+        drop(worker);
+        let open: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM imports.batches WHERE done_at IS NULL")
+                .fetch_one(&lab.w.root)
+                .await
+                .unwrap();
+        stopped(&lab).await;
+        lab.import("imap", "running").await;
+        let before = lab.texts();
+        lab.all().await;
+        if open > 0 {
+            open_batches += 1;
+            lab.is("running", Some("earlier_import")).await;
+            assert_eq!(lab.texts(), before, "its last request may still run");
+        }
+        lab.later().await;
+        lab.assert_same();
+    }
+    assert!(open_batches > 5, "{open_batches}");
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn passwords_are_asked_for_again_in_good_time() {
+    let lab = Lab::new().await;
+    lab.old(|old| {
+        for n in 0..200 {
+            old.mail("INBOX", &mail(n), lab.now - 30 * DAY + n as i64);
+        }
+    });
+    lab.mx_seen().await;
+    let worker = lab.worker(SHORT_TURNS);
+    worker.run_once().await.unwrap();
+    lab.w
+        .sql(
+            "UPDATE imports.jobs SET switched_at = now() - interval '54 days';
+              UPDATE imports.mailboxes SET password_at = now() - interval '54 days'",
+        )
+        .await;
+    lab.look().await;
+    lab.look().await;
+    let emails = lab.emails().await;
+    assert_eq!(emails.len(), 1, "{emails:#?}");
+    assert!(emails[0].contains(ANNA) && emails[0].contains("enter these passwords again"));
+    // Nobody did: it stands still, and does not end before there was time to do so.
+    let before = lab.texts().len();
+    lab.w
+        .sql("UPDATE imports.mailboxes SET password_at = now() - interval '61 days'")
+        .await;
+    lab.look().await;
+    lab.is("running", Some("password_gone")).await;
+    assert_eq!(lab.job().await, "running");
+    let sealed = sealer().seal(&password_context(lab.id), OLD_PASSWORD.as_bytes());
+    sqlx::query(
+        "UPDATE imports.mailboxes SET password_sealed = $1, password_at = now(), problem = NULL",
+    )
+    .bind(sealed.unwrap())
+    .execute(&lab.w.root)
+    .await
+    .unwrap();
+    let copied = lab.number("copied_messages").await;
+    assert_eq!(copied, i64::try_from(before).unwrap());
+    lab.later().await;
+    lab.assert_same();
+    assert_eq!(
+        lab.number("copied_messages").await,
+        200,
+        "from where it was"
+    );
 }

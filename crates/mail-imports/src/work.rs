@@ -19,7 +19,9 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::{
-    SILENCE_SECONDS, password_context,
+    SILENCE_SECONDS,
+    look_after::FOR_A_PERSON,
+    password_context,
     patience::{Patient, by},
     place::{Rules, place},
     turn::Turn,
@@ -192,6 +194,7 @@ impl Ending {
 }
 
 /// One mailbox, and what is known about its import.
+#[derive(Clone)]
 pub(crate) struct Claimed {
     pub id: Uuid,
     pub lease: Uuid,
@@ -214,6 +217,9 @@ pub(crate) struct Claimed {
     pub last_error: Option<String>,
     pub password_sealed: Option<Vec<u8>>,
     pub careful: bool,
+    pub by_content: bool,
+    /// The customer waits for the end.
+    pub finishing: bool,
     pub rounds: i32,
     /// A round has begun and is not done.
     pub round_open: bool,
@@ -450,6 +456,7 @@ impl Worker {
                       AND o.status = 'active' AND i.source_user LIKE '%@%'
                       AND o.name = lower(split_part(i.source_user, '@', -1)))) AS "own_source!",
                 i.password_sealed, i.careful,
+                i.by_content, j.finish_requested_at IS NOT NULL AS "finishing!",
                 i.rounds,
                 coalesce(i.round_started_at > coalesce(i.round_done_at, '-infinity'), false)
                     AS "round_open!",
@@ -565,7 +572,10 @@ impl Worker {
                  next_run_at = now() + make_interval(secs => $4),
                  state = CASE WHEN $5 THEN 'ready' ELSE state END,
                  problem = $6, problem_names = $7,
-                 told_at = CASE WHEN problem IS DISTINCT FROM $6 THEN NULL ELSE told_at END,
+                 -- An error that goes by is no reason to tell of unread folders once more.
+                 told_at = CASE WHEN problem IS DISTINCT FROM $6
+                         AND NOT coalesce(problem = 'folders_unread' AND $6 <> ALL($11), false)
+                     THEN NULL ELSE told_at END,
                  checked_at = CASE WHEN $5 THEN now() ELSE checked_at END,
                  refused_at = CASE WHEN $8 THEN now() ELSE refused_at END,
                  failures = CASE WHEN $9::text IS NULL THEN failures ELSE least(failures + 1, 1000) END,
@@ -581,7 +591,8 @@ impl Worker {
             ending.names.as_deref(),
             ending.refused,
             ending.error,
-            claimed.source_user
+            claimed.source_user,
+            &FOR_A_PERSON.map(str::to_owned)
         )
         .execute(tx.conn())
         .await?
@@ -655,7 +666,8 @@ impl Worker {
         let is_check = claimed.state == "checking";
         if !is_check {
             // What was begun comes first: it needs nothing from the old server.
-            self.finish_batch(claimed, &*importer).await?;
+            self.finish_batch(claimed, claimed.id, &*importer).await?;
+            self.finish_earlier(claimed, &*importer).await?;
             if claimed.budget() <= 0 {
                 return Err(limit_of_the_day());
             }
@@ -678,6 +690,36 @@ impl Worker {
             self.copy(claimed, &*importer, &mut *source, began).await?;
         }
         source.close().await;
+        Ok(())
+    }
+
+    /// An import before this one that was stopped in the middle of a batch. It is known only later
+    /// what of it arrived, and then those messages do not come twice.
+    async fn finish_earlier(
+        &self,
+        claimed: &Claimed,
+        importer: &dyn Importer,
+    ) -> Result<(), StepError> {
+        let mut tx = self.begin(claimed).await?;
+        let open = sqlx::query!(
+            r#"SELECT o.id, coalesce(o.leased_until > now(), false) AS "busy!"
+               FROM imports.mailboxes i JOIN imports.mailboxes o ON o.mailbox_id = i.mailbox_id
+               JOIN imports.batches b ON b.import_mailbox_id = o.id AND b.done_at IS NULL
+               WHERE i.id = $1 AND o.id <> i.id ORDER BY o.id"#,
+            claimed.id
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        tx.commit().await?;
+        if open.iter().any(|earlier| earlier.busy) {
+            return Err(StepError::Wait {
+                why: "earlier_import",
+                pause: self.pace.retry / 2,
+            });
+        }
+        for earlier in open {
+            self.finish_batch(claimed, earlier.id, importer).await?;
+        }
         Ok(())
     }
 
@@ -799,18 +841,29 @@ impl Worker {
         source: &mut dyn Mailbox,
         began: Instant,
     ) -> Result<(), StepError> {
+        let mut fresh = claimed.clone();
         if !claimed.round_open {
             let mut tx = self.begin(claimed).await?;
-            // Always later than the end of the round before.
-            sqlx::query!(
-                "UPDATE imports.mailboxes SET round_started_at =
-                     greatest(now(), round_done_at + interval '1 millisecond') WHERE id = $1",
+            // Signing in takes a while, and somebody can have asked for the end meanwhile. Both
+            // answers come from the same moment, or a last round would leave mail waiting.
+            let now = sqlx::query!(
+                r#"UPDATE imports.mailboxes i SET
+                     -- Always later than the end of the round before.
+                     round_started_at = greatest(now(), round_done_at + interval '1 millisecond'),
+                     last_round = j.finish_requested_at IS NOT NULL
+                 FROM imports.jobs j WHERE i.id = $1 AND j.id = i.job_id
+                 RETURNING j.finish_requested_at IS NOT NULL AS "finishing!",
+                     CASE WHEN j.hold_days > 0 AND j.switched_at IS NULL AND j.finish_requested_at IS NULL
+                          THEN now() - make_interval(days => j.hold_days) END AS hold_after"#,
                 claimed.id
             )
-            .execute(tx.conn())
+            .fetch_one(tx.conn())
             .await?;
             tx.commit().await?;
+            fresh.hold_after = now.hold_after;
+            fresh.finishing = now.finishing;
         }
+        let claimed = &fresh;
         let turn = Turn::begin(self, claimed, importer, source, began).await?;
         let part = turn.run().await?;
         let mut tx = self.begin(claimed).await?;
@@ -826,11 +879,16 @@ impl Worker {
             };
             sqlx::query!(
                 "UPDATE imports.mailboxes SET next_run_at = now() + make_interval(secs => $2),
-                     problem = NULL, problem_names = NULL, told_at = NULL, failures = 0,
-                     last_error = NULL
+                     problem = CASE WHEN unread.any THEN 'folders_unread' END,
+                     told_at = CASE WHEN unread.any AND (problem = 'folders_unread'
+                         OR NOT coalesce(problem = ANY($3), false)) THEN told_at END,
+                     problem_names = NULL, failures = 0, last_error = NULL
+                 FROM (SELECT EXISTS (SELECT 1 FROM imports.folders WHERE import_mailbox_id = $1
+                                      AND problem IS NOT NULL) AS any) unread
                  WHERE id = $1",
                 claimed.id,
-                rest.as_secs_f64()
+                rest.as_secs_f64(),
+                &FOR_A_PERSON.map(str::to_owned)
             )
             .execute(tx.conn())
             .await?;
@@ -841,17 +899,22 @@ impl Worker {
     }
 
     async fn end_round(&self, tx: &mut SystemTx, claimed: &Claimed) -> Result<(), StepError> {
-        // Ended: this round began after a person, or the time, asked for the last one.
+        // Ended: this round began after a person, or the time, asked for the last one, and nothing
+        // waits. Whatever was not read is named, or it would look complete.
         let ended = sqlx::query_scalar!(
             r#"UPDATE imports.mailboxes i SET
                  rounds = rounds + 1, round_done_at = greatest(now(), round_started_at),
                  held_messages = held.messages,
                  -- What waits has not been compared yet.
                  careful = careful AND held.messages > 0,
-                 problem = NULL, problem_names = NULL, told_at = NULL, failures = 0,
-                 last_error = NULL,
+                 problem = CASE WHEN unread.any THEN 'folders_unread' END,
+                 told_at = CASE WHEN unread.any AND (problem = 'folders_unread'
+                     OR NOT coalesce(problem = ANY($4), false)) THEN told_at END,
+                 problem_names = NULL, failures = 0, last_error = NULL,
                  next_run_at = now() + make_interval(secs => CASE
-                     WHEN i.round_started_at < coalesce(j.finish_requested_at, j.switched_at) THEN 0
+                     WHEN j.finish_requested_at IS NOT NULL THEN 0
+                     WHEN i.round_started_at < j.switched_at THEN 0
+                     WHEN j.switched_at IS NOT NULL AND held.messages > 0 THEN 0
                      WHEN j.switched_at > now() - interval '3 days' THEN $2::float8
                      ELSE $3::float8 END),
                  state = CASE WHEN last.is_last THEN 'ended' ELSE i.state END,
@@ -860,13 +923,17 @@ impl Worker {
              FROM imports.jobs j,
                  LATERAL (SELECT coalesce(sum(f.held), 0)::bigint AS messages
                           FROM imports.folders f WHERE f.import_mailbox_id = $1) held,
+                 LATERAL (SELECT EXISTS (SELECT 1 FROM imports.folders f
+                          WHERE f.import_mailbox_id = $1 AND f.problem IS NOT NULL) AS any) unread,
                  LATERAL (SELECT EXISTS (SELECT 1 FROM imports.mailboxes o WHERE o.id = $1
-                          AND o.round_started_at >= j.finish_requested_at) AS is_last) last
+                          AND o.last_round AND j.finish_requested_at IS NOT NULL
+                          AND held.messages = 0) AS is_last) last
              WHERE i.id = $1 AND j.id = i.job_id
              RETURNING i.ended_at IS NOT NULL AS "ended!""#,
             claimed.id,
             self.pace.often.as_secs_f64(),
-            self.pace.seldom.as_secs_f64()
+            self.pace.seldom.as_secs_f64(),
+            &FOR_A_PERSON.map(str::to_owned)
         )
         .fetch_one(tx.conn())
         .await?;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { MailImport } from "../src/lib/api-types.ts";
-import { mailFound, nextOf, problemOf, PROBLEMS, progressOf, rowErrors, tableFor } from "../src/features/imports/words.ts";
+import { mailFound, nextOf, passwordEnds, problemOf, PROBLEMS, progressOf, rowErrors, tableFor } from "../src/features/imports/words.ts";
 
 const item = (changes: Partial<MailImport> = {}, counts: Partial<MailImport["counts"]> = {}): MailImport => ({
   id: "i", customer: "c", customer_name: "Acme", domain: "d", domain_name: "acme.example", provider: "google", protocol: "imap",
@@ -71,4 +71,13 @@ test("errors of rows are found by their number, in order", () => {
     { row: 2, column: "address", text: "y" },
     { row: 10, column: "password", text: "x" },
   ]);
+});
+
+test("a password is asked for in its last week, and not after the end", () => {
+  const now = Date.parse("2027-03-01T00:00:00Z");
+  const box = { password_until: "2027-03-07T00:00:00Z", ended_at: null };
+  assert.equal(passwordEnds(box, now), box.password_until);
+  assert.equal(passwordEnds({ ...box, password_until: "2027-03-09T00:00:00Z" }, now), null);
+  assert.equal(passwordEnds({ ...box, password_until: null }, now), null);
+  assert.equal(passwordEnds({ ...box, ended_at: "2027-02-01T00:00:00Z" }, now), null);
 });

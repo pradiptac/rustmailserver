@@ -36,6 +36,8 @@ pub const DAYS_AFTER_SWITCH: i32 = 14;
 pub const DAYS_AFTER_REFUSAL: i32 = 7;
 /// No password is kept longer than this.
 pub const DAYS_OF_PASSWORD: i32 = 60;
+/// So many days before, the customer is asked for it once more. A new one begins a new time then.
+pub const DAYS_TO_ASK_AGAIN: i32 = 7;
 /// Without a sign of life for this long, the worker counts as stopped.
 pub const SILENCE_SECONDS: f64 = 120.0;
 

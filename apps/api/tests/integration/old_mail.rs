@@ -51,6 +51,8 @@ pub struct Old {
     /// Folders that are listed and cannot be opened. The program for IMAP says `FolderGone`
     /// for them, see `review_a_folder_that_is_refused_is_not_gone` in `resellermail-mail-source`.
     pub cannot_open: Vec<String>,
+    /// All folders get new numbers with each sign-in.
+    pub renumbers: bool,
     /// Only for reading several at once.
     pub together_fails: Option<SourceError>,
     /// Reading this one breaks the connection.
@@ -227,6 +229,10 @@ impl Sources for OldServer {
         };
         if password.expose_secret() != old.password {
             return Err(SourceError::SignIn(SignInProblem::Refused));
+        }
+        if old.renumbers {
+            let names: Vec<String> = old.folders.iter().map(|f| f.folder.name.clone()).collect();
+            names.iter().for_each(|name| old.made_anew(name));
         }
         Ok(Box::new(Session {
             both: self.0.clone(),

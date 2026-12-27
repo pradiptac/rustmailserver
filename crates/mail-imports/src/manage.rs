@@ -17,8 +17,8 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::{
-    DAYS_OF_PASSWORD, Import, ImportDetail, ImportMailbox, ImportState, ImportSwitch, MailboxState,
-    Notice, password_context,
+    DAYS_OF_PASSWORD, DAYS_TO_ASK_AGAIN, Import, ImportDetail, ImportMailbox, ImportState,
+    ImportSwitch, MailboxState, Notice, password_context,
     rows::{Problems, Row, Rows, check_password, check_user, read},
     tell, view,
 };
@@ -649,31 +649,20 @@ impl Imports {
             }
         }
         let password = seal(sealer, one, password.as_ref())?;
-        if password.is_some() {
-            let too_late = sqlx::query_scalar!(
-                r#"SELECT coalesce(password_at < now() - make_interval(days => $2), false)
-                       AS "too_late!" FROM imports.mailboxes WHERE id = $1"#,
-                one,
-                DAYS_OF_PASSWORD
-            )
-            .fetch_one(tx.conn())
-            .await?;
-            if too_late {
-                return Err(ImportError::Conflict(
-                    "We keep passwords for 60 days at most, and they are over. Take this mailbox \
-                     out and add it again. Nothing comes twice.",
-                ));
-            }
-        }
         sqlx::query!(
             "UPDATE imports.mailboxes SET source_user = coalesce($2, source_user),
                  password_sealed = coalesce($3, password_sealed),
-                 password_at = CASE WHEN $3::bytea IS NULL THEN password_at
-                                    ELSE coalesce(password_at, now()) END
+                 -- Only one that we asked for begins a new time: otherwise a password that is
+                 -- changed again and again would be kept for ever.
+                 password_at = CASE WHEN $3::bytea IS NOT NULL
+                         AND coalesce(password_at < now() - make_interval(days => $4), true)
+                     THEN now() ELSE password_at END,
+                 password_told_at = CASE WHEN $3::bytea IS NULL THEN password_told_at END
              WHERE id = $1",
             one,
             user,
-            password
+            password,
+            DAYS_OF_PASSWORD - DAYS_TO_ASK_AGAIN
         )
         .execute(tx.conn())
         .await?;

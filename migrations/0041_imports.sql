@@ -87,8 +87,11 @@ CREATE TABLE imports.mailboxes (
     source_user text NOT NULL CHECK (length(source_user) BETWEEN 1 AND 320),
     -- Sealed for this row with keys that only the API and the import worker have.
     password_sealed bytea,
-    -- When the first one was entered. A new one does not make the time longer.
+    -- When the first one was entered. A new one makes the time longer only shortly before its end,
+    -- when we ask for it, and afterwards.
     password_at timestamptz,
+    -- When the customer was told that its time ends soon.
+    password_told_at timestamptz,
     -- The old provider refused it. It is not tried again, and deleted 7 days later.
     refused_at timestamptz,
     -- checking: whether the sign-in works and how much is there
@@ -117,9 +120,14 @@ CREATE TABLE imports.mailboxes (
     rounds integer NOT NULL DEFAULT 0,
     round_started_at timestamptz,
     round_done_at timestamptz,
+    -- The end was asked for before this round began, so nothing waited in it.
+    last_round boolean NOT NULL DEFAULT false,
     -- Our notes may miss something that is at the mail server: after a restore, or if there
     -- was an import before this one. Then date and size say what is there.
     careful boolean NOT NULL DEFAULT false,
+    -- An import before this one read another old mailbox. The same second and size can then be
+    -- another message, so only the content counts.
+    by_content boolean NOT NULL DEFAULT false,
     -- What came on this day (UTC), for the limits of providers and of our mail servers.
     day date,
     day_bytes bigint NOT NULL DEFAULT 0 CHECK (day_bytes >= 0),
@@ -164,6 +172,12 @@ CREATE TABLE imports.folders (
     messages bigint NOT NULL DEFAULT 0,
     copied bigint NOT NULL DEFAULT 0,
     held bigint NOT NULL DEFAULT 0,
+    -- The round in which it was opened last.
+    begun integer NOT NULL DEFAULT 0,
+    -- Attempts in a row that did not get through it.
+    tries smallint NOT NULL DEFAULT 0,
+    -- Not read in the last round, and why, in one word. The customer sees it.
+    problem text CHECK (problem ~ '^[a-z][a-z0-9_]{0,49}$'),
     UNIQUE (import_mailbox_id, name),
     UNIQUE (id, customer_id),
     FOREIGN KEY (import_mailbox_id, customer_id)
@@ -339,6 +353,8 @@ BEGIN
         OR EXISTS (SELECT 1 FROM imports.mailboxes WHERE mailbox_id = NEW.mailbox_id)
         OR EXISTS (SELECT 1 FROM infrastructure.recoveries
                    WHERE finished_at IS NOT NULL AND servers @> '[{"server": "platform"}]');
+    NEW.by_content := EXISTS (SELECT 1 FROM imports.mailboxes
+                              WHERE mailbox_id = NEW.mailbox_id AND lower(source_user) <> lower(NEW.source_user));
     RETURN NEW;
 END
 $$;

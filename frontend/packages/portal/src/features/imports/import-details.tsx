@@ -25,7 +25,7 @@ import { MailboxFields, readMailboxes } from "./mailboxes";
 import { MicrosoftCommands, MicrosoftConnection } from "./microsoft";
 import { Copied, ImportBadge, MailboxState } from "./parts";
 import type { MailImportDetail, MailImportFailure, MailImportMailbox } from "../../lib/api-types";
-import { mailFound, nextOf, problemOf, progressOf, STEPS } from "./words";
+import { mailFound, nextOf, passwordEnds, problemOf, progressOf, STEPS } from "./words";
 
 type Open = "finish" | "stop" | "add" | { correct: MailImportMailbox } | { remove: MailImportMailbox } | null;
 
@@ -170,7 +170,7 @@ function Details({ item, reload }: { item: MailImportDetail; reload: () => Promi
           await reload();
         }}>
           <p>It ends at once and cannot go on. What was copied stays, and the old mailboxes stay as they are. The old passwords are deleted.</p>
-          <p>If you start a new import later, nothing comes twice.</p>
+          <p>You can start a new import later. Within 30 days it knows what came already. After that, use the same address at the old provider and the same way (IMAP or POP3), or messages can come twice.</p>
         </FormDialog>
       )}
       {open !== null && typeof open === "object" && "correct" in open && <Correct item={item} box={open.correct} close={close} done={reload} />}
@@ -283,6 +283,7 @@ function Mailboxes({ item, manage, open }: { item: MailImportDetail; manage: boo
 function Situation({ box, switched }: { box: MailImportMailbox; switched: boolean }) {
   const problem = box.problem ? problemOf(box.problem) : null;
   const progress = progressOf(box);
+  const ends = passwordEnds(box);
   const lines: ReactNode[] = [];
   if (trying(box)) lines.push("We are signing in to the old mailbox.");
   else if (progress && box.state === "ready") lines.push(`${mailFound(progress.total, box.found_bytes ?? 0)} found`);
@@ -298,7 +299,18 @@ function Situation({ box, switched }: { box: MailImportMailbox; switched: boolea
           {box.problem === "certificate" && box.certificate_names.length > 0 && <> It is made for {box.certificate_names.join(", ")}.</>}
         </span>
       )}
-      {lines.length === 0 && !problem && "–"}
+      {box.unread_folders.length > 0 && (
+        <span className="block">
+          Not read: {box.unread_folders.slice(0, 20).map((path) => path.join(" / ")).join(", ")}
+          {box.unread_folders.length > 20 && ` and ${number(box.unread_folders.length - 20)} more`}.
+        </span>
+      )}
+      {ends && (
+        <span className="block">
+          <span className="font-medium">We delete the old password on {date(ends)}.</span> Enter it again, so the import can go on after that day.
+        </span>
+      )}
+      {lines.length === 0 && !problem && !ends && "–"}
     </span>
   );
 }

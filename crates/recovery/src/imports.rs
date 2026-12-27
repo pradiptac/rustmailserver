@@ -248,7 +248,7 @@ async fn careful(step: &mut Step, import: Uuid) -> Result<(), sqlx::Error> {
     .execute(step.conn())
     .await?;
     sqlx::query!(
-        "UPDATE imports.mailboxes i SET careful = true, leased_until = NULL, lease_id = NULL,
+        "UPDATE imports.mailboxes i SET careful = true, by_content = false, leased_until = NULL, lease_id = NULL,
              next_run_at = CASE WHEN state = 'ready' THEN next_run_at ELSE now() END,
              copied_messages = n.copied, copied_bytes = n.bytes, known_messages = n.known
          FROM (SELECT count(*) FILTER (WHERE r = 'c') AS copied,

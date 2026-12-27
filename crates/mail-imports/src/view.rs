@@ -2,10 +2,11 @@ use resellermail_core::{Page, PageRequest};
 use resellermail_rbac::{Identity, Permission, ScopedTx};
 use resellermail_tenants::{resolve_customer, resolve_reseller};
 use serde::{Deserialize, Serialize};
+use sqlx::types::Json;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
-use crate::{DAYS_AFTER_SWITCH, ImportError, Imports, SILENCE_SECONDS};
+use crate::{DAYS_AFTER_SWITCH, DAYS_OF_PASSWORD, ImportError, Imports, SILENCE_SECONDS};
 
 /// Words that are in the database and in the API.
 macro_rules! words {
@@ -76,7 +77,7 @@ pub struct ImportCounts {
     pub running: i64,
     pub ended: i64,
     pub stopped: i64,
-    /// Open ones with a `problem`.
+    /// Those with a `problem`. If they have ended, they are not complete.
     pub problems: i64,
     pub found_messages: i64,
     pub found_bytes: i64,
@@ -117,7 +118,8 @@ pub struct Import {
     /// When our MX record was seen.
     #[serde(with = "time::serde::rfc3339::option")]
     pub switched_at: Option<OffsetDateTime>,
-    /// It ends then by itself. Known once the MX record was seen.
+    /// It ends then by itself. Known once the MX record was seen. Absent when that time is over
+    /// and the first round of a large mailbox still goes on.
     #[serde(with = "time::serde::rfc3339::option")]
     pub ends_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -142,6 +144,11 @@ pub struct ImportMailbox {
     pub certificate_names: Vec<String>,
     /// We still have the password. Never true for Microsoft 365, which needs none.
     pub has_password: bool,
+    /// Then we delete it. One that is entered in the last 7 days before begins a new time.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub password_until: Option<OffsetDateTime>,
+    /// Folders that the last round could not read, as paths. Their mail is missing here.
+    pub unread_folders: Vec<Vec<String>>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub checked_at: Option<OffsetDateTime>,
     pub found_messages: Option<i64>,
@@ -279,7 +286,7 @@ impl TryFrom<Row> for Import {
             created_at: row.created_at,
             started_at: row.started_at,
             switched_at: row.switched_at,
-            ends_at: ends_at.filter(|_| open),
+            ends_at: ends_at.filter(|at| open && *at > OffsetDateTime::now_utc()),
             ended_at: row.ended_at,
             platform_stopped: open && row.platform_stopped,
             counts: ImportCounts {
@@ -334,7 +341,7 @@ async fn select(
                    count(*) FILTER (WHERE m.state = 'running') AS running,
                    count(*) FILTER (WHERE m.state = 'ended') AS ended,
                    count(*) FILTER (WHERE m.state = 'stopped') AS stopped,
-                   count(*) FILTER (WHERE m.problem IS NOT NULL AND m.ended_at IS NULL) AS problems,
+                   count(*) FILTER (WHERE m.problem IS NOT NULL AND m.state <> 'stopped') AS problems,
                    coalesce(sum(m.found_messages), 0)::bigint AS found_messages,
                    coalesce(sum(m.found_bytes), 0)::bigint AS found_bytes,
                    coalesce(sum(m.copied_messages), 0)::bigint AS copied_messages,
@@ -390,6 +397,11 @@ pub(crate) async fn mailboxes(
     sqlx::query!(
         r#"SELECT i.id, i.mailbox_id, m.local_part || '@' || d.name AS "address!", i.source_user,
                i.state, i.problem, i.problem_names, i.password_sealed IS NOT NULL AS "has_password!",
+               CASE WHEN i.password_sealed IS NOT NULL
+                    THEN i.password_at + make_interval(days => $3) END AS password_until,
+               (SELECT coalesce(jsonb_agg(to_jsonb(f.path) ORDER BY f.path), '[]') FROM imports.folders f
+                WHERE f.import_mailbox_id = i.id AND f.problem IS NOT NULL)
+                   AS "unread_folders!: Json<Vec<Vec<String>>>",
                i.checked_at, i.found_messages, i.found_bytes, i.copied_messages, i.copied_bytes,
                i.known_messages, i.held_messages, i.failed_messages, i.round_done_at, i.ended_at,
                i.found_bytes - i.copied_bytes <= m.quota_bytes - coalesce(m.used_bytes, 0) AS fits
@@ -399,7 +411,8 @@ pub(crate) async fn mailboxes(
            WHERE i.job_id = $1 AND ($2::uuid IS NULL OR i.id = $2)
            ORDER BY 3, i.id"#,
         import,
-        one
+        one,
+        DAYS_OF_PASSWORD
     )
     .fetch_all(tx.conn())
     .await?
@@ -414,6 +427,8 @@ pub(crate) async fn mailboxes(
             problem: row.problem,
             certificate_names: row.problem_names.unwrap_or_default(),
             has_password: row.has_password,
+            password_until: row.password_until,
+            unread_folders: row.unread_folders.0,
             checked_at: row.checked_at,
             found_messages: row.found_messages,
             found_bytes: row.found_bytes,
