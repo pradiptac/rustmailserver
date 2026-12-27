@@ -662,7 +662,7 @@ def elsewhere():
     check("so does our own mail that comes back", send(None, here, text(boss, here, "back"), boss, 25), "")
     check("both arrive here", bool(until(lambda: arrived(here, "stranger") and arrived(here, "back"))))
     check("a stranger is refused for a name without a mailbox",
-          send(None, gone, text(stranger, gone, "refused"), stranger, 25), "550 5.1.1 Mailbox does not exist")
+          send(None, gone, text(stranger, gone, "refused"), stranger, 25), "550 5.1.1 Mailbox does not exist.")
     check("so is our own mail that comes back", send(None, gone, text(boss, gone, "back"), boss, 25), "550 5.1.1")
     check("a stranger reaches name+x", send(None, here.replace("@", "+x@"), text(stranger, here, "plus"), stranger, 25), "")
     change_domain(at, catchAllAddress=here)

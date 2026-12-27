@@ -299,8 +299,8 @@ async fn look_up(
         .iter()
         .flat_map(|event| {
             let data = &event.data;
-            let refused = data.refused_by_rule();
-            data.recipients().chain(data.sender()).chain(refused)
+            let asked_for = data.recipients().filter_map(|to| people::asked_for(&to));
+            data.recipients().chain(data.sender()).chain(asked_for)
         })
         .collect();
     let names: BTreeSet<&str> = addresses

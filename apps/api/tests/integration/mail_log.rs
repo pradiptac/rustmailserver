@@ -622,30 +622,31 @@ async fn mail_to_addresses_that_nobody_has() {
         (&found[0]["tries"], &found[0]["servers"]),
         (&json!(4), &json!(1))
     );
-    // Mail for the domain goes to another provider: a rule refuses, and names him in its answer.
+    // Mail for the domain goes to another provider: a rule asks for a name on the domain of the
+    // platform that has the real one inside.
     let at = OffsetDateTime::now_utc();
-    let refusal = |script: &str, details: &str| {
-        let data = json!({"script": script, "details": details, "listenerId": "smtp",
-                          "remoteIp": "192.0.2.8"});
-        event("sieve.action-reject", at, &data)
+    let refusal = |to: &str| {
+        let data = json!({"to": to, "listenerId": "smtp", "remoteIp": "192.0.2.8"});
+        event("smtp.mailbox-does-not-exist", at, &data)
     };
-    let text = |address: &str| format!("550 5.1.1 Mailbox does not exist: {address}");
     s.take(&batch(&[
-        refusal("resellermail-unknown", &text("Jhon@one.test")),
-        // By a rule that somebody wrote, of a domain that is not here, and for another reason.
-        refusal("mine", &text("faked@one.test")),
-        refusal("resellermail-unknown", &text("x@foreign.example")),
-        refusal(
-            "resellermail-unknown",
-            "550 5.2.1 This mailbox does not accept mail.",
-        ),
+        refusal("resellermail-unknown-jhon=one.test@platform.test"),
+        refusal("resellermail-unknown-a=b+c=one.test@platform.test"),
+        // The name that is there in any case, and a domain that is not here.
+        refusal("resellermail-unknown-@platform.test"),
+        refusal("resellermail-unknown-x=foreign.example@platform.test"),
+        // Written like that by a stranger, to the domain of a customer.
+        refusal("resellermail-unknown-faked=one.test@two.test"),
     ]))
     .await;
     let reply = s.get(&s.owner, &path).await.expect(200);
     let names = reply.data()["addresses"].as_array().unwrap().iter();
     let mut names: Vec<&str> = names.map(|one| one["address"].as_str().unwrap()).collect();
     names.sort_unstable();
-    assert_eq!(names, ["jhon@one.test", "nobody@one.test"]);
+    assert_eq!(
+        names,
+        ["a=b+c@one.test", "jhon@one.test", "nobody@one.test"]
+    );
     // Whoever guesses names does not fill the table.
     let at = OffsetDateTime::now_utc();
     let guess = |n: i32| {

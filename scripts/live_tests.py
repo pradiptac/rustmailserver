@@ -171,6 +171,33 @@ def make_domain(customer, name, node="node01"):
     return domain
 
 
+def mail_comes_here(domain):
+    """As if its MX were ours, on the first server. The worker leaves it, because it sees no change."""
+    until("the way of mail", lambda: sql(f"SELECT sent_elsewhere FROM mail.domains WHERE name = '{domain}'") == "t")
+    with open(".env") as file:
+        key = dict(line.strip().split("=", 1) for line in file if "=" in line)["STALWART_API_KEY"]
+
+    def ask(method, arguments):
+        body = {"using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"], "methodCalls": [[method, arguments, "0"]]}
+        # Our processes reach the server in a network that this machine is not in.
+        config = 'url = "http://stalwart:8080/jmap/"\nheader = "Content-Type: application/json"\n'
+        config += f'header = "Authorization: Bearer {key}"\ndata = {json.dumps(json.dumps(body))}\n'
+        reply = subprocess.run([*COMPOSE, "exec", "-T", "api", "curl", "-sS", "-m", "30", "-K", "-"],
+                               input=config, check=True, capture_output=True, text=True).stdout
+        name, result, _ = json.loads(reply)["methodResponses"][0]
+        failed = [result[key] for key in ("notCreated", "notUpdated", "notDestroyed") if result.get(key)]
+        if name == "error" or failed:
+            sys.exit(f"FAIL  {method}: {failed or result}")
+        return result
+
+    found = ask("x:Domain/query", {"filter": {"name": domain}})["ids"][0]
+    ask("x:Domain/set", {"update": {found: {"allowRelaying": False}}})
+    entries = ask("x:MemoryLookupKeyValue/get", {"ids": None})["list"]
+    entry = [one["id"] for one in entries if (one["namespace"], one["key"]) == ("elsewhere", domain)]
+    ask("x:MemoryLookupKeyValue/set", {"destroy": entry})
+    ask("x:Action/set", {"create": {"new": {"@type": "ReloadLookupStores"}}})
+
+
 def settled(mailbox):
     """Waits until the server has the latest change."""
     path = f"/mailboxes/{mailbox}"

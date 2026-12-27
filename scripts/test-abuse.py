@@ -184,6 +184,8 @@ def global_token(value):
 def main(customer):
     domain = f"a{RUN}.example"
     make_domain(customer, domain)
+    # Otherwise mail to unknown colleagues goes to the old provider.
+    mail_comes_here(domain)
     sql(f"UPDATE mail.domains SET sending_since = now() WHERE customer_id = '{customer}'")
     anna, bert, busy, friend = (f"{name}@{domain}" for name in ("anna", "bert", "busy", "friend"))
     ids = {address: make_mailbox(address) for address in (anna, bert, busy, friend)}

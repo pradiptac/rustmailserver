@@ -177,6 +177,17 @@ pub struct Unknown {
     pub server: Option<IpAddr>,
 }
 
+/// The address in a name that `scripts/stalwart_bootstrap.py` made of it. For a domain whose
+/// mail goes to another provider, a rule there asks for `resellermail-unknown-name=domain` on
+/// the domain of the platform, so that the server refuses it itself.
+pub(crate) fn asked_for(address: &str) -> Option<String> {
+    let (name, _) = address.rsplit_once('@')?;
+    let (name, domain) = name
+        .strip_prefix("resellermail-unknown-")?
+        .rsplit_once('=')?;
+    Some(format!("{name}@{domain}"))
+}
+
 pub fn unknown(
     events: &[Event],
     known: &Directory,
@@ -184,11 +195,9 @@ pub fn unknown(
 ) -> BTreeMap<Unknown, Count> {
     let mut found: BTreeMap<Unknown, Count> = BTreeMap::new();
     for event in events {
-        let addresses: Vec<String> = match event.kind.as_str() {
-            "smtp.mailbox-does-not-exist" => event.data.recipients().collect(),
-            "sieve.action-reject" => event.data.refused_by_rule().into_iter().collect(),
-            _ => continue,
-        };
+        if event.kind != "smtp.mailbox-does-not-exist" {
+            continue;
+        }
         let at = event.at.to_offset(UtcOffset::UTC).min(now);
         // Own people are not named here. Their mail program has told them.
         let from_outside = event
@@ -196,11 +205,12 @@ pub fn unknown(
             .listener_id
             .as_deref()
             .is_some_and(|name| name.starts_with("smtp"));
-        for address in addresses {
-            let domain = address
-                .rsplit_once('@')
-                .and_then(|(_, domain)| known.domains.get(domain));
-            let Some((domain, customer)) = domain else {
+        let domain_of = |address: &str| known.domains.get(address.rsplit_once('@')?.1);
+        for mut address in event.data.recipients() {
+            if domain_of(&address).is_none() {
+                address = asked_for(&address).unwrap_or(address);
+            }
+            let Some((domain, customer)) = domain_of(&address) else {
                 continue;
             };
             let key = Unknown {
