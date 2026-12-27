@@ -139,15 +139,15 @@ New domains then go to the mail server with the least load by themselves, see [1
 
 ## Mail log
 
-10,000 mailboxes with 20 messages a day, 30 days: 6 million rows, 2.5 GB with indexes. One customer has 1,000 of the mailboxes. The database had 2 cores and 2 GB. The machine was busy with other work (load average 50 on 4 cores), so an idle one is faster.
+10,000 mailboxes with 45 messages a day, 30 days: 13.5 million rows, 5.7 GB with indexes. One customer has 1,000 of the mailboxes. The database had 2 cores and 2 GB. Measured on 27 December 2026 with version 0.12.0.
 
 | What | Target, s | Longest of 5, s |
 |---|---:|---:|
-| One mailbox, 30 days | 1 | 0.28 |
+| One mailbox, 30 days | 1 | 0.15 |
 | The same, a text that does not occur | 1 | 0.07 |
-| 1,000 mailboxes, 7 days | 5 | 0.03 |
-| The same, a text that does not occur: 140,000 rows are read | 5 | 2.2 |
-| 800 reports taken in, longest of 60 times | 1 | 0.37, on average 0.20 |
+| 1,000 mailboxes, 7 days | 5 | 0.02 |
+| The same, a text that does not occur: 315,000 rows are read | 5 | 3.2 |
+| 800 reports taken in, longest of 60 times | 1 | 0.20, on average 0.09 |
 
 - **After 5 seconds the database ends a search,** and people are asked for one address or fewer days. With 1,000 mailboxes and much more mail than here this can happen for a text that hardly occurs.
 - **What the test found:** to look up the messages of a batch, PostgreSQL read all 30 days, 1.4 s for 200 messages. Now it looks for one after the other, about a thousandth of a second.
@@ -157,7 +157,7 @@ New domains then go to the mail server with the least load by themselves, see [1
 ```bash
 scripts/test-load.sh                 # about 25 minutes, 10 GB of disk
 SMALL=1 scripts/test-load.sh         # 5 minutes, little data: shows that all works, not how fast
-scripts/test-mail-log-load.sh        # the mail log: 45 messages a day, 12 GB of disk, half an hour; LOAD_MESSAGES=200000 as above
+scripts/test-mail-log-load.sh        # the mail log: 45 messages a day, 12 GB of disk, five minutes; LOAD_MESSAGES=200000 as above
 scripts/test-load.sh restore 1500    # a mail server with 1,500 MB of mail goes back
 ```
 
