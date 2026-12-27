@@ -11,8 +11,8 @@ use resellermail_crypto::Sealer;
 use resellermail_mail_engine::MailError;
 use resellermail_mail_imports::{Pace, Parts, Worker, password_context};
 use resellermail_mail_source::{
-    Fetched, Folder, Label, Limit, Listed, Mailbox, MessageId, MessageProblem, Opened, Role,
-    Server, SignIn, SourceError, Sources,
+    AddressProblem, Fetched, Folder, Label, Limit, Listed, Mailbox, MessageId, MessageProblem,
+    Opened, Role, Server, SignIn, SignInProblem, SourceError, Sources,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -1897,4 +1897,245 @@ async fn a_last_round_has_time_as_long_as_something_comes() {
     assert_eq!(ask("10 days", "'provider_limit'", "4 days").await, "ended");
     assert_eq!(lab.job().await, "ended");
     lab.is("ended", Some("provider_limit")).await;
+}
+
+/// Found in the review of use: with a wrong server the page said that the sign-in works.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_check_that_never_signed_in_is_no_success() {
+    let mut lab = Lab::new().await;
+    let token = crate::domains::admin_of(&lab.w, lab.customer).await;
+    for error in [
+        SourceError::Address(AddressProblem::Unknown),
+        SourceError::Address(AddressProblem::Internal),
+        SourceError::Unreachable,
+        SourceError::Timeout,
+        SourceError::Lost,
+        SourceError::Certificate { names: Vec::new() },
+        SourceError::NoEncryption,
+        SourceError::SignIn(SignInProblem::NoWay),
+        SourceError::Throttled,
+        SourceError::Protocol,
+    ] {
+        lab.w.sql("DELETE FROM imports.jobs").await;
+        lab.import("imap", "checking").await;
+        lab.old(|old| old.fails = Some(error.clone()));
+        for _ in 0..6 {
+            lab.later().await;
+        }
+        lab.is("checking", Some(error.as_str())).await;
+        assert_eq!(lab.number("(checked_at IS NOT NULL)::int").await, 0);
+        let path = format!("/api/v1/imports/{}", lab.job);
+        let shown = lab.w.get(&path).token(&token).send().await.expect(200);
+        assert_eq!(shown.data()["counts"]["ready"], 0, "{error}");
+        assert_eq!(shown.data()["counts"]["problems"], 1, "{error}");
+        let start = lab.w.post(&format!("{path}/start"), json!({}));
+        start.token(&token).send().await.expect(409);
+        // Whatever was wrong there: it is seen when it is right again.
+        lab.old(|old| old.fails = None);
+        lab.later().await;
+        lab.is("ready", None).await;
+    }
+}
+
+/// The sign-in works, and only the number of messages stays unknown.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_check_that_cannot_count_everything_is_a_success() {
+    let mut lab = Lab::new().await;
+    lab.w.sql("DELETE FROM imports.jobs").await;
+    lab.import("imap", "checking").await;
+    lab.old(|old| {
+        old.mail("INBOX", &mail(1), lab.now - 30 * DAY);
+        old.cannot_open = vec!["Projects".into()];
+    });
+    lab.work(PATIENT).await;
+    lab.is("ready", None).await;
+    assert_eq!(lab.number("(found_messages IS NULL)::int").await, 1);
+}
+
+/// One wrong mailbox that joined later does not keep the others from the MX change.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_mailbox_that_never_signed_in_does_not_keep_the_others_waiting() {
+    let lab = Lab::new().await;
+    lab.old(|old| old.mail("INBOX", &mail(1), lab.now - 30 * DAY));
+    lab.all().await;
+    let unknown = |failures: i32| {
+        let sql = format!(
+            "DELETE FROM imports.mailboxes WHERE source_user = 'late';
+             UPDATE imports.jobs SET state = 'running', told_switch_at = NULL;
+             INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes)
+             SELECT uuidv7(), customer_id, domain_id, 'late', 1 FROM imports.jobs
+             ON CONFLICT DO NOTHING;
+             INSERT INTO imports.mailboxes (id, job_id, customer_id, mailbox_id, source_user,
+                 problem, failures, next_run_at)
+             SELECT uuidv7(), j.id, j.customer_id, m.id, 'late', 'address_unknown', {failures},
+                 now() + interval '1 day'
+             FROM imports.jobs j, mail.mailboxes m WHERE m.local_part = 'late'"
+        );
+        let lab = &lab;
+        async move {
+            let sql = sqlx::raw_sql(sqlx::AssertSqlSafe(sql));
+            sql.execute(&lab.w.root).await.unwrap();
+            lab.look().await;
+            lab.job().await
+        }
+    };
+    assert_eq!(
+        unknown(1).await,
+        "running",
+        "it is tried once more in a moment"
+    );
+    assert_eq!(unknown(3).await, "waiting_for_mx");
+}
+
+/// A name that does not exist is no guess at a password, and one mistake does not close the way
+/// for all other imports.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_wrong_name_keeps_its_cause_and_blocks_nothing_else() {
+    let mut lab = Lab::new().await;
+    lab.w.sql("DELETE FROM imports.jobs").await;
+    lab.import("imap", "checking").await;
+    lab.old(|old| old.fails = Some(SourceError::Address(AddressProblem::Unknown)));
+    for _ in 0..35 {
+        lab.later().await;
+        lab.is("checking", Some("address_unknown")).await;
+    }
+    // The same name is not asked for again and again.
+    assert_eq!(lab.old(|old| old.sign_ins), 30);
+    lab.old(|old| old.fails = None);
+    lab.w
+        .sql("UPDATE imports.jobs SET host = 'right.old.example'")
+        .await;
+    lab.later().await;
+    lab.is("ready", None).await;
+}
+
+/// How many other servers somebody tried in vain.
+async fn servers(lab: &Lab, customer: Uuid, name: &str, count: i32) {
+    sqlx::query(
+        "INSERT INTO imports.failed_sign_ins (customer_id, source, unreached)
+         SELECT $1, sha256(convert_to($2 || n || '.example:993', 'UTF8')), 'unreachable'
+         FROM generate_series(1, $3) n",
+    )
+    .bind(customer)
+    .bind(name)
+    .bind(count)
+    .execute(&lab.w.root)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn nobody_searches_networks_through_us() {
+    let mut lab = Lab::new().await;
+    lab.w.sql("DELETE FROM imports.jobs").await;
+    let top = lab.w.reseller(None).await;
+    sqlx::query("UPDATE customer.customers SET reseller_id = $1 WHERE id = $2")
+        .bind(top)
+        .bind(lab.customer)
+        .execute(&lab.w.root)
+        .await
+        .unwrap();
+    lab.old(|old| old.fails = Some(SourceError::Unreachable));
+    for (own, others, expected) in [
+        (19, 0, "unreachable"),
+        (20, 0, "too_many_servers"),
+        (0, 5, "too_many_servers"),
+    ] {
+        lab.w
+            .sql("DELETE FROM imports.failed_sign_ins; DELETE FROM imports.jobs")
+            .await;
+        servers(&lab, lab.customer, "own", own).await;
+        for n in 0..others {
+            let other = lab.w.customer(Some(top)).await;
+            servers(&lab, other, &format!("s{n}-"), 20).await;
+        }
+        lab.import("imap", "checking").await;
+        let before = lab.old(|old| old.sign_ins);
+        lab.work(PATIENT).await;
+        lab.is("checking", Some(expected)).await;
+        let contacted = lab.old(|old| old.sign_ins) > before;
+        assert_eq!(contacted, expected == "unreachable");
+    }
+    // An import that runs already is not slowed down by it.
+    lab.old(|old| old.fails = None);
+    lab.w.sql("DELETE FROM imports.jobs").await;
+    lab.import("imap", "running").await;
+    lab.later().await;
+    lab.is("running", None).await;
+}
+
+/// What the worker finds out at the former server does not count any more.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_server_that_is_corrected_during_a_sign_in_is_checked_anew() {
+    for good in [true, false] {
+        let mut lab = Lab::new().await;
+        lab.w.sql("DELETE FROM imports.jobs").await;
+        lab.import("imap", "checking").await;
+        lab.old(|old| {
+            if !good {
+                old.password = "another".into();
+            }
+        });
+        let (began, goes_on) = (
+            Arc::new(tokio::sync::Notify::new()),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        *lab.both.slow_sign_in.lock().unwrap() = Some((began.clone(), goes_on.clone()));
+        let worker = lab.worker(PATIENT);
+        let working = tokio::spawn(async move {
+            worker.run_once().await.unwrap();
+            worker
+        });
+        began.notified().await;
+        let token = crate::domains::admin_of(&lab.w, lab.customer).await;
+        let path = format!("/api/v1/imports/{}", lab.job);
+        let body = json!({"server": {"protocol": "imap", "host": "new.old.example", "port": 993}});
+        let call = lab.w.call("PATCH", &path).token(&token).json(body);
+        call.send().await.expect(202);
+        goes_on.notify_one();
+        let worker = working.await.unwrap();
+        assert_eq!(lab.state().await.0, "checking", "{good}");
+        assert_eq!(lab.number("(refused_at IS NULL)::int").await, 1);
+        // The password was entered by nobody that we know here, so it does not go elsewhere.
+        lab.is("checking", Some("password_other_server")).await;
+        assert!(!worker.run_once().await.unwrap());
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_mx_email_names_who_is_missing_and_leads_to_the_import() {
+    let lab = Lab::new().await;
+    lab.old(|old| old.mail("INBOX", &mail(1), lab.now - 30 * DAY));
+    lab.all().await;
+    lab.w
+        .sql(
+            "UPDATE imports.jobs SET state = 'running', told_switch_at = NULL;
+             INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes)
+             SELECT uuidv7(), customer_id, domain_id, 'bob', 1 FROM imports.jobs;
+             INSERT INTO imports.mailboxes (id, job_id, customer_id, mailbox_id, source_user,
+                 problem, refused_at, told_at, next_run_at)
+             SELECT uuidv7(), j.id, j.customer_id, m.id, 'bob', 'sign_in_refused', now(), now(),
+                 now() + interval '1 day'
+             FROM imports.jobs j, mail.mailboxes m WHERE m.local_part = 'bob'",
+        )
+        .await;
+    lab.look().await;
+    assert_eq!(lab.job().await, "waiting_for_mx");
+    let last = lab.emails().await.pop().unwrap();
+    assert!(
+        last.contains("Nothing came yet from these mailboxes"),
+        "{last}"
+    );
+    assert!(
+        last.contains("- bob@") && !last.contains("- anna@"),
+        "{last}"
+    );
+    assert!(last.contains(&format!("/imports/{}", lab.job)), "{last}");
 }

@@ -20,7 +20,13 @@ pub enum Notice {
     /// Somebody of the seller has set it up. The customer's own people know.
     StartedForYou { mailboxes: i64 },
     /// Everything old is here, and the rest waits for the MX record.
-    ReadyToSwitch { hold_days: i16, missing: bool },
+    ReadyToSwitch {
+        hold_days: i16,
+        /// Single messages or folders did not come.
+        partly: bool,
+        /// Of these mailboxes nothing came yet.
+        missing: Vec<Unhappy>,
+    },
     /// We delete these passwords in a few days, and the import goes on longer.
     PasswordsEnd(Vec<String>),
     /// Goes on only if a person does something.
@@ -62,12 +68,16 @@ impl Notice {
                     lines(addresses.iter().cloned())
                 ),
             ),
-            Self::ReadyToSwitch { hold_days, missing } => (
+            Self::ReadyToSwitch {
+                hold_days,
+                partly,
+                missing,
+            } => (
                 format!("{domain}: you can change the MX record now"),
                 format!(
-                    "The old mail for {domain} is in your new mailboxes{}.{}\n\nPlease do this next: \
-                     set the MX record of {domain} to us. The portal shows what to enter on the \
-                     page of the domain. As soon as we see it, the rest of the mail follows by \
+                    "The old mail for {domain} is in your new mailboxes{}.{}{}\n\nPlease do this next: \
+                     set the MX record of {domain} to us. It says where new mail goes. The portal \
+                     shows what to enter on the page of the domain. As soon as we see it, the rest of the mail follows by \
                      itself, and for {} days also what still arrives in the old \
                      mailboxes.\n\nPlease keep the old mailboxes until the import has ended. We \
                      will tell you.",
@@ -76,11 +86,22 @@ impl Notice {
                         1 => ", except for that of the last day".to_owned(),
                         days => format!(", except for that of the last {days} days"),
                     },
-                    if *missing {
+                    if *partly {
                         " Something could not be copied. The portal shows what, so please look \
                          there."
                     } else {
                         ""
+                    },
+                    if missing.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            "\n\nNothing came yet from these mailboxes:{}\n\nYou can choose: \
+                             first correct what is in the way there, or change the MX record \
+                             without their old mail. It can still come afterwards, as long as the \
+                             import has not ended.",
+                            list(missing)
+                        )
                     },
                     crate::DAYS_AFTER_SWITCH
                 ),
@@ -112,7 +133,15 @@ impl Notice {
                     );
                 }
                 if !unhappy.is_empty() {
-                    text += &format!("\n\nThese mailboxes are not complete:{}", list(unhappy));
+                    let why = unhappy
+                        .iter()
+                        .map(|one| format!("{}: {}", one.address, matter(&one.problem).0));
+                    text += &format!(
+                        "\n\nThese mailboxes are not complete:{}\n\nWhat is missing is still at \
+                         your old provider. Please start another import for these mailboxes in the \
+                         portal, or save that mail yourself.",
+                        lines(why)
+                    );
                 }
                 text += "\n\nBefore you cancel anything at your old provider, please look at a few \
                          of the new mailboxes. Contacts and calendars are not part of an import.";
@@ -133,7 +162,8 @@ fn list(unhappy: &[Unhappy]) -> String {
     lines(
         unhappy
             .iter()
-            .map(|one| format!("{}: {}", one.address, what_to_do(&one.problem))),
+            .map(|one| (one, matter(&one.problem)))
+            .map(|(one, (what, help))| format!("{}: {what} {help}", one.address)),
     )
 }
 
@@ -147,86 +177,98 @@ fn lines(all: impl ExactSizeIterator<Item = String>) -> String {
     lines
 }
 
-/// What is the matter, and what helps.
-fn what_to_do(problem: &str) -> &'static str {
+/// What is the matter, and what helps as long as the import goes on.
+fn matter(problem: &str) -> (&'static str, &'static str) {
     match problem {
-        "sign_in_refused" => {
-            "The old provider does not accept the user name or the password. Please enter them \
-             again in the portal."
-        }
-        "app_password_needed" => {
-            "The old provider wants an app password instead of the normal one. Please create one \
-             there and enter it in the portal."
-        }
-        "switched_off" => {
-            "Access by mail programs is switched off in the old mailbox. Please switch it on there \
-             and enter the password again in the portal."
-        }
-        "password_gone" => {
-            "We have deleted the password, because we keep it only for a short time. Please enter \
-             it again in the portal."
-        }
-        "all_mail_hidden" => {
-            "Google hides the folder All Mail from mail programs. Please open the settings of \
-             Gmail, then Labels, and tick Show in IMAP for All Mail."
-        }
-        "mailbox_full" => {
-            "The new mailbox is nearly full. Please make it larger; then the import goes on by \
-             itself."
-        }
-        "encrypted_mailbox" => {
-            "The new mailbox encrypts what arrives with a key of its owner, so we cannot see what \
-             is there already. Please switch that off until the import has ended."
-        }
-        "certificate" | "no_encryption" | "no_sign_in_method" => {
-            "The old mail server offers no connection that is safe enough for a password. Please \
-             ask the old provider for the right server name."
-        }
-        "address_invalid" | "address_unknown" | "address_refused" => {
-            "We cannot use the address of the old mail server. Please ask the old provider for the \
-             right server name."
-        }
-        "too_much" => {
-            "The old mailbox has more folders or messages than we can copy. Please ask us about it."
-        }
-        "microsoft_consent" => {
-            "Nobody has allowed us to read the mailboxes of your company at Microsoft, or not any \
-             more. Please connect Microsoft 365 in the portal once more."
-        }
-        "microsoft_permission" => {
-            "Microsoft does not let us into this mailbox yet. Please run the commands for Exchange \
-             Online that the portal shows. It can take an hour until Microsoft knows them."
-        }
-        "folders_unread" => {
-            "The old mail server does not let us read some folders, so their mail is missing here. \
-             The portal names them. Please ask the old provider, or save that mail yourself before \
-             you close the old mailbox."
-        }
-        "microsoft_domain" => {
-            "The address at Microsoft is not in one of your domains here any more. Please add \
-             its domain again, or take this mailbox out of the import."
-        }
+        "sign_in_refused" => (
+            "The old provider does not accept the user name or the password.",
+            "Please enter them again in the portal.",
+        ),
+        "app_password_needed" => (
+            "The old provider wants an app password instead of the normal one.",
+            "Please create one there and enter it in the portal.",
+        ),
+        "switched_off" => (
+            "Access by mail programs is switched off in the old mailbox.",
+            "Please switch it on there and check again in the portal.",
+        ),
+        "password_gone" => (
+            "We have deleted the password, because we keep it only for a short time.",
+            "Please enter it again in the portal.",
+        ),
+        "password_other_server" => (
+            "The password was meant for another server.",
+            "Please enter it again in the portal.",
+        ),
+        "all_mail_hidden" => (
+            "Google hides the folder All Mail from mail programs.",
+            "Please open the settings of Gmail, then Labels, and tick Show in IMAP for All Mail.",
+        ),
+        "mailbox_full" => (
+            "The new mailbox is nearly full.",
+            "Please make it larger; then the import goes on by itself.",
+        ),
+        "encrypted_mailbox" => (
+            "The new mailbox encrypts what arrives with a key of its owner, so we cannot see what is there already.",
+            "Please switch that off until the import has ended.",
+        ),
+        "certificate" | "no_encryption" | "no_sign_in_method" => (
+            "The old mail server offers no connection that is safe enough for a password.",
+            "Please ask the old provider for the right server name.",
+        ),
+        "address_invalid" | "address_unknown" | "address_refused" => (
+            "We cannot use the address of the old mail server.",
+            "Please ask the old provider for the right server name.",
+        ),
+        "too_much" => (
+            "The old mailbox has more folders or messages than we can copy.",
+            "Please ask us about it.",
+        ),
+        "microsoft_consent" => (
+            "Nobody has allowed us to read the mailboxes of your company at Microsoft, or not any more.",
+            "Please connect Microsoft 365 in the portal once more.",
+        ),
+        "microsoft_permission" => (
+            "Microsoft does not let us into this mailbox yet.",
+            "Please run the commands for Exchange Online that the portal shows. It can take an hour until Microsoft knows them.",
+        ),
+        "microsoft_domain" => (
+            "The address at Microsoft is not in one of your domains here any more.",
+            "Please add its domain again, or take this mailbox out of the import.",
+        ),
+        "folders_unread" => (
+            "The old mail server does not let us read some folders, so their mail is missing here. The portal names them.",
+            "Please ask the old provider, or save that mail yourself before you close the old mailbox.",
+        ),
+        "too_many_sign_ins" | "too_many_servers" => (
+            "There were too many failed sign-ins for a while.",
+            "We go on by ourselves.",
+        ),
         "wrong_sizes" | "unreachable" | "timeout" | "connection_lost" | "throttled"
-        | "protocol" | "folder_gone" | "folder_refused" => {
-            "The old mail server did not answer as it should. You can start another import for it; \
-             nothing comes twice."
-        }
-        "incomplete" | "provider_limit" => {
-            "The import ended before everything was read. Please start another import for the rest."
-        }
-        "suspended" => "The new mailbox is suspended, so nothing was copied into it any more.",
-        _ => "Something kept it from being complete. Please ask us about it.",
+        | "protocol" | "folder_gone" | "folder_refused" => (
+            "The old mail server did not answer as it should.",
+            "We go on trying.",
+        ),
+        "incomplete" | "provider_limit" => ("Not everything was read.", "We go on by ourselves."),
+        "suspended" => (
+            "The new mailbox is suspended, so nothing was copied into it any more.",
+            "The import goes on when that has ended.",
+        ),
+        _ => (
+            "Something kept it from being complete.",
+            "The portal shows more.",
+        ),
     }
 }
 
 /// Queues the message to all administrators of the customer, in the transaction of what it is
-/// about.
+/// about. `import`: its ID, for the link, and its domain.
 pub async fn tell(
     conn: &mut PgConnection,
     sealer: &Sealer,
     portals: &Portals,
     customer: Uuid,
-    domain: &str,
+    (import, domain): (Uuid, &str),
     notice: &Notice,
 ) -> Result<(), QueueError> {
     let admins = sqlx::query!(
@@ -242,7 +284,7 @@ pub async fn tell(
     for admin in admins {
         let user = UserId::from_uuid(admin.id);
         let envelope = Envelope::of(conn, portals, user).await?;
-        let text = format!("{text}\n\n{}\n", envelope.portal);
+        let text = format!("{text}\n\n{}/imports/{import}\n", envelope.portal);
         let job = Job::Message(envelope.message(&admin.email, &subject, text));
         resellermail_notifications::enqueue(conn, sealer, Some(user), &job).await?;
     }
@@ -278,5 +320,43 @@ mod tests {
         assert!(good.contains("1 message came along") && !good.contains("not complete"));
         assert!(!good.contains("could not be copied"));
         assert!(ended(2, Vec::new()).contains("2 messages could not be copied"));
+        // Nothing can be entered any more, and nobody has to be asked.
+        for problem in [
+            "sign_in_refused",
+            "too_many_sign_ins",
+            "unreachable",
+            "new_one",
+        ] {
+            let unhappy = Unhappy {
+                address: "a@example.com".into(),
+                problem: problem.into(),
+            };
+            let text = ended(0, vec![unhappy]);
+            assert!(text.contains("start another import"), "{text}");
+            assert!(
+                !text.contains("ask us") && !text.contains("enter"),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn before_the_change_of_the_mx_record_everybody_knows_who_is_missing() {
+        let text = |missing| {
+            let notice = Notice::ReadyToSwitch {
+                hold_days: 7,
+                partly: false,
+                missing,
+            };
+            notice.text("example.com").1
+        };
+        assert!(!text(Vec::new()).contains("Nothing came yet"));
+        let bob = Unhappy {
+            address: "bob@example.com".into(),
+            problem: "sign_in_refused".into(),
+        };
+        let text = text(vec![bob]);
+        assert!(text.contains("bob@example.com: The old provider does not accept"));
+        assert!(text.contains("without their old mail"));
     }
 }

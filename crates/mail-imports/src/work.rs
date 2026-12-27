@@ -8,8 +8,8 @@ use resellermail_config::Portals;
 use resellermail_crypto::{Sealer, sha256};
 use resellermail_mail_engine::{ImportPlace, Importer, Importers, MailError};
 use resellermail_mail_source::{
-    Mailbox, MessageId, Protocol, Secret, Server, SignIn, SignInProblem, SourceError, Sources,
-    microsoft::Tokens, presets,
+    Folder, Limit, Mailbox, MessageId, Protocol, Secret, Server, SignIn, SignInProblem,
+    SourceError, Sources, microsoft::Tokens, presets,
 };
 use resellermail_notifications::QueueError;
 use resellermail_rbac::{Db, SystemTx};
@@ -44,6 +44,12 @@ const FAILED_PER_CUSTOMER: i64 = 20;
 const FAILED_PER_SOURCE_BY_ALL: i64 = 15;
 /// By all customers of a reseller and of those below it.
 const FAILED_PER_RESELLER: i64 = 100;
+/// Other servers that never got as far as a password, for one customer and for all of a reseller.
+/// The next one waits, or somebody could search networks through us.
+const UNREACHED_PER_CUSTOMER: i64 = 20;
+const UNREACHED_PER_RESELLER: i64 = 100;
+/// Attempts at the same one, by one customer.
+const UNREACHED_HERE: i64 = 30;
 /// For one of our mail servers: its backups grow as well.
 const NODE_BYTES_A_DAY: i64 = 50_000_000_000;
 
@@ -124,8 +130,8 @@ struct Ending {
     pause: Duration,
     /// The old provider does not accept the password.
     refused: bool,
-    /// Counts against somebody who guesses passwords or looks for servers.
-    failed_sign_in: bool,
+    /// Counts against somebody who looks for servers.
+    unreached: bool,
 }
 
 impl Ending {
@@ -157,7 +163,7 @@ impl Ending {
                         later(pace.retry, 6 * HOUR)
                     },
                     refused,
-                    failed_sign_in: refused || claimed.state == "checking",
+                    unreached: claimed.state == "checking" && unreached(error.as_str()).is_some(),
                 }
             }
             StepError::Mail(MailError::Busy) => Self {
@@ -193,6 +199,24 @@ impl Ending {
     }
 }
 
+/// Those of [`SourceError`] that come before the password.
+fn unreached(word: &str) -> Option<&'static str> {
+    const WORDS: [&str; 11] = [
+        "address_invalid",
+        "address_unknown",
+        "address_refused",
+        "unreachable",
+        "timeout",
+        "connection_lost",
+        "certificate",
+        "no_encryption",
+        "no_sign_in_method",
+        "throttled",
+        "protocol",
+    ];
+    WORDS.into_iter().find(|known| *known == word)
+}
+
 /// One mailbox, and what is known about its import.
 #[derive(Clone)]
 pub(crate) struct Claimed {
@@ -216,6 +240,8 @@ pub(crate) struct Claimed {
     pub own_source: bool,
     pub last_error: Option<String>,
     pub password_sealed: Option<Vec<u8>>,
+    /// How often its server was corrected.
+    pub server_changes: i32,
     pub careful: bool,
     pub by_content: bool,
     /// The customer waits for the end.
@@ -237,12 +263,38 @@ pub(crate) struct Claimed {
     pub failed_by_customer: i64,
     pub failed_by_all: i64,
     pub failed_by_reseller: i64,
+    /// Attempts at this server in the last hour that did not get as far as the password, and why.
+    pub unreached_here: i64,
+    pub unreached_why: Option<String>,
+    /// Other servers with such attempts.
+    pub unreached_by_customer: i64,
+    pub unreached_by_reseller: i64,
 }
 
 impl Claimed {
     fn source(&self) -> Vec<u8> {
         let text = format!("{}\n{}", self.host, self.source_user.to_lowercase());
         sha256(text.as_bytes()).to_vec()
+    }
+
+    fn server(&self) -> Vec<u8> {
+        sha256(format!("{}:{}", self.host, self.port).as_bytes()).to_vec()
+    }
+
+    /// Why this server is not contacted now. What was found out about it says more than that it
+    /// was tried too often.
+    fn too_many_servers(&self) -> Option<&'static str> {
+        let known = self.unreached_why.as_deref().and_then(unreached);
+        let others = self.unreached_by_customer >= UNREACHED_PER_CUSTOMER
+            || self.unreached_by_reseller >= UNREACHED_PER_RESELLER;
+        if self.state != "checking" {
+            None
+        } else if known.is_some() {
+            // Trying the same one again finds nothing new.
+            known.filter(|_| self.unreached_here >= UNREACHED_HERE)
+        } else {
+            others.then_some("too_many_servers")
+        }
     }
 
     /// After an answer that broke off: maybe because of one message, and the others can come.
@@ -455,7 +507,7 @@ impl Worker {
                     SELECT 1 FROM mail.domains o WHERE o.customer_id = i.customer_id
                       AND o.status = 'active' AND i.source_user LIKE '%@%'
                       AND o.name = lower(split_part(i.source_user, '@', -1)))) AS "own_source!",
-                i.password_sealed, i.careful,
+                i.password_sealed, i.server_changes, i.careful,
                 i.by_content, j.finish_requested_at IS NOT NULL AS "finishing!",
                 i.rounds,
                 coalesce(i.round_started_at > coalesce(i.round_done_at, '-infinity'), false)
@@ -477,12 +529,14 @@ impl Worker {
                     WHERE od.mail_node_id = n.id AND om.status <> 'deleted'), false) AS "node_full!",
                 (SELECT count(*) FROM imports.failed_sign_ins f
                  WHERE f.customer_id = i.customer_id AND f.at > now() - interval '1 hour'
+                   AND f.unreached IS NULL
                    AND f.source = sha256(convert_to(j.host || E'\n' || lower(i.source_user), 'UTF8')))
                     AS "failed_by_source!",
                 (SELECT count(*) FROM imports.failed_sign_ins f
-                 WHERE f.customer_id = i.customer_id AND f.at > now() - interval '1 hour')
-                    AS "failed_by_customer!",
+                 WHERE f.customer_id = i.customer_id AND f.at > now() - interval '1 hour'
+                   AND f.unreached IS NULL) AS "failed_by_customer!",
                 (SELECT count(*) FROM imports.failed_sign_ins f WHERE f.at > now() - interval '1 hour'
+                   AND f.unreached IS NULL
                    AND f.source = sha256(convert_to(j.host || E'\n' || lower(i.source_user), 'UTF8')))
                     AS "failed_by_all!",
                 (SELECT count(*) FROM customer.customers c
@@ -491,8 +545,29 @@ impl Worker {
                  JOIN reseller.reseller_hierarchy down ON down.ancestor_id = top.id
                  JOIN customer.customers other ON other.reseller_id = down.descendant_id
                  JOIN imports.failed_sign_ins f ON f.customer_id = other.id
-                 WHERE c.id = i.customer_id AND f.at > now() - interval '1 hour')
-                    AS "failed_by_reseller!"
+                 WHERE c.id = i.customer_id AND f.at > now() - interval '1 hour'
+                   AND f.unreached IS NULL) AS "failed_by_reseller!",
+                (SELECT count(*) FROM imports.failed_sign_ins f
+                 WHERE f.customer_id = i.customer_id AND f.at > now() - interval '1 hour'
+                   AND f.unreached IS NOT NULL
+                   AND f.source = sha256(convert_to(j.host || ':' || j.port, 'UTF8')))
+                    AS "unreached_here!",
+                (SELECT f.unreached FROM imports.failed_sign_ins f
+                 WHERE f.customer_id = i.customer_id AND f.at > now() - interval '1 hour'
+                   AND f.unreached IS NOT NULL
+                   AND f.source = sha256(convert_to(j.host || ':' || j.port, 'UTF8'))
+                 ORDER BY f.at DESC LIMIT 1) AS unreached_why,
+                (SELECT count(DISTINCT f.source) FROM imports.failed_sign_ins f
+                 WHERE f.customer_id = i.customer_id AND f.at > now() - interval '1 hour'
+                   AND f.unreached IS NOT NULL) AS "unreached_by_customer!",
+                (SELECT count(DISTINCT f.source) FROM customer.customers c
+                 JOIN reseller.reseller_hierarchy up ON up.descendant_id = c.reseller_id
+                 JOIN reseller.resellers top ON top.id = up.ancestor_id AND top.parent_id IS NULL
+                 JOIN reseller.reseller_hierarchy down ON down.ancestor_id = top.id
+                 JOIN customer.customers other ON other.reseller_id = down.descendant_id
+                 JOIN imports.failed_sign_ins f ON f.customer_id = other.id
+                 WHERE c.id = i.customer_id AND f.at > now() - interval '1 hour'
+                   AND f.unreached IS NOT NULL) AS "unreached_by_reseller!"
             "#,
             Uuid::new_v4(),
             self.pace.lease.as_secs_f64(),
@@ -502,8 +577,23 @@ impl Worker {
         )
         .fetch_optional(tx.conn())
         .await?;
+        let Some(mut claimed) = claimed else {
+            return Ok(None);
+        };
+        // Somebody may have corrected the server while the statement above ran, which then still
+        // saw the former one. From here on such a change waits for this transaction.
+        let server = sqlx::query!(
+            "SELECT protocol, host, port FROM imports.jobs
+             WHERE id = (SELECT job_id FROM imports.mailboxes WHERE id = $1)",
+            claimed.id
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        claimed.protocol = server.protocol;
+        claimed.host = server.host;
+        claimed.port = server.port;
         tx.commit().await?;
-        Ok(claimed)
+        Ok(Some(claimed))
     }
 
     /// Ends when the turn must not go on.
@@ -551,9 +641,9 @@ impl Worker {
     }
 
     async fn release(&self, claimed: &Claimed, ending: Ending) -> Result<(), sqlx::Error> {
-        // Somebody waits for the answer of a check, so it is tried a few times at once.
-        let checking = claimed.state == "checking";
-        let again = checking
+        // Somebody waits for the answer of a check, so it is tried a few times at once. After that
+        // more slowly, but a check that failed never counts as one that worked.
+        let again = claimed.state == "checking"
             && ending.error.is_some()
             && !ending.refused
             && ending.pause < 6 * HOUR
@@ -570,29 +660,28 @@ impl Worker {
             "UPDATE imports.mailboxes SET
                  leased_until = NULL, lease_id = NULL,
                  next_run_at = now() + make_interval(secs => $4),
-                 state = CASE WHEN $5 THEN 'ready' ELSE state END,
-                 problem = $6, problem_names = $7,
+                 problem = $5, problem_names = $6,
                  -- An error that goes by is no reason to tell of unread folders once more.
-                 told_at = CASE WHEN problem IS DISTINCT FROM $6
-                         AND NOT coalesce(problem = 'folders_unread' AND $6 <> ALL($11), false)
+                 told_at = CASE WHEN problem IS DISTINCT FROM $5
+                         AND NOT coalesce(problem = 'folders_unread' AND $5 <> ALL($10), false)
                      THEN NULL ELSE told_at END,
-                 checked_at = CASE WHEN $5 THEN now() ELSE checked_at END,
-                 refused_at = CASE WHEN $8 THEN now() ELSE refused_at END,
-                 failures = CASE WHEN $9::text IS NULL THEN failures ELSE least(failures + 1, 1000) END,
-                 last_error = $9
+                 refused_at = CASE WHEN $7 THEN now() ELSE refused_at END,
+                 failures = CASE WHEN $8::text IS NULL THEN failures ELSE least(failures + 1, 1000) END,
+                 last_error = $8
              WHERE id = $1 AND lease_id = $2 AND ended_at IS NULL
-               AND password_sealed IS NOT DISTINCT FROM $3 AND source_user = $10",
+               AND password_sealed IS NOT DISTINCT FROM $3 AND source_user = $9
+               AND server_changes = $11",
             claimed.id,
             claimed.lease,
             claimed.password_sealed,
             pause.as_secs_f64(),
-            checking && !again && ending.error.is_some() || checking && ending.pause >= 6 * HOUR,
             ending.problem,
             ending.names.as_deref(),
             ending.refused,
             ending.error,
             claimed.source_user,
-            &FOR_A_PERSON.map(str::to_owned)
+            &FOR_A_PERSON.map(str::to_owned),
+            claimed.server_changes
         )
         .execute(tx.conn())
         .await?
@@ -600,11 +689,18 @@ impl Worker {
         if released == 0 {
             give_back(&mut tx, claimed).await?;
         }
-        if ending.failed_sign_in {
-            sqlx::query!(
-                "INSERT INTO imports.failed_sign_ins (customer_id, source) VALUES ($1, $2)",
-                claimed.customer_id,
+        if ending.refused || ending.unreached {
+            let source = if ending.refused {
                 claimed.source()
+            } else {
+                claimed.server()
+            };
+            sqlx::query!(
+                "INSERT INTO imports.failed_sign_ins (customer_id, source, unreached)
+                 VALUES ($1, $2, $3)",
+                claimed.customer_id,
+                source,
+                ending.error.filter(|_| ending.unreached)
             )
             .execute(tx.conn())
             .await?;
@@ -638,6 +734,12 @@ impl Worker {
         {
             return Err(StepError::Wait {
                 why: "too_many_sign_ins",
+                pause: 15 * MINUTE,
+            });
+        }
+        if let Some(why) = claimed.too_many_servers() {
+            return Err(StepError::Wait {
+                why,
                 pause: 15 * MINUTE,
             });
         }
@@ -784,14 +886,59 @@ impl Worker {
         source: &mut dyn Mailbox,
         began: Instant,
     ) -> Result<(), StepError> {
-        let rules = rules(claimed);
         let all = source.folders().await?;
+        let found = match self.count_old(claimed, source, &all, began).await {
+            Ok(found) => found,
+            // Then it cannot be copied either.
+            Err(error @ SourceError::TooMuch(limit)) if limit != Limit::Bytes => {
+                return Err(error.into());
+            }
+            // The import has its own ways around this.
+            Err(error) => {
+                tracing::info!(import_mailbox = %claimed.id, %error, "old mail was not counted");
+                None
+            }
+        };
+        let mut tx = self.begin(claimed).await?;
+        // Corrected since: then it is checked once more.
+        sqlx::query!(
+            "UPDATE imports.mailboxes i SET
+                 state = CASE WHEN j.state = 'checking' THEN 'ready' ELSE 'running' END,
+                 problem = NULL, problem_names = NULL, told_at = NULL, checked_at = now(),
+                 found_messages = $3, found_bytes = $4, failures = 0, last_error = NULL,
+                 next_run_at = now()
+             FROM imports.jobs j
+             WHERE i.id = $1 AND i.lease_id = $2 AND j.id = i.job_id
+               AND i.password_sealed IS NOT DISTINCT FROM $5 AND i.source_user = $6
+               AND i.server_changes = $7",
+            claimed.id,
+            claimed.lease,
+            found.map(|(messages, _)| messages),
+            found.map(|(_, bytes)| bytes),
+            claimed.password_sealed,
+            claimed.source_user,
+            claimed.server_changes
+        )
+        .execute(tx.conn())
+        .await?;
+        give_back(&mut tx, claimed).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Messages and bytes. `None`: it takes too long.
+    async fn count_old(
+        &self,
+        claimed: &Claimed,
+        source: &mut dyn Mailbox,
+        all: &[Folder],
+        began: Instant,
+    ) -> Result<Option<(i64, i64)>, SourceError> {
+        let rules = rules(claimed);
         let (mut messages, mut bytes) = (0_i64, 0_i64);
-        let mut complete = true;
-        'folders: for folder in all.iter().filter(|f| place(f, &all, rules).is_some()) {
+        for folder in all.iter().filter(|f| place(f, all, rules).is_some()) {
             if began.elapsed() >= self.pace.turn {
-                complete = false;
-                break;
+                return Ok(None);
             }
             source.open(folder).await?;
             let mut after: Option<MessageId> = None;
@@ -804,34 +951,11 @@ impl Worker {
                     bytes = bytes.saturating_add(i64::try_from(message.bytes).unwrap_or(i64::MAX));
                 }
                 if began.elapsed() >= self.pace.turn {
-                    complete = false;
-                    break 'folders;
+                    return Ok(None);
                 }
             }
         }
-        let mut tx = self.begin(claimed).await?;
-        // Corrected since: then it is checked once more.
-        sqlx::query!(
-            "UPDATE imports.mailboxes i SET
-                 state = CASE WHEN j.state = 'checking' THEN 'ready' ELSE 'running' END,
-                 problem = NULL, problem_names = NULL, told_at = NULL, checked_at = now(),
-                 found_messages = $3, found_bytes = $4, failures = 0, last_error = NULL,
-                 next_run_at = now()
-             FROM imports.jobs j
-             WHERE i.id = $1 AND i.lease_id = $2 AND j.id = i.job_id
-               AND i.password_sealed IS NOT DISTINCT FROM $5 AND i.source_user = $6",
-            claimed.id,
-            claimed.lease,
-            complete.then_some(messages),
-            complete.then_some(bytes),
-            claimed.password_sealed,
-            claimed.source_user
-        )
-        .execute(tx.conn())
-        .await?;
-        give_back(&mut tx, claimed).await?;
-        tx.commit().await?;
-        Ok(())
+        Ok(Some((messages, bytes)))
     }
 
     async fn copy(

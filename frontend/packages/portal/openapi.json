@@ -5531,6 +5531,78 @@
             "api_key": []
           }
         ]
+      },
+      "patch": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Correct the old mail server.",
+        "description": "Only until a sign-in worked there. All mailboxes are checked again. Another host gets only\nthe passwords that you entered yourself; the others have the problem\n`password_other_server` and need theirs again.",
+        "operationId": "patch_imports_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailImportDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
       }
     },
     "/api/v1/imports/{id}/check": {
@@ -17169,7 +17241,8 @@
                   "string",
                   "null"
                 ],
-                "format": "date-time"
+                "format": "date-time",
+                "description": "When the sign-in worked first. Absent: never yet."
               },
               "copied_bytes": {
                 "type": "integer",
@@ -20783,6 +20856,18 @@
               "type": "string"
             },
             "description": "Replaces all destinations."
+          }
+        }
+      },
+      "ChangeImport": {
+        "type": "object",
+        "required": [
+          "server"
+        ],
+        "properties": {
+          "server": {
+            "$ref": "#/components/schemas/OldMailServer",
+            "description": "One of the provider's servers, or another one if `enter_server` is true there."
           }
         }
       },
@@ -26944,7 +27029,8 @@
               "string",
               "null"
             ],
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When the sign-in worked first. Absent: never yet."
           },
           "copied_bytes": {
             "type": "integer",

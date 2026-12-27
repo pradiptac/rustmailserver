@@ -173,6 +173,7 @@ actions! {
     MailImportCreated = "mail_import.created", "admin";
     MailImportMailboxesAdded = "mail_import.mailboxes_added", "admin";
     MailImportMailboxChanged = "mail_import.mailbox_changed", "admin";
+    MailImportServerChanged = "mail_import.server_changed", "admin";
     MailImportMailboxRemoved = "mail_import.mailbox_removed", "admin";
     MailImportStarted = "mail_import.started", "admin";
     MailImportFinishRequested = "mail_import.finish_requested", "admin";

@@ -1,7 +1,7 @@
 "use client";
 
 import { Download } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { text } from "../../components/form";
 import { LoadError, Loading } from "../../components/ui";
 import type { Mailbox } from "../../lib/api-types";
@@ -34,7 +34,8 @@ const invalid = (message: string) => new ApiFailure(0, "INVALID", message);
 export async function readMailboxes(data: FormData, microsoft: boolean) {
   if (text(data, "way") === "file") {
     const file = data.get("file");
-    if (!(file instanceof File) || file.size === 0) throw invalid("Choose a file first.");
+    if (!(file instanceof File) || file.name === "") throw invalid("Choose a file first.");
+    if (file.size === 0) throw invalid("This file is empty. Choose the table that you filled in.");
     const csv = await file.text();
     // What a file in another encoding turns into.
     if (csv.includes("\uFFFD")) throw invalid("This file is not in UTF-8. Save it as “CSV UTF-8” and try again.");
@@ -61,7 +62,7 @@ export async function readMailboxes(data: FormData, microsoft: boolean) {
  * The part of a form that says which old mailboxes come along: typed here, or as a file.
  * `sent` are the rows of the last attempt, to which the numbers in `fields` belong.
  */
-export function MailboxFields({ domain, domainName, microsoft, without = [], sent, fields }: {
+export function MailboxFields({ domain, domainName, microsoft, without = [], sent, fields, first }: {
   domain: string;
   domainName: string;
   /** No passwords: the connection to Microsoft opens the old mailboxes. */
@@ -70,9 +71,17 @@ export function MailboxFields({ domain, domainName, microsoft, without = [], sen
   without?: readonly string[];
   sent: readonly string[];
   fields: Record<string, string>;
+  /** The first fields of a window: they take the focus, which went to a button while they were loading. */
+  first?: boolean;
 }) {
   const boxes = useMailboxes(domain, without);
   const [file, setFile] = useState(false);
+  const here = useRef<HTMLDivElement>(null);
+  const ready = !boxes.loading;
+  useEffect(() => {
+    // On a phone the keyboard would cover the window.
+    if (first && ready && window.matchMedia("(pointer: fine)").matches) here.current?.querySelector<HTMLInputElement>("input:not([type=hidden])")?.focus();
+  }, [first, ready]);
   if (boxes.loading) return <Loading />;
   if (boxes.error && boxes.rows.length === 0) return <LoadError error={boxes.error} retry={boxes.reload} />;
   if (boxes.rows.length === 0) {
@@ -85,7 +94,7 @@ export function MailboxFields({ domain, domainName, microsoft, without = [], sen
     );
   }
   return (
-    <div className="space-y-4">
+    <div ref={here} className="space-y-4">
       <fieldset className="grid gap-2 sm:grid-cols-2">
         <legend className="sr-only">How to enter the mailboxes</legend>
         <Choice name="way" value="here" label="Enter them here" hint="Good for a few mailboxes." checked={!file} onChange={() => setFile(false)} />

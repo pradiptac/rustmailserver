@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM imports.mailboxes\n                              WHERE job_id = $1 AND (checked_at IS NOT NULL OR rounds > 0))\n                   AS \"right!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "right!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "968453ef934b2e12169c01950a2db3de95ab617dd04d5fce658627a2d127a404"
+}

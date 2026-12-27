@@ -102,6 +102,7 @@ const ACTIONS = {
     "mail_import.created": "Set up an import of old mail",
     "mail_import.mailboxes_added": "Added mailboxes to an import",
     "mail_import.mailbox_changed": "Changed the sign-in of an old mailbox",
+    "mail_import.server_changed": "Changed the old mail server of an import",
     "mail_import.mailbox_removed": "Stopped the import of a mailbox",
     "mail_import.started": "Started an import of old mail",
     "mail_import.finish_requested": "Asked to finish an import",

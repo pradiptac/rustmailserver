@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.mailboxes SET server_changes = server_changes + 1,\n                 password_sealed = CASE WHEN $2 AND password_by IS DISTINCT FROM $3 THEN NULL\n                                        ELSE password_sealed END\n             WHERE job_id = $1 AND ended_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9d05b0d510706c208dfc8217730ec0d090af83af1e5e364375e2a2c2a4715cfc"
+}

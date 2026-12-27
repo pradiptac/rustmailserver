@@ -34,7 +34,7 @@ pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(providers))
         .routes(routes!(list, create))
-        .routes(routes!(get))
+        .routes(routes!(get, change_server))
         .routes(routes!(add))
         .routes(routes!(change, remove))
         .routes(routes!(check))
@@ -280,6 +280,16 @@ pub struct OldMailServer {
     port: u16,
 }
 
+impl From<OldMailServer> for Server {
+    fn from(server: OldMailServer) -> Self {
+        Self {
+            protocol: server.protocol.into(),
+            host: server.host,
+            port: server.port,
+        }
+    }
+}
+
 const fn yes() -> bool {
     true
 }
@@ -331,11 +341,7 @@ pub async fn create(
     let new = NewImport {
         domain: body.domain,
         provider: body.provider,
-        server: body.server.map(|server| Server {
-            protocol: server.protocol.into(),
-            host: server.host,
-            port: server.port,
-        }),
+        server: body.server.map(Into::into),
         microsoft_tenant: body.microsoft_tenant,
         recent_mail: body.recent_mail,
         include_junk: body.include_junk,
@@ -381,6 +387,38 @@ pub async fn add(
     state.limits.check(limits::MAIL_IMPORT_CHANGE, &who).await?;
     let rows = body.rows()?;
     let data = state.imports.add(&actor, id, rows, &client).await?;
+    Ok((StatusCode::ACCEPTED, ApiResponse { data }))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct ChangeImport {
+    /// One of the provider's servers, or another one if `enter_server` is true there.
+    server: OldMailServer,
+}
+
+/// Correct the old mail server.
+///
+/// Only until a sign-in worked there. All mailboxes are checked again. Another host gets only
+/// the passwords that you entered yourself; the others have the problem
+/// `password_other_server` and need theirs again.
+#[utoipa::path(patch, path = "/api/v1/imports/{id}", tag = "imports",
+    params(("id" = Uuid, Path)), request_body = ChangeImport, security(("access_token" = [])),
+    responses((status = 202, body = ApiResponse<ImportDetail>), (status = 404, body = ApiError),
+              (status = 409, body = ApiError), (status = 422, body = ApiError)))]
+pub async fn change_server(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<ChangeImport>,
+) -> Result<(StatusCode, ApiResponse<ImportDetail>)> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAIL_IMPORT_CHANGE, &who).await?;
+    let server = body.server.into();
+    let data = state
+        .imports
+        .change_server(&actor, id, server, &client)
+        .await?;
     Ok((StatusCode::ACCEPTED, ApiResponse { data }))
 }
 

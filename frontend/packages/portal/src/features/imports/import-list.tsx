@@ -9,12 +9,12 @@ import { Screen } from "../../components/ui";
 import { date, number } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
-import { useList } from "../../lib/use-api";
+import { useApi, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
 import { Alert } from "../../ui/alert";
 import { buttonLook } from "../../ui/button";
 import { useIsCustomer } from "../mail/parts";
-import { Copied, ImportBadge, STATE_OPTIONS } from "./parts";
+import { Copied, ImportBadge, Name, STATE_OPTIONS } from "./parts";
 import { tryingNow } from "./words";
 import type { MailImport } from "../../lib/api-types";
 
@@ -37,6 +37,7 @@ export function ImportList({ customer, section, above }: {
   const manage = may(me, "mailboxes:manage", "domains:read");
   const name = section ? "import-state" : "state";
   const state = filters.choice(name, STATE_OPTIONS.map(([value]) => value) as MailImport["state"][]);
+  const microsoft = useApi("/api/v1/import-providers").data?.some((one) => one.sign_in === "microsoft" && one.available);
   const list = useList("/api/v1/imports", { customer, state }, { refresh: refreshOf });
   return (
     <Screen
@@ -63,7 +64,7 @@ export function ImportList({ customer, section, above }: {
         empty={
           state
             ? "No import has this status."
-            : `Nothing was brought here yet. An import works with Google, Microsoft 365, Zoho, GoDaddy and every provider with IMAP or POP3.${manage ? " First create the new mailboxes, then start one." : ""}`
+            : `Nothing was brought here yet. An import works with Google, ${microsoft ? "Microsoft 365, " : ""}Zoho, GoDaddy and every provider with IMAP or POP3.${manage ? " First create the new mailboxes, then start one." : ""}`
         }
       />
     </Screen>
@@ -81,9 +82,17 @@ export function ImportTable({ list, customers, empty }: {
       label="Imports of old mail"
       empty={empty}
       columns={[
-        { header: "Into the domain", cell: (row) => <LinkTo to="import" id={row.id}>{row.domain_name}</LinkTo> },
+        {
+          header: "Into the domain",
+          cell: (row) => (
+            <>
+              <LinkTo to="import" id={row.id}><Name>{row.domain_name}</Name></LinkTo>
+              <span className="block font-normal text-muted-foreground">from <Name>{row.host}</Name></span>
+              <span className="block font-normal text-muted-foreground">since {date(row.created_at)}</span>
+            </>
+          ),
+        },
         customers && { header: "Customer", cell: (row) => <LinkTo to="customer" id={row.customer}>{row.customer_name}</LinkTo> },
-        { header: "From", cell: (row) => <span className="break-all">{row.host}</span> },
         {
           header: "Mailboxes",
           cell: ({ counts }) => (
@@ -98,7 +107,6 @@ export function ImportTable({ list, customers, empty }: {
           cell: ({ counts, state }) =>
             state === "checking" ? "–" : <Copied here={Math.min(counts.copied_messages + counts.known_messages, counts.found_messages)} total={counts.found_messages} label="Copied messages" />,
         },
-        { header: "Since", cell: (row) => <span className="whitespace-nowrap tabular-nums">{date(row.created_at)}</span> },
         { header: "Status", cell: (row) => <ImportBadge item={row} /> },
       ]}
     />

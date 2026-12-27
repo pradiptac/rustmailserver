@@ -1015,3 +1015,103 @@ async fn without_keys_old_imports_can_be_read_and_stopped() {
     imports.get(&actor, id).await.unwrap();
     imports.stop(&actor, id, &client).await.unwrap();
 }
+
+fn own_server(host: &str, port: u16, protocol: &str) -> Value {
+    json!({"server": {"protocol": protocol, "host": host, "port": port}})
+}
+
+/// Found in the review of use: a wrong name meant to make the import anew.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_server_can_be_corrected_until_a_sign_in_worked() {
+    let p = place(&["anna", "bob"]).await;
+    let mut body = p.body(&["anna"]);
+    body["provider"] = json!("imap");
+    body["server"] = own_server("imap.wrong.example", 993, "imap")["server"].clone();
+    let made = p.call("POST", "/imports", body).await.expect(202);
+    let made = made.data().clone();
+    let import = id(&made);
+    // A colleague adds another one.
+    let colleague = admin_of(&p.w, p.customer).await;
+    let more = json!({"mailboxes": rows(&["bob"])});
+    let path = format!("/imports/{import}");
+    let added = format!("{path}/mailboxes");
+    let added = call(&p.w, &colleague, "POST", &added, more).await;
+    added.expect(202);
+    p.sql(
+        "UPDATE imports.mailboxes SET problem = 'sign_in_refused', refused_at = now(), failures = 3,
+             next_run_at = now() + interval '1 day' WHERE job_id = $1",
+        import,
+    )
+    .await;
+
+    for (body, field) in [
+        (own_server("10.0.0.1", 993, "imap"), "server.host"),
+        (own_server("imap.right.example", 25, "imap"), "server.port"),
+        (own_server("imap.right.example", 995, "imap"), "server.port"),
+    ] {
+        assert_eq!(
+            fields(&p.call("PATCH", &path, body).await.expect(422)),
+            [field]
+        );
+    }
+    // Another port of the same server: everybody's password stays.
+    let same = own_server("imap.wrong.example", 143, "imap");
+    let changed = p.call("PATCH", &path, same).await.expect(202);
+    assert_eq!(changed.data()["port"], 143);
+    for one in changed.data()["mailboxes"].as_array().unwrap() {
+        assert_eq!(one["has_password"], true);
+        assert_eq!(one["state"], "checking");
+        assert_eq!(one["problem"], Value::Null);
+    }
+    // Another server and kind: only the own password goes there.
+    let other = own_server("https://pop.right.example:995/", 110, "pop3");
+    let changed = p.call("PATCH", &path, other.clone()).await.expect(202);
+    let shown = changed.data();
+    assert_eq!(shown["host"], "pop.right.example");
+    assert_eq!(shown["port"], 995);
+    assert_eq!(shown["provider"], "pop3");
+    assert_eq!(shown["mailboxes"][0]["has_password"], true);
+    assert_eq!(shown["mailboxes"][0]["problem"], Value::Null);
+    assert_eq!(shown["mailboxes"][1]["has_password"], false);
+    assert_eq!(shown["mailboxes"][1]["problem"], "password_other_server");
+    let audit = p.value(
+        "SELECT detail FROM audit.audit_logs WHERE action = 'mail_import.server_changed'
+           AND resource_id = $1::text ORDER BY id DESC LIMIT 1",
+        import,
+    );
+    let audit = audit.await;
+    assert_eq!(audit["after"], "pop3 pop.right.example:995");
+    assert_eq!(audit["passwords_to_enter"], 1);
+    // The same once more changes nothing.
+    p.call("PATCH", &path, other).await.expect(202);
+
+    // Now it is known to be the right one.
+    p.sql(
+        "UPDATE imports.mailboxes SET state = 'ready', checked_at = now() WHERE job_id = $1",
+        import,
+    )
+    .await;
+    let elsewhere = own_server("imap.evil.example", 993, "imap");
+    let reply = p.call("PATCH", &path, elsewhere).await;
+    reply.expect_error(409, "CONFLICT");
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn servers_of_a_provider_stay_with_it() {
+    let p = place(&["anna"]).await;
+    let made = p.create(&["anna"]).await;
+    let path = format!("/imports/{}", id(&made));
+    let evil = own_server("imap.evil.example", 993, "imap");
+    let reply = p.call("PATCH", &path, evil).await;
+    assert_eq!(fields(&reply.expect(422)), ["server.host"]);
+    let pop3 = own_server("pop.gmail.com", 995, "pop3");
+    let changed = p.call("PATCH", &path, pop3).await.expect(202);
+    assert_eq!(changed.data()["provider"], "google");
+    assert_eq!(changed.data()["protocol"], "pop3");
+    // A second import says what to do.
+    let reply = p.call("POST", "/imports", p.body(&["anna"])).await;
+    let text = reply.expect(422).body.to_string();
+    assert!(text.contains("Open that one"), "{text}");
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import { Fragment } from "react";
 import { StatusBadge, type Tone } from "../../components/ui";
 import { number } from "../../lib/format";
 import { Input } from "../../ui/input";
@@ -35,13 +36,22 @@ const MAILBOX: Record<MailImportMailbox["state"], readonly [Tone, string]> = {
   ended: ["success", "Ended"],
   stopped: ["neutral", "Stopped"],
 };
-export const MailboxState = ({ state, needs }: { state: MailImportMailbox["state"]; needs: boolean }) =>
-  needs ? <StatusBadge value="needs" map={{ needs: ["warning", "Needs you"] }} /> : <StatusBadge value={state} map={MAILBOX} />;
+export const MailboxState = ({ state, needs, waits }: { state: MailImportMailbox["state"]; needs: boolean; waits: boolean }) =>
+  needs ? <StatusBadge value="needs" map={{ needs: ["warning", "Needs you"] }} />
+    : waits ? <StatusBadge value="waits" map={{ waits: ["neutral", "Trying again"] }} />
+      : <StatusBadge value={state} map={MAILBOX} />;
+
+/** An address or the name of a server, which breaks only behind a dot or an @. */
+export const Name = ({ children }: { children: string }) => (
+  <span className="break-words">
+    {children.split(/(?<=[.@])/).map((part, index) => <Fragment key={index}>{index > 0 && <wbr />}{part}</Fragment>)}
+  </span>
+);
 
 /** Of a whole import, or of one mailbox. */
 export function Copied({ here, total, label }: { here: number; total: number; label: string }) {
   return (
-    <span className="block min-w-36 tabular-nums">
+    <span className="block min-w-28 tabular-nums">
       {number(here)} of {number(total)}
       <Progress className="mt-1.5 h-1.5" value={here} max={Math.max(total, 1)} aria-label={label} />
     </span>

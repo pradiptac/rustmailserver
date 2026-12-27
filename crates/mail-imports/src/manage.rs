@@ -162,6 +162,7 @@ fn choose_server(preset: &Preset, given: Option<Server>) -> Result<Server, Impor
         "server.host",
         "Enter the name of the old mail server.",
     ))?;
+    let given = only_the_name(given);
     // cPanel has both.
     if given.protocol != protocol && preset.id != "cpanel" {
         return Err(invalid(
@@ -181,6 +182,33 @@ fn choose_server(preset: &Preset, given: Option<Server>) -> Result<Server, Impor
         "Enter the name of the server, such as mail.example.com. Addresses in numbers do not work.",
     ))?;
     Ok(Server { host, ..given })
+}
+
+/// People copy `https://mail.example.com/` or `mail.example.com:143` from other pages.
+fn only_the_name(given: Server) -> Server {
+    let text = given.host.trim();
+    let text = text.split_once("://").map_or(text, |(_, rest)| rest);
+    let text = text.split(['/', '?', '#']).next().unwrap_or_default();
+    let (host, port) = match text.rsplit_once(':') {
+        Some((host, port)) => (host, port.parse::<u16>().ok()),
+        None => (text, None),
+    };
+    // One that is not for mail came with the address of a page.
+    let ports = given.protocol.ports();
+    let port = port.filter(|port| ports.iter().any(|(known, _)| known == port));
+    Server {
+        host: host.to_owned(),
+        port: port.unwrap_or(given.port),
+        protocol: given.protocol,
+    }
+}
+
+/// "Other provider" is there twice, once for each protocol. For people that is one choice.
+fn of_protocol(provider: &'static Preset, protocol: Protocol) -> &'static Preset {
+    match provider.id {
+        "imap" | "pop3" => presets::find(protocol_name(protocol)).unwrap_or(provider),
+        _ => provider,
+    }
 }
 
 const fn protocol_name(protocol: Protocol) -> &'static str {
@@ -548,7 +576,8 @@ impl Imports {
                 Some((_, true, _)) => problems.add(
                     row.number,
                     "address",
-                    "Old mail is being brought into this mailbox already.",
+                    "Another import brings old mail into this mailbox already. Open that one to \
+                     correct it, or stop it there first.",
                 ),
                 Some(_) => {}
             }
@@ -580,15 +609,16 @@ impl Imports {
             let password = seal(sealer, id, row.password.as_ref())?;
             sqlx::query!(
                 "INSERT INTO imports.mailboxes (id, job_id, customer_id, mailbox_id, source_user,
-                     password_sealed, password_at, careful)
-                 VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $6::bytea IS NOT NULL THEN now() END, $7)",
+                     password_sealed, password_at, careful, password_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $6::bytea IS NOT NULL THEN now() END, $7, $8)",
                 id,
                 entry.id,
                 entry.customer,
                 mailbox,
                 row.source_user,
                 password,
-                again
+                again,
+                entry.actor.user_id.as_uuid()
             )
             .execute(tx.conn())
             .await?;
@@ -597,6 +627,102 @@ impl Imports {
             .into_iter()
             .map(|name| format!("{name}@{domain_name}"))
             .collect())
+    }
+
+    /// Another old mail server, as long as no sign-in worked at the present one. All mailboxes are
+    /// checked again.
+    pub async fn change_server(
+        &self,
+        actor: &Identity,
+        id: Uuid,
+        server: Server,
+        client: &Client,
+    ) -> Result<ImportDetail, ImportError> {
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        self.setup()?;
+        let job = lock(&mut tx, id).await?;
+        job.is_open()?;
+        // The app at Microsoft works at one server only.
+        if job.provider.sign_in == Method::Microsoft {
+            return Err(ImportError::Conflict(
+                "Microsoft 365 has only this one server.",
+            ));
+        }
+        let provider = of_protocol(job.provider, server.protocol);
+        let server = choose_server(provider, Some(server))?;
+        let before = view::find(&mut tx, id).await?;
+        let protocol = protocol_name(server.protocol);
+        if (&*before.host, before.port, &*before.protocol)
+            == (&*server.host, i32::from(server.port), protocol)
+        {
+            return finish(tx, id).await;
+        }
+        // Then it is the right one, and what we noted is about the mail there.
+        let right = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM imports.mailboxes
+                              WHERE job_id = $1 AND (checked_at IS NOT NULL OR rounds > 0))
+                   AS "right!""#,
+            id
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        if right {
+            return Err(ImportError::Conflict(
+                "A sign-in worked with this server already. For mail from another server, start \
+                 another import.",
+            ));
+        }
+        sqlx::query!(
+            "UPDATE imports.jobs SET provider = $2, protocol = $3, host = $4, port = $5 WHERE id = $1",
+            id,
+            provider.id,
+            protocol,
+            server.host,
+            i32::from(server.port)
+        )
+        .execute(tx.conn())
+        .await?;
+        // Nobody can have a password of somebody else sent to a server of their choice. Whoever
+        // entered it knows it anyway.
+        let moved = before.host != server.host;
+        sqlx::query!(
+            "UPDATE imports.mailboxes SET server_changes = server_changes + 1,
+                 password_sealed = CASE WHEN $2 AND password_by IS DISTINCT FROM $3 THEN NULL
+                                        ELSE password_sealed END
+             WHERE job_id = $1 AND ended_at IS NULL",
+            id,
+            moved,
+            actor.user_id.as_uuid()
+        )
+        .execute(tx.conn())
+        .await?;
+        let deleted = sqlx::query!(
+            "UPDATE imports.mailboxes SET state = 'checking',
+                 problem = CASE WHEN password_sealed IS NULL THEN 'password_other_server' END,
+                 problem_names = NULL, refused_at = NULL, told_at = NULL, failures = 0,
+                 last_error = NULL, next_run_at = now()
+             WHERE job_id = $1 AND ended_at IS NULL
+             RETURNING password_sealed IS NULL AS gone",
+            id
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        let deleted = deleted.iter().filter(|row| row.gone == Some(true)).count();
+        let entry = Entry {
+            actor,
+            client,
+            id,
+            customer: job.customer,
+        };
+        let detail = json!({
+            "before": format!("{} {}:{}", before.protocol, before.host, before.port),
+            "after": format!("{protocol} {}:{}", server.host, server.port),
+            "passwords_to_enter": deleted,
+        });
+        entry
+            .record(&mut tx, Action::MailImportServerChanged, detail)
+            .await?;
+        finish(tx, id).await
     }
 
     /// A corrected user name or password. The worker tries it at once.
@@ -657,12 +783,14 @@ impl Imports {
                  password_at = CASE WHEN $3::bytea IS NOT NULL
                          AND coalesce(password_at < now() - make_interval(days => $4), true)
                      THEN now() ELSE password_at END,
-                 password_told_at = CASE WHEN $3::bytea IS NULL THEN password_told_at END
+                 password_told_at = CASE WHEN $3::bytea IS NULL THEN password_told_at END,
+                 password_by = CASE WHEN $3::bytea IS NULL THEN password_by ELSE $5 END
              WHERE id = $1",
             one,
             user,
             password,
-            DAYS_OF_PASSWORD - DAYS_TO_ASK_AGAIN
+            DAYS_OF_PASSWORD - DAYS_TO_ASK_AGAIN,
+            actor.user_id.as_uuid()
         )
         .execute(tx.conn())
         .await?;
@@ -761,7 +889,7 @@ impl Imports {
             return view::find(&mut tx, id).await;
         }
         let now = sqlx::query!(
-            r#"SELECT count(*) FILTER (WHERE state = 'ready') AS "ready!",
+            r#"SELECT count(*) FILTER (WHERE state = 'ready' AND problem IS NULL) AS "ready!",
                    count(*) FILTER (WHERE state = 'checking' AND problem IS NULL) AS "checking!",
                    count(*) FILTER (WHERE problem IS NOT NULL) AS "problems!"
                FROM imports.mailboxes WHERE job_id = $1 AND ended_at IS NULL"#,
@@ -793,7 +921,7 @@ impl Imports {
         .await?;
         sqlx::query!(
             "UPDATE imports.mailboxes SET state = 'running', next_run_at = now()
-             WHERE job_id = $1 AND state = 'ready'",
+             WHERE job_id = $1 AND state = 'ready' AND problem IS NULL",
             id
         )
         .execute(tx.conn())
@@ -817,7 +945,7 @@ impl Imports {
                 self.auth.email_sealer(),
                 self.auth.portals(),
                 job.customer,
-                &job.domain_name,
+                (id, &job.domain_name),
                 &notice,
             )
             .await?;
@@ -1053,7 +1181,30 @@ mod tests {
         assert!(choose("imap", Some(pop3.clone())).is_err());
         assert!(choose("pop3", Some(pop3.clone())).is_ok());
         assert!(choose("cpanel", Some(pop3)).is_ok());
+        let other = |id, protocol| of_protocol(presets::find(id).unwrap(), protocol).id;
+        assert_eq!(other("imap", Protocol::Pop3), "pop3");
+        assert_eq!(other("pop3", Protocol::Imap), "imap");
+        assert_eq!(other("cpanel", Protocol::Pop3), "cpanel");
+        assert_eq!(other("google", Protocol::Pop3), "google");
         for (host, port) in [
+            ("https://mail.old.example/webmail?a=b", 993),
+            ("imaps://mail.old.example", 993),
+            (" mail.old.example:143 ", 143),
+            ("mail.old.example:8443", 993),
+        ] {
+            let given = server(Protocol::Imap, host, 993);
+            let chosen = choose("imap", Some(given)).unwrap();
+            assert_eq!(
+                (&*chosen.host, chosen.port),
+                ("mail.old.example", port),
+                "{host}"
+            );
+        }
+        for (host, port) in [
+            ("::1", 993),
+            ("[::1]:993", 993),
+            ("user@mail.old.example", 993),
+            ("https://", 993),
             ("mail.old.example", 25),
             ("mail.old.example", 995),
             ("10.0.0.1", 993),

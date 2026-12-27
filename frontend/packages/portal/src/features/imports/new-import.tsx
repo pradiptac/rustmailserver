@@ -2,21 +2,22 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Checkbox, ErrorAlert, Field, Select, SubmitButton, text, useSubmit } from "../../components/form";
+import { Checkbox, ErrorAlert, Select, SubmitButton, text, useSubmit } from "../../components/form";
 import { Picker } from "../../components/picker";
 import { Card, Loaded, Loading, PageHeader } from "../../components/ui";
 import { api } from "../../lib/api";
 import { useLinks } from "../../lib/links";
+import { useMe } from "../../components/shell";
 import { useApi, useAttempt } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
-import { Alert } from "../../ui/alert";
 import { Disclosure } from "../../ui/disclosure";
 import { Steps } from "../../ui/steps";
 import { NoDomain } from "../mail/mailbox-list";
 import { Choice, useActiveDomains, useIsCustomer } from "../mail/parts";
 import { MailboxFields, readMailboxes } from "./mailboxes";
 import { MicrosoftConnection } from "./microsoft";
-import type { ImportProvider, ImportServer } from "../../lib/api-types";
+import { OwnServer, Server } from "./server";
+import type { ImportProvider } from "../../lib/api-types";
 import { STEPS } from "./words";
 
 type Chosen = { id: string; name: string; customer: string };
@@ -39,8 +40,16 @@ export function NewImport() {
   );
 }
 
+/** The provider here is not the old one, so it is said who is meant. */
+const NOT_YET = {
+  customer: "Not available yet. Ask your provider here, not Microsoft.",
+  reseller: "Not available yet. Ask the operator of this platform.",
+  platform: "Not available yet. The platform has no app at Microsoft.",
+};
+
 function Form({ first }: { first: Chosen | null }) {
   const own = useIsCustomer();
+  const me = useMe();
   const links = useLinks();
   const router = useRouter();
   const attempt = useAttempt();
@@ -78,7 +87,7 @@ function Form({ first }: { first: Chosen | null }) {
   const cells = Object.keys(fields).some((key) => /^\d+\./.test(key));
   return (
     <form method="post" onSubmit={onSubmit} className="space-y-6">
-      <Card title="1. From where to where">
+      <Card title="From where to where">
         <div className="space-y-6">
           <div className="max-w-md">
             {own ? <OwnDomain first={first} choose={setDomain} error={fields.domain} /> : <AnyDomain first={first} choose={setDomain} error={fields.domain} />}
@@ -94,7 +103,7 @@ function Form({ first }: { first: Chosen | null }) {
                       name="provider"
                       value={one.id}
                       label={one.name}
-                      hint={one.available ? undefined : (one.note ?? "Not available here.")}
+                      hint={one.available ? undefined : NOT_YET[me.tenant.kind === "customer" ? "customer" : me.tenant.kind === "platform" ? "platform" : "reseller"]}
                       disabled={!one.available}
                       checked={one.id === provider?.id}
                       onChange={() => {
@@ -112,18 +121,18 @@ function Form({ first }: { first: Chosen | null }) {
         </div>
       </Card>
       {provider && chosen && (
-        <Card key={provider.id} title={`2. Prepare: ${provider.name}`}>
+        <Card key={provider.id} title={`Prepare: ${provider.name}`}>
           <div className="space-y-5 text-sm">
             <Prepare provider={provider} />
             {microsoft && (domain ? <MicrosoftConnection key={domain.customer} customer={own ? undefined : domain.customer} /> : <p>First choose a domain above.</p>)}
             {provider.enter_server
-              ? <OwnServer server={chosen} fields={fields} />
+              ? <OwnServer protocol={chosen.protocol} fields={fields} />
               : provider.servers.length > 1 && <Server servers={provider.servers} index={server} choose={setServer} error={fields["server.host"]} />}
           </div>
         </Card>
       )}
       {provider && domain && (
-        <Card title="3. Choose the mailboxes">
+        <Card title="Which mailboxes">
           <div className="space-y-6">
             <MailboxFields key={`${domain.id} ${microsoft}`} domain={domain.id} domainName={domain.name} microsoft={microsoft} sent={sent} fields={fields} />
             <Options pop3={chosen?.protocol === "pop3"} />
@@ -133,7 +142,6 @@ function Form({ first }: { first: Chosen | null }) {
                   We keep the old passwords encrypted, show them to nobody, and delete them when the import ends, after 60 days at the latest.
                 </p>
               )}
-              {!own && <Alert tone="info">The administrators of the customer get an email about this import.</Alert>}
               <ErrorAlert>{message ?? (cells && "Nothing was taken over yet. Correct what is marked and try again.")}</ErrorAlert>
               <SubmitButton pending={pending} small>Check the sign-ins</SubmitButton>
               <p className="text-muted-foreground">Nothing is copied yet. First you see which sign-ins work.</p>
@@ -193,7 +201,7 @@ function Prepare({ provider }: { provider: ImportProvider }) {
   return (
     <div className="max-w-prose space-y-3">
       {provider.sign_in === "app_password" && (
-        <p className="font-medium">This provider usually wants an app password for each mailbox, not the usual password.</p>
+        <p className="font-medium">This provider usually wants an app password for each mailbox, not the usual password. An app password is a second one that people make at the provider, only for one program.</p>
       )}
       <ol className="list-decimal space-y-2 pl-5">
         {provider.steps.map((step) => <li key={step}>{step}</li>)}
@@ -210,43 +218,6 @@ function Prepare({ provider }: { provider: ImportProvider }) {
   );
 }
 
-function Server({ servers, index, choose, error }: { servers: ImportServer[]; index: number; choose: (index: number) => void; error?: string }) {
-  return (
-    <div className="max-w-md">
-      <Select label="Server" hint="If you are not sure, leave the first one." error={error} value={index} onChange={(event) => choose(Number(event.target.value))}>
-        {servers.map((one, at) => <option key={`${one.host} ${one.port}`} value={at}>{one.label}: {one.host}</option>)}
-      </Select>
-    </div>
-  );
-}
-
-const PORTS = {
-  imap: [[993, "993, SSL/TLS (usual)"], [143, "143, STARTTLS"]],
-  pop3: [[995, "995, SSL/TLS (usual)"], [110, "110, STARTTLS"]],
-} as const;
-
-function OwnServer({ server, fields }: { server: ImportServer; fields: Record<string, string> }) {
-  return (
-    <div className="grid gap-4 sm:max-w-xl sm:grid-cols-2">
-      <Field
-        label="Server for incoming mail"
-        name="host"
-        placeholder={server.protocol === "pop3" ? "pop.example.com" : "imap.example.com"}
-        hint="Only the name, without https://"
-        error={fields["server.host"]}
-        autoCapitalize="none"
-        autoComplete="off"
-        spellCheck={false}
-        maxLength={253}
-        required
-      />
-      <Select label="Port" name="port" error={fields["server.port"]}>
-        {PORTS[server.protocol].map(([port, label]) => <option key={port} value={port}>{label}</option>)}
-      </Select>
-    </div>
-  );
-}
-
 function Options({ pop3 }: { pop3: boolean }) {
   return (
     <Disclosure title="More choices" hint="Mail of the last days, junk and trash. Most people leave this as it is." className="rounded-lg bg-transparent">
@@ -258,7 +229,7 @@ function Options({ pop3 }: { pop3: boolean }) {
             value="after_switch"
             defaultChecked
             label="Bring it when the MX record points here"
-            hint="People go on reading it at the old provider until then. Otherwise it would lie here as unread."
+            hint="The MX record of a domain says where new mail goes. People go on reading it at the old provider until then. Otherwise it would lie here as unread."
           />
           <Choice name="recent_mail" value="now" label="Bring it now" hint="Good if nobody uses the old mailboxes any more." />
         </fieldset>

@@ -1100,7 +1100,13 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Correct the old mail server.
+         * @description Only until a sign-in worked there. All mailboxes are checked again. Another host gets only
+         *     the passwords that you entered yourself; the others have the problem
+         *     `password_other_server` and need theirs again.
+         */
+        patch: operations["patch_imports_id"];
         trace?: never;
     };
     "/api/v1/imports/{id}/check": {
@@ -3945,7 +3951,10 @@ export interface components {
                 address: string;
                 /** @description Of `certificate`: the names that the old server showed instead. */
                 certificate_names: string[];
-                /** Format: date-time */
+                /**
+                 * Format: date-time
+                 * @description When the sign-in worked first. Absent: never yet.
+                 */
                 checked_at?: string | null;
                 /** Format: int64 */
                 copied_bytes: number;
@@ -5157,6 +5166,10 @@ export interface components {
         ChangeForwarder: {
             /** @description Replaces all destinations. */
             destinations: string[];
+        };
+        ChangeImport: {
+            /** @description One of the provider's servers, or another one if `enter_server` is true there. */
+            server: components["schemas"]["OldMailServer"];
         };
         ChangeListSettings: {
             /** @description Replaces all addresses elsewhere. */
@@ -7615,7 +7628,10 @@ export interface components {
             address: string;
             /** @description Of `certificate`: the names that the old server showed instead. */
             certificate_names: string[];
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When the sign-in worked first. Absent: never yet.
+             */
             checked_at?: string | null;
             /** Format: int64 */
             copied_bytes: number;
@@ -9605,6 +9621,7 @@ export type ChangeAbuseCase = components['schemas']['ChangeAbuseCase'];
 export type ChangeContact = components['schemas']['ChangeContact'];
 export type ChangeEmail = components['schemas']['ChangeEmail'];
 export type ChangeForwarder = components['schemas']['ChangeForwarder'];
+export type ChangeImport = components['schemas']['ChangeImport'];
 export type ChangeListSettings = components['schemas']['ChangeListSettings'];
 export type ChangeMailbox = components['schemas']['ChangeMailbox'];
 export type ChangeMailboxUses = components['schemas']['ChangeMailboxUses'];
@@ -13479,6 +13496,55 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    patch_imports_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeImport"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailImportDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
