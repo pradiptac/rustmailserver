@@ -6,7 +6,7 @@ use resellermail_tenants::erase_customers;
 use super::*;
 
 /// What `infrastructure/backup/scripts/gone.sh` has written so far.
-async fn list(w: &World) -> Gone {
+pub(super) async fn list(w: &World) -> Gone {
     let lines: Vec<String> = sqlx::query_scalar("SELECT infrastructure.gone_customers()")
         .fetch_all(&w.root)
         .await
@@ -17,7 +17,7 @@ async fn list(w: &World) -> Gone {
 
 impl Lab {
     /// The customer with a mailbox, a forwarding address and a domain that is not proven.
-    async fn with_mail() -> Self {
+    pub(super) async fn with_mail() -> Self {
         let lab = Self::new().await;
         lab.w
             .sql("UPDATE customer.customers SET name = 'Quillon Traders'")
@@ -36,7 +36,7 @@ impl Lab {
     }
 
     /// What the customer has is destroyed, and the customer closed, in the portal.
-    async fn close(&self) {
+    pub(super) async fn close(&self) {
         let ids = async |table: &str| -> Vec<Uuid> {
             let sql = format!(
                 "SELECT id FROM mail.{table} WHERE status <> 'deleted' AND customer_id = $1 {}",
@@ -56,7 +56,14 @@ impl Lab {
             self.destroy(&id.to_string()).await;
         }
         for id in ids("mail_forwarders").await {
-            self.send("DELETE", &format!("/forwarders/{id}"), Value::Null)
+            let sql = format!("SELECT kind FROM mail.mail_forwarders WHERE id = '{id}'");
+            let kind: String = self.one(&sql).await;
+            let path = if kind == "list" {
+                "lists"
+            } else {
+                "forwarders"
+            };
+            self.send("DELETE", &format!("/{path}/{id}"), Value::Null)
                 .await;
         }
         self.w.provision().await;
@@ -70,7 +77,7 @@ impl Lab {
         self.send("POST", &path, Value::Null).await;
     }
 
-    async fn ask_to_erase(&self) {
+    pub(super) async fn ask_to_erase(&self) {
         let path = format!("/customers/{}/erase", self.customer);
         let body = json!({"name": "Quillon Traders", "reason": "The customer asked for it"});
         self.send("POST", &path, body).await;
@@ -118,7 +125,7 @@ impl Lab {
     }
 
     /// The seven days after a restore are over, and the workers do their work.
-    async fn a_week_later(&self) {
+    pub(super) async fn a_week_later(&self) {
         self.w
             .sql("UPDATE mail.mailboxes SET purge_at = now() WHERE purge_at IS NOT NULL")
             .await;
@@ -128,7 +135,7 @@ impl Lab {
     }
 
     /// Nothing of the customer is left, neither here nor on the mail server.
-    async fn is_erased(&self) {
+    pub(super) async fn is_erased(&self) {
         self.erase().await;
         let waits: Vec<String> = sqlx::query_scalar(
             "SELECT concat_ws(' ', kind, status, waits, last_error) FROM (
@@ -155,7 +162,7 @@ impl Lab {
 }
 
 impl Went {
-    fn with(mut self, gone: Gone) -> Self {
+    pub(super) fn with(mut self, gone: Gone) -> Self {
         self.gone = Some(gone);
         self
     }
@@ -286,12 +293,7 @@ async fn only_the_mail_server_went_back_and_has_erased_mail() {
         } else {
             lab.is_erased().await;
         }
-        let server_again = ServerThen {
-            domains: server_then.domains.clone(),
-            accounts: server_then.accounts.clone(),
-            forwarders: server_then.forwarders.clone(),
-            lists: server_then.lists.clone(),
-        };
+        let server_again = server_then.clone();
         server_then.comes_back(&w.engine);
         node_reports(w, NODE, Some(since)).await;
         let told = Went::back(w, since).finish(w).await;

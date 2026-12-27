@@ -273,6 +273,15 @@ pub(crate) async fn erase_again(
     )
     .execute(step.conn())
     .await?;
+    // Names of a main domain in its second ones. A second one that goes first would keep them,
+    // with nobody who takes them away.
+    sqlx::query!(
+        "SELECT mail.end_mirror(id) FROM mail.domains
+         WHERE customer_id = $1 AND status = 'deleting' AND main_domain_id IS NOT NULL",
+        id
+    )
+    .fetch_all(step.conn())
+    .await?;
     Ok(true)
 }
 

@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH known AS (SELECT mail_node_id, least(last_at, $1) AS from_at FROM trace.servers),\n           noted AS (\n               INSERT INTO trace.gaps AS g (mail_node_id, from_at, to_at)\n               SELECT mail_node_id, from_at, now() FROM known\n               ON CONFLICT (mail_node_id, from_at) DO UPDATE\n                   SET to_at = greatest(g.to_at, EXCLUDED.to_at)),\n           -- Or the next event would make a second gap.\n           up_to_now AS (UPDATE trace.servers SET last_at = now())\n           SELECT n.id, n.name, k.from_at AS \"from_at!\" FROM known k\n           JOIN infrastructure.mail_nodes n ON n.id = k.mail_node_id ORDER BY n.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "from_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "de44ab8534b85ec3514d37890dd88db04ec06c944ecf91a402e9c7126a0e6d7c"
+}

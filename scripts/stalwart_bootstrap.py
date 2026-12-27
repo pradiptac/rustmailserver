@@ -92,6 +92,8 @@ HOUR = 60 * 60 * 1000
 #                  in through port 25 stays here, so nothing circles if the MX is ours.
 # `quiet-domains`  nobody can send with their addresses yet
 # `lists`          mailing lists, with the domains whose people may write to them, or "*"
+# `everyone`       lists of which every mailbox is a member. No rule asks for it, so it is not in
+#                  KEPT: it tells a platform that was restored what it had forgotten.
 # `doors`          for each name of a list, the hidden name under which the server has it
 KEPT = ("elsewhere", "quiet-domains", "lists", "doors")
 # The hidden names begin with this, also in crates/mail-engine/src/stalwart.rs.

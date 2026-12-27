@@ -46,6 +46,8 @@ const DOMAIN_PROPERTIES: [&str; 4] = ["name", "enable", "description", "catchAll
 const ELSEWHERE: &str = "elsewhere";
 const QUIET: &str = "quiet-domains";
 const LISTS: &str = "lists";
+/// Only for the comparison after a restore.
+const EVERYONE: &str = "everyone";
 /// For each name of a list, the hidden name under which the server has it.
 const DOORS: &str = "doors";
 /// Beginning of the hidden names, also in `scripts/stalwart_bootstrap.py`.
@@ -803,8 +805,8 @@ impl StalwartEngine {
         ))
     }
 
-    /// Leads from the names of a list to the hidden one. Repeated each time: perhaps an attempt
-    /// before was cut off.
+    /// Leads from the names of a list to the hidden one, and from no name that it had before.
+    /// Repeated each time: perhaps an attempt before was cut off.
     async fn open_doors(&self, id: &str) -> Result<(), MailError> {
         let list = self.raw_forwarder(id).await?;
         let domains: BTreeSet<String> =
@@ -818,13 +820,28 @@ impl StalwartEngine {
                 .await?;
             names.extend(found.into_iter().map(|domain| (domain.id, domain.name)));
         }
-        for alias in list.aliases.values() {
-            let Some(domain) = names.get(&alias.domain_id) else {
-                continue;
-            };
-            let name = format!("{}@{domain}", alias.name);
-            self.set_entry(DOORS, &name, Some(&list.email_address))
+        let names: BTreeSet<String> = list
+            .aliases
+            .values()
+            .filter_map(|alias| {
+                let domain = names.get(&alias.domain_id)?;
+                Some(format!("{}@{domain}", alias.name))
+            })
+            .collect();
+        self.close_doors(&list.email_address, &names).await?;
+        for name in &names {
+            self.set_entry(DOORS, name, Some(&list.email_address))
                 .await?;
+        }
+        Ok(())
+    }
+
+    /// An alias that is gone closes nothing: only the door leads to the list.
+    async fn close_doors(&self, hidden: &str, but: &BTreeSet<String>) -> Result<(), MailError> {
+        for door in self.entries(DOORS).await? {
+            if door.value == hidden && !but.contains(&door.key) {
+                self.set_entry(DOORS, &door.key, None).await?;
+            }
         }
         Ok(())
     }
@@ -1134,6 +1151,12 @@ impl MailEngine for StalwartEngine {
         self.set_entry(LISTS, &address, Some(&value)).await
     }
 
+    async fn set_everyone(&self, address: &str, everyone: bool) -> Result<(), MailError> {
+        let address = address.trim().to_lowercase();
+        self.set_entry(EVERYONE, &address, everyone.then_some("1"))
+            .await
+    }
+
     async fn lookups(&self) -> Result<Lookups, MailError> {
         let keys = |entries: Vec<Lookup>| entries.into_iter().map(|entry| entry.key).collect();
         let lists = self.entries(LISTS).await?;
@@ -1147,6 +1170,16 @@ impl MailEngine for StalwartEngine {
         Ok(Lookups {
             elsewhere: keys(self.entries(ELSEWHERE).await?),
             quiet: keys(self.entries(QUIET).await?),
+            everyone: keys(self.entries(EVERYONE).await?),
+            doors: self
+                .entries(DOORS)
+                .await?
+                .into_iter()
+                .filter_map(|entry| {
+                    let (name, _) = entry.value.split_once('@')?;
+                    Some((entry.key, hidden_list(name)?))
+                })
+                .collect(),
             lists: lists
                 .into_iter()
                 .map(|entry| (entry.key, writers(&entry.value)))
@@ -1556,6 +1589,10 @@ impl MailEngine for StalwartEngine {
     ) -> Result<(), MailError> {
         match self.raw_forwarder(&id.0).await {
             Ok(found) if found.description == Some(owner_marker(owner_ref)) => {
+                if found.email_address.starts_with(HIDDEN) {
+                    self.close_doors(&found.email_address, &BTreeSet::new())
+                        .await?;
+                }
                 ignore_missing(self.client.destroy("MailingList", &id.0).await)
             }
             result => ignore_missing(result.map(drop)),

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH new AS (\n                   INSERT INTO mail.mailbox_members (mailbox_id, member_id, domain_id,\n                       customer_id)\n                   SELECT $1, m.id, m.domain_id, m.customer_id FROM mail.mailboxes m\n                   WHERE m.domain_id = $2 AND m.kind = 'person'\n                     AND m.status IN ('provisioning', 'active')\n                     AND m.engine_id = ANY($3)\n                   ON CONFLICT DO NOTHING RETURNING member_id)\n               SELECT m.local_part FROM new JOIN mail.mailboxes m ON m.id = new.member_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "local_part",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "local_part"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "73362156dcefff1b721a8e9f447d86daa2c05ac6dccbb7895562324ca42f23e6"
+}

@@ -88,19 +88,21 @@ impl StalwartLostMailbox {
 
     async fn live_side(&self) -> Result<Side, MailError> {
         // The server gives the ID of a deleted mailbox to a new one.
-        self.live.engine.own_account(&self.mailbox).await?;
-        Ok(Side {
+        let account = self.live.engine.own_account(&self.mailbox).await?;
+        let side = Side {
             client: self.keys.client(&self.live, Purpose::Add).await?,
             account: self.mailbox.id.clone(),
-        })
+        };
+        // A shared mailbox has no settings for encryption, and cannot have any.
+        if !account.is_group() && changes_what_is_added(&side).await? {
+            return Err(MailError::Conflict("encrypted_mailbox".into()));
+        }
+        Ok(side)
     }
 
     async fn compare(&self) -> Result<Compared, MailError> {
         self.live.engine.own_domain(&self.domain).await?;
         let (old, live) = tokio::try_join!(self.old_side(), self.live_side())?;
-        if changes_what_is_added(&live).await? {
-            return Err(MailError::Conflict("encrypted_mailbox".into()));
-        }
         let (then, now) = tokio::try_join!(whole(&old), whole(&live))?;
         let mut lost = missing(&then, &now)?;
         drop_known(&old, &live, &then, &now, &mut lost).await?;

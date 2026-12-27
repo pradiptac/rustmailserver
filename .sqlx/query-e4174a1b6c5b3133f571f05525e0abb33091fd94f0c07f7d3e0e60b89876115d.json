@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.jobs j SET finish_requested_at = NULL,\n             state = CASE WHEN state = 'finishing' THEN 'running' ELSE state END,\n             switched_at = greatest(switched_at, now() - interval '7 days')\n         WHERE j.ended_at IS NULL AND j.microsoft_tenant IS NULL\n           AND (j.state = 'finishing' OR j.switched_at < now() - interval '7 days')\n           AND EXISTS (SELECT 1 FROM imports.mailboxes i WHERE i.job_id = j.id\n                       AND i.ended_at IS NULL AND i.password_sealed IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "e4174a1b6c5b3133f571f05525e0abb33091fd94f0c07f7d3e0e60b89876115d"
+}

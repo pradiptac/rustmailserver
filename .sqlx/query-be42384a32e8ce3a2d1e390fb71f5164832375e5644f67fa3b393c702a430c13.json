@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT i.id, i.job_id, i.state, m.local_part || '@' || d.name AS \"address!\", c.name AS customer\n           FROM imports.mailboxes i JOIN mail.mailboxes m ON m.id = i.mailbox_id\n           JOIN mail.domains d ON d.id = m.domain_id\n           JOIN customer.customers c ON c.id = i.customer_id\n           WHERE i.ended_at IS NULL ORDER BY 3, i.id",
+  "query": "SELECT i.id, i.job_id, i.password_sealed IS NOT NULL AS \"password!\", m.local_part || '@' || d.name AS \"address!\", c.name AS customer\n           FROM imports.mailboxes i JOIN mail.mailboxes m ON m.id = i.mailbox_id\n           JOIN mail.domains d ON d.id = m.domain_id\n           JOIN customer.customers c ON c.id = i.customer_id\n           WHERE i.ended_at IS NULL ORDER BY 3, i.id",
   "describe": {
     "columns": [
       {
@@ -27,14 +27,9 @@
       },
       {
         "ordinal": 2,
-        "name": "state",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "imports.mailboxes",
-            "name": "state"
-          }
-        }
+        "name": "password!",
+        "type_info": "Bool",
+        "origin": "Expression"
       },
       {
         "ordinal": 3,
@@ -60,10 +55,10 @@
     "nullable": [
       false,
       false,
-      false,
+      null,
       null,
       false
     ]
   },
-  "hash": "6457df83e347941728a67b1737d774f3a72b9c0a7757197fb697e114962e18d5"
+  "hash": "be42384a32e8ce3a2d1e390fb71f5164832375e5644f67fa3b393c702a430c13"
 }

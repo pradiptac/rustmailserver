@@ -895,6 +895,9 @@ impl Worker {
                     for address in entries.lists.keys().filter(|one| one.ends_with(&end)) {
                         self.engine.set_list(address, None).await?;
                     }
+                    for address in entries.everyone.iter().filter(|one| one.ends_with(&end)) {
+                        self.engine.set_everyone(address, false).await?;
+                    }
                 }
                 self.engine.delete_domain(&found.id).await?;
             }

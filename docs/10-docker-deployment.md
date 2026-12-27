@@ -58,7 +58,7 @@ A customer then does two things, and the portal shows both: an administrator of 
 
 Personal mailboxes at outlook.com and hotmail.com cannot be reached in this way.
 
-If `10.213.1.0` to `10.213.7.0` are in use on your machine, set `DOCKER_SUBNET` in `.env` before the first start.
+If `10.213.1.0` to `10.213.8.0` are in use on your machine, set `DOCKER_SUBNET` in `.env` before the first start.
 
 **A second environment on the same machine:** a checkout of its own, whose `.env` sets `COMPOSE_PROJECT_NAME`, `DOCKER_SUBNET` and every `DEV_*_PORT` of `dev.yml`, and `IMAGE_TAG` if it needs other images.
 

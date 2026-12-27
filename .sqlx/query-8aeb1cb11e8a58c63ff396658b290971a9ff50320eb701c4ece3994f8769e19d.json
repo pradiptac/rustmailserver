@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains SET main_domain_id = $2, catch_all_mailbox_id = NULL,\n             settings_revision = settings_revision + 1 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8aeb1cb11e8a58c63ff396658b290971a9ff50320eb701c4ece3994f8769e19d"
+}
