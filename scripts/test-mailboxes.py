@@ -288,12 +288,13 @@ def main(customer):
     for n in (0, 13, 27, 39):
         expect(f"imported mailbox {n}", inbox(f"n{n}@{ONE}"), [])
     groups(made["mailboxes"])
+    before = inbox(anna)
     for box in made["mailboxes"]:
         call("DELETE", f"/mailboxes/{box['id']}?permanent=true", status=202)
     left = f"SELECT count(*) FROM mail.mailboxes WHERE import_id = '{made['id']}' AND status <> 'deleted'"
     interrupted(lambda: sql(left) == "0")
     expect("deleted mailboxes", [inbox(f"n{n}@{ONE}") for n in (0, 13, 27, 39)], [None] * 4)
-    expect("other mailboxes", inbox(anna), [])
+    expect("other mailboxes", inbox(anna), before)
     ok("create 40, suspend, and destroy 40 while the worker is killed six times")
 
 

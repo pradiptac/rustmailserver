@@ -250,12 +250,13 @@ async function twoSteps() {
   assert.match(page.url(), /mail\/folder/);
   await shot(page, "two-steps");
   await page.context().close();
-  // The webmail itself asks the mail server, but the address is that of the browser.
-  await until("the sign-in with its address", async () => {
+  // This browser has a private address, as our own programs, so the list leaves it empty.
+  // `bans` looks at public ones.
+  await until("the sign-in in the list", async () => {
     await sleep(2500); // the API answers only so many of these questions a minute
     const { sign_ins } = await call("GET", `/mailboxes/${ids[BEN]}/sign-ins`);
-    const found = sign_ins.filter(({ way, result }) => way === "webmail" && ["ok", "code_missing"].includes(result));
-    return found.length && found.every(({ address }) => address);
+    const found = sign_ins.filter(({ way, address }) => way === "webmail" && !address);
+    return ["ok", "code_missing"].every((result) => found.some((one) => one.result === result));
   });
   step("two-step sign-in: with a code, and still signed in after a reload");
 }
