@@ -27,6 +27,7 @@ import { Choice, CopyValue, PasswordChoice, Webmail, chosenPassword, fromGigabyt
 import { PasswordShown } from "./password-shown";
 import { BelongsTo, Members, MembersWrite, WhatEnds, WhereToFind } from "./shared-details";
 import { MailboxBadge, MovingNote, REASONS } from "./states";
+import { NAME_OF_SHARED } from "./shared-mailboxes";
 import { SuspendDialog } from "./suspend-dialog";
 import type { Mailbox } from "../../lib/api-types";
 
@@ -448,7 +449,7 @@ function EditMailbox({ box, changed, close }: Part & { close: () => void }) {
     >
       {(fields) => (
         <>
-          <Field label="Name" name="display_name" defaultValue={box.display_name ?? ""} hint="Receivers see it next to the address." error={fields.display_name} maxLength={200} />
+          <Field label="Name" name="display_name" defaultValue={box.display_name ?? ""} hint={box.kind === "shared" ? NAME_OF_SHARED : "Receivers see it next to the address."} error={fields.display_name} maxLength={200} />
           <Field label="Size in GB" name="size" type="number" min="0.01" step="0.01" inputMode="decimal" defaultValue={before} hint="Not less than what the mailbox holds already. The subscription limits the size." error={fields.quota_bytes} required />
           <p className="text-muted-foreground">The address itself cannot be changed. Add an alias, or create another mailbox.</p>
         </>

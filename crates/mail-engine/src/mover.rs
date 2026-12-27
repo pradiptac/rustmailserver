@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::{AccountSettings, EngineDomainId, ListWriters, MailError, MirroredName};
+use crate::{AccountSettings, EngineDomainId, HiddenName, ListWriters, MailError, MirroredName};
 
 /// Opens the servers for one move at a time.
 #[async_trait::async_trait]
@@ -115,6 +115,8 @@ impl MoveWhat {
 /// others at the target.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MoveForwarder {
+    /// Of a list.
+    pub hidden_name: Option<HiddenName>,
     pub destinations: Vec<String>,
     pub mirrored: Vec<MirroredName>,
     /// Only a list has a rule about who writes to it.

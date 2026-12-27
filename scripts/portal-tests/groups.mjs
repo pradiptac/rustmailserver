@@ -77,6 +77,13 @@ try {
   // --- shared mailboxes ---
   await go("/shared-mailboxes");
   await button("Create shared mailbox").click();
+  const name = dialog.getByLabel("Name before the @");
+  await name.waitFor();
+  await until("the focus is on the first field", () => name.evaluate((field) => field === document.activeElement));
+  if (await dialog.getByLabel("Domain").count()) await dialog.getByLabel("Domain").selectOption({ label: DOMAIN });
+  await options.first().waitFor();
+  const shown = await options.evaluateAll((all) => all.map((one) => one.textContent));
+  assert.deepEqual(shown, shown.toSorted((one, other) => one.localeCompare(other, "en", { numeric: true })), "members stand from A to Z");
   await dialog.getByLabel("Name before the @").fill(shared);
   if (await dialog.getByLabel("Domain").count()) await dialog.getByLabel("Domain").selectOption({ label: DOMAIN });
   await choose(`arjun@${DOMAIN}`);
@@ -90,6 +97,7 @@ try {
   const box = new URL(page.url()).pathname.split("/").pop();
   const members = page.getByRole("list", { name: "Members" }).getByRole("listitem");
   await until("two members", async () => (await members.count()) === 2);
+  await page.getByText(`You can now open ${shared}@${DOMAIN} with your own sign-in`).waitFor();
   assert.equal(await button("Set new password").count(), 0);
   assert.equal(await page.getByText("App passwords").count(), 0);
   await fits(page);

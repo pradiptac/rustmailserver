@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use resellermail_mail_engine::{AccountAccess, ListWriters};
+use resellermail_mail_engine::{AccountAccess, HiddenName, ListWriters};
 use resellermail_mailboxes::Lane;
 use resellermail_tenants::export_customer;
 use serde_json::{Value, json};
@@ -763,6 +763,149 @@ async fn nobody_reaches_a_list_of_another_customer_through_his_own_addresses() {
     call(&o.w, &token, "GET", &format!("/lists/{all}"), Value::Null)
         .await
         .expect(404);
+}
+
+impl Office {
+    /// What the server calls a list, as the database has it.
+    async fn hidden(&self, list: &str) -> Uuid {
+        sqlx::query_scalar("SELECT hidden_name FROM mail.mail_forwarders WHERE id = $1")
+            .bind(list.parse::<Uuid>().unwrap())
+            .fetch_one(&self.w.root)
+            .await
+            .unwrap()
+    }
+    fn door(&self, address: &str) -> Option<HiddenName> {
+        let lookups = self.w.engine.lookups.lock().unwrap();
+        lookups.doors.get(address).copied()
+    }
+}
+
+/// Who knows it writes past the rules of the list, so nothing that people can read has it.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn what_the_server_calls_a_list_is_told_to_nobody() {
+    let o = office().await;
+    let list = o.list(json!({"address": ALL, "members": [o.anna]})).await;
+    let path = format!("/lists/{list}");
+    let hidden = o.hidden(&list).await;
+    assert_ne!(hidden.to_string(), list);
+    assert_eq!(o.door(ALL), Some(HiddenName::new(hidden)));
+
+    let more = json!({"members": [o.anna, o.ben], "internal_only": true});
+    let mut told = vec![o.call("PATCH", &path, more).await.data().to_string()];
+    o.w.provision().await;
+    let main = format!("/domains/{}", o.domain);
+    for path in [
+        &path,
+        "/lists",
+        "/forwarders",
+        "/mailboxes",
+        "/audit-logs",
+        &main,
+    ] {
+        let reply = o.call("GET", path, Value::Null).await.expect(200);
+        told.push(reply.data().to_string());
+    }
+    let mut out = Vec::new();
+    export_customer(o.w.auth.db(), o.customer, &mut out)
+        .await
+        .unwrap();
+    told.push(String::from_utf8(out).unwrap());
+    let audit: Vec<String> = sqlx::query_scalar("SELECT to_jsonb(a)::text FROM audit.audit_logs a")
+        .fetch_all(&o.w.root)
+        .await
+        .unwrap();
+    told.extend(audit);
+    let (long, short) = (hidden.to_string(), hidden.simple().to_string());
+    for text in &told {
+        assert!(!text.contains(&long) && !text.contains(&short), "{text}");
+        assert!(!text.contains("hidden_name"), "{text}");
+    }
+}
+
+/// A list from the time when its name on the server came from its ID gets the new one by itself.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_list_with_its_old_name_gets_the_new_one() {
+    let o = office().await;
+    let list = o.list(json!({"address": ALL, "members": [o.anna]})).await;
+    let id: Uuid = list.parse().unwrap();
+    let new = HiddenName::new(o.hidden(&list).await);
+    let old = HiddenName::new(id);
+    let engine = &o.w.engine;
+    engine.hidden_names.lock().unwrap().insert(id, old);
+    for door in engine.lookups.lock().unwrap().doors.values_mut() {
+        *door = old;
+    }
+    // What the migration does with each list.
+    sqlx::query("UPDATE mail.mail_forwarders SET next_run_at = now() WHERE id = $1")
+        .bind(id)
+        .execute(&o.w.root)
+        .await
+        .unwrap();
+    o.w.provision().await;
+    assert_eq!(o.door(ALL), Some(new));
+    assert_eq!(engine.hidden_names.lock().unwrap().get(&id), Some(&new));
+    assert_eq!(o.gets(ALL).unwrap(), ["anna@example.com"]);
+}
+
+/// Wherever a person gives an address, also at the domains of others.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn nobody_can_enter_what_the_server_calls_a_list() {
+    let o = office().await;
+    let list = o.list(json!({"address": ALL, "members": [o.anna]})).await;
+    let name = format!("ReSellerMail-List-{}", o.hidden(&list).await.simple());
+    let own = format!("{name}@example.com");
+    let tagged = format!("{name}+x@example.com");
+    let foreign = format!("{name}@other.example");
+    let mut tries = vec![
+        (
+            "POST",
+            "/mailboxes".to_owned(),
+            json!({"address": own, "kind": "shared", "members": []}),
+        ),
+        (
+            "PUT",
+            format!("/mailboxes/{}/aliases", o.anna),
+            json!({"aliases": [name]}),
+        ),
+        (
+            "POST",
+            "/lists".into(),
+            json!({"address": own, "members": [o.anna]}),
+        ),
+        (
+            "POST",
+            "/forwarders".into(),
+            json!({"address": own, "destinations": ["x@outside.test"]}),
+        ),
+    ];
+    for to in [&own, &tagged, &foreign] {
+        let way = json!({"address": "way@example.com", "destinations": [to]});
+        tries.push(("POST", "/forwarders".into(), way));
+        let round =
+            json!({"address": "round@example.com", "members": [o.anna], "destinations": [to]});
+        tries.push(("POST", "/lists".into(), round));
+        tries.push((
+            "PATCH",
+            format!("/lists/{list}"),
+            json!({"destinations": [to]}),
+        ));
+    }
+    let mut replies = Vec::new();
+    for (method, path, body) in tries {
+        let what = format!("{method} {path} {body}");
+        replies.push((what, o.call(method, &path, body).await));
+    }
+    replies.push(("mailbox".into(), create(&o.w, &o.token, &own).await));
+    let csv = json!({"csv": format!("address\n{own}\n")});
+    replies.push(("csv".into(), o.call("POST", "/mailboxes/import", csv).await));
+    for (what, reply) in replies {
+        let refused = reply.expect(422).body.to_string();
+        assert!(refused.contains("are reserved"), "{what}: {refused}");
+    }
+    assert_eq!(o.gets(ALL).unwrap(), ["anna@example.com"]);
 }
 
 /// 5 are included, as if the customer had a plan with 3 mailboxes.

@@ -580,10 +580,12 @@ impl Mover for FakeMover {
                     .lock()
                     .unwrap()
                     .insert(item.address.clone(), names);
-                if forwarder.writers.is_some() {
+                assert_eq!(forwarder.writers.is_some(), forwarder.hidden_name.is_some());
+                if let Some(hidden) = forwarder.hidden_name {
+                    target.hidden_names.lock().unwrap().insert(item.id, hidden);
                     let doors = &mut target.lookups.lock().unwrap().doors;
-                    doors.retain(|_, list| *list != item.id);
-                    doors.extend(all.into_iter().map(|name| (name, item.id)));
+                    doors.retain(|_, list| *list != hidden);
+                    doors.extend(all.into_iter().map(|name| (name, hidden)));
                 }
                 item.address.clone()
             }

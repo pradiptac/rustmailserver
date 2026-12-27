@@ -8,8 +8,8 @@ use std::{
 };
 
 use resellermail_mail_engine::{
-    AccountAccess, AccountCredential, CredentialKind, EngineDomain, ListWriters, Lookups,
-    MailEngine, MailError, MirroredName,
+    AccountAccess, AccountCredential, CredentialKind, EngineDomain, HiddenName, ListWriters,
+    Lookups, MailEngine, MailError, MirroredName,
 };
 use resellermail_monitoring::{Report as Alarm, Severity, store_alerts};
 use resellermail_rbac::Db;
@@ -52,6 +52,7 @@ struct ServerThen {
     forwarders: BTreeMap<String, (Uuid, Vec<String>)>,
     mirrored: BTreeMap<String, Vec<MirroredName>>,
     lookups: Lookups,
+    hidden_names: BTreeMap<Uuid, HiddenName>,
 }
 
 impl ServerThen {
@@ -62,6 +63,7 @@ impl ServerThen {
             forwarders: engine.forwarders.lock().unwrap().clone(),
             mirrored: engine.mirrored.lock().unwrap().clone(),
             lookups: engine.lookups.lock().unwrap().clone(),
+            hidden_names: engine.hidden_names.lock().unwrap().clone(),
         }
     }
     fn text(&self) -> String {
@@ -76,6 +78,7 @@ impl ServerThen {
         *engine.forwarders.lock().unwrap() = self.forwarders;
         *engine.mirrored.lock().unwrap() = self.mirrored;
         *engine.lookups.lock().unwrap() = self.lookups;
+        *engine.hidden_names.lock().unwrap() = self.hidden_names;
     }
 }
 

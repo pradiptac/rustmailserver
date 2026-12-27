@@ -1191,8 +1191,8 @@ impl Company {
         doors
     }
 
-    fn hidden(&self, list: &str) -> [String; 2] {
-        let name = resellermail_mail_engine::hidden_name(list.parse().unwrap());
+    fn hidden(&self, name: Uuid) -> [String; 2] {
+        let name = resellermail_mail_engine::HiddenName::new(name).local_part();
         [&self.live.name, &self.second].map(|domain| format!("{name}@{domain}"))
     }
 }
@@ -1217,14 +1217,14 @@ async fn lists_go_on_while_a_domain_moves() {
     names.sort();
     assert_eq!(company.doors("source").await, names);
     let id = async |live: &Live, list: &str| {
-        let sql = "SELECT id::text FROM mail.mail_forwarders WHERE local_part = $1";
+        let sql = "SELECT hidden_name FROM mail.mail_forwarders WHERE local_part = $1";
         let id = sqlx::query_scalar(sql).bind(list.to_owned());
         id.fetch_one(&live.w.root).await.unwrap()
     };
     let mut hidden = Vec::new();
     for list in ["news", "team"] {
-        let id: String = id(&company.live, list).await;
-        hidden.extend(company.hidden(&id));
+        let id: Uuid = id(&company.live, list).await;
+        hidden.extend(company.hidden(id));
     }
     let nobody_knows = |server: &str| {
         for name in &hidden {

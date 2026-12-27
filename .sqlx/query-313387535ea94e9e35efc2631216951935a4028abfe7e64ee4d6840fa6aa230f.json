@@ -1,0 +1,69 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.local_part, f.kind = 'list' AS \"is_list!\", f.hidden_name,\n                       mail.recipients(f.id) AS \"destinations!\",\n                       f.status = 'active' AND mail.customer_forwards(c.status,\n                           c.suspension_reason, c.sending_blocked_at, f.automatic) AS \"wanted!\",\n                       CASE WHEN f.internal_only THEN ARRAY(\n                           SELECT o.name FROM mail.domains o\n                           WHERE o.customer_id = f.customer_id AND o.status = 'active') END\n                           AS writers\n                   FROM mail.mail_forwarders f JOIN customer.customers c ON c.id = f.customer_id\n                   WHERE f.id = $1 AND f.domain_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "local_part",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "local_part"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "is_list!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "hidden_name",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "hidden_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "destinations!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "wanted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "writers",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "313387535ea94e9e35efc2631216951935a4028abfe7e64ee4d6840fa6aa230f"
+}

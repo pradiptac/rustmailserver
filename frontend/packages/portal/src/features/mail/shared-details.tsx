@@ -6,7 +6,7 @@ import { FormDialog } from "../../components/dialog";
 import { Checkbox, ErrorAlert, useSubmit } from "../../components/form";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
-import { Card, Loaded } from "../../components/ui";
+import { Card, CopyButton, Loaded } from "../../components/ui";
 import { api } from "../../lib/api";
 import { LinkTo } from "../../lib/links";
 import { may } from "../../lib/roles";
@@ -37,6 +37,7 @@ export function Members({ box, readOnly, changed }: Part & { changed: () => Prom
           <div className="space-y-4 text-sm">
             {people.length === 0 ? <p>Nobody can open this mailbox yet. Mail arrives and is kept.</p> : <PeopleList people={people} label="Members" />}
             <EverythingShared />
+            {people.length > 0 && <TellThem address={box.address} />}
             {choosing && (
               <ChooseMembers
                 box={box}
@@ -53,6 +54,20 @@ export function Members({ box, readOnly, changed }: Part & { changed: () => Prom
         )}
       </Loaded>
     </Card>
+  );
+}
+
+/** Nobody tells members that they are in. In the webmail "Shared" is closed at first. */
+function TellThem({ address }: { address: string }) {
+  const sentence = `You can now open ${address} with your own sign-in: in the webmail, click “Shared” below your own folders; in a mail program with IMAP, look in “Shared Folders”.`;
+  return (
+    <div>
+      <p className="font-medium">Nobody tells the members yet. Pass this on to them:</p>
+      <div className="flex items-start gap-2">
+        <p className="min-w-0 flex-1 break-words text-muted-foreground">{sentence}</p>
+        <CopyButton value={sentence} label="the sentence for members" />
+      </div>
+    </div>
   );
 }
 
@@ -128,7 +143,7 @@ export function WhereToFind({ box }: { box: Mailbox }) {
         <dl className="space-y-3">
           <div>
             <dt className="font-medium">In <Webmail /></dt>
-            <dd className="text-muted-foreground">Next to their own folders, under “Shared”. If it is not there yet, reload the page.</dd>
+            <dd className="text-muted-foreground">Below their own folders. “Shared” is closed at first: click it. If it is not there yet, reload the page.</dd>
           </div>
           <div>
             <dt className="font-medium">In Outlook, Thunderbird, Apple Mail or on a phone</dt>

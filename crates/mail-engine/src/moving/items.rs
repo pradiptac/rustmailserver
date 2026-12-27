@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
-use uuid::Uuid;
 
 use super::{
     StalwartMover,
@@ -15,8 +14,8 @@ use super::{
     secrets::MASK,
 };
 use crate::{
-    AccountSettings, Comparison, EngineForwarderId, ForwarderRequest, ListWriters, MailEngine,
-    MailError, MirroredName, MoveForwarder, MoveItem, MoveWhat, StalwartEngine,
+    AccountSettings, Comparison, EngineForwarderId, ForwarderRequest, HiddenName, ListWriters,
+    MailEngine, MailError, MirroredName, MoveForwarder, MoveItem, MoveWhat, StalwartEngine,
     client::{JmapClient, SetError, ignore_missing},
     stalwart::{
         OWNER_MARKER, Permissions, RawAlias, alias_list, is_masked, known_name,
@@ -288,7 +287,7 @@ impl StalwartMover {
             domain: self.own_target(self.domain(item.domain)?).await?,
             local_part: local_part(item)?,
             owner_ref: item.id,
-            list: what.writers.is_some(),
+            list: what.hidden_name,
             destinations: what.destinations.clone(),
             mirrored,
         };
@@ -543,7 +542,10 @@ impl StalwartMover {
             domain: self.own_target(of).await?,
             local_part: local_part(item)?,
             owner_ref: item.id,
-            list: matches!(&item.what, MoveWhat::Forwarder(what) if what.writers.is_some()),
+            list: match &item.what {
+                MoveWhat::Forwarder(what) => what.hidden_name,
+                _ => None,
+            },
             destinations: vec![item.address.clone()],
             mirrored: Vec::new(),
         };
@@ -576,7 +578,8 @@ impl StalwartMover {
             aliases: BTreeMap<String, RawAlias>,
         }
         type Rules = BTreeMap<String, ListWriters>;
-        type Doors = BTreeMap<String, Uuid>;
+        // Names that lead to it, whatever each server calls it.
+        type Doors = BTreeSet<String>;
         type Seen = (BTreeMap<String, bool>, BTreeSet<String>, Rules, Doors, bool);
         let read = async |engine: &StalwartEngine, id: &str, names: &BTreeMap<String, &str>| {
             let properties = [
@@ -618,8 +621,12 @@ impl StalwartMover {
             let everyone = lookups.everyone.contains(&item.address);
             let mut rules = lookups.lists;
             rules.retain(|address, _| ours(address));
-            let mut doors = lookups.doors;
-            doors.retain(|address, _| ours(address));
+            let itself = HiddenName::of(&found.email_address);
+            let doors = lookups.doors.into_iter();
+            let doors = doors
+                .filter(|(address, list)| ours(address) && Some(*list) == itself)
+                .map(|(address, _)| address)
+                .collect();
             Ok::<_, MailError>(Some::<Seen>((
                 found.recipients,
                 names,

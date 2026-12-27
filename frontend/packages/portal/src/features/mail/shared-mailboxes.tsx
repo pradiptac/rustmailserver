@@ -159,7 +159,7 @@ function CreateShared({ customer, domain: fixed, close, created }: Pick<Within, 
               <p className="text-muted-foreground">{sharedPrice(usage)}</p>
             )}
             <AddressField label="Email address" domains={domains} fixed={fixed} error={fields.address} onDomain={onDomain} />
-            <Field label="Name (optional)" name="display_name" placeholder="Support" hint="Receivers see it next to the address." error={fields.display_name} maxLength={200} />
+            <Field label="Name (optional)" name="display_name" placeholder="Support" hint={NAME_OF_SHARED} error={fields.display_name} maxLength={200} />
             {domain ? (
               <PeoplePicker key={domain.id} domain={domain} peopleOnly most={MOST_MEMBERS} chosen={people} choose={(all) => setChosen({ domain: domain.id, people: all })} error={fields.members} />
             ) : (
@@ -182,11 +182,14 @@ function CreateShared({ customer, domain: fixed, close, created }: Pick<Within, 
   );
 }
 
+/** The mail server writes the name of the member next to the address, and mail programs do too. */
+export const NAME_OF_SHARED = "Only for you, in the portal. Receivers usually see the name of the member who writes, next to this address.";
+
 /** What everybody should know before somebody is let in. */
 export function EverythingShared() {
   return (
     <p className="text-muted-foreground">
-      Every member can read, answer and delete all mail in it. Nobody sees which member wrote an answer.
+      Every member can read, answer and delete all mail in it. An answer comes from this address, usually with the name of the member who wrote it.
     </p>
   );
 }

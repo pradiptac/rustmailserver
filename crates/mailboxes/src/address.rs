@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use resellermail_domains::normalize_name;
+use resellermail_mail_engine::is_hidden;
 use resellermail_rbac::ScopedTx;
 use resellermail_tenants::refuse_while_moving;
 use uuid::Uuid;
@@ -35,6 +36,10 @@ impl std::fmt::Display for Address {
     }
 }
 
+/// The mail server keeps lists under such names, see [`resellermail_mail_engine::HiddenName`].
+pub(crate) const RESERVED: &str =
+    "Addresses that begin with \"resellermail-list-\" are reserved. Choose another one.";
+
 fn local_part_of(text: &str, field: &'static str) -> Result<String, MailboxError> {
     let text = text.trim().to_ascii_lowercase();
     let separator = |byte: Option<&u8>| byte.is_none_or(|byte| b"._-".contains(byte));
@@ -46,7 +51,9 @@ fn local_part_of(text: &str, field: &'static str) -> Result<String, MailboxError
         && bytes
             .iter()
             .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(byte));
-    if valid {
+    if is_hidden(&text) {
+        Err(invalid(field, RESERVED))
+    } else if valid {
         Ok(text)
     } else {
         Err(invalid(
@@ -268,6 +275,23 @@ mod tests {
         }
         assert!(parse(&format!("{}@example.com", "a".repeat(64))).is_some());
         assert!(parse(&format!("{}@example.com", "a".repeat(65))).is_none());
+    }
+
+    #[test]
+    fn the_names_of_the_mail_server_are_its_own() {
+        for text in [
+            "resellermail-list-1@example.com",
+            " ReSellerMail-List-abc@example.com",
+            "resellermail-list-1+x@example.com",
+        ] {
+            let refused = Address::parse(text).unwrap_err().to_string();
+            assert_eq!(refused, invalid("address", RESERVED).to_string(), "{text}");
+        }
+        let anna = Address::parse("anna@example.com").unwrap();
+        let alias = |name: &str| parse_aliases(&[name.into()], &anna);
+        assert!(alias("Resellermail-list-1").is_err());
+        assert!(alias("resellermail-list-1@example.com").is_err());
+        assert!(alias("resellermail-lists").is_ok());
     }
 
     #[test]

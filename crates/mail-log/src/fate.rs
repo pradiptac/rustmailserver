@@ -3,6 +3,7 @@
 //! Reports come twice, late, and in a different order. [`Fate::join`] gives the same result for
 //! every order and any number of repetitions.
 
+use resellermail_mail_engine::without_hidden_names;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
@@ -183,8 +184,10 @@ impl Fate {
 }
 
 /// Text of strangers: without control characters and without those that turn the direction of
-/// the text around, on one line, and short.
+/// the text around, on one line, and short. An answer can repeat the address, which may be the
+/// hidden name of a list.
 pub fn plain(text: &str) -> Option<String> {
+    let text = without_hidden_names(text);
     let strange = |c: char| {
         c.is_control()
             || c.is_whitespace()
@@ -357,6 +360,12 @@ mod tests {
                 Reason::NoServer,
                 None,
                 "DNS lookup failed: no record",
+            ),
+            (
+                "Unexpected response for RCPT TO:<ReSellermail-list-0a1b@b.example>: Code: 550, Enhanced code: 5.1.1, Message: <ReSellermail-list-0a1b@b.example> unknown",
+                Reason::NoSuchAddress,
+                Some(550),
+                "<ReSellermail-list@b.example> unknown",
             ),
             ("something new", Reason::Other, None, "something new"),
         ] {

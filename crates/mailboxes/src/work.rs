@@ -4,7 +4,7 @@ use resellermail_audit::{Action, Event};
 use resellermail_core::CustomerId;
 use resellermail_mail_engine::{
     AccountRef, AccountSettings, AccountState, AccountUses, CreateAccountRequest,
-    CreateGroupRequest, DomainRef, EngineDomainId, EngineForwarderId, ForwarderRequest,
+    CreateGroupRequest, DomainRef, EngineDomainId, EngineForwarderId, ForwarderRequest, HiddenName,
     ListWriters, MailEngine, MailError, MirroredName, QueuedMessageId, TwoStep, Unconfirmed,
 };
 use resellermail_nodes::Failure;
@@ -186,6 +186,8 @@ impl Claimed {
 struct ClaimedForwarder {
     id: Uuid,
     is_list: bool,
+    /// What the mail server calls a list. It belongs into no record or log.
+    hidden_name: Uuid,
     /// Of a list: domains whose people may write to it, or `None` for everybody.
     writers: Option<Vec<String>>,
     /// Of a list: every mailbox of the domain is a member.
@@ -964,7 +966,7 @@ impl Worker {
                     ClaimedForwarder,
                     r#"
                     SELECT f.id, f.domain_id, f.customer_id, f.local_part || '@' || d.name AS "address!",
-                        f.kind = 'list' AS "is_list!",
+                        f.kind = 'list' AS "is_list!", f.hidden_name,
                         CASE WHEN f.internal_only THEN ARRAY(
                             SELECT o.name FROM mail.domains o
                             WHERE o.customer_id = f.customer_id AND o.status = 'active'
@@ -1015,7 +1017,9 @@ impl Worker {
                 domain: domain_ref(forwarder.domain_id, forwarder.domain_engine_id.as_deref())?,
                 local_part: forwarder.local_part.clone(),
                 owner_ref: forwarder.id,
-                list: forwarder.is_list,
+                list: forwarder
+                    .is_list
+                    .then(|| HiddenName::new(forwarder.hidden_name)),
                 destinations: if wanted {
                     forwarder.destinations.clone()
                 } else {

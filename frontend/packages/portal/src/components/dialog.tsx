@@ -39,6 +39,25 @@ export function Dialog({ title, close, locked, children }: {
   );
 }
 
+const FIELDS = "input:not([type=hidden], :disabled), select:not(:disabled), textarea:not(:disabled)";
+
+/**
+ * While a form still loads, only its buttons are there, so the focus is on "Cancel". It goes to the
+ * first field once there is one, unless it has left the buttons. Not on a phone, where the keyboard
+ * would open over the window.
+ */
+function firstField(form: HTMLFormElement | null) {
+  if (!form || form.querySelector(FIELDS) || matchMedia("(pointer: coarse)").matches) return;
+  const watch = new MutationObserver(() => {
+    const first = form.querySelector<HTMLElement>(FIELDS);
+    if (!first) return;
+    watch.disconnect();
+    if (document.activeElement?.closest("[data-slot=dialog-actions]")) first.focus();
+  });
+  watch.observe(form, { childList: true, subtree: true });
+  return () => watch.disconnect();
+}
+
 /** A form in a dialog. `action` throws what the API refused; after it, `close` is called. */
 export function FormDialog({ title, submit, cancel = "Cancel", danger, close, action, children }: {
   title: string;
@@ -57,7 +76,7 @@ export function FormDialog({ title, submit, cancel = "Cancel", danger, close, ac
   });
   return (
     <Dialog title={title} close={close} locked={pending}>
-      <form method="post" onSubmit={onSubmit} className="space-y-4">
+      <form method="post" ref={firstField} onSubmit={onSubmit} className="space-y-4">
         {typeof children === "function" ? children(fields) : children}
         {/* Next to the button: in a long dialog nobody would see it at the top. */}
         <ErrorAlert>{message}</ErrorAlert>

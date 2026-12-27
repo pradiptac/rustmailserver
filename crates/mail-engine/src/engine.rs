@@ -172,6 +172,76 @@ pub enum AccountAccess {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct EngineForwarderId(pub String);
 
+/// The names of lists on the server begin with this, also in `scripts/stalwart_bootstrap.py`.
+pub(crate) const HIDDEN: &str = "resellermail-list-";
+
+/// The name of a list on the server: a random value that has no other use.
+///
+/// The server passes mail on by itself for forwarding addresses, filters of people and errors,
+/// and would not ask who may write to a list, nor how often. So the names that people know are
+/// switched off there, and only the rule for recipients leads from them to this one. Whoever
+/// learns this name gets around the rule. So it is in no answer, record, log or error.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct HiddenName(Uuid);
+
+impl HiddenName {
+    /// `value` is `hidden_name` in the table of lists, never the ID of the list.
+    #[must_use]
+    pub const fn new(value: Uuid) -> Self {
+        Self(value)
+    }
+
+    /// Of an address on the server, in lower case.
+    #[must_use]
+    pub fn of(address: &str) -> Option<Self> {
+        let (name, _) = address.rsplit_once('@')?;
+        Uuid::try_parse(name.strip_prefix(HIDDEN)?).ok().map(Self)
+    }
+
+    #[must_use]
+    pub const fn value(self) -> Uuid {
+        self.0
+    }
+
+    #[must_use]
+    pub fn local_part(self) -> String {
+        format!("{HIDDEN}{}", self.0.simple())
+    }
+}
+
+impl std::fmt::Debug for HiddenName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HiddenName")
+    }
+}
+
+/// Whether an address, or its part before @, looks like the hidden name of a list. Nobody may
+/// give one: mail that is passed on to it would get past the rules of that list.
+#[must_use]
+pub fn is_hidden(address: &str) -> bool {
+    address.trim().to_lowercase().starts_with(HIDDEN)
+}
+
+/// A text of the mail server for people, such as an error with an address in it: of hidden names
+/// only the part that they all have stays.
+#[must_use]
+pub fn without_hidden_names(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    let mut shown = String::with_capacity(text.len());
+    let mut from = 0;
+    while let Some(found) = lower[from..].find(HIDDEN) {
+        // Without the last "-", as the mail log names a list that it does not know.
+        let end = from + found + HIDDEN.len();
+        shown.push_str(&text[from..end - 1]);
+        let secret = lower[end..]
+            .find(|c: char| !(c.is_ascii_hexdigit() || c == '-'))
+            .unwrap_or(lower.len() - end);
+        from = end + secret;
+    }
+    shown.push_str(&text[from..]);
+    shown
+}
+
 /// An address without a mailbox that passes mail on to others.
 #[derive(Clone, Debug)]
 pub struct ForwarderRequest {
@@ -179,9 +249,9 @@ pub struct ForwarderRequest {
     pub local_part: String,
     /// Platform ID of the address, an ownership marker as for domains.
     pub owner_ref: Uuid,
-    /// The server passes mail on to it only if somebody writes to the address himself, and the
-    /// rules of [`MailEngine::set_list`] are asked each time.
-    pub list: bool,
+    /// Of a list. The server passes mail on to it only if somebody writes to the address himself,
+    /// and the rules of [`MailEngine::set_list`] are asked each time.
+    pub list: Option<HiddenName>,
     /// Addresses on this server or outside.
     pub destinations: Vec<String>,
     /// Its names in second domains.
@@ -216,6 +286,8 @@ pub struct EngineForwarder {
     pub id: EngineForwarderId,
     pub address: String,
     pub owner_ref: Option<Uuid>,
+    /// Of a list.
+    pub hidden_name: Option<HiddenName>,
     pub destinations: Vec<String>,
     pub mirrored: Vec<MirroredName>,
 }
@@ -236,8 +308,8 @@ pub struct Lookups {
     pub lists: BTreeMap<String, ListWriters>,
     /// Addresses of [`MailEngine::set_everyone`].
     pub everyone: BTreeSet<String>,
-    /// Names of lists that are open, with the list (`owner_ref`) they lead to.
-    pub doors: BTreeMap<String, Uuid>,
+    /// Names of lists that are open, with the list they lead to.
+    pub doors: BTreeMap<String, HiddenName>,
 }
 
 /// Who can write to a list.

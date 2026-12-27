@@ -647,7 +647,7 @@ fn forwarder(owner_ref: uuid::Uuid) -> ForwarderRequest {
         domain: domain_of(uuid::Uuid::nil()),
         local_part: "Sales".into(),
         owner_ref,
-        list: false,
+        list: None,
         destinations: vec!["Anna@example.test".into(), "anna@example.test".into()],
         mirrored: Vec::new(),
     }
@@ -693,7 +693,7 @@ async fn repeated_forwarder_is_recognised_and_a_foreign_one_refused() {
 /// rule then. So it must not know a list by the name that people know.
 #[tokio::test]
 async fn a_list_is_hidden_behind_its_names() {
-    let owner = uuid::Uuid::from_u128(7);
+    let (owner, secret) = (uuid::Uuid::from_u128(9), uuid::Uuid::from_u128(7));
     let hidden = "resellermail-list-00000000000000000000000000000007";
     let there = json!({"list": [{"id": "l", "emailAddress": format!("{hidden}@example.test"),
         "domainId": "c", "description": format!("resellermail:{owner}"),
@@ -771,7 +771,7 @@ async fn a_list_is_hidden_behind_its_names() {
     script.push(reload());
     let server = server(script).await;
     let list = ForwarderRequest {
-        list: true,
+        list: Some(HiddenName::new(secret)),
         ..forwarder(owner)
     };
     engine(&server).provide_forwarder(list).await.unwrap();
@@ -812,6 +812,60 @@ async fn a_list_is_hidden_behind_its_names() {
         .filter(|ids| !ids.is_null())
         .collect();
     assert_eq!(destroyed, [&json!(["o"])]);
+}
+
+/// Whoever learns it gets past the rules of the list, so it must not come into a log by chance.
+#[test]
+fn a_hidden_name_does_not_show_itself() {
+    let secret = uuid::Uuid::new_v4();
+    let name = HiddenName::new(secret);
+    let request = ForwarderRequest {
+        list: Some(name),
+        ..forwarder(uuid::Uuid::new_v4())
+    };
+    let shown = format!("{request:?} {name:?}");
+    assert!(!shown.contains(&secret.to_string()) && !shown.contains(&name.local_part()));
+    assert_eq!(
+        HiddenName::of(&format!("{}@a.test", name.local_part())),
+        Some(name)
+    );
+    assert_eq!(HiddenName::of("resellermail-list@a.test"), None);
+    let error = format!(
+        "550 <{0}@a.test> ä {0}, RESELLERMAIL-LIST-{secret}",
+        name.local_part()
+    );
+    assert_eq!(
+        without_hidden_names(&error),
+        "550 <resellermail-list@a.test> ä resellermail-list, RESELLERMAIL-LIST"
+    );
+    assert_eq!(without_hidden_names("550 no such user"), "550 no such user");
+}
+
+#[tokio::test]
+async fn the_queue_does_not_show_the_hidden_name_of_a_list() {
+    let name = HiddenName::new(uuid::Uuid::new_v4()).local_part();
+    let address = format!("{name}@a.test");
+    let failed = json!({"@type": "PermanentFailure", "errorType": "unexpectedResponse",
+        "responseCode": 550, "responseMessage": format!("<{address}> does not exist")});
+    let message = json!({"id": "m1", "createdAt": "2026-12-23T06:34:33Z", "returnPath": "a@a.test",
+        "size": 84, "recipients": {&address: {"retryCount": 1, "status": failed}}});
+    let ids = json!({"ids": ["m1"], "total": 1});
+    let query = ("x:QueuedMessage/query", reply("x:QueuedMessage/query", ids));
+    let read = reply("x:QueuedMessage/get", json!({"list": [message]}));
+    let read = ("x:QueuedMessage/get", read);
+    let server = server(vec![query.clone(), read.clone(), query, read]).await;
+    let page = queue(&server).queued_messages(None, 50).await.unwrap();
+    assert!(!format!("{page:?}").contains(&name), "{page:?}");
+    let recipient = &page.messages[0].recipients[0];
+    assert_eq!(recipient.address, "resellermail-list@a.test");
+    let shown = "550 <resellermail-list@a.test> does not exist";
+    assert_eq!(recipient.last_error.as_deref(), Some(shown));
+    // Nor can anybody try names out.
+    let page = queue(&server)
+        .queued_messages(Some(&address), 50)
+        .await
+        .unwrap();
+    assert_eq!(page.total, 0);
 }
 
 #[tokio::test]

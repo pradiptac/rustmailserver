@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT i.move_id, m.domain_id, i.kind, i.item_id, i.source_engine_id, i.target_engine_id, i.progress,\n                   coalesce(b.local_part, f.local_part) || '@' || d.name AS \"address!\",\n                   b.display_name, b.quota_bytes AS \"quota_bytes?\",\n                   b.allow_imap AS \"allow_imap?\", b.allow_pop3 AS \"allow_pop3?\",\n                   b.allow_manage_sieve AS \"allow_manage_sieve?\",\n                   b.allow_sending AS \"allow_sending?\",\n                   ARRAY(SELECT a.local_part FROM mail.addresses a\n                         WHERE a.mailbox_id = b.id AND a.alias ORDER BY 1) AS \"aliases!\",\n                   v.access IS NOT DISTINCT FROM 'refused' AS \"refused!\",\n                   coalesce(b.kind = 'shared', false) AS \"shared!\",\n                   coalesce(f.kind = 'list', false) AS \"is_list!\",\n                   coalesce(f.kind = 'list' AND f.everyone, false) AS \"everyone!\",\n                   mail.recipients(f.id) AS destinations,\n                   CASE WHEN f.internal_only THEN ARRAY(\n                       SELECT o.name FROM mail.domains o\n                       WHERE o.customer_id = f.customer_id AND o.status = 'active'\n                       ORDER BY 1) END AS writers,\n                   ARRAY(SELECT a.local_part FROM mail.addresses a\n                         JOIN infrastructure.mail_moves o ON o.domain_id = a.domain_id\n                         WHERE a.mirrored AND i.item_id IN (a.mailbox_id, a.forwarder_id)\n                           AND o.id = ANY($1) ORDER BY o.id, a.local_part) AS \"second_names!\",\n                   ARRAY(SELECT a.domain_id FROM mail.addresses a\n                         JOIN infrastructure.mail_moves o ON o.domain_id = a.domain_id\n                         WHERE a.mirrored AND i.item_id IN (a.mailbox_id, a.forwarder_id)\n                           AND o.id = ANY($1) ORDER BY o.id, a.local_part) AS \"second_domains!\",\n                   coalesce(i.prepared_at >= $2, false) AS \"prepared!\",\n                   coalesce(i.copied_at >= $2, false) AS \"copied!\",\n                   i.compared_at IS NOT NULL AS \"compared!\",\n                   i.finished_at IS NOT NULL AS \"finished!\"\n               FROM infrastructure.mail_move_items i\n               JOIN infrastructure.mail_moves m ON m.id = i.move_id\n               JOIN mail.domains d ON d.id = m.domain_id\n               LEFT JOIN mail.mailboxes b ON i.kind = 'mailbox' AND b.id = i.item_id\n               LEFT JOIN mail.mailbox_details v ON v.id = b.id\n               LEFT JOIN mail.mail_forwarders f ON i.kind = 'forwarder' AND f.id = i.item_id\n               LEFT JOIN customer.customers c ON c.id = f.customer_id\n               WHERE i.move_id = ANY($1)\n                 AND ($3::boolean IS NULL OR $3 = NOT coalesce(b.status = 'active', f.status = 'active'\n                      -- A list without anybody who gets the mail would swallow it.\n                      AND mail.recipients(f.id) <> '{}'\n                      AND mail.customer_forwards(c.status, c.suspension_reason, c.sending_blocked_at, f.automatic),\n                      false))\n               ORDER BY 8, i.item_id",
+  "query": "SELECT i.move_id, m.domain_id, i.kind, i.item_id, i.source_engine_id, i.target_engine_id, i.progress,\n                   coalesce(b.local_part, f.local_part) || '@' || d.name AS \"address!\",\n                   b.display_name, b.quota_bytes AS \"quota_bytes?\",\n                   b.allow_imap AS \"allow_imap?\", b.allow_pop3 AS \"allow_pop3?\",\n                   b.allow_manage_sieve AS \"allow_manage_sieve?\",\n                   b.allow_sending AS \"allow_sending?\",\n                   ARRAY(SELECT a.local_part FROM mail.addresses a\n                         WHERE a.mailbox_id = b.id AND a.alias ORDER BY 1) AS \"aliases!\",\n                   v.access IS NOT DISTINCT FROM 'refused' AS \"refused!\",\n                   coalesce(b.kind = 'shared', false) AS \"shared!\",\n                   coalesce(f.kind = 'list', false) AS \"is_list!\",\n                   CASE WHEN f.kind = 'list' THEN f.hidden_name END AS hidden_name,\n                   coalesce(f.kind = 'list' AND f.everyone, false) AS \"everyone!\",\n                   mail.recipients(f.id) AS destinations,\n                   CASE WHEN f.internal_only THEN ARRAY(\n                       SELECT o.name FROM mail.domains o\n                       WHERE o.customer_id = f.customer_id AND o.status = 'active'\n                       ORDER BY 1) END AS writers,\n                   ARRAY(SELECT a.local_part FROM mail.addresses a\n                         JOIN infrastructure.mail_moves o ON o.domain_id = a.domain_id\n                         WHERE a.mirrored AND i.item_id IN (a.mailbox_id, a.forwarder_id)\n                           AND o.id = ANY($1) ORDER BY o.id, a.local_part) AS \"second_names!\",\n                   ARRAY(SELECT a.domain_id FROM mail.addresses a\n                         JOIN infrastructure.mail_moves o ON o.domain_id = a.domain_id\n                         WHERE a.mirrored AND i.item_id IN (a.mailbox_id, a.forwarder_id)\n                           AND o.id = ANY($1) ORDER BY o.id, a.local_part) AS \"second_domains!\",\n                   coalesce(i.prepared_at >= $2, false) AS \"prepared!\",\n                   coalesce(i.copied_at >= $2, false) AS \"copied!\",\n                   i.compared_at IS NOT NULL AS \"compared!\",\n                   i.finished_at IS NOT NULL AS \"finished!\"\n               FROM infrastructure.mail_move_items i\n               JOIN infrastructure.mail_moves m ON m.id = i.move_id\n               JOIN mail.domains d ON d.id = m.domain_id\n               LEFT JOIN mail.mailboxes b ON i.kind = 'mailbox' AND b.id = i.item_id\n               LEFT JOIN mail.mailbox_details v ON v.id = b.id\n               LEFT JOIN mail.mail_forwarders f ON i.kind = 'forwarder' AND f.id = i.item_id\n               LEFT JOIN customer.customers c ON c.id = f.customer_id\n               WHERE i.move_id = ANY($1)\n                 AND ($3::boolean IS NULL OR $3 = NOT coalesce(b.status = 'active', f.status = 'active'\n                      -- A list without anybody who gets the mail would swallow it.\n                      AND mail.recipients(f.id) <> '{}'\n                      AND mail.customer_forwards(c.status, c.suspension_reason, c.sending_blocked_at, f.automatic),\n                      false))\n               ORDER BY 8, i.item_id",
   "describe": {
     "columns": [
       {
@@ -178,54 +178,60 @@
       },
       {
         "ordinal": 18,
+        "name": "hidden_name",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 19,
         "name": "everyone!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 19,
+        "ordinal": 20,
         "name": "destinations",
         "type_info": "TextArray",
         "origin": "Expression"
       },
       {
-        "ordinal": 20,
+        "ordinal": 21,
         "name": "writers",
         "type_info": "TextArray",
         "origin": "Expression"
       },
       {
-        "ordinal": 21,
+        "ordinal": 22,
         "name": "second_names!",
         "type_info": "TextArray",
         "origin": "Expression"
       },
       {
-        "ordinal": 22,
+        "ordinal": 23,
         "name": "second_domains!",
         "type_info": "UuidArray",
         "origin": "Expression"
       },
       {
-        "ordinal": 23,
+        "ordinal": 24,
         "name": "prepared!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 24,
+        "ordinal": 25,
         "name": "copied!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 25,
+        "ordinal": 26,
         "name": "compared!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 26,
+        "ordinal": 27,
         "name": "finished!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -265,8 +271,9 @@
       null,
       null,
       null,
+      null,
       null
     ]
   },
-  "hash": "394c3beb533d7206eae17aeed833a35f26a1fb77702fcd7439d56a40231ca764"
+  "hash": "c0a3b2972ad3773240c1be4d2cee8e61646d0ab47e53dc0007a6a0c84b7767ef"
 }

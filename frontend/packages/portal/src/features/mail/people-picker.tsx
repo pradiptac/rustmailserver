@@ -6,11 +6,13 @@ import { errorText } from "../../lib/session";
 import { useList } from "../../lib/use-api";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
-import { addable, matching, toggled, type Person } from "./choosing";
+import { addable, byAddress, matching, toggled, type Person } from "./choosing";
 import { type Mailbox } from "../../lib/api-types";
 
 /** As many rows as the API gives at once. */
 const PAGE = 200;
+/** The order needs all of them. Beyond this, people search. */
+const AT_ONCE = 1000;
 
 /**
  * Chooses many mailboxes of one domain. The list is one stop for the Tab key: arrows
@@ -40,9 +42,13 @@ export function PeoplePicker({ domain, peopleOnly, most, chosen, choose, error }
     { domain: domain.id, kind: peopleOnly ? "person" : undefined, search: wanted || undefined, limit: PAGE },
   );
   const boxes: Mailbox[] = found.rows;
+  const { more: next, loadingMore, error: failed } = found;
+  useEffect(() => {
+    if (next && !loadingMore && !failed && boxes.length < AT_ONCE) void next();
+  }, [next, loadingMore, failed, boxes.length]);
   const rows: (Person & { note?: string })[] = onlyChosen
-    ? matching(chosen, typed)
-    : boxes
+    ? byAddress(matching(chosen, typed))
+    : byAddress(boxes)
         .filter((box) => box.status !== "deleting" && box.status !== "purging")
         .map((box) => ({
           id: box.id,
