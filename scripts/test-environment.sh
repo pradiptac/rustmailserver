@@ -359,6 +359,12 @@ if [[ -n "$backup" ]] && grep -qx backup-storage <<<"$(compose config --services
   done | ways_are
   pass "only the backup containers reach the storage"
 fi
+for service in webmail webmail-gateway import-worker provisioning-worker monitoring-worker billing-worker notification-worker \
+  usage-worker proxy postgres stalwart ${monitoring:+prometheus}; do
+  echo "$service redis 6379 closed"
+done | ways_are
+[[ "$(ways api redis 6379)" == open ]] || fail "the API does not reach Redis"
+pass "only the API reaches Redis"
 for target in "postgres 5432" "redis 6379" "api 8000"; do
   # shellcheck disable=SC2086
   [[ "$(ways webmail-gateway $target)" == closed ]] || fail "the gateway reaches $target"

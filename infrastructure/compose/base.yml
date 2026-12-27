@@ -279,7 +279,7 @@ services:
       REDISCLI_AUTH: ${REDIS_PASSWORD:?}
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?}", "--appendonly", "yes"]
     volumes: ["redis:/data"]
-    networks: [data]
+    networks: [cache]
     healthcheck:
       test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
       interval: 3s
@@ -363,7 +363,7 @@ services:
       # Seals the passwords of old mailboxes. It never opens a connection to one.
       RM__IMPORTS__ENCRYPTION_KEYS: ${IMPORTS_ENCRYPTION_KEYS:-}
       RM__IMPORTS__MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
-    networks: [data, mail-admin, edge, way-out, monitoring]
+    networks: [data, cache, mail-admin, edge, way-out, monitoring]
     depends_on:
       <<: *data-ready
       # It works without.
@@ -889,6 +889,8 @@ networks:
   # Of the import worker, to old mail servers of customers. Nobody else is here.
   import-out:
   data: { internal: true }
+  # Redis and the API, which alone uses it.
+  cache: { internal: true }
   # A mail server and its own PostgreSQL.
   mail-data: { internal: true }
   mail-data2: { internal: true }

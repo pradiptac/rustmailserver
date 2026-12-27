@@ -6,7 +6,8 @@
 
 | Network | Members | Internet |
 |---|---|---|
-| `data` | PostgreSQL, Redis, API, workers, Mailpit | no |
+| `data` | PostgreSQL, API, workers, Mailpit | no |
+| `cache` | Redis and the API, which alone uses it | no |
 | `mail-data` | PostgreSQL, Stalwart | no |
 | `mail-admin` | API, monitoring, provisioning and move workers, Stalwart; fixed addresses | no |
 | `mail-edge` | Stalwart, Mailpit, DNS of the second server | yes; ports bind to `127.0.0.1` |

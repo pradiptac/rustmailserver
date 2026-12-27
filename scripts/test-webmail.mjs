@@ -314,12 +314,30 @@ async function borders() {
   step("an attachment of 20 MB passes");
 }
 
-/** Bans one address of the network of browsers and looks at all others. */
+/**
+ * Bans one visitor and looks at all others. They have public addresses, as real ones: private
+ * ones are those of our own programs, and the list of sign-ins leaves them out.
+ */
 async function bans() {
+  const network = `webmail-visitors-${RUN}`;
   const name = compose("ps", "-q", "proxy").trim();
-  const networks = JSON.parse(docker("inspect", name))[0].NetworkSettings.Networks;
-  const [network, { Gateway, IPAddress }] = Object.entries(networks).find(([key]) => key.endsWith("_web"));
-  const near = Gateway.replace(/\d+$/, "");
+  docker("network", "create", "--internal", "--subnet", `${near}0/24`, network);
+  try {
+    docker("network", "connect", network, name);
+    const { IPAddress } = JSON.parse(docker("inspect", name))[0].NetworkSettings.Networks[network];
+    await guessing(network, IPAddress);
+  } finally {
+    try {
+      docker("network", "disconnect", "-f", network, name);
+    } finally {
+      docker("network", "rm", network);
+    }
+  }
+}
+
+const near = "198.51.100.";
+
+async function guessing(network, IPAddress) {
   const image = JSON.parse(docker("inspect", compose("ps", "-q", "api").trim()))[0].Config.Image;
   const from = (address, script) =>
     docker("run", "--rm", "--network", network, "--ip", address, "--entrypoint", "sh", image, "-c", script).trim();
@@ -338,6 +356,7 @@ async function bans() {
   // Each with the own address, and not with what the guesser claimed.
   const seen = async (address, result) => {
     const mailbox = result === "ok" ? ids[ANNA] : ids[BEN];
+    await sleep(2500); // the API answers only so many of these questions a minute
     const { sign_ins } = await call("GET", `/mailboxes/${mailbox}/sign-ins`);
     return sign_ins.some((one) => one.way === "webmail" && one.result === result && one.address === address);
   };
