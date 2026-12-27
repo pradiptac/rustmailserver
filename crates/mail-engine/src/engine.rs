@@ -222,6 +222,26 @@ pub fn is_hidden(address: &str) -> bool {
     address.trim().to_lowercase().starts_with(HIDDEN)
 }
 
+/// A text of the mail server for people, such as an error with an address in it: of hidden names
+/// only the part that they all have stays.
+#[must_use]
+pub fn without_hidden_names(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    let mut shown = String::with_capacity(text.len());
+    let mut from = 0;
+    while let Some(found) = lower[from..].find(HIDDEN) {
+        // Without the last "-", as the mail log names a list that it does not know.
+        let end = from + found + HIDDEN.len();
+        shown.push_str(&text[from..end - 1]);
+        let secret = lower[end..]
+            .find(|c: char| !(c.is_ascii_hexdigit() || c == '-'))
+            .unwrap_or(lower.len() - end);
+        from = end + secret;
+    }
+    shown.push_str(&text[from..]);
+    shown
+}
+
 /// An address without a mailbox that passes mail on to others.
 #[derive(Clone, Debug)]
 pub struct ForwarderRequest {

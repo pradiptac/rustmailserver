@@ -3306,18 +3306,16 @@ async fn who_knows_the_id_of_a_list_does_not_reach_it_past_its_rules() {
         (&*found.address, found.hidden_name),
         (&*staff, Some(secret))
     );
-    // Now the three ways end: the server refuses the name like any that is unknown. The other
-    // member of the other list gets his copy, and Eve hears that her filter reached nobody.
+    // Now the name is like any that is unknown. The boss gets what the filter sends there, and his
+    // own copy of the other list; the server refuses what the forwarding address sends there.
     send("new");
-    let subject = format!("new {}", at("other"));
-    eventually(&subject, || async {
-        has(Source, &boss.id, &subject).await == 1
-    })
-    .await;
-    eventually("a report to Eve", || async {
-        !Source.emails(&eve.id).await.is_empty()
-    })
-    .await;
+    for way in &ways[1..] {
+        let subject = format!("new {way}");
+        eventually(&subject, || async {
+            has(Source, &boss.id, &subject).await == 1
+        })
+        .await;
+    }
     let strangers = Source.deliver("y@outside.test", &staff, &message("no"));
     assert!(strangers.starts_with("550 5.7.1"), "{strangers}");
     for direct in [

@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::json;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-use crate::{MailError, client::JmapClient, moving::secrets::MASK};
+use crate::{MailError, client::JmapClient, moving::secrets::MASK, without_hidden_names};
 
 /// Without the blob ID, which gives access to the content.
 const PROPERTIES: [&str; 5] = ["createdAt", "nextRetry", "returnPath", "size", "recipients"];
@@ -223,11 +223,12 @@ struct RawError {
 
 impl From<RawError> for String {
     fn from(raw: RawError) -> Self {
-        match (raw.response_code, raw.response_message, raw.error_message) {
+        let text = match (raw.response_code, raw.response_message, raw.error_message) {
             (Some(code), Some(message), _) => format!("{code} {message}"),
             (_, _, Some(message)) => message,
             _ => raw.error_type,
-        }
+        };
+        without_hidden_names(&text)
     }
 }
 
@@ -250,7 +251,7 @@ impl From<RawMessage> for QueuedMessage {
                         RawStatus::PermanentFailure(e) => (DeliveryStatus::Failed, Some(e.into())),
                     };
                     QueuedRecipient {
-                        address,
+                        address: without_hidden_names(&address),
                         status,
                         attempts: recipient.retry_count,
                         last_error,

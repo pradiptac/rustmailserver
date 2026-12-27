@@ -795,7 +795,14 @@ async fn what_the_server_calls_a_list_is_told_to_nobody() {
     let mut told = vec![o.call("PATCH", &path, more).await.data().to_string()];
     o.w.provision().await;
     let main = format!("/domains/{}", o.domain);
-    for path in [&path, "/lists", "/forwarders", "/mailboxes", "/audit-logs", &main] {
+    for path in [
+        &path,
+        "/lists",
+        "/forwarders",
+        "/mailboxes",
+        "/audit-logs",
+        &main,
+    ] {
         let reply = o.call("GET", path, Value::Null).await.expect(200);
         told.push(reply.data().to_string());
     }
@@ -853,17 +860,38 @@ async fn nobody_can_enter_what_the_server_calls_a_list() {
     let tagged = format!("{name}+x@example.com");
     let foreign = format!("{name}@other.example");
     let mut tries = vec![
-        ("POST", "/mailboxes".to_owned(), json!({"address": own, "kind": "shared", "members": []})),
-        ("PUT", format!("/mailboxes/{}/aliases", o.anna), json!({"aliases": [name]})),
-        ("POST", "/lists".into(), json!({"address": own, "members": [o.anna]})),
-        ("POST", "/forwarders".into(), json!({"address": own, "destinations": ["x@outside.test"]})),
+        (
+            "POST",
+            "/mailboxes".to_owned(),
+            json!({"address": own, "kind": "shared", "members": []}),
+        ),
+        (
+            "PUT",
+            format!("/mailboxes/{}/aliases", o.anna),
+            json!({"aliases": [name]}),
+        ),
+        (
+            "POST",
+            "/lists".into(),
+            json!({"address": own, "members": [o.anna]}),
+        ),
+        (
+            "POST",
+            "/forwarders".into(),
+            json!({"address": own, "destinations": ["x@outside.test"]}),
+        ),
     ];
     for to in [&own, &tagged, &foreign] {
         let way = json!({"address": "way@example.com", "destinations": [to]});
         tries.push(("POST", "/forwarders".into(), way));
-        let round = json!({"address": "round@example.com", "members": [o.anna], "destinations": [to]});
+        let round =
+            json!({"address": "round@example.com", "members": [o.anna], "destinations": [to]});
         tries.push(("POST", "/lists".into(), round));
-        tries.push(("PATCH", format!("/lists/{list}"), json!({"destinations": [to]})));
+        tries.push((
+            "PATCH",
+            format!("/lists/{list}"),
+            json!({"destinations": [to]}),
+        ));
     }
     let mut replies = Vec::new();
     for (method, path, body) in tries {

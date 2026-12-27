@@ -830,6 +830,42 @@ fn a_hidden_name_does_not_show_itself() {
         Some(name)
     );
     assert_eq!(HiddenName::of("resellermail-list@a.test"), None);
+    let error = format!(
+        "550 <{0}@a.test> ä {0}, RESELLERMAIL-LIST-{secret}",
+        name.local_part()
+    );
+    assert_eq!(
+        without_hidden_names(&error),
+        "550 <resellermail-list@a.test> ä resellermail-list, RESELLERMAIL-LIST"
+    );
+    assert_eq!(without_hidden_names("550 no such user"), "550 no such user");
+}
+
+#[tokio::test]
+async fn the_queue_does_not_show_the_hidden_name_of_a_list() {
+    let name = HiddenName::new(uuid::Uuid::new_v4()).local_part();
+    let address = format!("{name}@a.test");
+    let failed = json!({"@type": "PermanentFailure", "errorType": "unexpectedResponse",
+        "responseCode": 550, "responseMessage": format!("<{address}> does not exist")});
+    let message = json!({"id": "m1", "createdAt": "2026-12-23T06:34:33Z", "returnPath": "a@a.test",
+        "size": 84, "recipients": {&address: {"retryCount": 1, "status": failed}}});
+    let ids = json!({"ids": ["m1"], "total": 1});
+    let query = ("x:QueuedMessage/query", reply("x:QueuedMessage/query", ids));
+    let read = reply("x:QueuedMessage/get", json!({"list": [message]}));
+    let read = ("x:QueuedMessage/get", read);
+    let server = server(vec![query.clone(), read.clone(), query, read]).await;
+    let page = queue(&server).queued_messages(None, 50).await.unwrap();
+    assert!(!format!("{page:?}").contains(&name), "{page:?}");
+    let recipient = &page.messages[0].recipients[0];
+    assert_eq!(recipient.address, "resellermail-list@a.test");
+    let shown = "550 <resellermail-list@a.test> does not exist";
+    assert_eq!(recipient.last_error.as_deref(), Some(shown));
+    // Nor can anybody try names out.
+    let page = queue(&server)
+        .queued_messages(Some(&address), 50)
+        .await
+        .unwrap();
+    assert_eq!(page.total, 0);
 }
 
 #[tokio::test]
