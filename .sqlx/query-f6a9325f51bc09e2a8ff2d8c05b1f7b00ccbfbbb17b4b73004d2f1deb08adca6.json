@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.folders SET round = $2, cursor = NULL, tries = 0, problem = NULL,\n                 messages = greatest($3, copied),\n                 held = CASE WHEN $3 = 0 THEN 0 ELSE held END\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f6a9325f51bc09e2a8ff2d8c05b1f7b00ccbfbbb17b4b73004d2f1deb08adca6"
+}

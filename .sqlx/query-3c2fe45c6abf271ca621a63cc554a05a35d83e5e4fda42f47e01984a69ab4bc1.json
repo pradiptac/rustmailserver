@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT i.id, i.mailbox_id, m.local_part || '@' || d.name AS \"address!\", i.source_user,\n               i.state, i.problem, i.problem_names, i.password_sealed IS NOT NULL AS \"has_password!\",\n               i.checked_at, i.found_messages, i.found_bytes, i.copied_messages, i.copied_bytes,\n               i.known_messages, i.held_messages, i.failed_messages, i.round_done_at, i.ended_at,\n               i.found_bytes - i.copied_bytes <= m.quota_bytes - coalesce(m.used_bytes, 0) AS fits\n           FROM imports.mailboxes i\n           JOIN mail.mailboxes m ON m.id = i.mailbox_id\n           JOIN mail.domains d ON d.id = m.domain_id\n           WHERE i.job_id = $1 AND ($2::uuid IS NULL OR i.id = $2)\n           ORDER BY 3, i.id",
+  "query": "SELECT i.id, i.mailbox_id, m.local_part || '@' || d.name AS \"address!\", i.source_user,\n               i.state, i.problem, i.problem_names, i.password_sealed IS NOT NULL AS \"has_password!\",\n               CASE WHEN i.password_sealed IS NOT NULL\n                    THEN i.password_at + make_interval(days => $3) END AS password_until,\n               (SELECT coalesce(jsonb_agg(to_jsonb(f.path) ORDER BY f.path), '[]') FROM imports.folders f\n                WHERE f.import_mailbox_id = i.id AND f.problem IS NOT NULL)\n                   AS \"unread_folders!: Json<Vec<Vec<String>>>\",\n               i.checked_at, i.found_messages, i.found_bytes, i.copied_messages, i.copied_bytes,\n               i.known_messages, i.held_messages, i.failed_messages, i.round_done_at, i.ended_at,\n               i.found_bytes - i.copied_bytes <= m.quota_bytes - coalesce(m.used_bytes, 0) AS fits\n           FROM imports.mailboxes i\n           JOIN mail.mailboxes m ON m.id = i.mailbox_id\n           JOIN mail.domains d ON d.id = m.domain_id\n           WHERE i.job_id = $1 AND ($2::uuid IS NULL OR i.id = $2)\n           ORDER BY 3, i.id",
   "describe": {
     "columns": [
       {
@@ -83,6 +83,18 @@
       },
       {
         "ordinal": 8,
+        "name": "password_until",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "unread_folders!: Json<Vec<Vec<String>>>",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
         "name": "checked_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -93,7 +105,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 11,
         "name": "found_messages",
         "type_info": "Int8",
         "origin": {
@@ -104,7 +116,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 12,
         "name": "found_bytes",
         "type_info": "Int8",
         "origin": {
@@ -115,7 +127,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 13,
         "name": "copied_messages",
         "type_info": "Int8",
         "origin": {
@@ -126,7 +138,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 14,
         "name": "copied_bytes",
         "type_info": "Int8",
         "origin": {
@@ -137,7 +149,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 15,
         "name": "known_messages",
         "type_info": "Int8",
         "origin": {
@@ -148,7 +160,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 16,
         "name": "held_messages",
         "type_info": "Int8",
         "origin": {
@@ -159,7 +171,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 17,
         "name": "failed_messages",
         "type_info": "Int8",
         "origin": {
@@ -170,7 +182,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 18,
         "name": "round_done_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -181,7 +193,7 @@
         }
       },
       {
-        "ordinal": 17,
+        "ordinal": 19,
         "name": "ended_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -192,7 +204,7 @@
         }
       },
       {
-        "ordinal": 18,
+        "ordinal": 20,
         "name": "fits",
         "type_info": "Bool",
         "origin": "Expression"
@@ -201,7 +213,8 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid"
+        "Uuid",
+        "Int4"
       ]
     },
     "nullable": [
@@ -212,6 +225,8 @@
       false,
       true,
       true,
+      null,
+      null,
       null,
       true,
       true,
@@ -226,5 +241,5 @@
       null
     ]
   },
-  "hash": "b99f35e65748bc4304fba5132ba80ee2df5506259ca594a480c7a67ea7554ef8"
+  "hash": "3c2fe45c6abf271ca621a63cc554a05a35d83e5e4fda42f47e01984a69ab4bc1"
 }

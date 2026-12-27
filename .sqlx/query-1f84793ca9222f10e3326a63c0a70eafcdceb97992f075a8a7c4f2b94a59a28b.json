@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.mailboxes SET source_user = coalesce($2, source_user),\n                 password_sealed = coalesce($3, password_sealed),\n                 -- Only one that we asked for begins a new time: otherwise a password that is\n                 -- changed again and again would be kept for ever.\n                 password_at = CASE WHEN $3::bytea IS NOT NULL\n                         AND coalesce(password_at < now() - make_interval(days => $4), true)\n                     THEN now() ELSE password_at END,\n                 password_told_at = CASE WHEN $3::bytea IS NULL THEN password_told_at END\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bytea",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1f84793ca9222f10e3326a63c0a70eafcdceb97992f075a8a7c4f2b94a59a28b"
+}

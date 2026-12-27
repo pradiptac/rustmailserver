@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.mailboxes SET next_run_at = now() + make_interval(secs => $2),\n                     problem = CASE WHEN unread.any THEN 'folders_unread' END,\n                     told_at = CASE WHEN unread.any AND (problem = 'folders_unread'\n                         OR NOT coalesce(problem = ANY($3), false)) THEN told_at END,\n                     problem_names = NULL, failures = 0, last_error = NULL\n                 FROM (SELECT EXISTS (SELECT 1 FROM imports.folders WHERE import_mailbox_id = $1\n                                      AND problem IS NOT NULL) AS any) unread\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "28ed563c4d2521693cf59a436ff8a667ea4d888585866708b28ee3e64e7a6fc6"
+}

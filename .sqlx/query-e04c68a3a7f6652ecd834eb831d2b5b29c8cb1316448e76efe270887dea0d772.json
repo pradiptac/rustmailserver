@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.mailboxes i SET state = 'ended', ended_at = now(), password_sealed = NULL,\n             problem = coalesce(i.problem, 'incomplete')\n         FROM imports.jobs j\n         WHERE j.id = i.job_id AND j.state = 'finishing' AND i.ended_at IS NULL\n           AND (i.leased_until IS NULL OR i.leased_until <= now())\n           AND (i.refused_at IS NOT NULL OR i.state = 'ready'\n                OR i.password_sealed IS NULL AND j.microsoft_tenant IS NULL\n                OR j.finish_requested_at < now() - interval '1 day'\n                   AND i.problem IS DISTINCT FROM 'provider_limit'\n                   AND NOT EXISTS (SELECT 1 FROM imports.batches b WHERE b.import_mailbox_id = i.id\n                                   AND b.done_at > now() - interval '1 day')\n                   AND (SELECT infrastructure.time_is_sure()))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "e04c68a3a7f6652ecd834eb831d2b5b29c8cb1316448e76efe270887dea0d772"
+}

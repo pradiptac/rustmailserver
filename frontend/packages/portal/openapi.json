@@ -17029,7 +17029,7 @@
                   "null"
                 ],
                 "format": "date-time",
-                "description": "It ends then by itself. Known once the MX record was seen."
+                "description": "It ends then by itself. Known once the MX record was seen. Absent when that time is over\nand the first round of a large mailbox still goes on."
               },
               "host": {
                 "type": "string"
@@ -17146,6 +17146,7 @@
               "state",
               "certificate_names",
               "has_password",
+              "unread_folders",
               "copied_messages",
               "copied_bytes",
               "known_messages",
@@ -17239,6 +17240,14 @@
                 "type": "string",
                 "format": "uuid"
               },
+              "password_until": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Then we delete it. One that is entered in the last 7 days before begins a new time."
+              },
               "problem": {
                 "type": [
                   "string",
@@ -17252,6 +17261,16 @@
               },
               "state": {
                 "$ref": "#/components/schemas/MailImportMailboxState"
+              },
+              "unread_folders": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "description": "Folders that the last round could not read, as paths. Their mail is missing here."
               }
             }
           }
@@ -24510,7 +24529,7 @@
                     "null"
                   ],
                   "format": "date-time",
-                  "description": "It ends then by itself. Known once the MX record was seen."
+                  "description": "It ends then by itself. Known once the MX record was seen. Absent when that time is over\nand the first round of a large mailbox still goes on."
                 },
                 "host": {
                   "type": "string"
@@ -26653,7 +26672,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "It ends then by itself. Known once the MX record was seen."
+            "description": "It ends then by itself. Known once the MX record was seen. Absent when that time is over\nand the first round of a large mailbox still goes on."
           },
           "host": {
             "type": "string"
@@ -26783,7 +26802,7 @@
           "problems": {
             "type": "integer",
             "format": "int64",
-            "description": "Open ones with a `problem`."
+            "description": "Those with a `problem`. If they have ended, they are not complete."
           },
           "ready": {
             "type": "integer",
@@ -26886,6 +26905,7 @@
           "state",
           "certificate_names",
           "has_password",
+          "unread_folders",
           "copied_messages",
           "copied_bytes",
           "known_messages",
@@ -26979,6 +26999,14 @@
             "type": "string",
             "format": "uuid"
           },
+          "password_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Then we delete it. One that is entered in the last 7 days before begins a new time."
+          },
           "problem": {
             "type": [
               "string",
@@ -26992,6 +27020,16 @@
           },
           "state": {
             "$ref": "#/components/schemas/MailImportMailboxState"
+          },
+          "unread_folders": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Folders that the last round could not read, as paths. Their mail is missing here."
           }
         }
       },

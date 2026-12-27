@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.mailboxes i SET\n                 rounds = rounds + 1, round_done_at = greatest(now(), round_started_at),\n                 held_messages = held.messages,\n                 -- What waits has not been compared yet.\n                 careful = careful AND held.messages > 0,\n                 problem = CASE WHEN unread.any THEN 'folders_unread' END,\n                 told_at = CASE WHEN unread.any AND (problem = 'folders_unread'\n                     OR NOT coalesce(problem = ANY($4), false)) THEN told_at END,\n                 problem_names = NULL, failures = 0, last_error = NULL,\n                 next_run_at = now() + make_interval(secs => CASE\n                     WHEN j.finish_requested_at IS NOT NULL THEN 0\n                     WHEN i.round_started_at < j.switched_at THEN 0\n                     WHEN j.switched_at IS NOT NULL AND held.messages > 0 THEN 0\n                     WHEN j.switched_at > now() - interval '3 days' THEN $2::float8\n                     ELSE $3::float8 END),\n                 state = CASE WHEN last.is_last THEN 'ended' ELSE i.state END,\n                 ended_at = CASE WHEN last.is_last THEN now() END,\n                 password_sealed = CASE WHEN NOT last.is_last THEN password_sealed END\n             FROM imports.jobs j,\n                 LATERAL (SELECT coalesce(sum(f.held), 0)::bigint AS messages\n                          FROM imports.folders f WHERE f.import_mailbox_id = $1) held,\n                 LATERAL (SELECT EXISTS (SELECT 1 FROM imports.folders f\n                          WHERE f.import_mailbox_id = $1 AND f.problem IS NOT NULL) AS any) unread,\n                 LATERAL (SELECT EXISTS (SELECT 1 FROM imports.mailboxes o WHERE o.id = $1\n                          AND o.last_round AND j.finish_requested_at IS NOT NULL\n                          AND held.messages = 0) AS is_last) last\n             WHERE i.id = $1 AND j.id = i.job_id\n             RETURNING i.ended_at IS NOT NULL AS \"ended!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ended!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "Float8",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "63953b42970e46656d2fd7aee661ecffaee37b776b61a55681fe87584d5662e1"
+}
