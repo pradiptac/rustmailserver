@@ -313,10 +313,11 @@ Not to be mixed up with `POST /mailboxes/import`, which creates mailboxes from a
 | `GET /imports` | Filters `state`, `customer`, `reseller`, `domain` |
 | `POST /imports` | `domain`, `provider`, either `mailboxes` or `csv` (`address,user,password`), at most 200 at once and 500 in one import. Optional `server`, `recent_mail` (`after_switch` or `now`), `include_junk`, `include_trash`, `pop3_read`, `microsoft_tenant`. `422` names all rows with errors, such as `2.password` |
 | `GET /imports/{id}` | With `mailboxes`: numbers, and `problem` in one word |
+| `PATCH /imports/{id}` | Another `server` (`protocol`, `host`, `port`), as long as no sign-in worked at the present one; everything is checked again. `409` after that, and for Microsoft 365. If the name of the server changes, only passwords that the caller entered are kept; the others get the problem `password_other_server` |
 | `POST /imports/{id}/mailboxes` | More of them |
 | `PATCH`, `DELETE /imports/{id}/mailboxes/{mailbox}` | New `password` or `source_user`, checked again; or takes it out. Another `source_user` only before mail came from the first |
 | `POST /imports/{id}/check` | Tries again what has a problem |
-| `POST /imports/{id}/start` | `mailboxes`: `ready` or `all`. `409` while something is being checked |
+| `POST /imports/{id}/start` | `mailboxes`: `ready` or `all`. `409` while something is being checked. A mailbox whose sign-in never worked stays `checking`, with a `problem`, and is not started |
 | `POST /imports/{id}/finish`, `/stop` | One last round and then the end; or the end at once. Both delete the passwords, and what came stays |
 | `GET /imports/{id}/failures` | Messages that did not come along: folder, date, size. No subject |
 | `GET /microsoft-tenants` | Companies at Microsoft that accepted our app |
@@ -328,8 +329,8 @@ Not to be mixed up with `POST /mailboxes/import`, which creates mailboxes from a
 | `GET`, `PUT /import-switch` | Platform: pauses all imports, with a `reason` that only the platform sees. Says whether the worker runs |
 
 - **Passwords** come back in no answer, no log and no audit entry. `has_password` says whether we still have one.
-- **Audit:** `mail_import.created`, `.mailboxes_added`, `.mailbox_changed`, `.mailbox_removed`, `.started`, `.finish_requested`, `.stopped`, `.ended`; `microsoft_consent.given` and `.removed`; `mail_imports.halted` and `.resumed`. If somebody starts an import for a customer, its administrators receive an email.
-- **Limits:** 20 new imports or links to Microsoft and 300 changes an hour, per user. The worker counts failed sign-ins at old servers, see [10](10-docker-deployment.md).
+- **Audit:** `mail_import.created`, `.server_changed` (both servers, and how many passwords have to be entered again), `.mailboxes_added`, `.mailbox_changed`, `.mailbox_removed`, `.started`, `.finish_requested`, `.stopped`, `.ended`; `microsoft_consent.given` and `.removed`; `mail_imports.halted` and `.resumed`. If somebody starts an import for a customer, its administrators receive an email.
+- **Limits:** 20 new imports or links to Microsoft and 300 changes an hour, per user. The worker counts failed sign-ins and servers that do not answer, see [09](09-provisioning-workflow.md) and [10](10-docker-deployment.md).
 
 ### Moves between mail servers
 

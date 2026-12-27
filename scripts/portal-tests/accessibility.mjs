@@ -47,7 +47,7 @@ const OPENERS = new RegExp(`^(${[
   "Put into use", "Start maintenance", "Empty server", "Stop emptying", "Plan (a move|the moves)", "Remove", "Choose a server",
   "Create (shared mailbox|list)", "(Choose|Change) members", "Change (addresses outside|who may write)", "Make it a second name",
   "Collect it in a mailbox", "Refuse it", "End", "Change time", "Cancel move", "Block sending", "Allow sending", "Close case", "Only the platform decides", "Open customer", "End now",
-  "Add mailboxes", "Finish now", "Stop", "Enter again", "Stop all imports", "Let imports go on",
+  "Add mailboxes", "Change the server", "Finish now", "Stop", "Enter again", "Stop all imports", "Let imports go on",
 ].join("|")})$`);
 
 /** One entry for each rule and element: { rule, impact, help, target, html, why, places }. */

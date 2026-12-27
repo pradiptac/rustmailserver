@@ -149,8 +149,8 @@ pub struct ImportMailbox {
     pub password_until: Option<OffsetDateTime>,
     /// Folders that the last round could not read, as paths. Their mail is missing here.
     pub unread_folders: Vec<Vec<String>>,
-    #[serde(with = "time::serde::rfc3339::option")]
     /// When the sign-in worked first. Absent: never yet.
+    #[serde(with = "time::serde::rfc3339::option")]
     pub checked_at: Option<OffsetDateTime>,
     pub found_messages: Option<i64>,
     pub found_bytes: Option<i64>,
