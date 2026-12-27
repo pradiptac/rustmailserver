@@ -714,3 +714,37 @@ async fn a_blocked_company_opens_only_when_its_mailboxes_refuse() {
     lab.all_is_on(TARGET).await;
     assert_eq!(there(), [true, true]);
 }
+
+/// Emptying a server plans one move for the whole company. The second domain is neither a move of
+/// its own nor something that is left over.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_server_is_emptied_of_companies() {
+    let lab = Lab::company().await;
+    let source: Uuid = lab
+        .one("SELECT id FROM infrastructure.mail_nodes WHERE name = 'node01'")
+        .await;
+    lab.w
+        .sql("UPDATE infrastructure.mail_nodes SET status = 'draining' WHERE name = 'node01'")
+        .await;
+    let path = format!("/mail-nodes/{source}/drain");
+    let body = json!({"mail_nodes": [lab.target], "close_at": after(48), "per_day": 1});
+    let drained = lab.send("POST", &path, body).await.expect(200);
+    // The company and the third domain, one a day.
+    assert_eq!(drained.data()["planned"], 2, "{}", drained.body);
+    assert_eq!(drained.data()["left"], json!([]));
+    let moves: Vec<(String, Option<String>, i32)> = sqlx::query_as(
+        "SELECT d.name, main.name, dense_rank() OVER (ORDER BY m.close_at)::int
+         FROM infrastructure.mail_moves m JOIN mail.domains d ON d.id = m.domain_id
+         LEFT JOIN infrastructure.mail_moves f ON f.id = m.main_move_id
+         LEFT JOIN mail.domains main ON main.id = f.domain_id ORDER BY 1",
+    )
+    .fetch_all(&lab.w.root)
+    .await
+    .unwrap();
+    let day = |name: &str| moves.iter().find(|one| one.0 == name).unwrap().2;
+    assert_eq!(moves.len(), 3);
+    assert_eq!(moves[1].1.as_deref(), Some("example.com"));
+    assert_eq!(day("example.com"), day(SECOND));
+    assert_ne!(day("example.com"), day(THIRD));
+}
