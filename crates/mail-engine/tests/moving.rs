@@ -1771,6 +1771,7 @@ async fn a_domain_moves_with_everything() {
         domain: world.domain(Source),
         local_part: "team".into(),
         owner_ref: forwarder,
+        list: false,
         destinations: vec![anna.clone(), "x@outside.test".into()],
         mirrored: Vec::new(),
     };
@@ -2018,6 +2019,7 @@ async fn a_domain_moves_with_everything() {
             domain: world.domain(Target),
             local_part: "news".into(),
             owner_ref: news_owner,
+            list: false,
             destinations: vec![anna.clone()],
             mirrored: Vec::new(),
         })
