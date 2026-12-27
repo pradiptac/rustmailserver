@@ -2947,7 +2947,7 @@ async fn the_same_requests_work_inside_the_scope() {
                         let sql = "UPDATE mail.domains SET main_domain_id = $2 WHERE id = $1";
                         linked(sql, other).await;
                     } else {
-                        w.sql("UPDATE infrastructure.mail_nodes SET rules_version = 2")
+                        w.sql("UPDATE infrastructure.mail_nodes SET rules_version = 1000")
                             .await;
                         body["main"] = json!(other);
                     }
@@ -2958,7 +2958,7 @@ async fn the_same_requests_work_inside_the_scope() {
                         let sql = "UPDATE mail.domains SET catch_all_mailbox_id = $2 WHERE id = $1";
                         linked(sql, mailbox).await;
                     } else {
-                        w.sql("UPDATE infrastructure.mail_nodes SET rules_version = 2")
+                        w.sql("UPDATE infrastructure.mail_nodes SET rules_version = 1000")
                             .await;
                         body["mailbox"] = json!(mailbox);
                     }
