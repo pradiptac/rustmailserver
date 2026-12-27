@@ -3,7 +3,6 @@
 import { Shell } from "@resellermail/portal/components/shell";
 import { LinksProvider, type PortalLinks } from "@resellermail/portal/lib/links";
 import type { Portal } from "@resellermail/portal/lib/portal";
-import { MAIL_LOG } from "@resellermail/portal/lib/support";
 import {
   AtSign,
   BriefcaseBusiness,
@@ -79,10 +78,10 @@ const PORTAL: Portal = {
       label: "Reports",
       icon: FileChartColumn,
       items: [
-        { label: "Find an email", href: "/reports/find-email", icon: MailSearch, needs: [MAIL_LOG] },
-        { label: "Sign-ins", href: "/reports/sign-ins", icon: LogIn, needs: [MAIL_LOG, "mailboxes:read"] },
+        { label: "Find an email", href: "/reports/find-email", icon: MailSearch, needs: ["mail-log:read"] },
+        { label: "Sign-ins", href: "/reports/sign-ins", icon: LogIn, needs: ["mail-log:read", "mailboxes:read"] },
         { label: "Nearly full", href: "/reports/nearly-full", icon: Gauge, needs: ["mailboxes:read"] },
-        { label: "Unused mailboxes", href: "/reports/unused", icon: MailMinus, needs: [MAIL_LOG, "mailboxes:read"] },
+        { label: "Unused mailboxes", href: "/reports/unused", icon: MailMinus, needs: ["mail-log:read", "mailboxes:read"] },
         { label: "Usage", href: "/usage", icon: ChartPie, needs: ["mailboxes:read"] },
         { label: "Audit log", href: "/audit-log", icon: ScrollText, needs: ["audit:read"] },
       ],

@@ -29,9 +29,12 @@ pub async fn turn_days(db: &Db, keep: u16) -> Result<bool, sqlx::Error> {
     let mut tx = db.begin_system().await?;
     // Only needed until the reports that follow.
     sqlx::query!(
-        "WITH a AS (DELETE FROM trace.batches WHERE at < now() - interval '1 day'),
-              b AS (DELETE FROM trace.unproven WHERE at < now() - interval '2 days'),
-              c AS (DELETE FROM trace.lists_written_to WHERE at < now() - interval '2 days')
+        "WITH a AS (DELETE FROM trace.batches WHERE at < now() - interval '1 day'
+                    AND (SELECT infrastructure.time_is_sure())),
+              b AS (DELETE FROM trace.unproven WHERE at < now() - interval '2 days'
+                    AND (SELECT infrastructure.time_is_sure())),
+              c AS (DELETE FROM trace.lists_written_to WHERE at < now() - interval '2 days'
+                    AND (SELECT infrastructure.time_is_sure()))
          DELETE FROM trace.gaps WHERE to_at < now() - make_interval(days => $1)
              AND (SELECT infrastructure.time_is_sure())",
         i32::from(keep)
