@@ -48,6 +48,9 @@ pub struct Old {
     pub fails: Option<SourceError>,
     /// Only for reading a message.
     pub fetch_fails: Option<SourceError>,
+    /// Folders that are listed and cannot be opened. The program for IMAP says `FolderGone`
+    /// for them, see `review_a_folder_that_is_refused_is_not_gone` in `resellermail-mail-source`.
+    pub cannot_open: Vec<String>,
     /// Only for reading several at once.
     pub together_fails: Option<SourceError>,
     /// Reading this one breaks the connection.
@@ -186,6 +189,8 @@ pub struct Both {
     pub points: Points,
     /// A call that somebody else follows, once: before the messages with this text are sent.
     pub on_send: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// The next sign-in at the old server says that it began, and waits.
+    pub slow_sign_in: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
 }
 
 pub struct OldServer(pub Arc<Both>);
@@ -207,6 +212,11 @@ impl Sources for OldServer {
         sign_in: &SignIn,
     ) -> Result<Box<dyn Mailbox>, SourceError> {
         self.0.points.pass().await;
+        let slow = self.0.slow_sign_in.lock().unwrap().take();
+        if let Some((began, goes_on)) = slow {
+            began.notify_one();
+            goes_on.notified().await;
+        }
         let mut old = self.0.old.lock().unwrap();
         old.sign_ins += 1;
         if let Some(error) = &old.fails {
@@ -257,6 +267,9 @@ impl Mailbox for Session {
     async fn open(&mut self, folder: &Folder) -> Result<Opened, SourceError> {
         self.both.points.pass().await;
         let old = self.both.old.lock().unwrap();
+        if old.cannot_open.contains(&folder.name) {
+            return Err(SourceError::FolderGone);
+        }
         let found = old.folders.iter().find(|f| f.folder.name == folder.name);
         let found = found.ok_or(SourceError::FolderGone)?;
         self.open = Some(folder.name.clone());

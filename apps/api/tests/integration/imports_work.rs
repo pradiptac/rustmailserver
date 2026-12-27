@@ -1337,3 +1337,125 @@ async fn mailboxes_at_microsoft_are_read_only_in_domains_that_are_still_here() {
     lab.later().await;
     lab.is("running", Some("microsoft_domain")).await;
 }
+
+// Review for loss of mail in phase 12: each of these fails ----------------------------------
+
+/// The old server cannot open one folder, for example because it is damaged there. The import
+/// must not end as if everything had come.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn review_a_folder_that_cannot_be_opened_is_told() {
+    let lab = Lab::new().await;
+    lab.old(|old| {
+        old.mail("INBOX", &mail(1), lab.now - 30 * DAY);
+        for n in 10..60 {
+            old.mail("Projects", &mail(n), lab.now - 30 * DAY + n as i64);
+        }
+        old.cannot_open = vec!["Projects".into()];
+    });
+    lab.work(PATIENT).await;
+    lab.mx_seen().await;
+    lab.w
+        .sql("UPDATE imports.jobs SET switched_at = now() - interval '15 days'")
+        .await;
+    lab.look().await;
+    lab.work(PATIENT).await;
+    assert_eq!(lab.job().await, "ended");
+    let told = lab.number("failed_messages").await > 0 || lab.state().await.1.is_some();
+    assert!(
+        told || lab.texts().len() == 51,
+        "{} of 51 came, nothing failed, no problem: {:#?}",
+        lab.texts().len(),
+        lab.emails().await
+    );
+}
+
+/// The customer presses "finish" while a turn is signing in at the old server.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn review_finishing_during_a_sign_in_still_brings_the_last_days() {
+    let lab = Lab::new().await;
+    lab.old(|old| {
+        old.mail("INBOX", &mail(1), lab.now - 30 * DAY);
+        old.mail("INBOX", &mail(2), lab.now - 2 * DAY);
+        old.mail("INBOX", &mail(3), lab.now - DAY);
+    });
+    let (began, goes_on) = (
+        Arc::new(tokio::sync::Notify::new()),
+        Arc::new(tokio::sync::Notify::new()),
+    );
+    *lab.both.slow_sign_in.lock().unwrap() = Some((began.clone(), goes_on.clone()));
+    let worker = lab.worker(PATIENT);
+    let working = tokio::spawn(async move { worker.run_once().await.unwrap() });
+    began.notified().await;
+    let token = crate::domains::admin_of(&lab.w, lab.customer).await;
+    let path = format!("/api/v1/imports/{}/finish", lab.job);
+    let call = lab.w.post(&path, json!({})).token(&token);
+    call.send().await.expect(202);
+    goes_on.notify_one();
+    working.await.unwrap();
+    lab.work(PATIENT).await;
+    assert_eq!(lab.job().await, "ended");
+    assert!(
+        lab.texts().len() == 3,
+        "{} of 3 came, {} held: {:#?}",
+        lab.texts().len(),
+        lab.number("held_messages").await,
+        lab.emails().await
+    );
+}
+
+/// The MX record was changed first, and the mailbox is so large that its first round takes
+/// longer than the 15 days, because the old server hands out only so much in a day.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn review_the_time_does_not_end_a_first_round_that_goes_on() {
+    let lab = Lab::new().await;
+    lab.old(|old| {
+        for n in 0..200 {
+            old.mail("INBOX", &mail(n), lab.now - 30 * DAY + n as i64);
+        }
+    });
+    lab.mx_seen().await;
+    let worker = lab.worker(SHORT_TURNS);
+    worker.run_once().await.unwrap();
+    let before = lab.texts().len();
+    lab.w
+        .sql("UPDATE imports.jobs SET switched_at = now() - interval '15 days'")
+        .await;
+    lab.look().await;
+    worker.run_once().await.unwrap();
+    assert!(lab.texts().len() > before, "it goes on");
+    lab.w
+        .sql("UPDATE imports.jobs SET finish_requested_at = now() - interval '25 hours'")
+        .await;
+    lab.look().await;
+    assert!(
+        lab.state().await.0 != "ended",
+        "{} of 200 came, and the password is gone: {:#?}",
+        lab.texts().len(),
+        lab.emails().await
+    );
+}
+
+/// Two old mailboxes into one, one after the other. The same circular went to both at the same
+/// second, with another name in it.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn review_a_second_old_mailbox_loses_nothing() {
+    let mut lab = Lab::new().await;
+    lab.old(|old| old.mail("INBOX", "Subject: x\r\n\r\nDear Anna", lab.now - 30 * DAY));
+    lab.all().await;
+    lab.w
+        .sql("UPDATE imports.mailboxes SET state = 'stopped', ended_at = now(), password_sealed = NULL;
+              UPDATE imports.jobs SET state = 'stopped', ended_at = now()")
+        .await;
+    lab.old(|old| {
+        old.find("INBOX").mails.clear();
+        old.mail("INBOX", "Subject: x\r\n\r\nDear Info", lab.now - 30 * DAY);
+    });
+    lab.import("imap", "running").await;
+    lab.all().await;
+    let texts = lab.texts();
+    assert_eq!(texts.len(), 2, "{texts:?}");
+}
