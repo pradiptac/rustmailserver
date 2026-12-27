@@ -864,7 +864,9 @@ def faults_part():
         time.sleep(1.5)
         after.killed()
         # What runs in a container does not end with the script.
-        once = compose("ps", "-aq", "--orphans").split()
+        # `docker compose ps` fails if one goes while it looks.
+        ours = f"label=com.docker.compose.project={PROJECT}"
+        once = compose_output("docker", "ps", "-aq", "--filter", ours).split()
         names = subprocess.run(["docker", "inspect", "-f", "{{.Name}}", *once], capture_output=True, text=True).stdout
         for name in re.findall(r"^/(\S+-run-\S+)$", names, re.M):
             subprocess.run(["docker", "rm", "-f", name], capture_output=True)
