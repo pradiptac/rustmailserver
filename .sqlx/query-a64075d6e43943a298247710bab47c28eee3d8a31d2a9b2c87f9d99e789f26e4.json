@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH stays AS (SELECT * FROM unnest($1::uuid[], $2::timestamptz[], $3::timestamptz[])\n                                       AS t (node, begins, ends)),\n                    all_gaps AS (\n                        SELECT mail_node_id, from_at, to_at FROM trace.gaps\n                        UNION ALL\n                        SELECT mail_node_id, last_at, now() FROM trace.servers\n                        WHERE last_at < now() - interval '11 minutes')\n               -- Those of two servers at the same time are one: the customer knows no servers.\n               SELECT lower(gap) AS \"from!\", upper(gap) AS \"to!\"\n               FROM (SELECT unnest(range_agg(tstzrange(greatest(g.from_at, t.begins),\n                                                       least(g.to_at, t.ends)))) AS gap\n                     FROM all_gaps g JOIN stays t ON t.node = g.mail_node_id\n                     WHERE g.to_at > t.begins AND g.from_at < t.ends AND g.to_at > $4 AND g.from_at < $5) one\n               ORDER BY 1 DESC LIMIT 100",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "from!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "to!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TimestamptzArray",
+        "TimestamptzArray",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "a64075d6e43943a298247710bab47c28eee3d8a31d2a9b2c87f9d99e789f26e4"
+}

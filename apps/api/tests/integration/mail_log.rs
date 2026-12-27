@@ -1652,4 +1652,16 @@ async fn a_server_that_was_started_again_leaves_a_gap() {
     s.take(&again).await;
     s.take(&batch(&[sign(ago(1))])).await;
     assert_eq!(gaps().await, [whole(ago(8), ago(5))]);
+    // Two that overlap are one for the reader, for example those of two servers.
+    let more = "INSERT INTO trace.gaps SELECT id, to_timestamp($1), to_timestamp($2)
+                FROM infrastructure.mail_nodes WHERE name = 'node01'";
+    for (from, to) in [(ago(7), ago(3)), (ago(2), ago(1))] {
+        sqlx::query(more)
+            .bind(from.unix_timestamp() as f64)
+            .bind(to.unix_timestamp() as f64)
+            .execute(&s.w.root)
+            .await
+            .unwrap();
+    }
+    assert_eq!(gaps().await, [whole(ago(2), ago(1)), whole(ago(8), ago(3))]);
 }

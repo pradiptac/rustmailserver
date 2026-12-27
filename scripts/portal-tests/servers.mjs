@@ -59,7 +59,10 @@ const NODES = `
     (uuidv7(), 'testnew', 'mx-new.platform.test', 'new', NULL, NULL, NULL, NULL, NULL),
     (uuidv7(), 'testeast', 'mx-east.platform.test', 'active', 'Kolkata', '198.51.100.21', 200, 2000, 500 * 1024::bigint ^ 3),
     (uuidv7(), 'testfull', 'mx-full.platform.test', 'active', 'Mumbai', '198.51.100.22', 1, 100, 100 * 1024::bigint ^ 3),
-    (uuidv7(), 'testold', 'mx-old.platform.test', 'draining', 'Mumbai', '198.51.100.23', 50, NULL, NULL);`;
+    (uuidv7(), 'testold', 'mx-old.platform.test', 'draining', 'Mumbai', '198.51.100.23', 50, NULL, NULL);
+  -- Set up as well as the real one, otherwise they take no domain.
+  UPDATE infrastructure.mail_nodes SET rules_version = (SELECT rules_version FROM infrastructure.mail_nodes WHERE name = 'node01')
+  WHERE id IN (${nodes});`;
 
 /**
  * Checks as the monitoring worker would write them. Three failures mean down.

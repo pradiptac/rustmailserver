@@ -338,9 +338,10 @@ await button("Turn on", staff).click();
 await staff.getByRole("checkbox").check();
 await button("Continue", staff).click();
 await settled(staff);
+// Not "Unused mailboxes": it says when people signed in, which needs the right to the mail log.
 assert.deepEqual(await walkMenu(staff, BRANDED), [
   "Dashboard", "Mailboxes", "Shared mailboxes", "Aliases", "Lists", "Forwarding", "Bring old mail",
-  "Nearly full", "Unused mailboxes", "Usage", "Support",
+  "Nearly full", "Usage", "Support",
 ]);
 await staff.goto(`${BRANDED}/mailboxes`);
 await settled(staff);

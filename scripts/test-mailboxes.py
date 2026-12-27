@@ -27,6 +27,24 @@ def interrupted(work):
     until("the interrupted work", work, 90)
 
 
+def own_filter(address, script):
+    """Sets it as the owner of the mailbox does in the webmail."""
+    login = base64.b64encode(f"{address}:{PASSWORD}".encode()).decode()
+
+    def ask(path, body, kind):
+        request = urllib.request.Request(f"http://127.0.0.1:{port('stalwart', 8080)}/jmap/{path}", body.encode(),
+                                         {"authorization": f"Basic {login}", "content-type": kind})
+        with NO_PROXY.open(request, timeout=15) as reply:
+            return json.load(reply)
+
+    using = [f"urn:ietf:params:jmap:{part}" for part in ("core", "mail", "sieve")]
+    account = jmap(address, "Mailbox/get", {})["accountId"]
+    blob = ask(f"upload/{account}/", script, "application/sieve")["blobId"]
+    new = {"accountId": account, "create": {"n": {"name": "mine", "blobId": blob}}, "onSuccessActivateScript": "#n"}
+    done = ask("", json.dumps({"using": using, "methodCalls": [["SieveScript/set", new, "0"]]}), "application/json")
+    expect("the filter is there", "n" in (done["methodResponses"][0][1].get("created") or {}), True)
+
+
 def groups(people):
     """A shared mailbox and lists, with 40 people of the import."""
     anna, first, second = f"anna@{ONE}", f"n0@{ONE}", f"n1@{ONE}"
@@ -71,9 +89,30 @@ def groups(people):
     expect("sending", send(anna, f"everybody@{ONE}", "to two"), True)
     arrives(first, "to two")
     expect("mail for others", "to two" in inbox(second), False)
+    ok("a list reaches everybody, and then only those who were chosen")
+
+    # Former staff know the ID of a list, but not its name on the mail server, and they cannot
+    # lead mail to either past the question who may write to the list.
+    call("PATCH", path, {"internal_only": True})
+    until("the list", lambda: call("GET", path)["pending"] is False)
+    secret = sql(f"SELECT hidden_name FROM mail.mail_forwarders WHERE id = '{everybody}'")
+    shown = json.dumps([call("GET", part) for part in (path, f"{path}/members", "/lists", "/audit-logs?limit=200")])
+    expect("the secret name is shown", any(name in shown for name in (secret, secret.replace("-", ""))), False)
+    ben = f"ben@{TWO}"
+    known = [f"resellermail-list-{name}@{ONE}" for name in (everybody, everybody.replace("-", ""))]
+    for number, name in enumerate([*known, f"resellermail-list-{secret}@{ONE}"]):
+        call("POST", "/forwarders", {"address": f"way{number}@{ONE}", "destinations": [name]}, 422)
+    own_filter(anna, 'require ["copy"];' + "".join(f'redirect :copy "{name}";' for name in [*known, ben]))
+    expect("sending", send(ben, anna, "around the rule"), True)
+    # The filter ran, and what it sent to the others would have arrived just as fast.
+    arrives(ben, "around the rule")
+    time.sleep(5)
+    expect("the list got it", "around the rule" in inbox(first), False)
+    expect("sending", send(anna, f"everybody@{ONE}", "to two again"), True)
+    arrives(first, "to two again")
     call("DELETE", path, status=204)
     call("DELETE", f"/mailboxes/{shared}?permanent=true", status=202)
-    ok("a list reaches everybody, and then only those who were chosen")
+    ok("nobody can write to a list past its rule by what its page shows")
 
 
 def main(customer):

@@ -161,7 +161,7 @@ try {
   // --- mail to unknown names ---
   await go(`/domains/${main.id}`);
   await button("Collect it in a mailbox").click();
-  await dialog.getByLabel("Mailbox", { exact: true }).fill(shared);
+  await dialog.getByRole("combobox", { name: "Mailbox", exact: true }).fill(shared);
   await until("only one mailbox", async () => (await options.count()) === 1);
   await options.first().click();
   if (folder) await shoot(page, folder, "05-unknown-names");

@@ -94,7 +94,7 @@ await close();
 await browser.finish();
 
 // The others see the same import, with the name of the customer.
-for (const [who, portal] of [["reseller", RESELLER], ["admin", ADMIN]]) {
+for (const [who, portal] of [["master", RESELLER], ["admin", ADMIN]]) {
   const theirs = await open(portal);
   const { page: list, close: end } = await theirs.as(who);
   await list.goto(`${portal}/imports`);

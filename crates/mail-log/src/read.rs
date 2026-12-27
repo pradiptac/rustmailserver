@@ -656,9 +656,12 @@ impl MailLog {
                         UNION ALL
                         SELECT mail_node_id, last_at, now() FROM trace.servers
                         WHERE last_at < now() - interval '11 minutes')
-               SELECT DISTINCT greatest(g.from_at, t.begins) AS "from!", least(g.to_at, t.ends) AS "to!"
-               FROM all_gaps g JOIN stays t ON t.node = g.mail_node_id
-               WHERE g.to_at > t.begins AND g.from_at < t.ends AND g.to_at > $4 AND g.from_at < $5
+               -- Those of two servers at the same time are one: the customer knows no servers.
+               SELECT lower(gap) AS "from!", upper(gap) AS "to!"
+               FROM (SELECT unnest(range_agg(tstzrange(greatest(g.from_at, t.begins),
+                                                       least(g.to_at, t.ends)))) AS gap
+                     FROM all_gaps g JOIN stays t ON t.node = g.mail_node_id
+                     WHERE g.to_at > t.begins AND g.from_at < t.ends AND g.to_at > $4 AND g.from_at < $5) one
                ORDER BY 1 DESC LIMIT 100"#,
             &stays.iter().map(|stay| stay.node).collect::<Vec<_>>(),
             &stays.iter().map(|stay| stay.begins).collect::<Vec<_>>(),

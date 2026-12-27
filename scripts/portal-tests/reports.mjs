@@ -83,7 +83,7 @@ await browser.finish();
 
 // --- resellers search from the page of a mailbox only ---
 const theirs = await open(RESELLER);
-const { page: other, close: end } = await theirs.as("reseller");
+const { page: other, close: end } = await theirs.as("master");
 await other.goto(`${RESELLER}/mailboxes`);
 await settled(other);
 assert.equal(await other.locator("aside").getByRole("link", { name: "Find an email", includeHidden: true }).count(), 0);
