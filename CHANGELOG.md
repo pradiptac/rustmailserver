@@ -32,6 +32,11 @@ Moving in: a company brings its old mail along and finds out what happened to a 
 **Repaired**
 
 - Before a new customer pointed its domain to us, mail from our other customers already went to the new mailboxes here. Now it goes to the old provider until the domain points to us.
+- Only the API reaches Redis. The workers and the webmail do not need it and are no longer in its network.
+
+**Documents**
+
+- [API.md](API.md) lists every operation of the API, [FEATURES.md](FEATURES.md) everything the product can do. A check refuses old ones.
 
 **Upgrade**
 
