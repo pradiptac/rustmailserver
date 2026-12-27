@@ -795,11 +795,14 @@ impl Worker {
         let mut tx = self.db.begin_system().await?;
         let waits = sqlx::query_scalar!(
             r#"SELECT mail.domain_refuses_mail($1) AND EXISTS (
-                   SELECT 1 FROM mail.mailboxes
-                   WHERE domain_id = $1 AND status = 'active' AND server_work
+                   -- Those of a second domain belong to its main domain.
+                   SELECT 1 FROM mail.domains d JOIN mail.mailboxes m
+                       ON m.domain_id IN (d.id, d.main_domain_id)
+                   WHERE d.id = $1 AND m.status = 'active' AND m.server_work
                    UNION ALL
-                   SELECT 1 FROM mail.mail_forwarders
-                   WHERE domain_id = $1 AND status = 'active' AND server_work) AS "waits!""#,
+                   SELECT 1 FROM mail.domains d JOIN mail.mail_forwarders f
+                       ON f.domain_id IN (d.id, d.main_domain_id)
+                   WHERE d.id = $1 AND f.status = 'active' AND f.server_work) AS "waits!""#,
             domain.id
         )
         .fetch_one(tx.conn())

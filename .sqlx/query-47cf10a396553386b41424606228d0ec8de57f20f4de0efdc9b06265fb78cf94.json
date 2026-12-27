@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_moves SET copied_at = NULL, round_started_at = NULL\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "47cf10a396553386b41424606228d0ec8de57f20f4de0efdc9b06265fb78cf94"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO infrastructure.mail_moves\n                 (id, main_move_id, domain_id, customer_id, source_node_id, target_node_id,\n                  source_engine_id, status, close_at, short_notice, created_by, next_run_at)\n             SELECT $1, l.id, d.id, d.customer_id, l.source_node_id, l.target_node_id, d.engine_id,\n                    l.status, l.close_at, l.short_notice, l.created_by, l.next_run_at\n             FROM infrastructure.mail_moves l, mail.domains d WHERE l.id = $2 AND d.id = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "18b7570d8470192ce6e78919b7c7f82e3a5c7b64bd7d29d09381297302c85a95"
+}

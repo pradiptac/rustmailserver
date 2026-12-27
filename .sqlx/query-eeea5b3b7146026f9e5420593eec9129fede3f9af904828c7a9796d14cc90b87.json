@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM infrastructure.mail_moves\n                              WHERE domain_id = $1 AND main_move_id IS NULL AND ended_at IS NULL\n                                AND opened_at IS NULL) AS \"moves!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "moves!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "eeea5b3b7146026f9e5420593eec9129fede3f9af904828c7a9796d14cc90b87"
+}

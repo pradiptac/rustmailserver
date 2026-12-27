@@ -232,7 +232,7 @@ impl Lab {
             return;
         }
         let rows: Vec<(String, String, bool, bool, Option<String>)> = sqlx::query_as(
-            "SELECT d.name, n.name, NOT mail.domain_refuses_mail(d.id),
+            "SELECT d.name, n.name, d.suspension_reason IS NULL,
                     d.main_domain_id IS NOT NULL AND d.sending_since IS NULL,
                     mail.catch_all_address(d.id)
              FROM mail.domains d JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
@@ -256,6 +256,7 @@ impl Lab {
             let lookups = engine.lookups.lock().unwrap().clone();
             for row in here() {
                 let domain = &domains[&row.0];
+                // Of a blocked customer the mailboxes refuse the mail, not the domain.
                 assert_eq!(domain.enabled, row.2, "{}", row.0);
                 assert_eq!(domain.catch_all, row.4, "{}", row.0);
                 assert_eq!(lookups.quiet.contains(&row.0), row.3, "{}", row.0);
@@ -684,4 +685,32 @@ async fn a_company_held_by_a_restore_waits_for_all_its_domains() {
         .await;
     assert_eq!(lab.drive(&worker, None).await, "finished");
     lab.all_is_on(TARGET).await;
+}
+
+/// The mailboxes of a second domain are those of its main domain. Until all of them refuse mail,
+/// neither domain of a blocked customer opens at the new server: a closed mailbox would take it.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_blocked_company_opens_only_when_its_mailboxes_refuse() {
+    let lab = Lab::company().await;
+    lab.plan().await;
+    let worker = lab.w.move_worker(&lab.servers, PATIENT);
+    lab.until(&worker, "redirecting").await;
+    // The whole customer, for abuse.
+    lab.event(1).await;
+    lab.until(&worker, "opened").await;
+    let there = || {
+        let domains = lab.servers.engine(TARGET).domains.lock().unwrap().clone();
+        ["example.com", SECOND].map(|name| domains[name].enabled)
+    };
+    assert_eq!(there(), [false, false]);
+    lab.w
+        .sql("UPDATE mail.domains SET next_run_at = now()")
+        .await;
+    let domains = lab.w.worker_on(TARGET, lab.servers.engine(TARGET));
+    while domains.run_once().await.unwrap() {}
+    assert_eq!(there(), [false, false], "before the mailboxes");
+    assert_eq!(lab.drive(&worker, None).await, "finished");
+    lab.all_is_on(TARGET).await;
+    assert_eq!(there(), [true, true]);
 }

@@ -1,0 +1,107 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id, d.name, m.main_move_id IS NULL AS \"main!\", m.status, m.clean_at,\n               m.cancel_reason, m.failures, m.last_error\n           FROM infrastructure.mail_moves m JOIN mail.domains d ON d.id = m.domain_id\n           WHERE m.id = $1 OR m.main_move_id = $1\n           ORDER BY m.main_move_id NULLS FIRST, d.name, m.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "main!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "clean_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "clean_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "cancel_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "cancel_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "failures",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "failures"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "last_error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "last_error"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "1fb93068cb87b1f2e558089aef478add29816e236bbb62e5bca5d4c3163f66a9"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_moves m\n         SET status = 'cancelled', ended_at = now(), failures = 0, last_error = NULL,\n             cancel_reason = CASE d.status WHEN 'active' THEN 'no_second_domain'\n                                           ELSE 'domain_deleted' END,\n             -- Only a worker leaves something on a server.\n             clean_at = CASE WHEN l.lease_id IS NOT NULL THEN now() END,\n             lease_id = CASE WHEN l.lease_id IS NOT NULL THEN gen_random_uuid() END,\n             next_run_at = now()\n         FROM infrastructure.mail_moves l, mail.domains d\n         WHERE l.id = $1 AND m.main_move_id = l.id AND m.ended_at IS NULL AND d.id = m.domain_id\n           AND (d.main_domain_id IS DISTINCT FROM l.domain_id OR d.status <> 'active')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f2359ab7273bb2652da748576bccbe163ddcadc3089e6f198ead094e98f3bd8b"
+}

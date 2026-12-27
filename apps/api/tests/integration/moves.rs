@@ -757,7 +757,8 @@ impl Lab {
         // hear about its settings. Without help: the platform itself has to come back in time.
         for _ in 0..40 {
             let waits = "SELECT EXISTS (SELECT 1 FROM mail.domains WHERE status = 'active'
-                             AND applied_settings <> settings_revision)";
+                             AND (applied_settings <> settings_revision
+                                  OR engine_enabled IS DISTINCT FROM (suspension_reason IS NULL)))";
             if !self.one::<bool>(waits).await {
                 break;
             }

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id FROM infrastructure.mail_moves m\n         JOIN infrastructure.mail_moves l ON l.id = $1\n         WHERE m.id = l.id\n            OR (m.main_move_id = l.id AND m.ended_at IS NULL AND l.ended_at IS NULL\n                AND l.opened_at IS NULL)\n         ORDER BY m.main_move_id NULLS FIRST, m.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e8888ce7f11e153ac50fc72749f5b2c145c8adcd7ca8881a50ef1a3b0cb274f6"
+}

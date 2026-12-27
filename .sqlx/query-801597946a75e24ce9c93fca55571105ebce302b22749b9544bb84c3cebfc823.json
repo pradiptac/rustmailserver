@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM mail.domains\n         WHERE id = $1 OR main_domain_id = $1\n            OR id IN (SELECT domain_id FROM infrastructure.mail_moves\n                      WHERE main_move_id = $2 AND ended_at IS NULL)\n         ORDER BY id FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "801597946a75e24ce9c93fca55571105ebce302b22749b9544bb84c3cebfc823"
+}

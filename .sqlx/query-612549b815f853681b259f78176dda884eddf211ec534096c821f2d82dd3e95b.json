@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT NOT mail.domain_refuses_mail(domain_id) AS \"accepts!\"\n               FROM infrastructure.mail_moves\n               WHERE id = $1 AND EXISTS (SELECT 1 FROM infrastructure.mail_moves\n                                         WHERE id = $3 AND lease_id = $2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "accepts!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "612549b815f853681b259f78176dda884eddf211ec534096c821f2d82dd3e95b"
+}

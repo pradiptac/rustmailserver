@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes b\n         SET engine_id = i.target_engine_id, leased_until = NULL, missing_since = NULL,\n             credentials = '[]'\n         FROM infrastructure.mail_move_items i JOIN infrastructure.mail_moves m ON m.id = i.move_id\n         WHERE m.id = ANY($1) AND i.kind = 'mailbox' AND i.item_id = b.id\n           AND b.domain_id = m.domain_id AND b.status <> 'deleted'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bc9353d02562773d20e7394ab930ce57cba1c8760c639f7c3c2722752b20ff2a"
+}
