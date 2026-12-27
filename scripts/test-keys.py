@@ -186,15 +186,19 @@ def code(shared):
     return f"{(struct.unpack('>I', digest[digest[19] & 15:][:4])[0] & 0x7FFFFFFF) % 1_000_000:06}"
 
 
-def sign_in(shared):
-    """A new sign-in that needs the stored secret. The session that is open stays."""
+def sign_in(shared, stays=False):
+    """A new sign-in that needs the stored secret. The session before goes on, unless it `stays`."""
     global token, cookie
     kept, token, cookie = (token, cookie), None, None
     answer = call("POST", "/auth/login", {"email": EMAIL, "password": PASSWORD})
     expect("stage", answer["stage"], "mfa_pending")
     token = answer["access_token"]
-    expect("stage", call("POST", "/auth/mfa/verify", {"code": code(shared)})["stage"], "active")
-    token, cookie = kept
+    answer = call("POST", "/auth/mfa/verify", {"code": code(shared)})
+    expect("stage", answer["stage"], "active")
+    if stays:
+        token = answer["access_token"]
+    else:
+        token, cookie = kept
 
 
 def session_goes_on(what):
@@ -273,10 +277,14 @@ def everything():
         time.sleep(5)
         expect("emails that wait for their key", (waiting(), sql("SELECT max(attempts) FROM identity.outgoing_emails WHERE status = 'queued'")), ("1", "0"))
         start("api")
-        session_goes_on("after the upgrade")
-        sign_in(shared)
+        # The cookie has a new name since 0.10, so everybody signs in once more.
+        expect("the access token after the upgrade", call("GET", "/me", status=None), 200)
+        call("POST", "/auth/refresh", status=401)
+        token = cookie = None
+        sign_in(shared, stays=True)
+        refresh("the new session")
         sent = until("the email from before the upgrade", lambda: reset_emails() > sent and reset_emails())
-        ok("upgrade from version 0.9: the email that waited arrives, session and second factor go on")
+        ok("upgrade from version 0.9: the email that waited arrives, the second factor goes on, one new sign-in")
     else:
         start("worker")
         sent = until("the email", lambda: reset_emails() > sent and reset_emails())

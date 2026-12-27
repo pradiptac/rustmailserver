@@ -2163,3 +2163,37 @@ async fn strangers_reach_somebody_in_every_domain() {
     assert_eq!(w.count(left, Uuid::nil()).await, 0);
     assert!(audit_text(&w).await.contains(postmaster));
 }
+
+/// Our own two addresses are on their way out because the last mailbox has gone. Nobody could
+/// delete them, so they must not hold the domain meanwhile.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_domain_can_go_at_once_after_its_last_mailbox() {
+    let (w, _, token, domain) = ready().await;
+    let anna = create(&w, &token, ANNA).await.expect(202);
+    let anna = id_of(anna.data());
+    w.provision().await;
+    contacts(&w).await;
+    remove(&w, &token, &anna, "?permanent=true")
+        .await
+        .expect(202);
+    w.provision().await;
+    resellermail_mailboxes::provide_contacts(w.auth.db())
+        .await
+        .unwrap();
+    let leaving =
+        "SELECT count(*) FROM mail.mail_forwarders WHERE status = 'deleting' AND id <> $1";
+    assert_eq!(w.count(leaving, Uuid::nil()).await, 2);
+    let path = format!("/domains/{domain}");
+    call(&w, &token, "DELETE", &path, Value::Null)
+        .await
+        .expect(204);
+    w.provision_later().await;
+    w.provision_later().await;
+    w.sql("UPDATE mail.domains SET next_run_at = now()").await;
+    w.provision().await;
+    let left =
+        "SELECT (SELECT count(*) FROM mail.mail_forwarders WHERE status <> 'deleted' AND id <> $1)
+                     + (SELECT count(*) FROM mail.domains WHERE status <> 'deleted')";
+    assert_eq!(w.count(left, Uuid::nil()).await, 0);
+}

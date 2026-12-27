@@ -708,13 +708,14 @@ impl Domains {
         } else {
             second::let_go(&mut tx, id, &domain.name).await?;
             // New addresses need a lock on the domain, so none can slip in. Those that the
-            // platform keeps go with the domain, because nobody can delete them.
+            // platform keeps go with the domain, because nobody can delete them. They may be on
+            // their way out already, because the last mailbox has gone.
             sqlx::query!(
                 "WITH gone AS (
                      UPDATE mail.mail_forwarders SET status = 'deleting', next_run_at = now()
-                     WHERE domain_id = $1 AND automatic AND status = 'active'
-                     RETURNING id)
-                 DELETE FROM mail.addresses WHERE forwarder_id IN (SELECT id FROM gone)",
+                     WHERE domain_id = $1 AND automatic AND status = 'active')
+                 DELETE FROM mail.addresses WHERE forwarder_id IN
+                     (SELECT id FROM mail.mail_forwarders WHERE domain_id = $1 AND automatic)",
                 id.as_uuid()
             )
             .execute(tx.conn())
