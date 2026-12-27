@@ -1078,6 +1078,85 @@ async fn mailboxes_that_are_nearly_full_or_unused() {
     );
 }
 
+#[tokio::test]
+#[ignore = "needs services"]
+async fn sign_ins_in_lists_need_the_right_to_the_log() {
+    let s = Scene::new().await;
+    s.take_all().await;
+    s.w.sql("UPDATE trace.servers SET since = now() - interval '10 days'")
+        .await;
+    let day = (OffsetDateTime::now_utc() - Duration::days(3)).date();
+    let unused = format!("mailboxes?unused_since={day}");
+    let unused_file = format!("mailboxes/export?unused_since={day}");
+    let staff = s.w.user(Home::Customer(s.one), "CUSTOMER_STAFF").await;
+    let grant = json!({"permissions": ["mailboxes:read"]});
+    let path = format!("/api/v1/users/{}/permissions", staff.id);
+    // Permissions need a second factor.
+    let (staff, _) = s.w.enable_mfa(&s.w.sign_in(&staff).await).await;
+    let granted = s.w.call("PUT", &path).token(&s.owner).json(grant);
+    granted.send().await.expect(200);
+    let seller: Uuid = sqlx::query_scalar(
+        "SELECT u.id FROM identity.users u JOIN customer.customers c USING (reseller_id)
+         WHERE c.id = $1",
+    )
+    .bind(s.one)
+    .fetch_one(&s.w.root)
+    .await
+    .unwrap();
+    let key = s.w.api_key(seller, &["mailboxes:read"]).await;
+    for token in [&staff, &key] {
+        for path in [&unused, &unused_file] {
+            s.get(token, path).await.expect_error(403, "FORBIDDEN");
+        }
+        s.get(token, "mailboxes").await.expect(200);
+        let lines = file(&s, token, "mailboxes/export").await;
+        assert_eq!(
+            lines[0],
+            "Address,Name,Kind,Customer,State,Aliases,Used (bytes),Allowed (bytes),Used (%),Created"
+        );
+        assert!(lines.iter().all(|line| line.split(',').count() == 10));
+    }
+    let looks = "SELECT count(*) FROM audit.audit_logs WHERE action LIKE 'mail_log.%'";
+    assert_eq!(s.number(looks).await, 0);
+
+    // Whoever may see them is noted in the log of each customer, support as well.
+    let agent = s.w.user(Home::Platform, "SUPPORT_AGENT").await;
+    let agent = s.w.sign_in(&agent).await;
+    let opened = s.w.opened(&agent, s.one).await;
+    for (token, path, more) in [
+        (&s.owner, &unused, 1),
+        (&s.seller, &unused, 1),
+        (&opened, &unused, 1),
+        (&s.seller, &unused_file, 1),
+        // This is noted as the export that it is.
+        (&s.owner, &unused_file, 0),
+    ] {
+        let before = s.number(looks).await;
+        s.get(token, path).await.expect(200);
+        assert_eq!(s.number(looks).await, before + more, "{path}");
+    }
+    let log = s.get(&s.owner, "audit-logs?limit=200").await.expect(200);
+    let entries = log.data().as_array().unwrap();
+    let of = |action: &str| {
+        let found = entries.iter().filter(|entry| entry["action"] == action);
+        found.cloned().collect::<Vec<Value>>()
+    };
+    let seen = of("mail_log.sign_ins_viewed");
+    assert_eq!(seen.len(), 4);
+    assert!(
+        seen.iter()
+            .all(|entry| entry["detail"]["unused_since"] == day.to_string()),
+        "{seen:?}"
+    );
+    let exported = of("mailboxes.exported");
+    assert_eq!(exported.len(), 2, "{exported:?}");
+    assert_eq!(exported[0]["detail"]["last_sign_ins"], true);
+    assert_eq!(exported[1]["detail"]["last_sign_ins"], false);
+    // The other customer was not looked at.
+    let other = s.get(&s.other_owner, "audit-logs?limit=200").await;
+    assert!(!other.expect(200).body.to_string().contains("mail_log."));
+}
+
 /// Of the recording, whose times are moved.
 #[tokio::test]
 #[ignore = "needs services"]

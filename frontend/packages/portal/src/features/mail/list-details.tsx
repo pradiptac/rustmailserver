@@ -19,7 +19,7 @@ import { Spinner } from "../../ui/spinner";
 import { CustomerSendingBlocked } from "../abuse/sending";
 import { sameChoice, type Person } from "./choosing";
 import { ListBadge, ONLY_OWN, OutsideField, WhoGetsIt, listRefresh } from "./lists";
-import { addressesIn, useIsCustomer } from "./parts";
+import { Destination, addressesIn, useIsCustomer } from "./parts";
 import { PeopleList } from "./people-list";
 import type { MailingList as List, MailingListMembers as ListMembers } from "../../lib/api-types";
 
@@ -45,7 +45,7 @@ function Details({ list, changed }: { list: List; changed: (list: List) => void 
   const close = () => setOpen(null);
   const deleting = list.status === "deleting";
   const change = manage && !deleting && !list.moving;
-  const silent = !deleting && members.data && list.destinations.length === 0 && !members.data.members.some((person) => person.active);
+  const silent = !deleting && members.data && list.destinations.every((to) => list.left_out.includes(to)) && !members.data.members.some((person) => person.active);
 
   return (
     <>
@@ -105,7 +105,7 @@ function Details({ list, changed }: { list: List; changed: (list: List) => void 
               <p className="text-sm">None. Up to five addresses of other providers can get the mail too.</p>
             ) : (
               <ul className="divide-y rounded-lg border text-sm">
-                {list.destinations.map((to) => <li key={to} className="px-3 py-2 break-all">{to}</li>)}
+                {list.destinations.map((to) => <Destination key={to} to={to} leftOut={list.left_out} className="px-3 py-2 break-all" />)}
               </ul>
             )}
           </Card>

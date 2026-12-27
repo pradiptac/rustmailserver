@@ -1,8 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use resellermail_audit::{Action, Event, iso, record};
-use resellermail_core::{Client, CsvFile, LINES_AT_ONCE, MailboxId, Page, PageRequest};
-use resellermail_rbac::{Identity, Permission, ScopedTx};
+use resellermail_core::{Client, CsvFile, CustomerId, LINES_AT_ONCE, MailboxId, Page, PageRequest};
+use resellermail_rbac::{Access, Identity, Permission, ScopedTx, Tenant};
 use resellermail_tenants::{
     SuspensionReason, refuse_while_moving, resolve_customer, resolve_reseller,
 };
@@ -566,11 +566,25 @@ impl Mailboxes {
         actor: &Identity,
         filter: &MailboxFilter,
         page: PageRequest,
+        client: &Client,
     ) -> Result<Page<Mailbox>, MailboxError> {
         let mut tx = self.begin(actor, Permission::MailboxesRead).await?;
+        if filter.unused_since.is_some() {
+            actor.require(Permission::MailLogRead)?;
+        }
         check(&mut tx, filter).await?;
         let platform = tx.scope().filter().all;
         let rows = select(&mut tx, filter, page).await?;
+        if let Some(day) = filter.unused_since {
+            let mut customers: BTreeSet<Uuid> = rows.iter().map(|row| row.customer_id).collect();
+            // Also when no mailbox is unused: that says something as well.
+            if let Tenant::Customer(own) = actor.tenant {
+                customers.insert(own.as_uuid());
+            }
+            let detail = json!({"unused_since": day.to_string()});
+            self.note_sign_ins(&mut tx, actor, client, &customers, &detail)
+                .await?;
+        }
         tx.commit().await?;
         let page = Page::from_rows(rows, page.limit, |row| row.id);
         Ok(Page {
@@ -583,7 +597,39 @@ impl Mailboxes {
         })
     }
 
-    /// Everything that [`Self::list`] would show on all its pages, as a CSV file.
+    /// Each customer reads who has looked at the sign-ins of its mailboxes.
+    async fn note_sign_ins(
+        &self,
+        tx: &mut ScopedTx,
+        actor: &Identity,
+        client: &Client,
+        customers: &BTreeSet<Uuid>,
+        detail: &serde_json::Value,
+    ) -> Result<(), sqlx::Error> {
+        let event = |customer: Uuid| Event {
+            action: Action::SignInsViewed,
+            actor: Some(actor.user_id),
+            resource: ("customer", customer),
+            tenant: Tenant::Customer(CustomerId::from_uuid(customer)),
+            client: Some(client),
+            detail: detail.clone(),
+        };
+        // Support staff cannot write in the transaction that reads.
+        if actor.access == Access::Opened {
+            let mut own = self.auth.db().begin_system().await?;
+            for customer in customers {
+                record(own.conn(), event(*customer)).await?;
+            }
+            return own.commit().await;
+        }
+        for customer in customers {
+            record(tx.conn(), event(*customer)).await?;
+        }
+        Ok(())
+    }
+
+    /// Everything that [`Self::list`] would show on all its pages, as a CSV file. The last
+    /// sign-ins only for those who may see them.
     pub async fn export(
         &self,
         actor: &Identity,
@@ -591,8 +637,12 @@ impl Mailboxes {
         client: &Client,
     ) -> Result<Vec<u8>, MailboxError> {
         let mut tx = self.begin(actor, Permission::MailboxesRead).await?;
+        let sign_ins = actor.has(Permission::MailLogRead);
+        if filter.unused_since.is_some() {
+            actor.require(Permission::MailLogRead)?;
+        }
         check(&mut tx, filter).await?;
-        let mut file = CsvFile::new(&[
+        let columns = [
             "Address",
             "Name",
             "Kind",
@@ -604,7 +654,14 @@ impl Mailboxes {
             "Used (%)",
             "Last sign-in",
             "Created",
-        ])?;
+        ];
+        let shown = |place: usize| sign_ins || columns.get(place) != Some(&"Last sign-in");
+        let head = columns.iter().enumerate();
+        let head: Vec<&str> = head
+            .filter_map(|(place, name)| shown(place).then_some(*name))
+            .collect();
+        let mut file = CsvFile::new(&head)?;
+        let mut customers = BTreeSet::new();
         let mut page = PageRequest {
             limit: LINES_AT_ONCE,
             before: None,
@@ -613,12 +670,17 @@ impl Mailboxes {
             let rows = select(&mut tx, filter, page).await?;
             let rows = Page::from_rows(rows, page.limit, |row| row.id);
             let ids: Vec<Uuid> = rows.items.iter().map(|row| row.id).collect();
-            let signed_in = last_sign_ins(&mut tx, &ids).await?;
+            let signed_in = if sign_ins {
+                customers.extend(rows.items.iter().map(|row| row.customer_id));
+                last_sign_ins(&mut tx, &ids).await?
+            } else {
+                HashMap::new()
+            };
             for row in &rows.items {
                 let percent = row
                     .used_bytes
                     .map(|used| i128::from(used) * 100 / i128::from(row.quota_bytes.max(1)));
-                file.line([
+                let cells = [
                     row.address.as_str(),
                     row.display_name.as_deref().unwrap_or(""),
                     MailboxKind::parse(&row.kind)?.word(),
@@ -630,7 +692,9 @@ impl Mailboxes {
                     &percent.map(|n| n.to_string()).unwrap_or_default(),
                     &signed_in.get(&row.id).copied().map(iso).unwrap_or_default(),
                     &iso(row.created_at),
-                ])?;
+                ];
+                let cells = cells.into_iter().enumerate();
+                file.line(cells.filter_map(|(place, cell)| shown(place).then_some(cell)))?;
             }
             page.before = rows.next;
             if page.before.is_none() {
@@ -648,9 +712,17 @@ impl Mailboxes {
                 "customer": filter.customer, "reseller": filter.reseller, "domain": filter.domain,
                 "import": filter.import, "search": filter.search,
                 "nearly_full": filter.nearly_full,
+                "last_sign_ins": sign_ins,
                 "unused_since": filter.unused_since.map(|day| day.to_string())}),
         };
         record(tx.conn(), event).await?;
+        if let Tenant::Customer(own) = actor.tenant {
+            // The entry above is in its log already.
+            customers.remove(&own.as_uuid());
+        }
+        let detail = json!({"unused_since": filter.unused_since.map(|day| day.to_string())});
+        self.note_sign_ins(&mut tx, actor, client, &customers, &detail)
+            .await?;
         tx.commit().await?;
         Ok(file.finish()?)
     }
