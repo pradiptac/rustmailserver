@@ -211,6 +211,9 @@ fn what_to_do(problem: &str) -> &'static str {
             "The old mail server did not answer as it should. You can start another import for it; \
              nothing comes twice."
         }
+        "incomplete" | "provider_limit" => {
+            "The import ended before everything was read. Please start another import for the rest."
+        }
         "suspended" => "The new mailbox is suspended, so nothing was copied into it any more.",
         _ => "Something kept it from being complete. Please ask us about it.",
     }

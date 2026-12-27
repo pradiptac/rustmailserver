@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { MailImport } from "../src/lib/api-types.ts";
-import { mailFound, nextOf, passwordEnds, problemOf, PROBLEMS, progressOf, rowErrors, tableFor } from "../src/features/imports/words.ts";
+import { mailFound, nextOf, passwordEnds, problemOf, problemOfBox, PROBLEMS, progressOf, rowErrors, tableFor } from "../src/features/imports/words.ts";
 
 const item = (changes: Partial<MailImport> = {}, counts: Partial<MailImport["counts"]> = {}): MailImport => ({
   id: "i", customer: "c", customer_name: "Acme", domain: "d", domain_name: "acme.example", provider: "google", protocol: "imap",
@@ -80,4 +80,15 @@ test("a password is asked for in its last week, and not after the end", () => {
   assert.equal(passwordEnds({ ...box, password_until: "2027-03-09T00:00:00Z" }, now), null);
   assert.equal(passwordEnds({ ...box, password_until: null }, now), null);
   assert.equal(passwordEnds({ ...box, ended_at: "2027-02-01T00:00:00Z" }, now), null);
+});
+
+test("after the end nobody is told to wait, and an incomplete import does not look complete", () => {
+  assert.equal(problemOfBox({ problem: null, state: "ended" }), null);
+  for (const problem of Object.keys(PROBLEMS)) {
+    const after = problemOfBox({ problem, state: "ended" });
+    assert.match(after?.help ?? "", /Not everything came along/);
+    assert.equal(problemOfBox({ problem, state: "running" }), problemOf(problem));
+  }
+  const counts = { mailboxes: 1, ready: 0, done: 0, problems: 1, found_messages: 5, copied_messages: 4, known_messages: 0, held_messages: 0, failed_messages: 0 };
+  assert.match(nextOf({ state: "ended", counts } as never).title, /not everything/);
 });

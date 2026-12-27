@@ -25,7 +25,7 @@ import { MailboxFields, readMailboxes } from "./mailboxes";
 import { MicrosoftCommands, MicrosoftConnection } from "./microsoft";
 import { Copied, ImportBadge, MailboxState } from "./parts";
 import type { MailImportDetail, MailImportFailure, MailImportMailbox } from "../../lib/api-types";
-import { mailFound, nextOf, passwordEnds, problemOf, progressOf, STEPS } from "./words";
+import { mailFound, nextOf, passwordEnds, problemOf, problemOfBox, progressOf, STEPS } from "./words";
 
 type Open = "finish" | "stop" | "add" | { correct: MailImportMailbox } | { remove: MailImportMailbox } | null;
 
@@ -281,7 +281,7 @@ function Mailboxes({ item, manage, open }: { item: MailImportDetail; manage: boo
 
 /** What is known about one mailbox, and what helps if something is in the way. */
 function Situation({ box, switched }: { box: MailImportMailbox; switched: boolean }) {
-  const problem = box.problem ? problemOf(box.problem) : null;
+  const problem = problemOfBox(box);
   const progress = progressOf(box);
   const ends = passwordEnds(box);
   const lines: ReactNode[] = [];

@@ -42,6 +42,7 @@ export const PROBLEMS: Record<string, Problem> = {
   wrong_sizes: waits("The old server sends much more than it says.", "We go on more slowly, one message at a time."),
   throttled: waits("The old provider asks us to go slower."),
   protocol: waits("The old server gave an answer that we do not understand."),
+  incomplete: person("The import ended before everything was read.", "Start another import for the rest."),
   folder_refused: waits("The old server does not open a folder.", "We copy the others first and try this one again."),
   earlier_import: waits("An earlier import into this mailbox is still being stopped.", "This takes a few minutes."),
   folder_gone: waits("A folder of the old mailbox has just changed."),
@@ -56,6 +57,14 @@ export const PROBLEMS: Record<string, Problem> = {
 
 export const problemOf = (word: string): Problem =>
   PROBLEMS[word] ?? person("Something is in the way that we do not know.", "Please ask your support.");
+
+/** After the end nothing goes on by itself, and nothing can be entered again. */
+export function problemOfBox(box: Pick<MailImportMailbox, "problem" | "state">): Problem | null {
+  if (!box.problem) return null;
+  const problem = problemOf(box.problem);
+  if (box.state !== "ended") return problem;
+  return person(problem.what, "Not everything came along. Save what is missing at your old provider, or start another import.");
+}
 
 export const STEPS = ["Choose the mailboxes", "Check", "Copy", "Switch over"] as const;
 type Step = 1 | 2 | 3 | 4;

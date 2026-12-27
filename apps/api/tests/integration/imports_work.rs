@@ -1788,3 +1788,34 @@ async fn passwords_are_asked_for_again_in_good_time() {
         "from where it was"
     );
 }
+
+/// The last round of a large mailbox takes days as well, but not for ever.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_last_round_has_time_as_long_as_something_comes() {
+    let lab = Lab::new().await;
+    lab.old(|old| old.mail("INBOX", &mail(1), lab.now - 30 * DAY));
+    lab.all().await;
+    let ask = |finish: &'static str, problem: &'static str, batch: &'static str| {
+        let sql = format!(
+            "UPDATE imports.jobs SET state = 'finishing', ended_at = NULL,
+                 finish_requested_at = now() - interval '{finish}';
+             UPDATE imports.mailboxes SET problem = {problem}, leased_until = NULL;
+             UPDATE imports.batches SET done_at = now() - interval '{batch}'"
+        );
+        let lab = &lab;
+        async move {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+                .execute(&lab.w.root)
+                .await
+                .unwrap();
+            lab.look().await;
+            lab.state().await.0
+        }
+    };
+    assert_eq!(ask("10 days", "NULL", "2 hours").await, "running");
+    assert_eq!(ask("2 days", "'provider_limit'", "2 days").await, "running");
+    assert_eq!(ask("10 days", "'provider_limit'", "4 days").await, "ended");
+    assert_eq!(lab.job().await, "ended");
+    lab.is("ended", Some("provider_limit")).await;
+}

@@ -341,15 +341,17 @@ async fn end_by_time(tx: &mut SystemTx) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "UPDATE imports.mailboxes i SET state = 'ended', ended_at = now(), password_sealed = NULL,
              problem = coalesce(i.problem, 'incomplete')
-         FROM imports.jobs j
+         FROM imports.jobs j, LATERAL (VALUES (interval '1 day'), (interval '3 days')) patience (long)
          WHERE j.id = i.job_id AND j.state = 'finishing' AND i.ended_at IS NULL
+           AND (patience.long = interval '3 days')
+               = (i.problem IS NOT DISTINCT FROM 'provider_limit')
            AND (i.leased_until IS NULL OR i.leased_until <= now())
            AND (i.refused_at IS NOT NULL OR i.state = 'ready'
                 OR i.password_sealed IS NULL AND j.microsoft_tenant IS NULL
-                OR j.finish_requested_at < now() - interval '1 day'
-                   AND i.problem IS DISTINCT FROM 'provider_limit'
+                -- A provider with a limit for each day may need more than one.
+                OR j.finish_requested_at < now() - patience.long
                    AND NOT EXISTS (SELECT 1 FROM imports.batches b WHERE b.import_mailbox_id = i.id
-                                   AND b.done_at > now() - interval '1 day')
+                                   AND b.done_at > now() - patience.long)
                    AND (SELECT infrastructure.time_is_sure()))"
     )
     .execute(tx.conn())
