@@ -31,17 +31,17 @@ def own_filter(address, script):
     """Sets it as the owner of the mailbox does in the webmail."""
     login = base64.b64encode(f"{address}:{PASSWORD}".encode()).decode()
 
-    def ask(path, body, kind):
-        request = urllib.request.Request(f"http://127.0.0.1:{port('stalwart', 8080)}/jmap/{path}", body.encode(),
+    def ask(path, body=None, kind="application/json"):
+        request = urllib.request.Request(f"http://127.0.0.1:{port('stalwart', 8080)}/jmap/{path}", body and body.encode(),
                                          {"authorization": f"Basic {login}", "content-type": kind})
         with NO_PROXY.open(request, timeout=15) as reply:
             return json.load(reply)
 
     using = [f"urn:ietf:params:jmap:{part}" for part in ("core", "mail", "sieve")]
-    account = jmap(address, "Mailbox/get", {})["accountId"]
+    account = ask("session")["primaryAccounts"][using[1]]
     blob = ask(f"upload/{account}/", script, "application/sieve")["blobId"]
     new = {"accountId": account, "create": {"n": {"name": "mine", "blobId": blob}}, "onSuccessActivateScript": "#n"}
-    done = ask("", json.dumps({"using": using, "methodCalls": [["SieveScript/set", new, "0"]]}), "application/json")
+    done = ask("", json.dumps({"using": using, "methodCalls": [["SieveScript/set", new, "0"]]}))
     expect("the filter is there", "n" in (done["methodResponses"][0][1].get("created") or {}), True)
 
 

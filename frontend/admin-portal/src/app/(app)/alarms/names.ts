@@ -15,6 +15,7 @@ export const ALARMS: readonly (readonly [group: string, names: Readonly<Record<s
     DiskFilling: "Disk nearly full",
     MoveStuck: "Move does not end",
     MovesHeld: "Moves wait after a restore",
+    ImportStandsStill: "Old mail does not come over",
   }],
   ["Abuse", {
     AddressOnBlocklist: "Mail server on a blocklist",

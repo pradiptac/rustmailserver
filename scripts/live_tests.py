@@ -204,10 +204,10 @@ def act(mailbox, action, body=None, status=200):
 def clean(customer):
     if sql(f"SELECT status FROM customer.customers WHERE id = '{customer}'") != "active":
         call("POST", f"/customers/{customer}/restore")
-    for kind, query in (("mailboxes", "?permanent=true"), ("forwarders", "")):
+    for kind, query in (("mailboxes", "?permanent=true"), ("lists", ""), ("forwarders", "")):
         for item in call("GET", f"/{kind}?customer={customer}&limit=200"):
-            if item.get("automatic"):
-                continue  # goes with the last mailbox
+            if item.get("automatic") or item.get("status") in ("deleting", "purging"):
+                continue  # goes with the last mailbox, or goes already
             call("DELETE", f"/{kind}/{item['id']}{query}", status=202 if query else 204)
     left = f"SELECT count(*) FROM mail.addresses WHERE customer_id = '{customer}'"
     until("removed addresses", lambda: sql(left) == "0", 90)
