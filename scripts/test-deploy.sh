@@ -224,7 +224,7 @@ images_and_releases() {
     done
     # Something in the files changes as well, and the mail server needs its settings again.
     [[ "$version" == 0.90.0 ]] || sed -i "s/^mail_setup=.*/mail_setup=9${version##*.}/" "$source/scripts/lib.sh"
-    [[ "$version" == 0.90.0 ]] || { echo "# $version" >> "$source/infrastructure/monitoring/prometheus.yml" && "${git[@]}" commit -qam "$version"; }
+    [[ "$version" == 0.90.0 ]] || { echo "# $version" | tee -a "$source/FEATURES.md" >> "$source/infrastructure/monitoring/prometheus.yml" && "${git[@]}" commit -qam "$version"; }
     on_server --wdns="$source" "${clean[@]}" HOME=/root "${others[@]}" bash -ec "
       [[ ! -e images.lock ]] || rm images.lock
       scripts/release.sh push $version $registry
@@ -475,6 +475,7 @@ part_upgrade() {
   grep -q '^UPGRADE' "$folder/log/status" || { cat "$folder/log/status"; fail "status does not say what was cut off"; }
   person scripts/deploy.sh upgrade 0.90.1 >"$folder/log/upgrade" 2>&1 || { tail -20 "$folder/log/upgrade"; fail "The upgrade does not go on"; }
   is_version 0.90.1 "after the upgrade"
+  server grep -qx '# 0.90.1' FEATURES.md || fail "FEATURES.md is that of the version before"
   all_well
   check same
   [[ "$(server sed -n 's/^STALWART_SETUP=//p' .env)" == 91 ]] || fail "The mail server did not get the settings of the new version"
@@ -515,6 +516,7 @@ part_upgrade() {
   person --kill '==> Back from' 5 scripts/deploy.sh rollback >"$folder/log/rollback-cut" 2>&1 || true
   person scripts/deploy.sh rollback >"$folder/log/rollback" 2>&1 || { tail -20 "$folder/log/rollback"; fail "rollback"; }
   is_version 0.90.0 "after the rollback"
+  ! server grep -qx '# 0.90.1' FEATURES.md || fail "FEATURES.md is still that of the newer version"
   all_well
   check same
   ! deploy rollback >"$folder/log/rollback-2" 2>&1 || fail "A second step back"

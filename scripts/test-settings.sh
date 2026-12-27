@@ -469,10 +469,11 @@ fi
 # --- What is in a release
 
 if part "what is in a release"; then
-  git ls-files --cached --others --exclude-standard -- scripts infrastructure docs CHANGELOG.md | sort -u |
+  git ls-files --cached --others --exclude-standard -- scripts infrastructure docs CHANGELOG.md API.md FEATURES.md | sort -u |
     while IFS= read -r name; do [[ ! -e "$name" ]] || echo "$name"; done | scripts/release.sh contents > "$W/said"
   for name in deploy lib add-node restore after-restore doctor; do says "scripts/$name.sh"; done
-  for name in dev-up.sh build-images.sh test-settings.sh api-types.sh check- release.sh; do never_says "scripts/$name"; done
+  for name in API FEATURES CHANGELOG; do says "$name.md"; done
+  for name in dev-up.sh build-images.sh test-settings.sh api- check- release.sh; do never_says "scripts/$name"; done
   # Nobody is sent to a script that is not there.
   rm -rf "${W:?}/release"
   mkdir "$W/release"

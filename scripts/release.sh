@@ -20,7 +20,7 @@ fail() { echo "$*" >&2; exit 1; }
 command="${1:-}" version="${2:-}"
 # Nothing for tests, and nothing that only the development uses: on a real server it does harm.
 contents() {
-  grep -vE '^scripts/(test-|portal-tests/|live_tests|demo-data|move_engine|dev-up|build-images|release|split-mail-databases|api-types|check-|licences|load-data)|^infrastructure/(dns|docker)/|^infrastructure/backup/dev-storage|^infrastructure/monitoring/tests/|^infrastructure/compose/(dev|two-nodes)'
+  grep -vE '^scripts/(test-|portal-tests/|live_tests|demo-data|move_engine|dev-up|build-images|release|split-mail-databases|api-|check-|licences|load-data)|^infrastructure/(dns|docker)/|^infrastructure/backup/dev-storage|^infrastructure/monitoring/tests/|^infrastructure/compose/(dev|two-nodes)'
 }
 if [[ "$command" == contents ]]; then contents; exit; fi
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { sed -n '2,18p' "$0" >&2; exit 2; }
@@ -67,7 +67,7 @@ case "$command" in
     root="$work/resellermail-$version"
     mkdir "$root"
     # Nothing that git does not know.
-    git ls-files -- scripts infrastructure docs CHANGELOG.md | contents | tar -T - -c | tar -x -C "$root"
+    git ls-files -- scripts infrastructure docs CHANGELOG.md API.md FEATURES.md | contents | tar -T - -c | tar -x -C "$root"
     echo "$version" > "$root/VERSION"
     if [[ -s images.lock ]]; then cp images.lock "$root/"; else
       { lock; images | while read -r name _; do echo "$name none resellermail/$(short "$name"):$version"; done; } > "$root/images.lock"

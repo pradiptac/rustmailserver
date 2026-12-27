@@ -229,9 +229,11 @@ place_files() { # folder-of-the-release
     find "$part" -type d -empty -delete
     find "$part" -type d -exec chmod 755 {} +
   done
-  for file in images.lock CHANGELOG.md VERSION; do
+  for file in images.lock CHANGELOG.md API.md FEATURES.md VERSION; do
     ! [[ -e "$1/$file" ]] || place_file "$1/$file" "$file" "$(stat -c %a "$1/$file")"
   done
+  # Versions before 0.12 do not have them, and those of another version would be wrong.
+  for file in API.md FEATURES.md; do [[ -e "$1/$file" ]] || rm -f "$file"; done
 }
 place_file() { # from to mode
   { mkdir -p "$(dirname "$2")" && cp "$1" "$2.new" && chmod "$3" "$2.new" && cmp -s "$1" "$2.new" && mv "$2.new" "$2"; } 2>/dev/null ||
@@ -239,12 +241,14 @@ place_file() { # from to mode
 }
 # The release that was unpacked here, for the way back.
 keep_release() {
-  local version; version="$(version_here)"
+  local file version; version="$(version_here)"
   [[ ! -d "releases/$version/scripts" ]] || return 0
   rm -rf "releases/$version.new"
   mkdir -p "releases/$version.new"
   cp -a scripts infrastructure docs images.lock VERSION "releases/$version.new/"
-  [[ ! -e CHANGELOG.md ]] || cp CHANGELOG.md "releases/$version.new/"
+  for file in CHANGELOG.md API.md FEATURES.md; do
+    [[ ! -e "$file" ]] || cp "$file" "releases/$version.new/"
+  done
   mv "releases/$version.new" "releases/$version"
 }
 
