@@ -248,12 +248,6 @@ pub enum ListWriters {
     Only(BTreeSet<String>),
 }
 
-/// Operations the platform needs from a mail server.
-///
-/// Every method is idempotent: repeating a call that already took effect
-/// succeeds. This is what lets a worker retry after [`MailError::Unavailable`].
-/// Such a retry needs [`Self::refresh`] before its result counts, see
-/// [`Unconfirmed`](crate::Unconfirmed).
 /// What became of messages that should leave the queue.
 #[derive(Debug, Default)]
 pub struct TakenOut {
@@ -263,6 +257,12 @@ pub struct TakenOut {
     pub problem: Option<MailError>,
 }
 
+/// Operations the platform needs from a mail server.
+///
+/// Every method is idempotent: repeating a call that already took effect
+/// succeeds. This is what lets a worker retry after [`MailError::Unavailable`].
+/// Such a retry needs [`Self::refresh`] before its result counts, see
+/// [`Unconfirmed`](crate::Unconfirmed).
 #[async_trait::async_trait]
 pub trait MailEngine: Send + Sync {
     /// Checks that the server answers and accepts the credential.

@@ -2,6 +2,42 @@
 
 The version is in `Cargo.toml`. The API, the workers and the portals show the same number. The middle number is the development phase; the last one is raised with every release within a phase.
 
+## 0.12.0
+
+Moving in: a company brings its old mail along and finds out what happened to a message.
+
+**Old mail**
+
+- Import from Google, Microsoft 365, Zoho, GoDaddy, Yahoo, iCloud and others, or from any server with IMAP or POP3: one mailbox, or many with a CSV file. Folders, times, read and unread stay. Nothing is changed or deleted at the old provider.
+- An import goes on after every interruption, without bringing a message twice. It names each folder and message that it could not bring.
+- Mail of the last 7 days waits until new mail arrives here. "Bring everything now" does not wait.
+- Old passwords are encrypted, never shown again, and deleted when the import ends or after 60 days. An email 7 days before asks to enter the password again if it is still needed.
+- Microsoft 365 stays off until the platform has an app registered with Microsoft.
+- If a reseller starts an import, the customer gets an email. The platform can stop all imports with one switch.
+
+**Lists, shared mailboxes, domains**
+
+- Lists with up to 500 members of the company and 5 addresses outside, also with everybody in it, and on request only for writers of the company.
+- Shared mailboxes in the webmail and in mail programs. Each plan includes some; each further one counts as a mailbox.
+- A second domain with the same addresses. It counts as a domain of the plan.
+- Mail to unknown names can go to one mailbox. This is off at first.
+- A mailbox can send only as names that belong to it, also where mail to unknown names is on.
+
+**Reports**
+
+- "Find an email" says what became of a message, for 30 days (a setting). Where the log has a gap, it says so. Each search is in the customer's audit log.
+- Sign-ins of each mailbox, mailboxes that are nearly full or unused, and customers, mailboxes and the audit log as CSV.
+- The mail server knows the address of a visitor of the webmail. A ban no longer meets everybody who uses the webmail.
+
+**Repaired**
+
+- Before a new customer pointed its domain to us, mail from our other customers already went to the new mailboxes here. Now it goes to the old provider until the domain points to us.
+
+**Upgrade**
+
+- Every mail server is set up again during the upgrade; `deploy.sh` does it.
+- `deploy.sh rollback` to 0.11 refuses while there are lists, shared mailboxes, second domains or running imports, and says what the old version would do to them. `--anyway` goes back nevertheless. Going up again repairs them.
+
 ## 0.11.0
 
 The new look of the three portals. Nothing that worked before is gone.

@@ -14,11 +14,12 @@
 | 9 | Monitoring, backup, abuse | Documented recovery test |
 | 10 | Hardening | No open critical issue |
 | 11 | The new look of the portals | Every page has it, nothing that worked is lost |
-| 12, 13 | Packages 1 to 5 of the [gap audit](17-gap-audit-zoho-mail.md) | Planned next |
+| 12 | Moving in: packages 1, 2, 3 and 5 of the [gap audit](17-gap-audit-zoho-mail.md) | Old mail arrives without loss or duplicates; people find out what happened to a message |
+| 13 | Everyday work with users: package 4 | Needs a plan of its own |
 
 Each phase starts with a plan and ends with a report of changes, test results and open issues.
 
-**Status:** Phases 0 to 11 are approved. Packages 1 to 5 of the comparison with Zoho Mail ([17](17-gap-audit-zoho-mail.md)) are being planned.
+**Status:** Phases 0 to 11 are approved. Phase 12 is built and in its final tests.
 
 **The acceptance test of Phase 4 is still open:** no real domain has been verified yet, because that needs a Cloudflare token. Shown for real so far: lookups at both DNS services, and Cloudflare refusing an invalid token. Everything else at Cloudflare is tested against a simulated server only.
 
@@ -35,6 +36,8 @@ Each phase starts with a plan and ends with a report of changes, test results an
 **Phase 10:** `scripts/test-deploy.sh` installs, upgrades and restores a whole production system behind a simulated internet. `scripts/test-delivery.py` meets difficult foreign servers, `scripts/test-load.sh` measures with 100,000 mailboxes ([18](18-load.md)), and `scripts/test-failover.sh` breaks every part while people work ([15](15-monitoring-and-recovery.md#what-users-notice-when-a-single-part-fails)). Three reviewers that built none of it tried to break in, to lose data, and to follow the instructions alone ([11](11-security-assessment.md)). **Still unproven:** everything that needs a real server, a real domain or a real payment, line by line in the [launch checklist](16-production-runbook.md#launch-checklist).
 
 **Phase 11:** `behaviour.mjs` was written against the old portals and passes with the new ones; every page was compared with version 0.10.0. **Still unproven:** real phones and other browsers than Chromium.
+
+**Phase 12:** `scripts/test-imports.sh` brings mail from a second mail server while the import worker is killed at every step, and compares every message. `scripts/test-mail-log.py` follows messages to a foreign server that delays and refuses. **Still unproven:** every real provider, Microsoft 365 above all, which is tested against a simulation only; an import that runs for weeks; mail programs other than those of the tests with shared mailboxes.
 
 ## Checks on GitHub
 

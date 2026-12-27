@@ -1,6 +1,6 @@
 # Gap audit against the Zoho Mail admin console
 
-Read on 25 December 2026: all 93 pages below https://www.zoho.com/mail/help/adminconsole/. Every sub-feature is a line in [17-gap-audit-zoho-mail.csv](17-gap-audit-zoho-mail.csv), with status, evidence in our code, a way to close it, size and importance. **Nothing here is approved.** It is a source for the plans after phase 10.
+Read on 25 December 2026: all 93 pages below https://www.zoho.com/mail/help/adminconsole/. Every sub-feature is a line in [17-gap-audit-zoho-mail.csv](17-gap-audit-zoho-mail.csv), with status, evidence in our code, a way to close it, size and importance. **Nothing here is approved.** It is a source for the plans after phase 10. Since then, version 0.12.0 closed packages 1, 2, 3 and 5; the table still shows the state of the day it was made.
 
 | Status | Sub-features |
 |---|---|

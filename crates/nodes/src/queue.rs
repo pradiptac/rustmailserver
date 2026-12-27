@@ -117,8 +117,8 @@ struct Request<'a> {
 }
 
 impl Nodes {
-    /// Writes and commits the audit entry and returns the server's name and its queue. There is no other
-    /// way to a queue, so nothing happens without an entry.
+    /// Writes and commits the audit entry and returns the server's name and its queue. There is
+    /// no other way to a queue, so nothing happens without an entry.
     async fn announce(
         &self,
         request: &Request<'_>,
