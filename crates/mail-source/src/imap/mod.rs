@@ -521,12 +521,11 @@ impl Imap {
         at.map_or(0, |at| self.messages[at].1)
     }
 
-    /// Some messages in one question. `None`: the server refused all of them together.
-    async fn bodies(&mut self, numbers: &[u32]) -> Result<Option<BTreeMap<u32, Value>>> {
-        let most = self.limits.message_bytes;
-        // Twice, because servers estimate sizes.
-        let bytes = SMALL + 2 * most + numbers.len() as u64 * PER_MESSAGE;
-        let body = usize::try_from(most).unwrap_or(usize::MAX);
+    /// Some messages in one question, of which `left` bytes may come. `None`: the server refused
+    /// all of them together.
+    async fn bodies(&mut self, numbers: &[u32], left: u64) -> Result<Option<BTreeMap<u32, Value>>> {
+        let bytes = SMALL + left + numbers.len() as u64 * PER_MESSAGE;
+        let body = usize::try_from(self.limits.message_bytes).unwrap_or(usize::MAX);
         let found = self
             .attributes(numbers, "UID BODY.PEEK[]", &[], (bytes, body))
             .await;
@@ -546,8 +545,9 @@ impl Imap {
     async fn single(
         &mut self,
         number: u32,
+        left: u64,
     ) -> Result<std::result::Result<Vec<u8>, MessageProblem>> {
-        if let Some(mut found) = self.bodies(&[number]).await?
+        if let Some(mut found) = self.bodies(&[number], left).await?
             && let Some(content) = found.remove(&number).and_then(content_of)
         {
             self.unreadable = 0;
@@ -970,6 +970,8 @@ impl Mailbox for Imap {
         numbers.sort_unstable();
         numbers.dedup();
         let most = self.limits.message_bytes;
+        let sizes: Vec<u64> = numbers.iter().map(|number| self.size_of(*number)).collect();
+        let mut left = self.limits.together(&sizes);
         let mut done = BTreeMap::new();
         let mut group: Vec<u32> = Vec::new();
         let mut waiting = numbers.into_iter().peekable();
@@ -989,10 +991,11 @@ impl Mailbox for Imap {
             let part = std::mem::take(&mut group);
             // Alone it would only be asked for twice.
             if part.len() > 1
-                && let Some(found) = self.bodies(&part).await?
+                && let Some(found) = self.bodies(&part, left).await?
             {
                 for (number, value) in found {
                     if let Some(content) = content_of(value) {
+                        left = self.limits.after(left, &content);
                         self.unreadable = 0;
                         done.insert(number, content);
                     }
@@ -1002,7 +1005,8 @@ impl Mailbox for Imap {
                 if done.contains_key(&number) {
                     continue;
                 }
-                let content = self.single(number).await?;
+                let content = self.single(number, left).await?;
+                left = self.limits.after(left, &content);
                 done.insert(number, content);
             }
         }

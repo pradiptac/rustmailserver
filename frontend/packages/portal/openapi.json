@@ -25983,7 +25983,8 @@
         "type": "string",
         "enum": [
           "too_big",
-          "refused"
+          "refused",
+          "unreadable"
         ]
       },
       "MailImportMailbox": {

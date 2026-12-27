@@ -247,13 +247,10 @@ impl Pop3 {
     async fn retrieve(
         &mut self,
         number: u32,
+        left: u64,
     ) -> Result<std::result::Result<Vec<u8>, MessageProblem>> {
         let most = self.limits.message_bytes;
-        // Twice, because servers estimate sizes and dots are doubled.
-        match self
-            .ask(&format!("RETR {number}"), SMALL + 2 * most)
-            .await?
-        {
+        match self.ask(&format!("RETR {number}"), SMALL + left).await? {
             Ok(_) => match self.content(most).await? {
                 None => Ok(Err(MessageProblem::TooBig)),
                 Some(content) if content.is_empty() => self.not_readable(),
@@ -382,7 +379,8 @@ impl Mailbox for Pop3 {
                     Err(text) if refusal::is_later(&text) => return Err(SourceError::Throttled),
                     // Without `TOP` there is only the whole message.
                     Err(_) => {
-                        let content = self.retrieve(number).await?.ok();
+                        let left = self.limits.together(&[0]);
+                        let content = self.retrieve(number, left).await?.ok();
                         found = content.and_then(|content| date::of_head(&content));
                     }
                 }
@@ -393,6 +391,11 @@ impl Mailbox for Pop3 {
     }
 
     async fn fetch(&mut self, ids: &[MessageId]) -> Result<Vec<Fetched>> {
+        let sizes = ids
+            .iter()
+            .filter_map(|id| self.find(id))
+            .map(|message| message.bytes);
+        let mut left = self.limits.together(&sizes.collect::<Vec<_>>());
         let mut fetched = Vec::with_capacity(ids.len());
         for id in ids {
             let found = self.find(id).map(|message| (message.number, message.bytes));
@@ -401,8 +404,9 @@ impl Mailbox for Pop3 {
                 Some((_, bytes)) if bytes > self.limits.message_bytes => {
                     Err(MessageProblem::TooBig)
                 }
-                Some((number, _)) => self.retrieve(number).await?,
+                Some((number, _)) => self.retrieve(number, left).await?,
             };
+            left = self.limits.after(left, &content);
             fetched.push(Fetched {
                 id: id.clone(),
                 content,

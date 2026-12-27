@@ -87,6 +87,7 @@ CREATE TABLE imports.mailboxes (
     source_user text NOT NULL CHECK (length(source_user) BETWEEN 1 AND 320),
     -- Sealed for this row with keys that only the API and the import worker have.
     password_sealed bytea,
+    -- When the first one was entered. A new one does not make the time longer.
     password_at timestamptz,
     -- The old provider refused it. It is not tried again, and deleted 7 days later.
     refused_at timestamptz,
@@ -237,6 +238,7 @@ CREATE TABLE imports.failed_sign_ins (
     at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX ON imports.failed_sign_ins (customer_id, at);
+CREATE INDEX ON imports.failed_sign_ins (source, at);
 CREATE INDEX ON imports.failed_sign_ins (at);
 
 -- The platform can stop all imports. One row.
