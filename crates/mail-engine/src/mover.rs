@@ -53,6 +53,7 @@ pub struct MoveJob {
     pub move_id: Uuid,
     pub source: String,
     pub target: String,
+    /// The main domain first, then its second ones.
     pub domains: Vec<MoveDomain>,
 }
 
