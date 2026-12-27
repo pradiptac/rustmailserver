@@ -290,8 +290,8 @@ def person(pid, *command):
 
 
 def old(image):
-    """A database as version 0.9 leaves it, with its first administrator. That version had no
-    form for production, so this is all that can come from it."""
+    """A database as an older version leaves it, with its first administrator. Version 0.9 had
+    no form for production, so this is all that can come from it."""
     known = dict(line.split("=", 1) for line in on_server("cat", ".env").splitlines() if "=" in line)
 
     def database(role, password):
@@ -305,6 +305,8 @@ def old(image):
         "RM__PORTALS__RESELLER_URL": "https://reseller.example.com", "RM__PORTALS__CUSTOMER_URL": "https://my.example.com",
         "RM__PORTALS__BRAND_URL": "https://{brand}.example.com", "RM__PORTALS__WEBMAIL_URL": "https://webmail.example.com",
         "RM__PORTALS__BRAND_WEBMAIL_URL": "https://{brand}-mail.example.com"}
+    if not image.endswith(":0.9"):
+        settings["RM__EMAILS__ENCRYPTION_KEYS"] = known["EMAILS_ENCRYPTION_KEYS"]
 
     def run(more, *command):
         options = [part for name, value in {**settings, **more}.items() for part in ("-e", f"{name}={value}")]

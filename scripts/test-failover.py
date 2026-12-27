@@ -503,6 +503,11 @@ def front():
 
 def storage():
     waiting = lambda server: int(on(server, "SELECT count(*) FROM pg_ls_archive_statusdir() WHERE name LIKE '%.ready'"))
+    # PostgreSQL begins to look at the clock only five minutes after its start: until then a
+    # quiet database hands over nothing, see "What can be lost" in docs/15.
+    for server in ("postgres", "mail-postgres"):
+        until(f"the first regular checkpoint of {server}",
+              lambda: int(on(server, "SELECT num_timed FROM pg_stat_checkpointer")) > 0, 330)
     for how, breaks, repairs in (("stopped", stop, start), ("hangs", hang, go_on)):
         with broken(f"Backup storage: {how}", least=200) as repair:
             breaks("backup-storage")

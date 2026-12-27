@@ -276,7 +276,7 @@ person() { python3 scripts/test-deploy.py person "$(cat "$folder/server.pid")" "
 # Data of version 0.9 takes the way of a real upgrade: its database, then the new programs.
 old_data() {
   local image="${TEST_OLD_IMAGE:-resellermail/platform:0.9}"
-  docker image inspect "$image" >/dev/null 2>&1 || { say "$image is not here: no data of version 0.9"; return; }
+  docker image inspect "$image" >/dev/null 2>&1 || { say "$image is not here: no old data"; return; }
   docker save --platform linux/amd64 "$image" | server docker load -q >/dev/null
   server scripts/render-secrets.py >/dev/null
   server docker compose up -d --wait postgres redis >/dev/null 2>&1
