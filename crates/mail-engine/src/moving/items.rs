@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::{
     StalwartMover,
@@ -274,6 +275,7 @@ impl StalwartMover {
             for address in self.list_addresses(item, &what.mirrored) {
                 engine.set_list(&address, Some(writers)).await?;
             }
+            engine.set_everyone(&item.address, what.everyone).await?;
         }
         let mut mirrored = Vec::with_capacity(what.mirrored.len());
         for name in &what.mirrored {
@@ -511,6 +513,10 @@ impl StalwartMover {
             for address in self.list_addresses(item, &what.mirrored) {
                 self.target.engine.set_list(&address, None).await?;
             }
+            self.target
+                .engine
+                .set_everyone(&item.address, false)
+                .await?;
         }
         Ok(())
     }
@@ -570,8 +576,8 @@ impl StalwartMover {
             aliases: BTreeMap<String, RawAlias>,
         }
         type Rules = BTreeMap<String, ListWriters>;
-        type Doors = BTreeMap<String, String>;
-        type Seen = (BTreeMap<String, bool>, BTreeSet<String>, Rules, Doors);
+        type Doors = BTreeMap<String, Uuid>;
+        type Seen = (BTreeMap<String, bool>, BTreeSet<String>, Rules, Doors, bool);
         let read = async |engine: &StalwartEngine, id: &str, names: &BTreeMap<String, &str>| {
             let properties = [
                 "emailAddress",
@@ -608,11 +614,19 @@ impl StalwartMover {
                 })
                 .collect();
             let ours = |address: &String| *address == item.address || names.contains(address);
-            let mut rules = engine.lookups().await?.lists;
+            let lookups = engine.lookups().await?;
+            let everyone = lookups.everyone.contains(&item.address);
+            let mut rules = lookups.lists;
             rules.retain(|address, _| ours(address));
-            let mut doors = engine.doors().await?;
+            let mut doors = lookups.doors;
             doors.retain(|address, _| ours(address));
-            Ok::<_, MailError>(Some::<Seen>((found.recipients, names, rules, doors)))
+            Ok::<_, MailError>(Some::<Seen>((
+                found.recipients,
+                names,
+                rules,
+                doors,
+                everyone,
+            )))
         };
         let domains = &self.job.domains;
         let at_source = domains.iter().map(|of| (of.source.0.clone(), &*of.name));

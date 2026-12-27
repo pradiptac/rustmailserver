@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # What the programs for an administrator say, and that they change nothing when they refuse:
 # settings that no program can use, a system of which parts do not work, scripts of the
-# development on a production server, the copy of the settings after a change. Runs the real
+# development on a production server, the copy of the settings after a change, the way back to a
+# version that knows less. Runs the real
 # scripts in a folder of its own with a "docker" that only writes down what it is asked. Needs
 # root, as deploy.sh does.
 #   scripts/test-settings.sh [part of a name...]
@@ -37,12 +38,24 @@ case "$all" in
   *METRICS_PASSWORD*psql*) echo "metrics $METRICS_PASSWORD" >> "$W/world/roles"; exit ;;
   *BACKUP_REPORT_PASSWORD*psql*) echo "reporter $BACKUP_REPORT_PASSWORD" >> "$W/world/roles"; exit ;;
   *MAIL_NODE_PASSWORD*psql*) echo "mail $MAIL_NODE_PASSWORD" >> "$W/world/roles"; exit ;;
+  # What a version before 0.12 does not know, and what has asked for it again.
+  *to_regprocedure*) [[ -e "$W/world/groups" ]] && echo t || echo f; exit ;;
+  *unknown_before*) cat "$W/world/groups"; exit ;;
+  *mail_moves*) [[ ! -e "$W/world/moves" ]] || cat "$W/world/moves"; exit ;;
+  *write_groups_again*) echo "groups written again" >> "$W/world/done"; exit ;;
   *psql*) exit ;;
   # What the first program that needs them finds in the files.
   "compose up"*stalwart*) [[ -e "$W/world/mail-password" ]] || cp .secrets/mail_db_password "$W/world/mail-password" 2>/dev/null ;;
   "compose run"*restore-platform*) [[ -e "$W/world/storage" ]] || cp .secrets/storage_platform.conf "$W/world/storage" 2>/dev/null ;;
   *"/var/lib/pgbackrest/full"*) date +%s; exit ;;
 esac
+if [[ -e "$W/world/strict" && "$all" == "compose up"* ]]; then
+  # Only the new one does not run.
+  ! grep -qx IMAGE_PLATFORM=platform:0.11.0 .env || echo running healthy > "$W/world/state-api"
+  for word in "${@:3}"; do
+    [[ "$word" == -* ]] || grep -qx -- "$word" "$W/world/services" || { echo "no such service: $word" >&2; exit 1; }
+  done
+fi
 echo "$all" >> "$W/world/done"
 [[ "$all" != *"files.sh now"* || ! -e "$W/world/no-storage" ]] || exit 1
 SH
@@ -368,6 +381,89 @@ if part "a new key of the storage"; then
   run scripts/restore.sh platform --newest || true
   grep -q NewKeyOfTheStorage "$W/world/storage" 2>/dev/null || fail "$what: restore.sh uses the old one"
   ok "$what: restore.sh uses it at once"
+fi
+
+# --- The way back to a version that knows less
+
+# 1.0.0 runs, and the version before is here with its files. Its services have no import worker.
+versions() { # settings of the mail server that the version before has
+  local version
+  for version in 0.11.0 1.0.0; do
+    mkdir -p "$W/site/releases/$version"
+    cp -a "$W/site/scripts" "$W/site/infrastructure" "$W/site/releases/$version/"
+    mkdir -p "$W/site/docs" "$W/site/releases/$version/docs"
+    echo "for $version" > "$W/site/releases/$version/docs/read.md"
+    echo "IMAGE_PLATFORM=platform:$version" > "$W/site/releases/$version/images.env"
+  done
+  cp "$W/site/releases/1.0.0/docs/read.md" "$W/site/docs/"
+  sed -i "s/^mail_setup=.*/mail_setup=$1/" "$W/site/releases/0.11.0/scripts/lib.sh"
+  set_to STALWART_SETUP "$(sed -n 's/^mail_setup=//p' "$W/site/scripts/lib.sh")"
+  printf '%s\n' postgres mail-postgres redis resolver stalwart api provisioning-worker billing-worker \
+    monitoring-worker usage-worker notification-worker admin-portal reseller-portal customer-portal \
+    webmail-gateway webmail proxy > "$W/world/services"
+  touch "$W/world/strict"
+  local name
+  while read -r name; do state "$name" running healthy; done < "$W/world/services"
+}
+
+if part "a way back that would cut off lists and second domains"; then
+  versions 12
+  echo 0.11.0 > "$W/site/releases/previous"
+  printf '%s\n' "second domains|2" "lists|3" "shared mailboxes|1" "imports of old mail|4" > "$W/world/groups"
+  refuses scripts/deploy.sh rollback
+  for words in "0.11.0 does not know" "2 second domains" "3 lists" "1 shared mailboxes" "4 imports of old mail" \
+    "goes back to its sender" "scripts/deploy.sh rollback --anyway"; do says "$words"; done
+  # The switch is not for domains on their way.
+  echo moving.test > "$W/world/moves"
+  refuses scripts/deploy.sh rollback --anyway
+  says "moving.test"
+  rm "$W/world/moves"
+  run scripts/deploy.sh rollback --anyway || fail "$what: does not go back although somebody wants it"
+  says "Version 0.11.0 works"
+  says "2 second domains"
+  says "scripts/deploy.sh upgrade"
+  never_says "no such service"
+  grep -qx "VERSION=0.11.0" "$W/site/.env" || fail "$what: another version runs"
+  ok "$what: refused with numbers, and possible for whoever wants it"
+fi
+
+if part "a way back that cuts off nothing"; then
+  versions 12
+  echo 0.11.0 > "$W/site/releases/previous"
+  : > "$W/world/groups"
+  run scripts/deploy.sh rollback || fail "$what: refused"
+  says "Nothing that people have done since was lost"
+  # An upgrade that was cut off before the database knew any of it.
+  begin
+  versions 12
+  printf 'FROM=0.11.0\nTO=1.0.0\n' > "$W/site/.upgrade"
+  run scripts/deploy.sh rollback || fail "$what: refused after an upgrade that was cut off early"
+  # The version before knows all of it, also moves.
+  begin
+  versions "$(sed -n 's/^mail_setup=//p' scripts/lib.sh)"
+  echo 0.11.0 > "$W/site/releases/previous"
+  echo "lists|3" > "$W/world/groups"
+  echo moving.test > "$W/world/moves"
+  run scripts/deploy.sh rollback || fail "$what: refused although the version before knows lists"
+  ok "$what: goes on without a question"
+fi
+
+if part "an upgrade after a way back"; then
+  versions 12
+  printf 'FROM=0.11.0\nTO=1.0.0\n' > "$W/site/.upgrade"
+  : > "$W/world/groups"
+  run scripts/deploy.sh finish-upgrade || fail "$what: does not work"
+  says "Version 1.0.0 works"
+  grep -qx "groups written again" "$W/world/done" || fail "$what: names and members of lists would wait for their day"
+  # One that fails goes back by itself, and then says what that means.
+  begin
+  versions 12
+  printf 'FROM=0.11.0\nTO=1.0.0\n' > "$W/site/.upgrade"
+  echo "lists|3" > "$W/world/groups"
+  state api exited none
+  ! run scripts/deploy.sh finish-upgrade || fail "$what: is content with an API that does not run"
+  says "3 lists"
+  ok "$what: mail for second names and lists is not left waiting"
 fi
 
 # --- What is in a release

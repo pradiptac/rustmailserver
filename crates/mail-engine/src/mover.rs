@@ -118,6 +118,10 @@ pub struct MoveForwarder {
     pub mirrored: Vec<MirroredName>,
     /// Only a list has a rule about who writes to it.
     pub writers: Option<ListWriters>,
+    /// Whether every mailbox of the domain is a member, see [`MailEngine::set_everyone`].
+    ///
+    /// [`MailEngine::set_everyone`]: crate::MailEngine::set_everyone
+    pub everyone: bool,
 }
 
 /// Where the next [`Mover::copy`] of a mailbox goes on. Only the mover reads it.

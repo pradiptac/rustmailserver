@@ -15,7 +15,7 @@ use std::{
 
 use resellermail_mail_engine::{MailEngine, MoveNode, Movers, StalwartEngine, StalwartMovers};
 use resellermail_mail_moves::{Pace, Worker};
-use secrecy::ExposeSecret;
+use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -28,6 +28,8 @@ pub(crate) fn env(server: &str, name: &str) -> String {
     let name = format!("MOVE_{}_{name}", server.to_uppercase());
     std::env::var(&name).unwrap_or_else(|_| panic!("{name} is missing"))
 }
+
+mod way_back;
 
 /// Somebody outside sends a letter. `true` if the server took it.
 fn deliver(server: &str, to: &str, subject: &str) -> bool {

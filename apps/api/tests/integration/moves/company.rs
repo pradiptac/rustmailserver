@@ -188,7 +188,7 @@ impl Lab {
                 ("POST", "/mailboxes".into(), body)
             }
             9 => {
-                let body = json!({"internal_only": false});
+                let body = json!({"internal_only": false, "everyone": true});
                 ("PATCH", format!("/lists/{}", company.news), body)
             }
             10 => {
@@ -266,6 +266,8 @@ impl Lab {
             if *server != node {
                 assert!(lookups.quiet.is_empty(), "{lookups:?}");
                 assert!(lookups.lists.is_empty(), "{lookups:?}");
+                assert!(lookups.doors.is_empty(), "{lookups:?}");
+                assert!(lookups.everyone.is_empty(), "{lookups:?}");
                 assert!(engine.mirrored.lock().unwrap().is_empty());
             }
         }
@@ -310,14 +312,24 @@ impl Lab {
         assert_eq!(names, wanted);
 
         /// Address, whether it is a list, internal, recipients, own domains, whether it is there.
-        type List = (String, bool, bool, Vec<String>, Vec<String>, bool);
+        type List = (
+            String,
+            bool,
+            bool,
+            Vec<String>,
+            Vec<String>,
+            bool,
+            Uuid,
+            bool,
+        );
         let lists: Vec<List> = sqlx::query_as(
             "SELECT f.local_part || '@' || d.name, f.kind = 'list', f.internal_only,
                     mail.recipients(f.id),
                     ARRAY(SELECT o.name FROM mail.domains o
                           WHERE o.customer_id = f.customer_id AND o.status = 'active'),
                     mail.recipients(f.id) <> '{}' AND mail.customer_forwards(
-                        c.status, c.suspension_reason, c.sending_blocked_at, f.automatic)
+                        c.status, c.suspension_reason, c.sending_blocked_at, f.automatic),
+                    f.id, f.everyone
              FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id
              JOIN customer.customers c ON c.id = f.customer_id WHERE f.status = 'active'",
         )
@@ -325,7 +337,8 @@ impl Lab {
         .await
         .unwrap();
         let mut entries = BTreeMap::new();
-        for (address, is_list, internal, recipients, own, exists) in lists {
+        let (mut doors, mut of_everyone) = (BTreeMap::new(), BTreeSet::new());
+        for (address, is_list, internal, recipients, own, exists, id, everyone) in lists {
             let there = engine.forwards(&address);
             assert_eq!(there, exists.then_some(recipients), "{address}");
             if is_list && exists {
@@ -336,10 +349,17 @@ impl Lab {
                 };
                 for name in names[&address].iter().chain([&address]) {
                     entries.insert(name.clone(), writers.clone());
+                    doors.insert(name.clone(), id);
+                }
+                if everyone {
+                    of_everyone.insert(address);
                 }
             }
         }
-        assert_eq!(engine.lookups.lock().unwrap().lists, entries);
+        let lookups = engine.lookups.lock().unwrap().clone();
+        assert_eq!(lookups.lists, entries);
+        assert_eq!(lookups.doors, doors);
+        assert_eq!(lookups.everyone, of_everyone);
 
         let shared: Vec<(String, Vec<String>)> = sqlx::query_as(
             "SELECT v.address, ARRAY(
@@ -385,6 +405,13 @@ async fn a_company_moves_as_one() {
         assert_eq!(lab.drive(&worker, None).await, "finished");
         lab.all_is_on(TARGET).await;
         lab.company_letters(TARGET);
+        // The move itself brought them, not the worker that comes after it.
+        let there = lab.servers.engine(TARGET).lookups.lock().unwrap().clone();
+        let brought = lab.servers.rules.lock().unwrap().clone();
+        assert_eq!(brought.lists, there.lists);
+        assert_eq!(brought.doors, there.doors);
+        assert_eq!(brought.everyone, there.everyone);
+        assert!(brought.everyone.contains("team@example.com"), "{brought:?}");
 
         // On a slow machine the way takes longer than a sign-in lasts.
         lab.admin = platform(&lab.w).await;

@@ -460,13 +460,24 @@ If it was cut off, start the same command again. Only one can run at a time.
 scripts/deploy.sh rollback
 ```
 
-This starts the images and files of the version before. The databases stay, so nothing is lost that people have done since. This is possible because migrations only add; a check on GitHub (`scripts/check-migrations.py`) refuses others. Where a person has made sure that the version before goes on, the migration says why in a comment, and the check shows it.
+This starts the images and files of the version before. The databases stay, so nothing is deleted that people have done since. But a version can only work with what it knows, see the way back to 0.11 below. This is possible because migrations only add; a check on GitHub (`scripts/check-migrations.py`) refuses others. Where a person has made sure that the version before goes on, the migration says why in a comment, and the check shows it.
 
 - **One step only.** For an older version you need a [restore](15-monitoring-and-recovery.md).
 - **The mail server and PostgreSQL keep their new version:** they may have changed their own files, and the old one could not read them.
 - **Not to 0.9.** It has no production form. It also cannot read emails that wait under a key of their own (`EMAILS_ENCRYPTION_KEYS`), so they would never be sent.
 - It refuses while a restore is not finished.
-- **It refuses while a domain is on its way to another mail server.** The version before 0.12 does not know that second domains, shared mailboxes and lists move along: it would work on each domain by itself, and deleting the copy of one could delete mailboxes of the other. Cancel the moves under Moves, or wait until they are done. A domain that has opened on its new server is no obstacle, nor is a planned move of a domain without any of these.
+- **To 0.11, it refuses while there are second domains, lists, shared mailboxes or running imports.** It says how many, and what would happen to them. `scripts/deploy.sh rollback --anyway` goes back nevertheless. Better repair what is wrong, or wait for the next version. `scripts/test-way-back.sh` tried it with the real programs of 0.11.0:
+
+  | | With 0.11.0 |
+  |---|---|
+  | Second domains | It writes the names of each mailbox anew within a day, without those in second domains. From then on, **mail to them goes back to its sender**. The mailbox for unknown names gets none of it |
+  | Lists | They stay as they are, and members who come or go change nothing. **A list that also has addresses elsewhere reaches only those within a day**: its members get nothing, and nobody is told. After `scripts/deploy.sh mail`, the rules of 0.11.0 are at the mail server, and no list works: mail to it goes back, or to the mailbox for unknown names |
+  | Shared mailboxes | They get mail, and their people can open them. Nobody can add or take out people. They count as mailboxes of persons in the plan (read in the source, not tried) |
+  | Imports | They stand still, because 0.11.0 has no program for them (read, not tried) |
+  | Mail log | It has a gap (read, not tried) |
+
+  **Going up again repairs it:** the upgrade writes all names and members anew within minutes. Mail that went back or did not reach somebody meanwhile does not come again. If an upgrade from 0.11 fails later and goes back by itself, it says the same.
+- **To 0.11, it refuses while a domain is on its way to another mail server,** also with `--anyway`. The version before 0.12 does not know that second domains, shared mailboxes and lists move along: it would work on each domain by itself, and deleting the copy of one could delete mailboxes of the other. Cancel the moves under Moves, or wait until they are done. A domain that has opened on its new server is no obstacle, nor is a planned move of a domain without any of these.
 
 ### Ports and firewall
 
