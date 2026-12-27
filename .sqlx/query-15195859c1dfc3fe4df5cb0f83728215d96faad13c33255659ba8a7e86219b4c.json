@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.mailboxes SET state = 'checking',\n                 problem = CASE WHEN password_sealed IS NULL THEN 'password_other_server' END,\n                 problem_names = NULL, refused_at = NULL, told_at = NULL, failures = 0,\n                 last_error = NULL, next_run_at = now()\n             WHERE job_id = $1 AND ended_at IS NULL\n             RETURNING password_sealed IS NULL AS gone",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "gone",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "15195859c1dfc3fe4df5cb0f83728215d96faad13c33255659ba8a7e86219b4c"
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleAlert, CircleStop, Clock, CopyCheck, Download, Flag, Play, RefreshCw, UserPlus } from "lucide-react";
+import { CircleAlert, CircleStop, Clock, CopyCheck, Download, Flag, Play, RefreshCw, Server, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { FormDialog } from "../../components/dialog";
@@ -23,11 +23,12 @@ import { Steps } from "../../ui/steps";
 import { useIsCustomer } from "../mail/parts";
 import { MailboxFields, readMailboxes } from "./mailboxes";
 import { MicrosoftCommands, MicrosoftConnection } from "./microsoft";
-import { Copied, ImportBadge, MailboxState } from "./parts";
+import { Copied, ImportBadge, MailboxState, Name } from "./parts";
 import type { MailImportDetail, MailImportFailure, MailImportMailbox } from "../../lib/api-types";
-import { mailFound, nextOf, passwordEnds, problemOf, problemOfBox, progressOf, STEPS } from "./words";
+import { ChangeServer } from "./server";
+import { canChangeServer, mailFound, nextOf, passwordEnds, problemOfBox, progressOf, STEPS, tooLarge } from "./words";
 
-type Open = "finish" | "stop" | "add" | { correct: MailImportMailbox } | { remove: MailImportMailbox } | null;
+type Open = "start" | "server" | "finish" | "stop" | "add" | { correct: MailImportMailbox } | { remove: MailImportMailbox } | null;
 
 /** One import: what comes next, how far it is, and what each mailbox needs. */
 export function ImportDetails({ id }: { id: string }) {
@@ -56,7 +57,12 @@ function Details({ item, reload }: { item: MailImportDetail; reload: () => Promi
   const { counts, state } = item;
   const over = state === "ended" || state === "stopped";
   const started = Boolean(item.started_at);
-  const next = nextOf(item);
+  const next = nextOf(item, item.mailboxes);
+  const wrong = manage && canChangeServer(item);
+  const providers = useApi("/api/v1/import-providers", wrong ? {} : null);
+  const provider = providers.data?.find((one) => one.id === item.provider);
+  const server = { host: item.host, corrects: wrong && Boolean(provider && (provider.enter_server || provider.servers.length > 1)) };
+  const large = item.mailboxes.filter(tooLarge);
   const microsoft = item.provider === "microsoft";
   const domain = links.domain?.(item.domain);
   const { act, busy, error } = useAction(reload);
@@ -66,7 +72,7 @@ function Details({ item, reload }: { item: MailImportDetail; reload: () => Promi
     notify("The import has started. It goes on even if you leave this page.");
   });
   const check = () => act("check", () => api("post", "/api/v1/imports/{id}/check", { path }));
-  const needPeople = item.mailboxes.some(needsYou);
+  const needPeople = item.mailboxes.some((box) => needsYou(box, server));
 
   return (
     <>
@@ -95,7 +101,7 @@ function Details({ item, reload }: { item: MailImportDetail; reload: () => Promi
         tone={next.tone}
         action={
           manage && state === "checking" && counts.ready > 0 && !item.mailboxes.some(trying) ? (
-            <Button aria-disabled={busy !== null} onClick={() => void start()}>
+            <Button aria-disabled={busy !== null} onClick={() => (large.length > 0 ? setOpen("start") : void start())}>
               {busy === "start" ? <Spinner /> : <Play aria-hidden />}
               {counts.ready === counts.mailboxes - counts.stopped ? "Start the import" : `Start with ${number(counts.ready)}`}
             </Button>
@@ -106,6 +112,7 @@ function Details({ item, reload }: { item: MailImportDetail; reload: () => Promi
       >
         <p className="font-medium">{next.title}</p>
         <p className="max-w-prose">{next.text}</p>
+        {!own && state === "checking" && counts.ready > 0 && <p className="max-w-prose">When you start, the administrators of the customer get an email about it.</p>}
       </Alert>
       <ErrorAlert>{error}</ErrorAlert>
 
@@ -122,14 +129,19 @@ function Details({ item, reload }: { item: MailImportDetail; reload: () => Promi
       <Screen
         title="Mailboxes"
         section
-        actions={manage && !over && counts.problems > 0 && !item.mailboxes.some(trying) && (
-          <Button variant="outline" aria-disabled={busy !== null} onClick={() => void check()}>
-            {busy === "check" ? <Spinner /> : <RefreshCw aria-hidden />}
-            Check again
-          </Button>
+        actions={manage && !over && (
+          <>
+            {server.corrects && <Button variant="outline" onClick={() => setOpen("server")}><Server aria-hidden />Change the server</Button>}
+            {counts.problems > 0 && !item.mailboxes.some(trying) && (
+              <Button variant="outline" aria-disabled={busy !== null} onClick={() => void check()}>
+                {busy === "check" ? <Spinner /> : <RefreshCw aria-hidden />}
+                Check again
+              </Button>
+            )}
+          </>
         )}
       >
-        <Mailboxes item={item} manage={manage && !over} open={setOpen} />
+        <Mailboxes item={item} server={server} manage={manage && !over} open={setOpen} />
       </Screen>
 
       {microsoft && !over && <MicrosoftCommands tenant={item.microsoft_tenant} customer={own ? undefined : item.customer} item={item.id} />}
@@ -150,6 +162,19 @@ function Details({ item, reload }: { item: MailImportDetail; reload: () => Promi
         ]} />
       </Card>
 
+      {open === "server" && provider && <ChangeServer item={item} provider={provider} close={close} done={reload} />}
+      {open === "start" && (
+        <FormDialog title="Start although there is not enough room?" submit="Start anyway" close={close} action={start}>
+          <p>The old mail does not fit into {large.length === 1 ? "this new mailbox" : "these new mailboxes"}:</p>
+          <ul className="list-disc space-y-1 pl-5">
+            {large.map((box) => <li key={box.id}><Name>{box.address}</Name>{box.found_bytes ? `, ${bytes(box.found_bytes)} found` : ""}</li>)}
+          </ul>
+          <p>
+            We copy until the mailbox is almost full, and then wait until you make it larger. It is better to make it larger first: new mail
+            needs room as well.
+          </p>
+        </FormDialog>
+      )}
       {open === "add" && <Add item={item} close={close} done={reload} />}
       {open === "finish" && (
         <FormDialog title="Finish this import now?" submit="Finish import" close={close} action={async () => {
@@ -223,7 +248,7 @@ function Progressed({ item }: { item: MailImportDetail }) {
       <Figures>
         <Stat label="Copied" icon={Download} value={number(counts.copied_messages)} detail="messages" />
         <Stat label="Here already" icon={CopyCheck} value={number(counts.known_messages)} detail="not copied again" />
-        <Stat label="Waiting" icon={Clock} value={number(counts.held_messages)} detail={item.switched_at ? "come with the next look" : "until the MX record points here"} />
+        <Stat label="Waiting" icon={Clock} value={number(counts.held_messages)} detail={item.ended_at ? "did not come any more" : item.switched_at ? "come with the next look" : "until the MX record points here"} />
         <Stat label="Not copied" icon={CircleAlert} value={number(counts.failed_messages)} detail={counts.failed_messages > 0 ? "listed below" : "messages"} />
       </Figures>
     </div>
@@ -236,10 +261,12 @@ const steady = <T,>(rows: T[], reload: () => unknown = () => undefined) => ({ ro
 const trying = (box: MailImportMailbox) => box.state === "checking" && !box.problem;
 
 /** Somebody has to do something before this one can go on. */
-const needsYou = (box: MailImportMailbox) =>
-  Boolean(box.problem) && box.state !== "stopped" && box.state !== "ended" && problemOf(box.problem ?? "").who === "person";
+const needsYou = (box: MailImportMailbox, server: OldServer) =>
+  box.state !== "stopped" && box.state !== "ended" && problemOfBox(box, server)?.who === "person";
 
-function Mailboxes({ item, manage, open }: { item: MailImportDetail; manage: boolean; open: (what: Open) => void }) {
+type OldServer = Parameters<typeof problemOfBox>[1];
+
+function Mailboxes({ item, server, manage, open }: { item: MailImportDetail; server: OldServer; manage: boolean; open: (what: Open) => void }) {
   const microsoft = item.provider === "microsoft";
   return (
     <DataTable<MailImportMailbox>
@@ -251,28 +278,33 @@ function Mailboxes({ item, manage, open }: { item: MailImportDetail; manage: boo
           header: "Mailbox",
           cell: (box) => (
             <>
-              <span className="block min-w-36 break-all"><LinkTo to="mailbox" id={box.problem === "mailbox_deleted" ? null : box.mailbox}>{box.address}</LinkTo></span>
-              {box.source_user !== box.address && <span className="block font-normal break-all text-muted-foreground">from {box.source_user}</span>}
+              <span className="block"><LinkTo to="mailbox" id={box.problem === "mailbox_deleted" ? null : box.mailbox}><Name>{box.address}</Name></LinkTo></span>
+              {box.source_user !== box.address && <span className="block font-normal text-muted-foreground">from <Name>{box.source_user}</Name></span>}
             </>
           ),
         },
-        { header: "Progress", cell: (box) => <Situation box={box} switched={Boolean(item.switched_at)} /> },
-        { header: "Status", cell: (box) => <MailboxState state={box.state} needs={needsYou(box)} /> },
+        { header: "Progress", cell: (box) => <Situation box={box} server={server} switched={Boolean(item.switched_at)} /> },
+        { header: "Status", cell: (box) => <MailboxState state={box.state} needs={needsYou(box, server)} waits={box.state === "checking" && Boolean(box.problem)} /> },
         manage && {
           header: "Actions",
           actions: true,
-          cell: (box) =>
-            box.state !== "ended" && box.state !== "stopped" && (
+          cell: (box) => {
+            const how = problemOfBox(box, server)?.how;
+            return box.state !== "ended" && box.state !== "stopped" && (
               <span className="flex flex-wrap justify-end gap-1.5">
+                {how === "server" && (
+                  <Button size="sm" onClick={() => open("server")}>Change server<span className="sr-only"> of {box.address}</span></Button>
+                )}
                 {!microsoft && (
-                  <Button size="sm" variant={box.problem && problemOf(box.problem).how === "password" ? "default" : "ghost"} onClick={() => open({ correct: box })}>
-                    {box.problem && problemOf(box.problem).how === "password" ? "Enter again" : "Change"}
+                  <Button size="sm" variant={how === "password" ? "default" : "ghost"} onClick={() => open({ correct: box })}>
+                    {how === "password" ? "Enter again" : "Change"}
                     <span className="sr-only"> the old password of {box.address}</span>
                   </Button>
                 )}
                 <Button size="sm" variant="ghost" onClick={() => open({ remove: box })}>Stop<span className="sr-only"> {box.address}</span></Button>
               </span>
-            ),
+            );
+          },
         },
       ]}
     />
@@ -280,15 +312,15 @@ function Mailboxes({ item, manage, open }: { item: MailImportDetail; manage: boo
 }
 
 /** What is known about one mailbox, and what helps if something is in the way. */
-function Situation({ box, switched }: { box: MailImportMailbox; switched: boolean }) {
-  const problem = problemOfBox(box);
+function Situation({ box, server, switched }: { box: MailImportMailbox; server: OldServer; switched: boolean }) {
+  const problem = problemOfBox(box, server);
   const progress = progressOf(box);
   const ends = passwordEnds(box);
   const lines: ReactNode[] = [];
   if (trying(box)) lines.push("We are signing in to the old mailbox.");
   else if (progress && box.state === "ready") lines.push(`${mailFound(progress.total, box.found_bytes ?? 0)} found`);
   else if (progress && (progress.here > 0 || !problem)) lines.push(<Copied here={progress.here} total={progress.total} label={`Copied messages of ${box.address}`} />);
-  if (box.state === "ready" && box.fits === false) lines.push(<span className="text-warning-foreground">This does not fit. Make the new mailbox larger first.</span>);
+  if (tooLarge(box)) lines.push(<span className="text-warning-foreground">This does not fit. Make the new mailbox larger.</span>);
   if (box.held_messages > 0 && box.state === "running") lines.push(`${number(box.held_messages)} ${switched ? "newer ones come with the next look" : "of the last days wait for the MX record"}`);
   return (
     <span className="block max-w-md space-y-1">
@@ -316,7 +348,7 @@ function Situation({ box, switched }: { box: MailImportMailbox; switched: boolea
 }
 
 function Correct({ item, box, close, done }: { item: MailImportDetail; box: MailImportMailbox; close: () => void; done: () => Promise<void> }) {
-  const problem = box.problem ? problemOf(box.problem) : null;
+  const problem = problemOfBox(box, { host: item.host, corrects: false });
   return (
     <FormDialog title={`Old mailbox of ${box.address}`} submit="Save and check" close={close} action={async (data) => {
       const user = text(data, "source_user").trim();
@@ -360,6 +392,7 @@ function Add({ item, close, done }: { item: MailImportDetail; close: () => void;
         <>
           <p>{item.started_at ? "They join as soon as their sign-in works." : "Nothing is copied before you start the import."}</p>
           <MailboxFields
+            first
             domain={item.domain}
             domainName={item.domain_name}
             microsoft={microsoft}
@@ -376,7 +409,7 @@ function Add({ item, close, done }: { item: MailImportDetail; close: () => void;
 const KINDS: Record<MailImportFailure["kind"], string> = {
   too_big: "Larger than our mail server accepts",
   refused: "One of the two servers refuses it",
-  unreadable: "The old server does not hand it out. We try again in each round",
+  unreadable: "The old server does not hand it out",
 };
 
 /** Without subjects: only the owner of the mailbox should read those. */
@@ -394,10 +427,10 @@ function Failures({ item }: { item: MailImportDetail }) {
         empty="There is none."
         columns={[
           { header: "Mailbox", cell: (row) => row.address },
-          { header: "Folder", cell: (row) => <span className="break-all">{row.folder.join(" / ")}</span> },
+          { header: "Folder", cell: (row) => <span className="break-words">{row.folder.join(" / ")}</span> },
           { header: "Date", cell: (row) => (row.date ? dateTime(row.date) : "Not known") },
           { header: "Size", right: true, cell: (row) => bytes(row.bytes) },
-          { header: "Why", cell: (row) => KINDS[row.kind] },
+          { header: "Why", cell: (row) => `${KINDS[row.kind]}${row.kind === "unreadable" && !item.ended_at ? ". We try again in each round" : ""}` },
         ]}
       />
     </Screen>

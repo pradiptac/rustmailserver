@@ -245,7 +245,7 @@ The import worker (`apps/import-worker`, `crates/mail-imports`) does this. One p
 
 | State of the import | What happens |
 |---|---|
-| `checking` | Signs in, counts, copies nothing |
+| `checking` | Signs in, counts, copies nothing. Only a sign-in that worked makes a mailbox `ready` |
 | `running` | Rounds: every message that is not here yet comes in batches |
 | `waiting_for_mx` | All is here except the mail of the last days, which waits until our own DNS check sees the MX record. Otherwise the old provider might still take mail that then would come before it |
 | `running` again | A round every three hours, from the third day on once a day |
@@ -260,7 +260,11 @@ The import worker (`apps/import-worker`, `crates/mail-imports`) does this. One p
 - **It never fills a mailbox.** At 90 % it waits and goes on by itself when there is room.
 - **Whoever waits:** suspended mailboxes, domains that move, and all while the switch of the platform is off. A move does not begin to close a domain while a batch is under way. Blocked for abuse or deleted: it stops, and the password is gone.
 - **A wrong password is tried once.** After that only the customer can go on. Five failed sign-ins in an hour for one old mailbox, 15 for it by all customers together, 20 of one customer, 100 of a reseller with all below it: then nobody can try more for an hour. Otherwise somebody would guess passwords through us.
-- **Fair places.** Four mailboxes at the same time, two of one customer, and the last place only for a customer that has none. After a minute a mailbox makes room, looked at after every folder and page. No old server has more than ten minutes in one turn, and whoever took long waits as long. A check that is not done with counting after a minute goes on without the numbers.
+- **A server that cannot be reached** is no wrong password and has limits of its own, only during a check: 20 different ones of a customer in an hour, 100 of a reseller with all below it. The next one is not contacted, or somebody would search networks through us. The same one is tried at most 30 times in 15 minutes. The mailbox keeps the real cause, and other imports go on.
+- **A check that never signed in is no success,** whatever the reason. It is tried again, more and more slowly, and people can correct the server until one sign-in worked. While mail is copied, a server that is away only makes the import wait.
+- **An old password goes only where the person who entered it wants.** If somebody else changes the name of the server, it is deleted. Otherwise an administrator could have the password of a colleague sent to a server of their own.
+- **The MX record** can be changed when everything old is here. Mailboxes from which nothing came do not keep the others waiting; the email and the portal name them.
+- **Fair places.** Four mailboxes at the same time, two of one customer, and the last place only for a customer that has none. After a minute a mailbox makes room, looked at after every folder and page. No old server has more than ten minutes in one turn, and whoever took long waits as long. A check that signed in but cannot count, or not within a minute, goes on without the numbers.
 - **After an answer that broke off** messages come one by one in the next turn. The one that broke it five times in a row is left out and named to the customer, so the rest can come.
 - **The old server says wrong sizes** (`wrong_sizes`): several messages together may be twice as large as it said, and 4 MB more. Then the turn ends, and the next one comes 15 minutes later.
 - **After a restore** (`crates/recovery/src/imports.rs`) running imports look at every message again and count what the mail server has of its second and size. What people deleted here since the backup can come once more then. If two different messages have the same second and size, and only one of them is here, the wrong one can be taken for it: the key cannot read what is here.

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.local_part || '@' || d.name AS \"address!\",\n                          coalesce(i.problem, 'incomplete') AS \"problem!\"\n                   FROM imports.mailboxes i JOIN mail.mailboxes m ON m.id = i.mailbox_id\n                   JOIN mail.domains d ON d.id = m.domain_id\n                   WHERE i.job_id = $1 AND i.rounds = 0 AND i.ended_at IS NULL ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "problem!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "dd4b1c6835a98e9d79d8defe1a102ba8593d92b7c81ab7b35d32a562b870825f"
+}

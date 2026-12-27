@@ -180,6 +180,7 @@ actions! {
     MailImportCreated = "mail_import.created", "admin", "Set up an import of old mail";
     MailImportMailboxesAdded = "mail_import.mailboxes_added", "admin", "Added mailboxes to an import";
     MailImportMailboxChanged = "mail_import.mailbox_changed", "admin", "Changed the sign-in of an old mailbox";
+    MailImportServerChanged = "mail_import.server_changed", "admin", "Changed the old mail server of an import";
     MailImportMailboxRemoved = "mail_import.mailbox_removed", "admin", "Stopped the import of a mailbox";
     MailImportStarted = "mail_import.started", "admin", "Started an import of old mail";
     MailImportFinishRequested = "mail_import.finish_requested", "admin", "Asked to finish an import";

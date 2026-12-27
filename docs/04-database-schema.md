@@ -222,12 +222,12 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 | Table | Content |
 |---|---|
 | `jobs` | One import of a domain: provider, server, choices, state (`checking`, `running`, `waiting_for_mx`, `finishing`, `ended`, `stopped`) |
-| `mailboxes` | One old mailbox and where it goes: sealed password, state, problem in one word, counts, lease. One open import for each mailbox |
+| `mailboxes` | One old mailbox and where it goes: sealed password and who entered it (`password_by`), state, problem in one word, counts, lease. `server_changes` tells the worker that the server was corrected while it tried the former one (`0046_import_servers.sql`). One open import for each mailbox |
 | `folders` | Folders there, how far the round is |
 | `batches` | What was copied: number, time, size and the first half of the SHA-256 of each message, 40 bytes for each. No subject, no sender. Stored **before** a batch is sent, with the number of messages of the same time and size at the mail server, so a batch that was cut off can be counted |
 | `failures` | Messages that did not come: folder, date, size, reason |
 | `microsoft_tenants`, `microsoft_consents` | Companies at Microsoft that accepted our app |
-| `failed_sign_ins` | Of the last hour, for the limits |
+| `failed_sign_ins` | Of the last hour, for the limits. `unreached` is empty if the server refused the password; otherwise it says in one word why nobody got as far as that |
 | `switch`, `worker` | One row each: all imports stopped, and the process that runs |
 
 - `imports.hindrance(mailbox)` says why nothing may be added to a mailbox now: `blocked`, `suspended`, `domain_moving`, `mail_server`. The worker asks before every batch.

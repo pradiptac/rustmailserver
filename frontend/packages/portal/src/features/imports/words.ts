@@ -1,5 +1,5 @@
 import { bytes, date, number } from "../../lib/format.ts";
-import type { MailImport, MailImportMailbox } from "../../lib/api-types";
+import type { MailImport, MailImportDetail, MailImportMailbox } from "../../lib/api-types";
 
 /** `what` is the matter, and what helps. */
 export type Problem = {
@@ -7,8 +7,8 @@ export type Problem = {
   help: string;
   /** Who does the next step: a person, here or at the old provider; or nobody, it goes on by itself. */
   who: "person" | "nobody";
-  /** Helped by entering the user or the password again, or by "Check again". */
-  how?: "password" | "check";
+  /** Helped by entering the user or the password again, by another server, or by "Check again". */
+  how?: "password" | "server" | "check";
 };
 
 const person = (what: string, help: string, how?: Problem["how"]): Problem => ({ what, help, who: "person", how });
@@ -19,6 +19,7 @@ const SERVER = "Ask your old provider for the right server name, then start a ne
 export const PROBLEMS: Record<string, Problem> = {
   sign_in_refused: person("The old provider does not accept the user name or the password.", "Enter them again. Some providers also refuse as long as IMAP is switched off in the old mailbox.", "password"),
   app_password_needed: person("The old provider wants an app password instead of the usual one.", "Create one there and enter it here.", "password"),
+  password_other_server: person("This password was entered for another server.", "We send it only where it belongs. Enter it again.", "password"),
   password_gone: person("We have deleted the password, because we keep it only for a short time.", "Enter it again.", "password"),
   switched_off: person("Mail programs may not read the old mailbox.", "Switch on IMAP or POP3 in its settings, then check again.", "check"),
   all_mail_hidden: person("Google hides the folder “All Mail”.", "In Gmail, open Settings, then Labels, and tick “Show in IMAP” for All Mail. Then check again.", "check"),
@@ -47,7 +48,8 @@ export const PROBLEMS: Record<string, Problem> = {
   earlier_import: waits("An earlier import into this mailbox is still being stopped.", "This takes a few minutes."),
   folder_gone: waits("A folder of the old mailbox has just changed."),
   provider_limit: waits("Today’s limit of the old provider is reached.", "It goes on tomorrow by itself."),
-  too_many_sign_ins: waits("There were too many failed sign-ins.", "We wait an hour, so that the old provider does not lock the mailbox."),
+  too_many_sign_ins: waits("There were too many wrong passwords.", "We wait an hour, so that the old provider does not lock the mailbox."),
+  too_many_servers: waits("Too many servers that do not answer were tried in the last hour.", "We go on within an hour."),
   mail_server: waits("Our mail server does not answer at the moment."),
   domain_moving: waits("The domain is being moved to another server.", "The import goes on afterwards."),
   suspended: waits("The new mailbox, its domain or the account is suspended.", "The import goes on once that has ended."),
@@ -58,13 +60,50 @@ export const PROBLEMS: Record<string, Problem> = {
 export const problemOf = (word: string): Problem =>
   PROBLEMS[word] ?? person("Something is in the way that we do not know.", "Please ask your support.");
 
+/** Without one successful sign-in the server itself may be wrong. While mail is copied, it only stopped for a while. */
+function neverReached(word: string, { host, corrects }: Server): Problem | null {
+  const fix = (help: string) =>
+    corrects ? { help, who: "person", how: "server" } as const : { help: "We try again by ourselves. If it stays like this, ask your support.", who: "nobody" } as const;
+  const wrong = { help: "Ask your old provider for the right server, then change it here.", who: "person", how: "server" } as const;
+  switch (word) {
+    case "address_unknown": return { what: `We could not find ${host}.`, ...fix("Check the name of the server.") };
+    case "unreachable": return { what: `We could not reach ${host}.`, ...fix("Check the name of the server and the port.") };
+    case "timeout": return { what: `${host} does not answer.`, ...fix("Check the name of the server and the port.") };
+    case "connection_lost": return { what: `${host} ended the connection at once.`, ...fix("Check the name of the server, the port and the kind.") };
+    case "protocol": return { what: `${host} does not answer like a mail server.`, ...fix("Check the name of the server, the port and the kind.") };
+    case "throttled": return waits(`${host} asks us to come back later.`, "We try again by ourselves. You can start as soon as the sign-in works.");
+    case "certificate": case "no_encryption": case "no_sign_in_method": case "address_invalid": case "address_refused":
+      return corrects ? { what: problemOf(word).what, ...wrong } : problemOf(word);
+    default: return null;
+  }
+}
+
+/** The old server of an import, and whether people can choose another one now. */
+type Server = { host: string; corrects: boolean };
+
 /** After the end nothing goes on by itself, and nothing can be entered again. */
-export function problemOfBox(box: Pick<MailImportMailbox, "problem" | "state">): Problem | null {
+export function problemOfBox(box: Pick<MailImportMailbox, "problem" | "state">, server: Server): Problem | null {
   if (!box.problem) return null;
   const problem = problemOf(box.problem);
-  if (box.state !== "ended") return problem;
-  return person(problem.what, "Not everything came along. Save what is missing at your old provider, or start another import.");
+  if (box.state === "stopped") return person(problem.what, "This was stopped, so we do not try it any more.");
+  if (box.state === "ended") return person(problem.what, "Not everything came along. Save what is missing at your old provider, or start another import.");
+  return (box.state === "checking" && neverReached(box.problem, server)) || problem;
 }
+
+/** As long as no sign-in worked, the server may be the wrong one. Afterwards the API refuses another. */
+export const canChangeServer = (item: Pick<MailImportDetail, "state" | "provider" | "ended_at" | "mailboxes">) =>
+  !item.ended_at && item.provider !== "microsoft" && item.mailboxes.every((box) => !box.checked_at && !box.last_round_at);
+
+/** Those from which nothing came yet, while the others are done. */
+export const missingOf = (mailboxes: readonly MailImportMailbox[]) =>
+  mailboxes.filter((box) => box.state !== "ended" && box.state !== "stopped" && !box.last_round_at);
+
+/** More was found than there is room for, and it has not come yet. */
+export const tooLarge = (box: MailImportMailbox) =>
+  box.fits === false && !box.last_round_at && (box.state === "ready" || box.state === "running");
+
+const named = (boxes: readonly MailImportMailbox[]) =>
+  boxes.length > 3 ? `${number(boxes.length)} mailboxes` : boxes.map((box) => box.address).join(", ").replace(/, ([^,]+)$/, " and $1");
 
 export const STEPS = ["Choose the mailboxes", "Check", "Copy", "Switch over"] as const;
 type Step = 1 | 2 | 3 | 4;
@@ -86,7 +125,7 @@ export type Next = {
 export const tryingNow = ({ state, counts }: Pick<MailImport, "state" | "counts">) =>
   state === "checking" ? Math.max(0, counts.checking - counts.problems) : 0;
 
-export function nextOf(item: MailImport): Next {
+export function nextOf(item: MailImport, mailboxes: readonly MailImportMailbox[] = []): Next {
   const { counts, state } = item;
   if (state === "stopped") {
     return {
@@ -138,15 +177,23 @@ export function nextOf(item: MailImport): Next {
     };
   }
   if (state === "waiting_for_mx") {
+    const missing = missingOf(mailboxes);
+    if (missing.length > 0) {
+      return {
+        tone: "warning", step: 3, title: `Nothing came yet from ${named(missing)}.`,
+        text: `The old mail of the others is here. You can choose: first correct what is in the way below, or change the MX record of ${item.domain_name} without that mail. The MX record says where new mail goes. What is missing can still come afterwards, as long as this import has not ended. Do not close the old accounts before then.`,
+        action: "domain",
+      };
+    }
     return {
       tone: "warning", step: 3, title: "Now change the MX record.",
-      text: `The old mail is here, but new mail for ${item.domain_name} still goes to the old provider. The page of the domain shows what to enter. Do not close the old accounts before this import says that it has ended.`,
+      text: `The old mail is here, but new mail for ${item.domain_name} still goes to the old provider. The MX record says where new mail goes. The page of the domain shows what to enter. Do not close the old accounts before this import says that it has ended.`,
       action: "domain",
     };
   }
   return {
     tone: "info", step: 2, title: "The old mail is being copied.",
-    text: "This can take hours, with large mailboxes days. You can leave this page. Do not change the MX record yet, and do not close the old accounts: we tell you by email when it is time.",
+    text: "This can take hours, with large mailboxes days. You can leave this page. Do not change the MX record yet (it says where new mail goes), and do not close the old accounts: we tell you by email when it is time.",
   };
 }
 

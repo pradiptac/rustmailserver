@@ -17,7 +17,7 @@ use crate::{
 const PIECES: i32 = 5000;
 
 /// Goes on only if a person does something.
-pub(crate) const FOR_A_PERSON: [&str; 19] = [
+pub(crate) const FOR_A_PERSON: [&str; 20] = [
     "folders_unread",
     "sign_in_refused",
     "app_password_needed",
@@ -29,6 +29,7 @@ pub(crate) const FOR_A_PERSON: [&str; 19] = [
     "no_encryption",
     "all_mail_hidden",
     "password_gone",
+    "password_other_server",
     "microsoft_consent",
     "microsoft_permission",
     "microsoft_domain",
@@ -76,7 +77,7 @@ impl Worker {
             &parts.emails,
             &parts.portals,
             job.customer_id,
-            &job.domain,
+            (job.id, &job.domain),
             notice,
         )
         .await
@@ -96,11 +97,13 @@ impl Worker {
                AND NOT EXISTS (SELECT 1 FROM imports.mailboxes i
                                WHERE i.job_id = j.id AND i.ended_at IS NULL AND i.rounds = 0
                                  AND i.state IN ('running', 'checking') AND i.refused_at IS NULL
+                                 -- Its server never answered, and perhaps never will.
+                                 AND NOT (i.state = 'checking' AND i.failures >= 3)
                                  AND (i.problem IS NULL OR NOT (i.problem = ANY($1))))
              RETURNING j.id, j.customer_id, d.name AS domain, j.hold_days,
                        before.told_switch_at IS NOT NULL AS "told!",
-                       EXISTS (SELECT 1 FROM imports.mailboxes i WHERE i.job_id = j.id
-                               AND (i.failed_messages > 0 OR i.problem IS NOT NULL)) AS "missing!""#,
+                       EXISTS (SELECT 1 FROM imports.mailboxes i WHERE i.job_id = j.id AND i.rounds > 0
+                               AND (i.failed_messages > 0 OR i.problem IS NOT NULL)) AS "partly!""#,
             &FOR_A_PERSON.map(str::to_owned)
         )
         .fetch_all(tx.conn())
@@ -111,9 +114,21 @@ impl Worker {
                 customer_id: ready.customer_id,
                 domain: ready.domain,
             };
+            let missing = sqlx::query_as!(
+                Unhappy,
+                r#"SELECT m.local_part || '@' || d.name AS "address!",
+                          coalesce(i.problem, 'incomplete') AS "problem!"
+                   FROM imports.mailboxes i JOIN mail.mailboxes m ON m.id = i.mailbox_id
+                   JOIN mail.domains d ON d.id = m.domain_id
+                   WHERE i.job_id = $1 AND i.rounds = 0 AND i.ended_at IS NULL ORDER BY 1"#,
+                job.id
+            )
+            .fetch_all(tx.conn())
+            .await?;
             let notice = Notice::ReadyToSwitch {
                 hold_days: ready.hold_days,
-                missing: ready.missing,
+                partly: ready.partly,
+                missing,
             };
             self.tell(&mut tx, &job, &notice).await?;
             tracing::info!(import = %job.id, "everything old is here");
@@ -347,6 +362,7 @@ async fn end_by_time(tx: &mut SystemTx) -> Result<(), sqlx::Error> {
                = (i.problem IS NOT DISTINCT FROM 'provider_limit')
            AND (i.leased_until IS NULL OR i.leased_until <= now())
            AND (i.refused_at IS NOT NULL OR i.state = 'ready'
+                OR i.state = 'checking' AND i.failures >= 3
                 OR i.password_sealed IS NULL AND j.microsoft_tenant IS NULL
                 -- A provider with a limit for each day may need more than one.
                 OR j.finish_requested_at < now() - patience.long

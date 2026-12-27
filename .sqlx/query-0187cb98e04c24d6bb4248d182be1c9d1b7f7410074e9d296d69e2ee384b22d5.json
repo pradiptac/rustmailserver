@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO imports.failed_sign_ins (customer_id, source, unreached)\n                 VALUES ($1, $2, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0187cb98e04c24d6bb4248d182be1c9d1b7f7410074e9d296d69e2ee384b22d5"
+}

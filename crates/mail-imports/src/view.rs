@@ -49,7 +49,7 @@ words!(
 words!(
     MailboxState as MailImportMailboxState {
         Checking = "checking",
-        /// The sign-in works; waits for the start.
+        /// The sign-in works; waits for the start. One that failed stays `checking` with a `problem`.
         Ready = "ready",
         Running = "running",
         Ended = "ended",
@@ -149,6 +149,7 @@ pub struct ImportMailbox {
     pub password_until: Option<OffsetDateTime>,
     /// Folders that the last round could not read, as paths. Their mail is missing here.
     pub unread_folders: Vec<Vec<String>>,
+    /// When the sign-in worked first. Absent: never yet.
     #[serde(with = "time::serde::rfc3339::option")]
     pub checked_at: Option<OffsetDateTime>,
     pub found_messages: Option<i64>,
@@ -337,7 +338,7 @@ async fn select(
            CROSS JOIN LATERAL (
                SELECT count(*) AS mailboxes,
                    count(*) FILTER (WHERE m.state = 'checking') AS checking,
-                   count(*) FILTER (WHERE m.state = 'ready') AS ready,
+                   count(*) FILTER (WHERE m.state = 'ready' AND m.problem IS NULL) AS ready,
                    count(*) FILTER (WHERE m.state = 'running') AS running,
                    count(*) FILTER (WHERE m.state = 'ended') AS ended,
                    count(*) FILTER (WHERE m.state = 'stopped') AS stopped,

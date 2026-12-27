@@ -58,6 +58,9 @@ const fn invalid(field: &'static str, message: &'static str) -> ImportError {
 }
 
 fn read_csv(text: &str) -> Result<Vec<(usize, NewRow)>, ImportError> {
+    if text.trim_matches(['\u{feff}', ' ', '\r', '\n']).is_empty() {
+        return Err(invalid("csv", "This file is empty."));
+    }
     let malformed = || invalid("csv", "This is not a valid CSV file in UTF-8.");
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     // Spreadsheets in some languages separate with semicolons.
@@ -125,7 +128,7 @@ pub(crate) fn check_password(
     }
     let password = password.ok_or("Enter the password of the old mailbox.")?;
     let text = password.expose_secret();
-    if text.is_empty() || text.len() > MAX_PASSWORD || text.chars().any(char::is_control) {
+    if text.trim().is_empty() || text.len() > MAX_PASSWORD || text.chars().any(char::is_control) {
         return Err("This cannot be a password. Copy it again.");
     }
     if preset.id == "google" && is_shown_in_groups(text) {

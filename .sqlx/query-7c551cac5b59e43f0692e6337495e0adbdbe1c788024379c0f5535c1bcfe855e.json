@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT count(*) FILTER (WHERE state = 'ready') AS \"ready!\",\n                   count(*) FILTER (WHERE state = 'checking' AND problem IS NULL) AS \"checking!\",\n                   count(*) FILTER (WHERE problem IS NOT NULL) AS \"problems!\"\n               FROM imports.mailboxes WHERE job_id = $1 AND ended_at IS NULL",
+  "query": "SELECT count(*) FILTER (WHERE state = 'ready' AND problem IS NULL) AS \"ready!\",\n                   count(*) FILTER (WHERE state = 'checking' AND problem IS NULL) AS \"checking!\",\n                   count(*) FILTER (WHERE problem IS NOT NULL) AS \"problems!\"\n               FROM imports.mailboxes WHERE job_id = $1 AND ended_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -33,5 +33,5 @@
       null
     ]
   },
-  "hash": "774ff5eb8f9770c8c991577d4f3b68ba606aa316fb2299a717cc7100db6f9977"
+  "hash": "7c551cac5b59e43f0692e6337495e0adbdbe1c788024379c0f5535c1bcfe855e"
 }

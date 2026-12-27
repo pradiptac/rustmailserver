@@ -387,6 +387,14 @@ fn routes() -> BTreeMap<&'static str, Access> {
             On(MailImport, "mailboxes:read", none.clone()),
         ),
         (
+            "PATCH /api/v1/imports/{id}",
+            On(
+                MailImport,
+                "mailboxes:manage",
+                json!({"server": {"protocol": "pop3", "host": "pop.gmail.com", "port": 995}}),
+            ),
+        ),
+        (
             "POST /api/v1/imports/{id}/mailboxes",
             On(
                 MailImport,
@@ -1070,6 +1078,7 @@ fn any_body(route: &str) -> Value {
         body["provider"] = json!("google");
         body["mailboxes"] = json!([]);
         body.as_object_mut().unwrap().remove("csv");
+        body["server"] = json!({"protocol": "imap", "host": "imap.gmail.com", "port": 993});
     }
     if route.ends_with("/start") {
         body["mailboxes"] = json!("ready");
