@@ -982,11 +982,13 @@ async fn every_function_that_deletes_by_age_asks_for_the_clock() {
 }
 
 /// Statements of the programs that delete by time and may do so with a wrong clock.
-const HARMLESS: [&str; 2] = [
+const HARMLESS: [&str; 3] = [
     // How often somebody guessed a password within the last day.
     "identity.attempt_delays",
     // Tokens of one session that have ended. The one in use is newer.
     "identity.refresh_tokens WHERE session_id = $1",
+    // One request to Microsoft, by its secret. It works once, and not after its time.
+    "imports.microsoft_consents WHERE state_hash = $1",
 ];
 
 fn sources(folder: &Path, found: &mut Vec<String>) {
