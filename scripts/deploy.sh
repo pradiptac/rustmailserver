@@ -4,7 +4,8 @@
 #   scripts/deploy.sh install [--from FOLDER]    a new system. Asks for what it needs. Can be
 #                                                started again at any time, also after an error
 #   scripts/deploy.sh upgrade VERSION [--from FOLDER]
-#   scripts/deploy.sh rollback                   back to the version before
+#   scripts/deploy.sh rollback [--anyway]        back to the version before. --anyway: also if it
+#                                                does not know lists, second domains and the like
 #   scripts/deploy.sh status
 #   scripts/deploy.sh apply                      after a change in .env
 #   scripts/deploy.sh mail                       gives the mail server all settings and new keys again
@@ -21,7 +22,7 @@ umask 077
 . scripts/lib.sh
 fail() { echo; echo "$*" >&2; exit 1; }
 step() { echo; echo "==> $*"; }
-usage() { sed -n '2,17p' "$0" >&2; exit 2; }
+usage() { sed -n '2,18p' "$0" >&2; exit 2; }
 
 # --- Settings
 
@@ -791,9 +792,14 @@ start_in_order() {
   up --no-deps postgres mail-postgres redis resolver &&
     { [[ -n "$(setting MIGRATE_WITH)" ]] || migrate; } &&
     up --no-deps stalwart &&
-    up --no-deps api provisioning-worker billing-worker monitoring-worker usage-worker notification-worker import-worker &&
-    up --no-deps admin-portal reseller-portal customer-portal webmail-gateway webmail proxy &&
+    known api provisioning-worker billing-worker monitoring-worker usage-worker notification-worker import-worker &&
+    known admin-portal reseller-portal customer-portal webmail-gateway webmail proxy &&
     start_all
+}
+# On the way back, the files are those of the version before, and it may not have all of them.
+known() { # service...
+  local there; mapfile -t there < <(printf '%s\n' "$@" | grep -xF -f <(all_services))
+  up --no-deps "${there[@]}"
 }
 migrate() {
   local said
@@ -801,7 +807,7 @@ migrate() {
   said="$(compose run --rm --no-deps -T migrate 2>&1)" || { without_progress <<<"$said" | tail -5 >&2; return 1; }
 }
 finish_upgrade() {
-  local version from
+  local version from lost
   lock
   [[ -s .upgrade ]] || fail "No upgrade is going on."
   version="$(sed -n 's/^TO=//p' .upgrade)" from="$(sed -n 's/^FROM=//p' .upgrade)"
@@ -811,6 +817,9 @@ finish_upgrade() {
   put MIGRATE_WITH
   step "Starting version $version"
   if scripts/deploy.sh renew-settings && start_in_order && healthy; then
+    # Perhaps up again after a way back: each of them would wait for its day.
+    knows_groups "$from" || sql "SELECT infrastructure.write_groups_again()" >/dev/null ||
+      echo "Note: second domains and lists come back one by one, within a day."
     put VERSION "$version"
     echo "$from" > releases/previous
     rm -f .upgrade
@@ -827,7 +836,9 @@ finish_upgrade() {
     scripts/deploy.sh go-back "$from" || { step "Once more"; scripts/deploy.sh go-back "$from"; } ||
       fail "ALSO $from DOES NOT WORK NOW. See: docker compose ps -a. Then start again: scripts/deploy.sh rollback"
     rm -f .upgrade
-    fail "Version $from works again. The database has what version $version added; $from does not mind.
+    lost="$(unknown_to "$from")" || true
+    fail "Version $from works again. The database has what version $version added; $from does not mind.${lost:+
+$lost}
 What the programs said is in releases/failed.log. Then try again."
   fi
 }
@@ -874,8 +885,34 @@ moves_in_the_way() {
         OR EXISTS (SELECT 1 FROM mail.mail_forwarders l
                    WHERE l.domain_id = d.id AND to_jsonb(l)->>'kind' = 'list'))"
 }
+# Lists, second domains, shared mailboxes and imports came with these settings of the mail server.
+knows_groups() { # version
+  local settings; settings="$(sed -n 's/^mail_setup=//p' "releases/$1/scripts/lib.sh")"
+  ((${settings:-0} >= 14))
+}
+# What the version before does to them, as tried with 0.11.0: scripts/test-way-back.sh. Says
+# nothing if there are none, or if the upgrade never came to the database.
+unknown_to() { # version
+  local what count found
+  ! knows_groups "$1" || return 0
+  found="$(sql "SELECT to_regprocedure('infrastructure.unknown_before()') IS NOT NULL")" || return 1
+  [[ "$found" == t ]] || return 0
+  found="$(sql "SELECT what, how_many FROM infrastructure.unknown_before()")" || return 1
+  [[ -n "$found" ]] || return 0
+  echo "Version $1 does not know all that people have here:"
+  while IFS='|' read -r what count; do
+    case "$what" in
+      "second domains") what+=". Within a day, mail to the names in them goes back to its sender" ;;
+      lists) what+=". Members who come or go no longer change them. A list that also has addresses elsewhere reaches only those within a day, and nobody tells its members" ;;
+      "shared mailboxes") what+=". They go on, but nobody can add or take out people" ;;
+      "imports of old mail") what+=". They stand still" ;;
+    esac
+    echo "  $count $what."
+  done <<<"$found"
+  echo "Nothing of it is deleted. The next upgrade brings it back, but not the mail that was refused or did not reach somebody meanwhile."
+}
 rollback() {
-  local to moving
+  local to moving='' lost
   [[ "$(id -u)" == 0 ]] || fail "Only root can do this."
   lock
   if [[ -s .upgrade ]]; then
@@ -886,15 +923,25 @@ rollback() {
   fi
   [[ -s "releases/$to/images.env" ]] || fail "The files of version $to are not here any more."
   not_restored
-  moving="$(moves_in_the_way)" || fail "The database did not say whether domains are being moved."
+  if ! knows_groups "$to"; then
+    moving="$(moves_in_the_way)" || fail "The database did not say whether domains are being moved."
+  fi
   [[ -z "$moving" ]] || fail "Domains are on their way to another mail server, and version $to cannot finish that: $moving
 Cancel these moves in the portal under Moves, or wait until they are done. After a cancelled one its copy has to be deleted, which takes a few minutes. Then start this again."
+  lost="$(unknown_to "$to")" || fail "The database did not say what version $to does not know."
+  [[ -z "$lost" || -n "$anyway" ]] || fail "$lost
+Better repair what is wrong with version $(setting VERSION), or wait for the next one. If going back is still right: scripts/deploy.sh rollback --anyway"
   check_settings
   step "Back from $(setting VERSION) to $to"
   scripts/deploy.sh go-back "$to" || fail "Not everything works yet, see above and docker compose ps -a. Start this again when the cause is gone."
   rm -f releases/previous .upgrade
   echo
-  echo "Version $to works. Nothing that people have done since was lost."
+  if [[ -z "$lost" ]]; then
+    echo "Version $to works. Nothing that people have done since was lost."
+  else
+    echo "Version $to works. $lost
+Go up again as soon as you can: scripts/deploy.sh upgrade VERSION"
+  fi
 }
 # Keeps this version and the one before.
 clean_up() { # versions to keep
@@ -979,12 +1026,13 @@ apply() {
   echo "The settings in .env are in use."
 }
 
-command="${1:-}" version='' from=''
+command="${1:-}" version='' from='' anyway=''
 shift || usage
 case "$command" in upgrade | go-back) version="${1:-}"; shift || usage ;; esac
 while (($#)); do
   case "$1" in
     --from) from="$(cd "${2:?}" 2>/dev/null && pwd)" || fail "There is no folder $2"; shift 2 ;;
+    --anyway) [[ "$command" == rollback ]] || usage; anyway=yes; shift ;;
     *) usage ;;
   esac
 done

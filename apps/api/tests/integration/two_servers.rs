@@ -63,6 +63,8 @@ pub struct Servers {
     /// Makes every comparison find a difference.
     pub differs: Mutex<bool>,
     pub undrained: Mutex<bool>,
+    /// The rules of the new server at the redirection, before anybody else works there.
+    pub rules: Mutex<resellermail_mail_engine::Lookups>,
 }
 
 impl Servers {
@@ -86,6 +88,7 @@ impl Servers {
             cannot_move: Mutex::default(),
             differs: Mutex::default(),
             undrained: Mutex::default(),
+            rules: Mutex::default(),
         })
     }
 
@@ -559,6 +562,10 @@ impl Mover for FakeMover {
                     let mut lookups = self.target().lookups.lock().unwrap();
                     lookups.lists.retain(|name, _| !all.contains(name));
                     lookups.lists.extend(entries);
+                    lookups.everyone.remove(&item.address);
+                    if forwarder.everyone {
+                        lookups.everyone.insert(item.address.clone());
+                    }
                 }
                 self.servers.point().await;
                 let entry = (item.id, forwarder.destinations.clone());
@@ -573,6 +580,11 @@ impl Mover for FakeMover {
                     .lock()
                     .unwrap()
                     .insert(item.address.clone(), names);
+                if forwarder.writers.is_some() {
+                    let doors = &mut target.lookups.lock().unwrap().doors;
+                    doors.retain(|_, list| *list != item.id);
+                    doors.extend(all.into_iter().map(|name| (name, item.id)));
+                }
                 item.address.clone()
             }
             MoveWhat::Mailbox(settings) | MoveWhat::Shared(settings) => {
@@ -623,6 +635,20 @@ impl Mover for FakeMover {
             item,
             item.target_id.as_deref(),
         );
+        if let MoveWhat::Forwarder(list) = &item.what
+            && list.writers.is_some()
+        {
+            let names = list.mirrored.iter().map(|name| {
+                let domain = self.domain(name.domain.owner_ref);
+                format!("{}@{}", name.local_part, domain.name)
+            });
+            let mut lookups = self.target().lookups.lock().unwrap();
+            for name in names.chain([item.address.clone()]) {
+                lookups.lists.remove(&name);
+                lookups.doors.remove(&name);
+                lookups.everyone.remove(&name);
+            }
+        }
         self.servers.point().await;
         Ok(())
     }
@@ -757,6 +783,7 @@ impl Mover for FakeMover {
         }
         self.servers
             .set_passed_on(&self.job.source, domain, Some(&self.job.target));
+        *self.servers.rules.lock().unwrap() = self.target().lookups.lock().unwrap().clone();
         self.servers.point().await;
         Ok(())
     }
@@ -905,6 +932,8 @@ fn remove_domain(engine: &FakeEngine, domain: &MoveDomain) -> Result<(), MailErr
     lookups.quiet.remove(&domain.name);
     lookups.elsewhere.remove(&domain.name);
     lookups.lists.retain(|address, _| !address.ends_with(&end));
+    lookups.doors.retain(|address, _| !address.ends_with(&end));
+    lookups.everyone.retain(|address| !address.ends_with(&end));
     domains.remove(&domain.name);
     Ok(())
 }

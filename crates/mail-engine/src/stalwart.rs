@@ -710,7 +710,7 @@ impl StalwartEngine {
             found => found?,
         };
         let mut gone = false;
-        for namespace in [ELSEWHERE, QUIET, LISTS, DOORS] {
+        for namespace in [ELSEWHERE, QUIET, LISTS, DOORS, EVERYONE] {
             for entry in self.entries(namespace).await? {
                 let at = entry.key.rsplit_once('@').map_or(&*entry.key, |(_, at)| at);
                 if at == found.name {
@@ -788,12 +788,6 @@ impl StalwartEngine {
                 return Err(MailError::Busy);
             }
         }
-    }
-
-    /// The hidden address behind each name of a list.
-    pub(crate) async fn doors(&self) -> Result<BTreeMap<String, String>, MailError> {
-        let doors = self.entries(DOORS).await?.into_iter();
-        Ok(doors.map(|entry| (entry.key, entry.value)).collect())
     }
 
     async fn needs_rules(&self) -> Result<(), MailError> {

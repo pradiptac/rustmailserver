@@ -425,14 +425,17 @@ SENDER_RULE += """if eval "known" {
 # the other.
 #
 # After a move the old server still asks who may write to a list. Then it passes the mail on
-# under the name that people know, because the new one accepts no other.
+# under the name that people know, because the new one accepts no other. But only when it has
+# given up the domain: until then such a name is one that nobody has, and its mail would go to
+# whoever gets the mail to unknown names. So until then the old server still asks the list
+# itself for its members.
 RECIPIENT_RULE = NUMBERED + f"""require ["variables", "envelope", "reject", "vnd.stalwart.expressions"];
 let "to" "to_lowercase(envelope.to)";
 let "base" "split(email_part(to, 'local'), '+')[0] + '@' + email_part(to, 'domain')";
 let "writers" "key_get('lists', base)";
 let "door" "key_get('doors', base)";
 let "account" "account_id(to)";
-let "passed_on" "key_exists('moved', email_part(to, 'domain'))";
+let "passed_on" "key_exists('moved', email_part(to, 'domain')) && !is_local_domain(email_part(to, 'domain'))";
 if eval "starts_with(to, '{HIDDEN}')" {{
     reject "550 5.1.1 Mailbox does not exist.";
 }} elsif eval "is_empty(writers) && account >= 0 && !has_permission(account, 'emailReceive')" {{

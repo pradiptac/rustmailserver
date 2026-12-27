@@ -512,7 +512,9 @@ impl StalwartMover {
         // Without the redirection the source would refuse all mail.
         self.need_redirection().await?;
         let engine = &self.source.engine;
-        for of in &self.job.domains {
+        // The main one last: lists have their hidden names there, and those lead from their
+        // names in the second ones as long as these are here.
+        for of in self.job.domains.iter().rev() {
             let Some(domain) = self.source_domain(of).await? else {
                 continue;
             };

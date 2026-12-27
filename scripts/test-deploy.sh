@@ -486,7 +486,19 @@ part_upgrade() {
 
   # As if 0.90.1 had added a migration: the program before would refuse this database.
   sql "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (9999, 'test', true, '', 1)"
-  # The version before cannot finish a move, so there is no way back in the middle of one.
+  # As if the version before were 0.11: it knows no lists, and cannot finish a move.
+  server cp -p releases/0.90.0/scripts/lib.sh .lib.right
+  server sed -i 's/^mail_setup=.*/mail_setup=12/' releases/0.90.0/scripts/lib.sh
+  sql "SET session_replication_role = replica;
+    INSERT INTO mail.mail_forwarders (id, domain_id, customer_id, local_part, destinations, kind, everyone, status)
+      SELECT '00000000-0000-7000-8000-0000000000f3', id, customer_id, 'way-back', '{}', 'list', true, 'active'
+      FROM mail.domains WHERE status = 'active' LIMIT 1"
+  ! deploy rollback >"$folder/log/rollback-lists" 2>&1 || fail "A way back that cuts off a list"
+  grep -q '  1 lists' "$folder/log/rollback-lists" && grep -q 'rollback --anyway' "$folder/log/rollback-lists" ||
+    { cat "$folder/log/rollback-lists"; fail "It does not say what would be cut off"; }
+  is_version 0.90.1 "after the refused rollback with a list"
+  sql "SET session_replication_role = replica;
+    DELETE FROM mail.mail_forwarders WHERE id = '00000000-0000-7000-8000-0000000000f3'"
   sql "SET session_replication_role = replica;
     INSERT INTO infrastructure.mail_nodes (id, name, hostname, status)
       VALUES ('00000000-0000-7000-8000-0000000000f1', 'elsewhere', 'elsewhere.test', 'draining');
@@ -499,6 +511,7 @@ part_upgrade() {
   sql "SET session_replication_role = replica;
     DELETE FROM infrastructure.mail_moves WHERE id = '00000000-0000-7000-8000-0000000000f2';
     DELETE FROM infrastructure.mail_nodes WHERE id = '00000000-0000-7000-8000-0000000000f1'"
+  server mv .lib.right releases/0.90.0/scripts/lib.sh
   person --kill '==> Back from' 5 scripts/deploy.sh rollback >"$folder/log/rollback-cut" 2>&1 || true
   person scripts/deploy.sh rollback >"$folder/log/rollback" 2>&1 || { tail -20 "$folder/log/rollback"; fail "rollback"; }
   is_version 0.90.0 "after the rollback"

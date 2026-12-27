@@ -15,7 +15,7 @@ use std::{
 
 use resellermail_mail_engine::{MailEngine, MoveNode, Movers, StalwartEngine, StalwartMovers};
 use resellermail_mail_moves::{Pace, Worker};
-use secrecy::ExposeSecret;
+use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -28,6 +28,8 @@ pub(crate) fn env(server: &str, name: &str) -> String {
     let name = format!("MOVE_{}_{name}", server.to_uppercase());
     std::env::var(&name).unwrap_or_else(|_| panic!("{name} is missing"))
 }
+
+mod way_back;
 
 /// Somebody outside sends a letter. `true` if the server took it.
 fn deliver(server: &str, to: &str, subject: &str) -> bool {
@@ -253,8 +255,23 @@ impl Live {
         self.provision().await;
         self.queue("ResumeMtaQueue").await;
         assert!(!deliver("target", &self.anna(), "refused"));
+        // The worker was stopped before or after the old server gave up the domain. Before, that
+        // still knows the mailbox as closed and refuses at once. After, it passes the letter on,
+        // and what the new one refuses returns.
+        let (_, source) = self
+            .engines
+            .iter()
+            .find(|(name, _)| *name == "source")
+            .unwrap();
+        let still_there = source
+            .find_domain(&self.name)
+            .await
+            .unwrap()
+            .unwrap()
+            .enabled;
+        eprintln!("the old server still has the domain: {still_there}");
         self.letter_to_nobody("source");
-        assert_eq!(self.returned.len(), 2);
+        assert_eq!(self.returned.len(), if still_there { 1 } else { 2 });
         self.senders_are_told("blocked").await;
         let path = format!("{path}/restore");
         self.send("POST", &path, Value::Null).await.expect(200);

@@ -1153,6 +1153,7 @@ impl Worker {
                    v.access IS NOT DISTINCT FROM 'refused' AS "refused!",
                    coalesce(b.kind = 'shared', false) AS "shared!",
                    coalesce(f.kind = 'list', false) AS "is_list!",
+                   coalesce(f.kind = 'list' AND f.everyone, false) AS "everyone!",
                    mail.recipients(f.id) AS destinations,
                    CASE WHEN f.internal_only THEN ARRAY(
                        SELECT o.name FROM mail.domains o
@@ -1211,6 +1212,7 @@ impl Worker {
                     destinations: row.destinations.unwrap_or_default(),
                     mirrored,
                     writers: row.is_list.then_some(writers),
+                    everyone: row.everyone,
                 })
             } else {
                 let settings = AccountSettings {

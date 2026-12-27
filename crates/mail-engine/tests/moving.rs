@@ -2686,8 +2686,11 @@ impl Company {
     /// Anna and somebody outside.
     async fn add_list(&mut self, name: &str, writers: ListWriters) {
         let what = MoveForwarder {
-            destinations: vec![format!("anna@{}", self.main), "x@outside.test".into()],
+            // Not Anna: she gets the mail to unknown names, and that would look the same.
+            destinations: vec![format!("ben@{}", self.main), "x@outside.test".into()],
             mirrored: self.mirrored(&[name]),
+            // `staff` is a list of everybody.
+            everyone: matches!(writers, ListWriters::Only(_)),
             writers: Some(writers),
         };
         let engine = Source.engine();
@@ -2707,6 +2710,9 @@ impl Company {
             what: MoveWhat::Forwarder(what),
         };
         item.source_id = self.provide_list(Source, &item).await.0;
+        if matches!(&item.what, MoveWhat::Forwarder(what) if what.everyone) {
+            engine.set_everyone(&item.address, true).await.unwrap();
+        }
         self.world.items.push(item);
     }
 
@@ -2753,11 +2759,44 @@ impl Company {
         for domain in &self.world.job.domains {
             mover.switch_target(domain.id, true).await.unwrap();
             mover.redirect(domain.id, false).await.unwrap();
+            self.lists_work("redirected", &domain.name).await;
         }
+        // The process may end after each call, and then the old server stays like this.
+        Source
+            .engine()
+            .set_domain_enabled(&self.world.domain_at(Source, 1), false)
+            .await
+            .unwrap();
+        self.lists_work("the second one left", "").await;
         mover.leave_source().await.unwrap();
         mover.leave_source().await.unwrap();
+        self.lists_work("left", "").await;
         mover.refresh().await.unwrap();
         eventually("settling", || async { mover.settled().await.unwrap() }).await;
+    }
+
+    /// The old server brings mail for a list to its members at every moment of a move, and
+    /// not to whoever gets the mail to unknown names.
+    async fn lists_work(&self, when: &str, domain: &str) {
+        for at in [&self.main, &self.second] {
+            let subject = format!("{when} {domain}: news at {at}");
+            let to = format!("news@{at}");
+            let answer = Source.deliver("y@outside.test", &to, &message(&subject));
+            assert_eq!(answer, "250", "{subject}");
+            eventually(&subject, || async {
+                assert_eq!(
+                    has(Target, self.world.t(ANNA), &subject).await,
+                    0,
+                    "{subject}"
+                );
+                has(Target, self.world.t(BEN), &subject).await == 1
+            })
+            .await;
+            // Strangers stay outside meanwhile.
+            let to = format!("staff@{at}");
+            let answer = Source.deliver("y@outside.test", &to, &message("no"));
+            assert!(answer.starts_with("550 5.7.1"), "{subject}: {answer}");
+        }
     }
 
     /// Mail from outside arrives at both servers for each of these.
@@ -2841,6 +2880,23 @@ async fn a_company_moves_with_shared_mailboxes_lists_and_second_names() {
     assert_eq!(mover.compare(&staff).await.unwrap().different, 1);
     mover.prepare_item(&staff).await.unwrap();
     assert!(mover.compare(&staff).await.unwrap().agrees());
+    // Whether everybody is a member, which only a restore of the platform asks.
+    let all = format!("staff@{main}");
+    Target.engine().set_everyone(&all, false).await.unwrap();
+    assert_eq!(mover.compare(&staff).await.unwrap().different, 1);
+    mover.prepare_item(&staff).await.unwrap();
+    assert!(mover.compare(&staff).await.unwrap().agrees());
+    Source.engine().set_everyone(&all, false).await.unwrap();
+    assert_eq!(mover.compare(&staff).await.unwrap().different, 1);
+    let mut chosen = staff.clone();
+    if let MoveWhat::Forwarder(what) = &mut chosen.what {
+        what.everyone = false;
+    }
+    mover.prepare_item(&chosen).await.unwrap();
+    assert!(mover.compare(&chosen).await.unwrap().agrees());
+    Source.engine().set_everyone(&all, true).await.unwrap();
+    mover.prepare_item(&staff).await.unwrap();
+    assert!(mover.compare(&staff).await.unwrap().agrees());
     let list = staff.target_id.clone().unwrap();
     let mut names = Target.names_of_list(&list).await;
     assert_eq!(names.len(), 2);
@@ -2883,7 +2939,7 @@ async fn a_company_moves_with_shared_mailboxes_lists_and_second_names() {
             ("ben", BEN),
             ("sales", SALES),
             ("orders", SALES),
-            ("news", ANNA),
+            ("news", BEN),
         ] {
             company.arrives(&format!("{name}@{at}"), index).await;
         }
@@ -2944,6 +3000,13 @@ async fn a_company_moves_with_shared_mailboxes_lists_and_second_names() {
         !left.lists.keys().any(|address| address.ends_with(&main)),
         "{left:?}"
     );
+    let there = Target.engine().lookups().await.unwrap().everyone;
+    assert!(there.contains(&format!("staff@{main}")), "{there:?}");
+    assert!(!there.contains(&format!("news@{main}")), "{there:?}");
+    assert!(
+        !left.everyone.iter().any(|name| name.ends_with(&main)),
+        "{left:?}"
+    );
     let doors = Source.doors().await;
     assert!(!doors.keys().any(|name| name.ends_with(&main)), "{doors:?}");
     let mut doors = Target.doors().await;
@@ -2992,6 +3055,8 @@ impl Company {
             if is_there && (node == Source || self.world.items[SALES].target_id.is_some()) {
                 self.set_members(node, &[]).await;
             }
+            let all = format!("staff@{}", self.main);
+            node.engine().set_everyone(&all, false).await.unwrap();
             for name in ["staff", "news"] {
                 for at in [&self.main, &self.second] {
                     let address = format!("{name}@{at}");
@@ -3074,6 +3139,8 @@ async fn a_second_domain_can_be_taken_out_of_a_copy() {
     let doors = Target.doors().await;
     assert!(doors.contains_key(&format!("staff@{}", company.main)));
     assert!(!doors.contains_key(&format!("staff@{}", company.second)));
+    let everyone = engine.lookups().await.unwrap().everyone;
+    assert!(everyone.contains(&format!("staff@{}", company.main)));
     // The name that stays is still switched off, or it would lead past the rules.
     for item in &world.items[STAFF..] {
         let names = Target.names_of_list(item.target_id.as_ref().unwrap()).await;
@@ -3085,6 +3152,12 @@ async fn a_second_domain_can_be_taken_out_of_a_copy() {
     }
     // And then everything.
     let mover = world.movers.open(&one(0)).await.unwrap();
+    // A list that ended during the copy leaves nothing behind.
+    mover.drop_item(&world.items[STAFF]).await.unwrap();
+    let left = engine.lookups().await.unwrap();
+    let staff = format!("staff@{}", company.main);
+    assert!(!left.lists.contains_key(&staff) && !left.everyone.contains(&staff));
+    assert!(!left.doors.contains_key(&staff));
     mover.drop_target().await.unwrap();
     mover.end().await.unwrap();
     assert!(engine.find_domain(&company.main).await.unwrap().is_none());
@@ -3092,6 +3165,8 @@ async fn a_second_domain_can_be_taken_out_of_a_copy() {
     assert!(!lists.keys().any(|address| address.ends_with(&company.main)));
     let doors = Target.doors().await;
     assert!(!doors.keys().any(|name| name.ends_with(&company.main)));
+    let everyone = engine.lookups().await.unwrap().everyone;
+    assert!(!everyone.iter().any(|name| name.ends_with(&company.main)));
     for item in &mut company.world.items {
         item.target_id = None;
     }

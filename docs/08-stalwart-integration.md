@@ -318,7 +318,7 @@ After a Stalwart upgrade that adds User permissions, the key must be reissued, o
 
 **Shared mailboxes** are groups. On Stalwart 1.3.2 a group has no password, no `x:AccountSettings` (encryption at rest) and no `x:CalendarSettings`, so these are neither read nor written.
 
-**Lists and rules:** the lookup entries of `lists` are written before the list and removed after it. Before the redirection `prepare_rules` sets the mailbox for unknown names and the entries in `quiet-domains` and `elsewhere`. `leave_source` takes the domain out of `elsewhere` at the source: it would win over `moved`. Nothing of the domain stays in the lookup lists when a copy is deleted.
+**Lists and rules:** the lookup entries of `lists` are written before the list and removed after it. Before the redirection `prepare_rules` sets the mailbox for unknown names and the entries in `quiet-domains` and `elsewhere`. `leave_source` takes the domain out of `elsewhere` at the source: it would win over `moved`. It gives up the main domain last, because the hidden names of lists are there. Nothing of the domain stays in the lookup lists when a copy is deleted.
 
 **The comparison** reads both servers: SHA-256 of each message, time, size, folders and flags; all folders; all other objects with the content of their files. A message never changes, so its content is compared only once per process.
 
