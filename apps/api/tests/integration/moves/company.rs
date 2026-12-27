@@ -286,7 +286,7 @@ impl Lab {
             names.entry(address.clone()).or_default().extend(all);
         }
         let wanted: Vec<(String, Vec<String>)> = sqlx::query_as(
-            "SELECT o.address, array_agg(o.name) FILTER (WHERE o.name IS NOT NULL) FROM (
+            "SELECT o.address, array_remove(array_agg(o.name), NULL) FROM (
                  SELECT v.address, a.local_part || '@' || d.name AS name
                  FROM mail.mailbox_details v
                  LEFT JOIN mail.addresses a ON a.mailbox_id = v.id AND a.mirrored
@@ -308,7 +308,9 @@ impl Lab {
             .collect();
         assert_eq!(names, wanted);
 
-        let lists: Vec<(String, bool, bool, Vec<String>, Vec<String>, bool)> = sqlx::query_as(
+        /// Address, whether it is a list, internal, recipients, own domains, whether it is there.
+        type List = (String, bool, bool, Vec<String>, Vec<String>, bool);
+        let lists: Vec<List> = sqlx::query_as(
             "SELECT f.local_part || '@' || d.name, f.kind = 'list', f.internal_only,
                     mail.recipients(f.id),
                     ARRAY(SELECT o.name FROM mail.domains o
@@ -370,7 +372,7 @@ fn spelled(
 #[ignore = "needs services"]
 async fn a_company_moves_as_one() {
     for pace in [SMALL_STEPS, PATIENT] {
-        let lab = Lab::company().await;
+        let mut lab = Lab::company().await;
         lab.told().await;
         let id = lab.plan().await;
         let told = lab.told().await;
@@ -383,6 +385,8 @@ async fn a_company_moves_as_one() {
         lab.all_is_on(TARGET).await;
         lab.company_letters(TARGET);
 
+        // On a slow machine the way takes longer than a sign-in lasts.
+        lab.admin = platform(&lab.w).await;
         // One move for whoever looks at it, with everything that went along.
         let shown = lab.send("GET", &path, Value::Null).await.expect(200);
         let domains = shown.data()["domains"].as_array().unwrap();
@@ -448,7 +452,6 @@ async fn company_points() -> usize {
     let worker = lab.w.move_worker(&lab.servers, PATIENT);
     lab.drive(&worker, None).await;
     let points = lab.servers.points();
-    println!("{points} points");
     assert!(points > 140, "{points}");
     points
 }

@@ -1046,7 +1046,8 @@ async fn a_company_moves_between_real_servers() {
             let requests = if case == 0 {
                 1_000_000
             } else {
-                5 + (13 * case + 41 * run) % 400
+                // Later more, because a last copy of so many addresses is one long step.
+                5 + (13 * case + 41 * run) % (400 + 15 * run)
             };
             start(&company.live, &cut, &urls, requests, (run + case) % 2 == 1).await;
             let begun = std::time::Instant::now();
@@ -1093,6 +1094,7 @@ async fn a_company_moves_between_real_servers() {
             assert!(cut.is_over(), "{status}: the process ended by itself");
             let status = company.live.status().await;
             assert_ne!(status, "cancelled");
+            eprintln!("  {run}: {status} after {requests} requests");
             *killed_in.entry(status).or_default() += 1;
         }
         cut.kill();

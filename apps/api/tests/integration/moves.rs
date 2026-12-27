@@ -719,12 +719,17 @@ impl Lab {
                     .one("SELECT bool_or(suspension_reason IS NOT NULL) FROM mail.domains")
                     .await
             {
-                let main: bool = self
-                    .one("SELECT suspension_reason IS NOT NULL FROM mail.domains WHERE name = 'example.com'")
+                let held: Vec<String> = self
+                    .one("SELECT array_agg(name) FILTER (WHERE suspension_reason IS NOT NULL) FROM mail.domains")
                     .await;
                 // The old copy waits, however often the worker looks.
                 assert_eq!(self.error().await, None);
-                assert_eq!(self.servers.mailbox(SOURCE, ANNA).is_some(), main);
+                for name in held {
+                    assert!(self.servers.engine(SOURCE).has(&name).is_some(), "{name}");
+                    if name == "example.com" {
+                        assert!(self.servers.mailbox(SOURCE, ANNA).is_some());
+                    }
+                }
                 self.lift().await;
                 self.provision().await;
             }
@@ -748,6 +753,17 @@ impl Lab {
     /// Everything is on this server, exactly once, and nothing on the other.
     async fn all_is_on(&self, node: &str) {
         self.provision().await;
+        // A domain opens when its mailboxes have, two seconds later, and only then does the server
+        // hear about its settings. Without help: the platform itself has to come back in time.
+        for _ in 0..40 {
+            let waits = "SELECT EXISTS (SELECT 1 FROM mail.domains WHERE status = 'active'
+                             AND applied_settings <> settings_revision)";
+            if !self.one::<bool>(waits).await {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            self.provision().await;
+        }
         self.check().await;
         self.check_blocked();
         assert_eq!(self.node().await, node);

@@ -245,9 +245,7 @@ impl StalwartMover {
             let of = name.domain.owner_ref;
             let id = match domains.entry(of) {
                 Entry::Occupied(known) => known.into_mut(),
-                Entry::Vacant(place) => {
-                    place.insert(self.own_target(self.domain(of)?).await?.id.0)
-                }
+                Entry::Vacant(place) => place.insert(self.own_target(self.domain(of)?).await?.id.0),
             };
             found.insert((normalize_local_part(&name.local_part)?, id.clone()));
         }

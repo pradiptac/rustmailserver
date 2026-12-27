@@ -910,6 +910,9 @@ impl MailEngine for FakeEngine {
             .lock()
             .unwrap()
             .retain(|address, (owner, _)| *address != id.0 || *owner != owner_ref);
+        if !self.forwarders.lock().unwrap().contains_key(&id.0) {
+            self.mirrored.lock().unwrap().remove(&id.0);
+        }
         self.answer().await;
         Ok(())
     }
