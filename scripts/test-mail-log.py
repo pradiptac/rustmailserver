@@ -311,6 +311,7 @@ def known_list(address, door):
     for space, value in (("lists", "*"), ("doors", door)):
         call("x:MemoryLookupKeyValue/set", {"create": {"new": {
             "namespace": space, "key": address, "value": value, "isGlobPattern": False}}})
+    call("x:Action/set", {"create": {"new": {"@type": "ReloadLookupStores"}}})
 
 
 def message(sender, to):
