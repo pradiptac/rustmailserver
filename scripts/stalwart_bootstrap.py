@@ -165,7 +165,7 @@ delivery.message-rejected delivery.mail-from-rejected delivery.ehlo-rejected
 delivery.greeting-failed delivery.connect-error delivery.mx-lookup-failed
 delivery.ip-lookup-failed delivery.start-tls-error
 message-ingest.ham message-ingest.spam message-ingest.duplicate limit.quota
-smtp.rcpt-to smtp.mailbox-does-not-exist sieve.send-message
+smtp.rcpt-to smtp.mailbox-does-not-exist sieve.action-reject sieve.send-message
 telemetry.metrics-collected telemetry.webhook-error server.startup
 """.split()
 # Failures of one address, or for one mailbox, before the address is banned, and
@@ -453,9 +453,10 @@ if eval "starts_with(to, '{HIDDEN}')" {{
 # The server would take mail for any name of a domain in `elsewhere`, to send it on. From
 # strangers it must not: they reach the public MX without us, and what is left returns as
 # errors to forged senders. The other names, masked addresses and those of a catch-all,
-# still have an account.
+# still have an account. The server reports a refusal by a rule without the recipient, so the
+# answer names him: from that the mail log has him (crates/mail-log/src/people.rs).
 UNKNOWN_RULE = RECIPIENT_RULE.rstrip()[:-1] + """} elsif eval "account < 0" {
-    reject "550 5.1.1 Mailbox does not exist.";
+    reject "550 5.1.1 Mailbox does not exist: ${to}";
 }
 """
 # After a move this server has none of the names and passes the mail on, so there it asks nothing.

@@ -419,6 +419,21 @@ def forged_and_unknown():
     domain = sql("SELECT id FROM mail.domains WHERE name = 'one.test'")
     found = until("the unknown address", lambda: ask("GET", f"/domains/{domain}/unknown-recipients", token=token)["addresses"])
     check("and stands in the list of the domain", [(row["address"], row["tries"]) for row in found or []], [("nobody@one.test", 1)])
+    # Mail for this domain still goes to another provider, so a rule of ours refuses.
+    call("x:MemoryLookupKeyValue/set", {"create": {"new": {
+        "namespace": "elsewhere", "key": "three.test", "value": "-", "isGlobPattern": False}}})
+    call("x:Action/set", {"create": {"new": {"@type": "ReloadLookupStores"}}})
+    time.sleep(1)
+    try:
+        from_outside("friend@foreign.example", ["Nobody@three.test"])
+        refused = {}
+    except smtplib.SMTPRecipientsRefused as error:
+        refused = error.recipients
+    print("     ", refused)
+    domain = sql("SELECT id FROM mail.domains WHERE name = 'three.test'")
+    found = until("the unknown address while mail goes elsewhere",
+                  lambda: ask("GET", f"/domains/{domain}/unknown-recipients", token=token)["addresses"])
+    check("stands in the list of the domain too", [row["address"] for row in found or []], ["nobody@three.test"])
     check("a stranger who takes the address of Anna gives her no line", len(log_of("anna@one.test", direction="sent")), before)
 
 

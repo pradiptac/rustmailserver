@@ -184,9 +184,11 @@ pub fn unknown(
 ) -> BTreeMap<Unknown, Count> {
     let mut found: BTreeMap<Unknown, Count> = BTreeMap::new();
     for event in events {
-        if event.kind != "smtp.mailbox-does-not-exist" {
-            continue;
-        }
+        let addresses: Vec<String> = match event.kind.as_str() {
+            "smtp.mailbox-does-not-exist" => event.data.recipients().collect(),
+            "sieve.action-reject" => event.data.refused_by_rule().into_iter().collect(),
+            _ => continue,
+        };
         let at = event.at.to_offset(UtcOffset::UTC).min(now);
         // Own people are not named here. Their mail program has told them.
         let from_outside = event
@@ -194,7 +196,7 @@ pub fn unknown(
             .listener_id
             .as_deref()
             .is_some_and(|name| name.starts_with("smtp"));
-        for address in event.data.recipients() {
+        for address in addresses {
             let domain = address
                 .rsplit_once('@')
                 .and_then(|(_, domain)| known.domains.get(domain));

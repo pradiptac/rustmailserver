@@ -2,7 +2,7 @@
 
 mod csv_file;
 
-pub use csv_file::{CsvError, CsvFile, LINES_AT_ONCE, harmless};
+pub use csv_file::{CsvError, CsvFile, LINES_AT_ONCE, harmless, megabytes};
 
 use std::net::IpAddr;
 

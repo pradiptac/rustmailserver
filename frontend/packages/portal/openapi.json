@@ -17679,6 +17679,14 @@
                 ],
                 "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
               },
+              "last_sign_in_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "By any way, to about an hour. Only in the list with `unused_since`, and absent there if\nnobody has signed in since the mail log began."
+              },
               "members": {
                 "type": [
                   "integer",
@@ -25088,6 +25096,14 @@
                   ],
                   "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
                 },
+                "last_sign_in_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "By any way, to about an hour. Only in the list with `unused_since`, and absent there if\nnobody has signed in since the mail log began."
+                },
                 "members": {
                   "type": [
                     "integer",
@@ -28433,6 +28449,14 @@
               "null"
             ],
             "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+          },
+          "last_sign_in_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "By any way, to about an hour. Only in the list with `unused_since`, and absent there if\nnobody has signed in since the mail log began."
           },
           "members": {
             "type": [

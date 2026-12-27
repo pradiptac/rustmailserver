@@ -71,12 +71,12 @@ export function SignInsOf({ mailbox }: { mailbox: string }) {
               label="Sign-ins of the mailbox"
               empty="No sign-in is known for this time, and no attempt."
               columns={[
-                { header: "Day", cell: (row) => <span className="whitespace-nowrap">{date(row.day)}</span> },
+                { header: "Day", cell: (row) => <span className="xl:whitespace-nowrap">{date(row.day)}</span> },
                 { header: "How", cell: (row) => <>{WAYS[row.way]}{row.app_password && <span className="block text-muted-foreground">with an app password</span>}</> },
                 { header: "From the address", cell: (row) => <span className="font-mono text-[13px] break-all">{row.address ?? "not known"}</span> },
                 { header: "Result", cell: (row) => <StatusBadge value={row.result} map={RESULTS} /> },
                 { header: "How often", right: true, cell: (row) => number(row.count) },
-                { header: "Last time", cell: (row) => <span className="tabular-nums sm:whitespace-nowrap">{dateTime(row.last_at)}</span> },
+                { header: "Last time", cell: (row) => <span className="tabular-nums xl:whitespace-nowrap">{dateTime(row.last_at)}</span> },
               ]}
             />
             {data.sign_ins.length >= 500 && <p className="text-sm text-muted-foreground">Only the newest 500 lines are shown. Choose a shorter time to see others.</p>}

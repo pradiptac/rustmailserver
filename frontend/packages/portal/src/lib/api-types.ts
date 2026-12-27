@@ -3826,6 +3826,12 @@ export interface components {
                  */
                 last_error?: string | null;
                 /**
+                 * Format: date-time
+                 * @description By any way, to about an hour. Only in the list with `unused_since`, and absent there if
+                 *     nobody has signed in since the mail log began.
+                 */
+                last_sign_in_at?: string | null;
+                /**
                  * Format: int64
                  * @description How many people were chosen to open the shared mailbox. Absent for that of a person.
                  */
@@ -6576,6 +6582,12 @@ export interface components {
                  */
                 last_error?: string | null;
                 /**
+                 * Format: date-time
+                 * @description By any way, to about an hour. Only in the list with `unused_since`, and absent there if
+                 *     nobody has signed in since the mail log began.
+                 */
+                last_sign_in_at?: string | null;
+                /**
                  * Format: int64
                  * @description How many people were chosen to open the shared mailbox. Absent for that of a person.
                  */
@@ -7376,6 +7388,12 @@ export interface components {
              *     the platform.
              */
             last_error?: string | null;
+            /**
+             * Format: date-time
+             * @description By any way, to about an hour. Only in the list with `unused_since`, and absent there if
+             *     nobody has signed in since the mail log began.
+             */
+            last_sign_in_at?: string | null;
             /**
              * Format: int64
              * @description How many people were chosen to open the shared mailbox. Absent for that of a person.

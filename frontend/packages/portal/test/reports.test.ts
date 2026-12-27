@@ -14,7 +14,10 @@ test("each email has a word and one plain sentence", () => {
   };
   says({ state: "waiting" }, "On its way", /handing it over/);
   // The other server says that it took it, not where it put it.
-  says({ other_server: true }, "Accepted", /other server took it/);
+  says({ other_server: true }, "Accepted", /^Their mail server has it\..*junk mail/);
+  says({ direction: "passed_on" }, "Arrived", /passed on.*mailbox of the recipient/);
+  says({ direction: "sent" }, "Arrived", /mailbox of the recipient/);
+  says({ direction: "received" }, "Arrived", /^It is in the mailbox\.$/);
   says({}, "Arrived", /in the mailbox/);
   says({ direction: "received", reason: "folder" }, "Arrived", /another folder/);
   says({ direction: "received", reason: "duplicate" }, "Arrived", /already/);
