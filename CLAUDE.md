@@ -12,10 +12,11 @@ node scripts/portal-tests/behaviour.mjs # what people rely on without seeing it:
 node scripts/portal-tests/order.mjs # ordering with the amount that appears at once
 node scripts/portal-tests/accessibility.mjs # WCAG 2.2 AA of all screens, ONLY=customer,guest limits it
 node scripts/test-webmail.mjs # webmail, proxy and brands (Playwright)
-node scripts/portal-tests/admin.mjs # each portal in a browser; also customer.mjs, reseller-portal.mjs, one after another
+node scripts/portal-tests/admin.mjs # each portal in a browser; also customer.mjs, reseller-portal.mjs, groups.mjs, imports.mjs, reports.mjs, one after another
 python3 scripts/demo-data.py # demo resellers, customers and mailboxes for development
 scripts/api-types.sh         # after every change of the API: contract and types of the portals
 scripts/test-live.sh         # mail engine against the running Stalwart
+scripts/test-imports.sh      # old mail from another server, worker killed at every step
 python3 scripts/test-mailboxes.py # mailbox lifecycle through the API, worker killed
 python3 scripts/test-billing.py   # unpaid, blocked and paid again, with real mail
 scripts/dev-up.sh --nodes 2  # with a second mail server and a DNS server
@@ -45,6 +46,7 @@ scripts/test-log-files.sh    # damaged and missing files of the database log in 
 scripts/accept-database.sh   # around an upgrade of PostgreSQL itself (docs/15)
 scripts/test-split.sh        # upgrade from 0.8: moving the mail databases, killed and started again
 scripts/test-restore-mailbox.sh # brings lost mail back into one mailbox
+scripts/test-way-back.sh     # what version 0.11 does to lists and second domains, and the repair
 scripts/test-deploy.sh       # a whole production system with simulated internet: install, upgrade, way back, renewal, restore
 scripts/check-migrations.py  # migrations since the last release only add
 scripts/deploy.sh status     # production: also install, upgrade VERSION, rollback, apply (docs/10)

@@ -2,7 +2,7 @@
 
 Commercial reseller platform for hosted email. A Rust control plane manages resellers, customers, domains and mailboxes; [Stalwart](https://stalw.art) Community handles the mail.
 
-**Status: Phases 0 to 11 are built. Not in production yet.** Still open: a real domain and its DNS at Cloudflare, mail from and to the internet, online payment with a real Razorpay test account, and backups, email and Telegram with real services.
+**Status: Phases 0 to 12 are built. Not in production yet.** Still open: a real domain and its DNS at Cloudflare, mail from and to the internet, online payment with a real Razorpay test account, and backups, email and Telegram with real services.
 
 - **Portals** for the platform, resellers and customers. A reseller can show customers its own name, logo, colour and address.
 - **Mail:** domains with proof of ownership and DNS checks, mailboxes, aliases, forwarding, CSV import, [Bulwark](https://github.com/bulwarkmail/webmail) as webmail.
