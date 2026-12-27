@@ -140,7 +140,7 @@ A section of the menu in the customer portal: "Find an email", "Sign-ins", "Near
 
 - **Each look at the mail log or at sign-ins is recorded.** So nothing is loaded before somebody presses "Search", chooses a mailbox or opens the tab, and nothing refreshes itself. What was searched for is not in the address of the page.
 - **Gaps are always shown** (`reports/known.tsx`), above the rows and also when there are none. If nothing was ever reported, the page says that instead of "nothing was found".
-- **One plain sentence for each recipient** (`outcome()` in `reports/words.ts`). "Accepted" is not "Arrived": another server does not tell where it puts an email.
+- **One plain sentence for each recipient** (`outcome()` in `reports/words.ts`). "Accepted" is not "Arrived": another server does not tell where it puts an email. "Cancelled" says only to the owner of a mailbox that its sending was stopped; everybody else reads that the email was not delivered.
 - **The answer of a foreign server** is text under "Details", never a link.
 - **"Unused"** needs sign-ins of the whole time. If they are not known for that long yet, the page says so without an error.
 - **Files:** `components/export.tsx` downloads a list with its filters as CSV. Support staff do not get the button.

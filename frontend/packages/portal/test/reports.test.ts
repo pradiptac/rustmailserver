@@ -24,6 +24,11 @@ test("each email has a word and one plain sentence", () => {
   says({ state: "refused", reason: "no_such_address" }, "Not delivered", /^Nobody has this address there\.$/);
   says({ state: "expired", reason: "unreachable" }, "Given up", /many tries.*does not answer/);
   says({ state: "delayed", reason: "try_later", next_try: "2026-12-26T10:00:00Z" }, "Delayed", /later\. Next try .*2026/);
+  says({ state: "cancelled" }, "Cancelled", /not delivered/);
+  says({ state: "cancelled", reason: "sending_stopped" }, "Cancelled", /not allowed to send/);
+  // Whoever should have got it reads nothing about the other mailbox.
+  assert.doesNotMatch(outcome({ ...message, state: "cancelled", direction: "received" }).text, /mailbox/);
+  says({ state: "unknown" }, "Not known", /Ask the recipient/);
   // A word of a newer API must not show "undefined" or claim that all is well.
   says({ state: "refused", reason: "something_new" }, "Not delivered", /^The reason is not known\.$/);
   says({ state: "something_new" }, "Not known", /not known/);

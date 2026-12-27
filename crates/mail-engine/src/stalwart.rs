@@ -14,7 +14,7 @@ use crate::{
     AccountUses, CreateAccountRequest, CreateDomainRequest, CreateGroupRequest, CredentialKind,
     DnsRecord, DomainRef, EngineAccount, EngineDomain, EngineDomainId, EngineForwarder,
     EngineForwarderId, ForwarderRequest, ListWriters, Lookups, MailEngine, MailError, MirroredName,
-    Provisioned, QueuedMessageId, RULES, TwoStep,
+    Provisioned, QueuedMessageId, RULES, TakenOut, TwoStep,
     client::{JmapClient, SetResponse, ignore_missing},
     dns,
     queue::BATCH,
@@ -1375,22 +1375,22 @@ impl MailEngine for StalwartEngine {
             .collect()
     }
 
-    async fn cancel_waiting(&self, messages: &[QueuedMessageId]) -> Result<(), MailError> {
-        let mut problem = Ok(());
+    async fn cancel_waiting(&self, messages: &[QueuedMessageId]) -> Result<TakenOut, MailError> {
+        let mut taken = TakenOut::default();
         for messages in messages.chunks(BATCH) {
             let ids: Vec<&str> = messages.iter().map(QueuedMessageId::as_str).collect();
             let response: SetResponse = self
                 .client
                 .call("x:QueuedMessage/set", json!({"destroy": ids}))
                 .await?;
-            for refused in response.not_destroyed.into_values() {
+            for (id, refused) in response.not_destroyed {
                 match MailError::from(refused) {
-                    MailError::NotFound => {}
-                    error => problem = Err(error),
+                    MailError::NotFound => taken.gone.extend(QueuedMessageId::parse(&id)),
+                    error => taken.problem = Some(error),
                 }
             }
         }
-        problem
+        Ok(taken)
     }
 
     async fn delete_account(

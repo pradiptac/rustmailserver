@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM trace.cancelled c USING infrastructure.mail_nodes n\n             WHERE n.name = $1 AND c.mail_node_id = n.id AND c.message = ANY($2) AND NOT c.done",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b451987b60c07b3da425eb7a9b7774ef23d053ab969d99572dcf8a460001d7b5"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO trace.cancelled (mail_node_id, message, mailbox_id)\n             SELECT n.id, message, $3 FROM infrastructure.mail_nodes n, unnest($2::uuid[]) message\n             WHERE n.name = $1 ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "62fdf95ae7fc464cb0fe03b7387ae1a5c47e7fb790db60a838ebfa89fc35ca3b"
+}

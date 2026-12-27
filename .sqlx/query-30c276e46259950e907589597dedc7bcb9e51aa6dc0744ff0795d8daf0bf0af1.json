@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, holder_id, direction, sender, recipient, list, automatic, state, changed_at,\n                    next_try, size, other_server, reason, code, answer\n             FROM trace.deliveries\n             WHERE customer_id = $1 AND ($2::uuid IS NULL OR holder_id = $2)\n               AND day BETWEEN $3 AND $4 AND id >= $5 AND id < $6\n               -- Passed on to the new mail server of the domain, which has an entry of its own.\n               AND NOT (direction = 'received' AND other_server IS TRUE)\n               AND ($7::text IS NULL OR direction = $7)\n               AND (NOT $8 OR state IN ('delayed', 'refused', 'expired'))\n               AND ($9::text IS NULL OR CASE direction\n                    WHEN 'sent' THEN strpos(recipient, $9) > 0\n                    WHEN 'received' THEN strpos(sender, $9) > 0\n                    ELSE strpos(sender, $9) > 0 OR strpos(recipient, $9) > 0 END)\n             ORDER BY id DESC LIMIT $10",
+  "query": "WITH found AS (\n             SELECT mail_node_id, id, holder_id, direction, sender, recipient, list, automatic,\n                    CASE WHEN state IN ('waiting', 'delayed')\n                         THEN trace.state_now(mail_node_id, id, day, state, next_try)\n                         ELSE state END AS state,\n                    changed_at, next_try, size, other_server, reason, code, answer\n             FROM trace.deliveries\n             WHERE customer_id = $1 AND ($2::uuid IS NULL OR holder_id = $2)\n               AND day BETWEEN $3 AND $4 AND id >= $5 AND id < $6\n               -- Passed on to the new mail server of the domain, which has an entry of its own.\n               AND NOT (direction = 'received' AND other_server IS TRUE)\n               AND ($7::text IS NULL OR direction = $7)\n               AND (NOT $8 OR state IN ('delayed', 'refused', 'expired') OR state = 'waiting'\n                    AND trace.state_now(mail_node_id, id, day, state, next_try) <> 'waiting')\n               AND ($9::text IS NULL OR CASE direction\n                    WHEN 'sent' THEN strpos(recipient, $9) > 0\n                    WHEN 'received' THEN strpos(sender, $9) > 0\n                    ELSE strpos(sender, $9) > 0 OR strpos(recipient, $9) > 0 END)\n             ORDER BY id DESC LIMIT $10)\n             SELECT f.id, f.holder_id, f.direction, f.sender, f.recipient, f.list, f.automatic,\n                    f.state AS \"state!\", f.changed_at, f.next_try, f.size, f.other_server, f.reason,\n                    f.code, f.answer, c.at AS \"cancelled_at?\",\n                    c.mailbox_id = f.holder_id AND f.direction = 'sent' AS stopped\n             FROM found f LEFT JOIN trace.cancelled c ON f.state = 'cancelled'\n                  AND c.mail_node_id = f.mail_node_id AND c.message = trace.message_of(f.id)\n             ORDER BY f.id DESC",
   "describe": {
     "columns": [
       {
@@ -82,14 +82,9 @@
       },
       {
         "ordinal": 7,
-        "name": "state",
+        "name": "state!",
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "trace.deliveries",
-            "name": "state"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 8,
@@ -167,6 +162,23 @@
             "name": "answer"
           }
         }
+      },
+      {
+        "ordinal": 15,
+        "name": "cancelled_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "trace.cancelled",
+            "name": "at"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "stopped",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -191,15 +203,17 @@
       false,
       true,
       false,
+      null,
       false,
-      false,
       true,
       true,
       true,
       true,
       true,
-      true
+      true,
+      true,
+      null
     ]
   },
-  "hash": "89625e31ed9409f0bcab095b23e986b022870967175aeb8c87e6de975b5e2d93"
+  "hash": "30c276e46259950e907589597dedc7bcb9e51aa6dc0744ff0795d8daf0bf0af1"
 }

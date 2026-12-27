@@ -5,6 +5,7 @@
 //! never holds up the reports that find stolen mailboxes. Nothing here decides anything: no
 //! bill and no block comes from a log that can have gaps.
 
+mod cancelled;
 mod event;
 mod fate;
 mod intake;
@@ -12,6 +13,7 @@ mod people;
 mod read;
 mod story;
 
+pub use cancelled::{cancelled, cancelling, not_cancelled, unfinished};
 pub use fate::{Reason, State};
 pub use intake::{IngestError, Taken, take};
 pub use people::{SignInResult, WEBMAIL, Way};
@@ -34,6 +36,8 @@ pub async fn turn_days(db: &Db, keep: u16) -> Result<bool, sqlx::Error> {
               b AS (DELETE FROM trace.unproven WHERE at < now() - interval '2 days'
                     AND (SELECT infrastructure.time_is_sure())),
               c AS (DELETE FROM trace.lists_written_to WHERE at < now() - interval '2 days'
+                    AND (SELECT infrastructure.time_is_sure())),
+              d AS (DELETE FROM trace.cancelled WHERE at < now() - make_interval(days => $1)
                     AND (SELECT infrastructure.time_is_sure()))
          DELETE FROM trace.gaps WHERE to_at < now() - make_interval(days => $1)
              AND (SELECT infrastructure.time_is_sure())",

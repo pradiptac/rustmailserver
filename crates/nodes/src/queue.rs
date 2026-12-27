@@ -117,14 +117,14 @@ struct Request<'a> {
 }
 
 impl Nodes {
-    /// Writes and commits the audit entry and returns the queue. There is no other
+    /// Writes and commits the audit entry and returns the server's name and its queue. There is no other
     /// way to a queue, so nothing happens without an entry.
     async fn announce(
         &self,
         request: &Request<'_>,
         action: Action,
         detail: serde_json::Value,
-    ) -> Result<&dyn MailQueue, NodeError> {
+    ) -> Result<(String, &dyn MailQueue), NodeError> {
         let mut tx = self
             .begin(request.actor, Permission::MailQueueManage)
             .await?;
@@ -155,7 +155,7 @@ impl Nodes {
         )
         .await?;
         tx.commit().await?;
-        Ok(&**queue)
+        Ok((name, &**queue))
     }
 
     pub async fn queue(
@@ -183,7 +183,7 @@ impl Nodes {
         };
         // The address itself is personal data and stays out of the log.
         let detail = json!({"filtered": address.is_some()});
-        let queue = self
+        let (_, queue) = self
             .announce(&request, Action::MailQueueViewed, detail)
             .await?;
         let page = within(self.timeout, queue.queued_messages(address, limit)).await?;
@@ -206,7 +206,7 @@ impl Nodes {
             client,
         };
         let detail = json!({"message": message.as_str()});
-        let queue = self
+        let (_, queue) = self
             .announce(&request, Action::MailQueueRetryRequested, detail)
             .await?;
         let result = within(self.timeout, queue.retry_message(&message)).await;
@@ -229,10 +229,25 @@ impl Nodes {
             client,
         };
         let detail = json!({"message": message.as_str()});
-        let queue = self
+        let (name, queue) = self
             .announce(&request, Action::MailQueueCancelRequested, detail)
             .await?;
+        // The mail server does not report it.
+        let ids = std::slice::from_ref(&message);
+        let left = resellermail_mail_log::cancelling(&self.db, &name, ids, None).await;
         let result = within(self.timeout, queue.cancel_message(&message)).await;
+        match &result {
+            Ok(()) => resellermail_mail_log::cancelled(&self.db, &name, ids).await,
+            // Taken out by an attempt before this one, which had no answer.
+            Err(MailError::NotFound) if !left.is_empty() => {
+                resellermail_mail_log::cancelled(&self.db, &name, ids).await;
+            }
+            Err(MailError::NotFound | MailError::Busy) => {
+                resellermail_mail_log::not_cancelled(&self.db, &name, ids).await;
+            }
+            // Perhaps it was done.
+            Err(_) => {}
+        }
         self.report(&request, "cancel", &message, result).await
     }
 

@@ -17,9 +17,10 @@ const SEARCHED: u32 = 1000;
 /// Most objects that Stalwart returns at once.
 pub(crate) const BATCH: usize = 500;
 
+const DIGITS: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz792013";
+
 /// How the mail server writes a number in its API. Its events have the number itself.
 pub fn id_text(mut number: u64) -> String {
-    const DIGITS: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz792013";
     let mut text = Vec::new();
     loop {
         let digit = usize::try_from(number & 31).unwrap_or_default();
@@ -52,6 +53,16 @@ impl QueuedMessageId {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// As in the events. `None` for a text that the server would not write.
+    pub fn number(&self) -> Option<u64> {
+        let mut number: u64 = 0;
+        for letter in self.0.bytes() {
+            let digit = DIGITS.iter().position(|digit| *digit == letter)?;
+            number = number.checked_mul(32)? | u64::try_from(digit).ok()?;
+        }
+        Some(number)
     }
 }
 
@@ -340,6 +351,10 @@ mod tests {
             (u64::MAX, "p333333333333"),
         ] {
             assert_eq!(id_text(number), text);
+            assert_eq!(QueuedMessageId(text.into()).number(), Some(number));
+        }
+        for wrong in ["8", "A", "p3333333333333"] {
+            assert_eq!(QueuedMessageId(wrong.into()).number(), None, "{wrong}");
         }
     }
 }

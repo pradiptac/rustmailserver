@@ -166,7 +166,7 @@ delivery.greeting-failed delivery.connect-error delivery.mx-lookup-failed
 delivery.ip-lookup-failed delivery.start-tls-error
 message-ingest.ham message-ingest.spam message-ingest.duplicate limit.quota
 smtp.rcpt-to smtp.mailbox-does-not-exist sieve.send-message
-telemetry.metrics-collected telemetry.webhook-error
+telemetry.metrics-collected telemetry.webhook-error server.startup
 """.split()
 # Failures of one address, or for one mailbox, before the address is banned, and
 # for how long. Bans apply to all protocols and to everybody behind the address,

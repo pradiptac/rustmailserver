@@ -186,12 +186,13 @@ A list needs at least one member or destination (`422`). It counts as a forwardi
 
 | Endpoint | Notes |
 |---|---|
-| `GET /mail-log` | One entry for each recipient, newest first. `address`: one complete address of the caller, also an alias, a list, a forwarding address or one in a second domain. **Required for everybody who is not the customer.** `from`, `to`: with an address as far back as the log goes, without one at most 7 days. `other`: part of the address of the other side, at least 3 characters. `direction`: `sent`, `received`, `passed_on`. `problems=true`: only delayed, refused and expired |
+| `GET /mail-log` | One entry for each recipient, newest first. `address`: one complete address of the caller, also an alias, a list, a forwarding address or one in a second domain. **Required for everybody who is not the customer.** `from`, `to`: with an address as far back as the log goes, without one at most 7 days. `other`: part of the address of the other side, at least 3 characters. `direction`: `sent`, `received`, `passed_on`. `problems=true`: delayed, refused, expired, cancelled and not known |
 | `GET /mailboxes/{id}/sign-ins` | `last`: one time for each way, also from before the log. `sign_ins`: per day, way, address and result, at most 500 |
 | `GET /domains/{id}/unknown-recipients` | Mail that was refused because nobody has the address, most tries first, at most 200 |
 
 - **All three** also say `kept_days`, `since` (nothing is known from before) and `gaps`. Always show the gaps: mail of that time can be missing in the log, but it was delivered.
 - **Each request is in the audit log of the customer:** whose mailbox and which days, and whether another address was looked for, but not which one, because that log is kept for years.
+- **`cancelled`:** we took the message out of the queue. `reason` is `sending_stopped` if the mailbox may not send any more, and only its owner sees that. **`unknown`:** nobody reported the end, and the queue cannot have the message any more.
 - **`answer.text` was written by strangers.** At most 200 characters without control characters. Show it only as text.
 - **Limits:** 30 requests a minute. After 5 seconds the database ends a search: `422` for `from`, choose one address or fewer days. No export.
 

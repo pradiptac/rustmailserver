@@ -27268,7 +27268,8 @@
                   "not_wanted",
                   "insecure",
                   "folder",
-                  "duplicate"
+                  "duplicate",
+                  "sending_stopped"
                 ]
               },
               {
@@ -27293,7 +27294,9 @@
               "junk",
               "to_list",
               "refused",
-              "expired"
+              "expired",
+              "cancelled",
+              "unknown"
             ]
           },
           "to": {
