@@ -1371,7 +1371,8 @@ async fn killed_in_the_middle_it_goes_on() {
     let open: i64 = lab
         .one("SELECT count(*) FROM infrastructure.recoveries WHERE finished_at IS NULL")
         .await;
-    assert_eq!((steps, open), (6, 0));
+    // The seventh is the mail log.
+    assert_eq!((steps, open), (7, 0));
 }
 
 /// A mail server that does not answer: nothing is known, so nothing is finished.

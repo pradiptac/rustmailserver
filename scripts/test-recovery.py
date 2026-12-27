@@ -245,8 +245,11 @@ def settings_are_new(old):
     counted = f"""SELECT coalesce(sum(messages), 0) FROM abuse.sending_counts
                   WHERE mailbox_id = '{world["anna"]}'"""
     so_far = int(sql(counted))
+    logged = f"SELECT count(*) FROM trace.deliveries WHERE sender = 'anna@{A}'"
+    in_log = int(sql(logged))
     expect("mail to anna", send(f"anna@{A}", f"anna@{A}", "is counted"), True)
     until("the event about it", lambda: int(sql(counted)) > so_far, 60)
+    until("the mail log about it", lambda: int(sql(logged)) > in_log, 60)
     password = uuid.uuid4().hex
     env = {**os.environ, "STALWART_RECOVERY_ADMIN": f"recovery:{password}"}
     start = [*COMPOSE, "up", "-d", "--no-deps", "--wait", "stalwart"]
@@ -257,7 +260,8 @@ def settings_are_new(old):
     reports = asks("node01", admin, "x:ReportSettings/get", {"ids": ["singleton"]})["list"][0]
     expect("the address for reports", list(reports["inboundReportAddresses"]), ["complaints@platform.test"])
     hooks = asks("node01", admin, "x:WebHook/get", {"ids": None})["list"]
-    expect("reports about what happens", len(hooks), 1)
+    expect("reports about what happens", sorted(hook["url"].rsplit("/hooks/")[1] for hook in hooks),
+           ["mail-events/node01", "mail-log/node01"])
     subprocess.run(start, check=True, capture_output=True)
     ok("the restored mail server has the settings of today: limits, reports, figures, events and keys")
 

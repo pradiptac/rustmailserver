@@ -434,7 +434,11 @@ UNKNOWN_RULE = RECIPIENT_RULE.rstrip()[:-1] + """} elsif eval "account < 0" {
     reject "550 5.1.1 Mailbox does not exist.";
 }
 """
-UNKNOWN = "is_empty(authenticated_as) && key_exists('elsewhere', rcpt_domain) && !is_local_address(rcpt)"
+# After a move this server has none of the names and passes the mail on, so there it asks nothing.
+UNKNOWN = (
+    "is_empty(authenticated_as) && key_exists('elsewhere', rcpt_domain) && !key_exists('moved', rcpt_domain)"
+    " && !is_local_address(rcpt)"
+)
 
 
 def sending():
