@@ -1917,7 +1917,9 @@ async fn a_check_that_never_signed_in_is_no_success() {
         SourceError::Throttled,
         SourceError::Protocol,
     ] {
-        lab.w.sql("DELETE FROM imports.jobs").await;
+        lab.w
+            .sql("DELETE FROM imports.jobs; DELETE FROM imports.failed_sign_ins")
+            .await;
         lab.import("imap", "checking").await;
         lab.old(|old| old.fails = Some(error.clone()));
         for _ in 0..6 {

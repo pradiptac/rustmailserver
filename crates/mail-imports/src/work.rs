@@ -48,7 +48,7 @@ const FAILED_PER_RESELLER: i64 = 100;
 /// The next one waits, or somebody could search networks through us.
 const UNREACHED_PER_CUSTOMER: i64 = 20;
 const UNREACHED_PER_RESELLER: i64 = 100;
-/// Attempts at the same one, by one customer.
+/// Attempts at the same one in 15 minutes, by one customer.
 const UNREACHED_HERE: i64 = 30;
 /// For one of our mail servers: its backups grow as well.
 const NODE_BYTES_A_DAY: i64 = 50_000_000_000;
@@ -263,7 +263,8 @@ pub(crate) struct Claimed {
     pub failed_by_customer: i64,
     pub failed_by_all: i64,
     pub failed_by_reseller: i64,
-    /// Attempts at this server in the last hour that did not get as far as the password, and why.
+    /// Attempts at this server in the last 15 minutes that did not get as far as the password, and
+    /// why.
     pub unreached_here: i64,
     pub unreached_why: Option<String>,
     /// Other servers with such attempts.
@@ -548,7 +549,7 @@ impl Worker {
                  WHERE c.id = i.customer_id AND f.at > now() - interval '1 hour'
                    AND f.unreached IS NULL) AS "failed_by_reseller!",
                 (SELECT count(*) FROM imports.failed_sign_ins f
-                 WHERE f.customer_id = i.customer_id AND f.at > now() - interval '1 hour'
+                 WHERE f.customer_id = i.customer_id AND f.at > now() - interval '15 minutes'
                    AND f.unreached IS NOT NULL
                    AND f.source = sha256(convert_to(j.host || ':' || j.port, 'UTF8')))
                     AS "unreached_here!",

@@ -112,8 +112,11 @@ function Open({ customer, close }: { customer: SupportName; close: () => void })
       {(fields) => (
         <>
           <p>
-            For an hour you see domains, mailboxes, staff, bills and the audit log of this customer, but no mail and no passwords. You can
-            change nothing.
+            For an hour you see domains, mailboxes, staff, bills and the audit log of this customer. You can also look up who wrote to whom,
+            and who signed in to a mailbox, when and from where. Each such look is recorded in its audit log.
+          </p>
+          <p>
+            You see no subjects, no contents of mail and no passwords, and you can change nothing.
           </p>
           {opened && <p>Your access to {opened.name} ends with that.</p>}
           <TextArea

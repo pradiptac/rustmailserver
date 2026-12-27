@@ -84,7 +84,7 @@ async function savePassword() {
 
 // --- menus ---
 const menu = await walkMenu(page, BRANDED);
-for (const wanted of ["Mailboxes", "Aliases", "Forwarding", "Shared mailboxes", "Lists", "Bring old mail", "Import mailboxes", "Find an email", "Sign-ins", "Nearly full", "Unused mailboxes", "Domains", "Subscription", "Usage", "Company", "Staff", "API keys", "Audit log", "Support"]) {
+for (const wanted of ["Mailboxes", "Aliases", "Forwarding", "Shared mailboxes", "Lists", "Bring old mail", "Create many mailboxes", "Find an email", "Sign-ins", "Nearly full", "Unused mailboxes", "Domains", "Subscription", "Usage", "Company", "Staff", "API keys", "Audit log", "Support"]) {
   assert(menu.includes(wanted), `${wanted} is missing in the menu`);
 }
 assert(!menu.includes("Invoices"), "a customer of a reseller has no invoices here");
@@ -281,7 +281,7 @@ step("a forwarding address is created, changed and deleted");
 await go("/mailboxes/import");
 const upload = async (content) => {
   await page.getByLabel("CSV file").setInputFiles({ name: "boxes.csv", mimeType: "text/csv", buffer: Buffer.from(content) });
-  await button("Import mailboxes").click();
+  await button("Create mailboxes").click();
 };
 await upload(`address,quota_mb\n${name}-1@${DOMAIN},many\n`);
 const wrong = page.getByRole("region", { name: "Errors in the file" });

@@ -391,7 +391,7 @@ fn routes() -> BTreeMap<&'static str, Access> {
             On(
                 MailImport,
                 "mailboxes:manage",
-                json!({"server": {"protocol": "imap", "host": "imap.gmail.com", "port": 993}}),
+                json!({"server": {"protocol": "pop3", "host": "pop.gmail.com", "port": 995}}),
             ),
         ),
         (

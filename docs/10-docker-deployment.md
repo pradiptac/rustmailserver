@@ -44,15 +44,18 @@ In development the first four are in `.env.move`. It also needs `RM__EMAILS__ENC
 | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Optional: the app of the platform at Microsoft, for mailboxes at Microsoft 365. See [below](#the-app-at-microsoft). The API has the number only. **The secret ends**, after two years at most: put the day into your calendar. If it has ended, the alarm `ImportStandsStill` says so |
 | `DEV_IMPORT_NETWORKS` | Development only: networks that are not public and may be contacted. Production refuses to start with it |
 
-To stop all imports, for example because a provider has blocked our address, use the switch of the platform; running ones wait and go on later. `docker compose stop import-worker` does no harm either.
+**To stop all imports,** for example because a provider has blocked our address: admin portal, Mail → Bring old mail → "Stop all imports". It asks for a reason. Running imports wait, and "Let imports go on" lets them continue where they were. `docker compose stop import-worker` loses nothing either, but it is the wrong way: after two minutes it raises the alarm `ProcessDown`, and the portals do not say why nothing is copied.
 
 #### The app at Microsoft
 
 Microsoft 365 accepts no passwords for IMAP any more. Each customer who comes from there allows one app of yours to read mailboxes. You register it once, at no cost:
 
-1. In the [Microsoft Entra admin centre](https://entra.microsoft.com) open **App registrations** and choose **New registration**. Accounts: **in any organizational directory**. Redirect URI: type **Web**, address `https://<customer portal>/api/v1/microsoft/consented`, the portal being the one of `RM__PORTALS__CUSTOMER_URL`, never the address of a brand.
+1. In the [Microsoft Entra admin centre](https://entra.microsoft.com) open **App registrations** and choose **New registration**. Accounts: **in any organizational directory**. Redirect URI: type **Web**, address `https://<CUSTOMER_HOST>/api/v1/microsoft/consented`, with what `CUSTOMER_HOST` is in `.env`, such as `my.example.com`. Never the address of a brand. In development it is what `RM__PORTALS__CUSTOMER_URL` says.
 2. **API permissions**, **Add a permission**, **APIs my organization uses**, **Office 365 Exchange Online**, **Application permissions**: `IMAP.AccessAsApp`. Remove all others.
 3. **Certificates & secrets**: a new client secret. Copy its **value**, which is shown once, into `MICROSOFT_CLIENT_SECRET`, and the **Application (client) ID** from the overview into `MICROSOFT_CLIENT_ID`. Then `scripts/deploy.sh apply`.
+4. **See that it works.** Admin portal, Mail → Bring old mail → "New import": Microsoft 365 can be chosen now. Before, it is grey. That only shows that the number is there. Whether address and secret are right shows a first import: choose a domain of your own, press "Connect Microsoft 365", accept at Microsoft, and the page says "Microsoft 365 is connected". Then check one mailbox. If the address is wrong, Microsoft itself says so before it asks anything; if the secret is wrong, the mailbox says "The connection of the platform to Microsoft does not work".
+
+**A new secret,** once a year or when the old one has ended: make it at Microsoft, put its value into `MICROSOFT_CLIENT_SECRET`, `scripts/deploy.sh apply`, and delete the old one at Microsoft. Imports that waited go on by themselves.
 
 A customer then does two things, and the portal shows both: an administrator of the company accepts the app, and runs a few lines of PowerShell that open the chosen mailboxes to it. Without the second step Microsoft gives us nothing. An import reads only addresses in domains that the customer has proven here, so nobody reaches the mail of another company by naming its number.
 
@@ -172,6 +175,14 @@ With `RM__ENVIRONMENT=production`, a process refuses to start with:
 |---|---|---|
 | PostgreSQL | `postgres://...?sslmode=verify-full` | Public ones, or the file in `&sslrootcert=/ca.crt` |
 | Redis | `rediss://...` | Those of the system, or the file in `SSL_CERT_FILE` |
+
+### How long the mail log is kept
+
+| Setting in `.env` | Meaning |
+|---|---|
+| `MAIL_LOG_DAYS` | 7 to 180 days, 30 if absent. For "Find an email" and the sign-ins in the portals |
+
+`scripts/deploy.sh apply` puts it into effect. A shorter time deletes the rest within an hour, a longer one begins with what is there. It needs disk space, see [18](18-load.md#mail-log). How long you may or must keep it is a question for your lawyer, see [11](11-security-assessment.md#the-mail-log).
 
 ## Addresses of the portals
 
@@ -336,7 +347,7 @@ Get `resellermail-VERSION.tar.gz` and `SHA256SUMS` from the release on GitHub. T
 ```bash
 sha256sum --check SHA256SUMS
 install -d -m 700 /opt/resellermail
-tar -xzf resellermail-0.10.0.tar.gz -C /opt/resellermail --strip-components=1
+tar -xzf resellermail-0.12.0.tar.gz -C /opt/resellermail --strip-components=1
 cd /opt/resellermail
 scripts/deploy.sh install
 ```
@@ -364,12 +375,13 @@ It looks at the machine and says what is missing; it installs no packages. Then 
 
 What you type for a token is not shown, and no token is ever an argument of a program.
 
-**It does not ask for** Telegram, Razorpay and the size of the backup storage. After the installation put them into `.env` yourself, then `scripts/deploy.sh apply`:
+**It does not ask for** Telegram, Razorpay, Microsoft and the size of the backup storage. After the installation put them into `.env` yourself, then `scripts/deploy.sh apply`:
 
 | Setting | Meaning |
 |---|---|
 | `ALERT_TELEGRAM_TOKEN`, `ALERT_TELEGRAM_CHAT` | Token of the bot, and the number of the group, such as `-1001234567890` |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | See [13](13-billing.md#setting-it-up) |
+| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Only to bring mail from Microsoft 365, see [above](#the-app-at-microsoft) |
 | `BACKUP_STORAGE_GB` | How much you bought. Without it no alarm comes before the storage is full |
 
 After the questions:

@@ -188,7 +188,7 @@ function AnyDomain({ first, choose, error }: DomainChoice) {
       error={error}
       initial={first ?? undefined}
       find={async (search) => {
-        const rows = (await api("get", "/api/v1/domains", { query: { search, status: "active", limit: 50 } })).filter((row) => !row.moving);
+        const rows = (await api("get", "/api/v1/domains", { query: { search, status: "active", customer_active: true, limit: 50 } })).filter((row) => !row.moving);
         setFound(rows);
         return rows.map((row) => ({ id: row.id, name: row.name, detail: row.customer_name }));
       }}

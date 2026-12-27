@@ -86,7 +86,7 @@ const ACTIONS = {
     "mailbox.deleted": "Mailbox destroyed with its mail",
     "mailbox.sending_blocked": "Blocked a mailbox from sending",
     "mailbox.sending_allowed": "Allowed a mailbox to send again",
-    "mailbox.imported": "Imported mailboxes",
+    "mailbox.imported": "Created many mailboxes",
     "mailbox.members_changed": "Changed who opens a shared mailbox",
     "list.created": "Created a list",
     "list.changed": "Changed a list",
@@ -116,6 +116,8 @@ const ACTIONS = {
   "Reports and files": {
     "mail_log.searched": "Searched for an email",
     "mail_log.sign_ins_viewed": "Looked at sign-ins to mailboxes",
+    "mail_log.sign_ins_exported": "Downloaded a list of mailboxes with their last sign-ins",
+    "mail_log.unknown_viewed": "Looked at mail to unknown addresses",
     "mailbox.list_exported": "Downloaded the list of mailboxes",
     "audit_log.exported": "Downloaded the audit log",
     "customer.list_exported": "Downloaded the list of customers",

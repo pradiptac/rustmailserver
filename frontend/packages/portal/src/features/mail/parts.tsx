@@ -8,6 +8,7 @@ import { may } from "../../lib/roles";
 import { ApiFailure } from "../../lib/session";
 import { useList } from "../../lib/use-api";
 import { Input, NativeSelect, RadioInput } from "../../ui/input";
+import { domainText, severalCustomers } from "./choosing";
 import type { Domain } from "../../lib/api-types";
 
 /** What a list of mail is limited to, and whether it stands on the page of something else. */
@@ -130,14 +131,17 @@ export function chosenPassword(data: FormData, made: string) {
 /** Domains that can take new addresses; none for people who may not see domains. */
 export function useActiveDomains(customer?: string) {
   const allowed = may(useMe(), "domains:read");
+  /** Somebody who looks after customers, and not on the page of one of them. */
+  const named = !useIsCustomer() && !customer;
   const list = useList(
     "/api/v1/domains",
-    allowed ? { status: "active", customer, limit: 200 } : null,
+    allowed ? { status: "active", customer, customer_active: named || undefined, limit: 200 } : null,
   );
   const all: Domain[] = list.rows;
   // New addresses are made in the main domain, and exist in its second names by themselves.
   const rows = all.filter((row) => !row.main_domain);
-  return { allowed, loading: allowed && list.loading, rows, all, tooMany: list.more !== null };
+  if (named) rows.sort((a, b) => a.customer_name.localeCompare(b.customer_name) || a.name.localeCompare(b.name));
+  return { allowed, loading: allowed && list.loading, rows, all, tooMany: list.more !== null, named };
 }
 
 export type ActiveDomains = ReturnType<typeof useActiveDomains>;
@@ -157,6 +161,8 @@ export function AddressField({ label, domains, fixed, error, onDomain }: {
 }) {
   const rows = fixed ? domains.rows.filter((row) => row.id === fixed) : domains.rows;
   const [first] = rows;
+  // One that nobody chose would put the address at the wrong customer.
+  const open = severalCustomers(rows);
   const id = useId();
   const wrong = { "aria-invalid": error ? true : undefined, "aria-describedby": error ? id : undefined };
   const whole = !first || (domains.tooMany && !fixed);
@@ -180,16 +186,15 @@ export function AddressField({ label, domains, fixed, error, onDomain }: {
           />
           {rows.length === 1 ? (
             <>
-              <span className="min-w-0 text-sm break-all">@{first.name}</span>
+              <span className="min-w-0 text-sm break-all">@{domainText(first, domains.named)}</span>
               <input type="hidden" name="at" value={first.name} />
             </>
           ) : (
             <span className="flex min-w-[min(100%,10rem)] flex-1 items-center gap-2">
               <span className="text-sm" aria-hidden>@</span>
-              <NativeSelect name="at" aria-label="Domain" className="min-w-0 flex-1" onChange={(event) => onDomain?.(event.target.value)}>
-                {rows.map((row) => (
-                  <option key={row.id} value={row.name} disabled={row.moving}>{row.name}{row.moving && " (being moved)"}</option>
-                ))}
+              <NativeSelect name="at" aria-label="Domain" className="min-w-0 flex-1" defaultValue={open ? "" : undefined} required onChange={(event) => onDomain?.(event.target.value)}>
+                {open && <option value="" disabled>Choose a domain</option>}
+                {rows.map((row) => <option key={row.id} value={row.name} disabled={row.moving}>{domainText(row, domains.named)}</option>)}
               </NativeSelect>
             </span>
           )}
@@ -214,8 +219,8 @@ export function useDomainOf(domains: ActiveDomains, fixed?: string) {
   const whole = domains.tooMany || domains.rows.length === 0;
   const chosen = domains.rows.find((row) => (fixed ? row.id === fixed : row.name === wanted));
   const search = domains.allowed && whole && !chosen && asked.includes(".");
-  const found = useList("/api/v1/domains", search ? { status: "active", search: asked, limit: 50 } : null);
-  const first = domains.rows.find((row) => !row.moving) ?? domains.rows[0];
+  const found = useList("/api/v1/domains", search ? { status: "active", customer_active: domains.named || undefined, search: asked, limit: 50 } : null);
+  const first = severalCustomers(domains.rows) ? undefined : domains.rows.find((row) => !row.moving) ?? domains.rows[0];
   const domain = chosen ?? (whole ? found.rows.find((row) => row.name === wanted) : first);
   return { domain, onDomain: setName };
 }

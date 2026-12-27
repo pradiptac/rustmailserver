@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addable, beyond, matching, sameChoice, sharedPrice, toggled } from "../src/features/mail/choosing.ts";
+import { addable, beyond, matching, domainText, sameChoice, severalCustomers, sharedPrice, toggled } from "../src/features/mail/choosing.ts";
 
 const people = Array.from({ length: 30 }, (_, index) => ({ id: String(index), address: `p${index}@example.com`, display_name: index === 7 ? "Asha Sen" : null }));
 
@@ -43,4 +43,15 @@ test("the price of shared mailboxes is said in one sentence", () => {
   assert.equal(beyond({ shared_mailboxes: 7, shared_mailboxes_included: 5 }), 2);
   assert.equal(beyond({ shared_mailboxes: 2, shared_mailboxes_included: 5 }), 0);
   assert.equal(beyond({}), 0);
+});
+
+test("whoever looks after several customers reads whose domain it is, and chooses it", () => {
+  const one = { name: "a.example", customer: "1", customer_name: "Anna Ltd", moving: false };
+  const other = { name: "b.example", customer: "2", customer_name: "Ben Ltd", moving: true };
+  assert.equal(severalCustomers([one, { ...one, name: "c.example" }]), false);
+  assert.equal(severalCustomers([one, other]), true);
+  assert.equal(domainText(one, true), "a.example (Anna Ltd)");
+  assert.equal(domainText(other, true), "b.example (Ben Ltd, being moved)");
+  assert.equal(domainText(other, false), "b.example (being moved)");
+  assert.equal(domainText(one, false), "a.example");
 });

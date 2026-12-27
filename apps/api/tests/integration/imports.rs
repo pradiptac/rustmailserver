@@ -109,6 +109,13 @@ impl Place {
             .unwrap();
     }
 
+    /// What the page of the domain knows of an import that still copies.
+    async fn copying(&self) -> Value {
+        let path = format!("/domains/{}", self.domain);
+        let shown = self.call("GET", &path, Value::Null).await.expect(200);
+        shown.data()["copying_import"].clone()
+    }
+
     async fn value(&self, sql: &'static str, id: &str) -> Value {
         let id: Uuid = id.parse().unwrap();
         sqlx::query_scalar(sql)
@@ -355,9 +362,11 @@ async fn domains_that_are_not_ready() {
 #[ignore = "needs services"]
 async fn from_the_check_to_the_end() {
     let p = place(&["anna", "bob"]).await;
+    assert_eq!(p.copying().await, Value::Null);
     let made = p.create(&["anna", "bob"]).await;
     let import = id(&made);
     let bob = id(&made["mailboxes"][1]);
+    assert_eq!(p.copying().await, *import);
     let wrong = |reply: Reply| reply.expect_error(409, "CONFLICT");
     wrong(p.act(import, "start", json!({})).await);
     wrong(p.act(import, "finish", Value::Null).await);
@@ -387,6 +396,7 @@ async fn from_the_check_to_the_end() {
     let started = p.act(import, "start", json!({})).await.expect(202);
     assert_eq!(started.data()["state"], "running");
     assert_eq!(started.data()["counts"]["running"], 1);
+    assert_eq!(p.copying().await, *import);
     p.act(import, "start", json!({})).await.expect(202);
     // They did it themselves: no email.
     let emails = p.w.deliver().await;
@@ -402,6 +412,8 @@ async fn from_the_check_to_the_end() {
         import,
     )
     .await;
+    // Now the MX record is to be changed.
+    assert_eq!(p.copying().await, Value::Null);
     let path = format!("/imports/{import}/mailboxes/{bob}");
     p.call("PATCH", &path, json!({})).await.expect(422);
     let new = json!({"password": "right", "source_user": "bob.old"});
@@ -444,6 +456,7 @@ async fn from_the_check_to_the_end() {
     )
     .await;
     assert!(p.show(import).await["ends_at"].is_string());
+    assert_eq!(p.copying().await, Value::Null);
     let last = p.act(import, "finish", Value::Null).await.expect(202);
     assert_eq!(last.data()["state"], "finishing");
     p.act(import, "finish", Value::Null).await.expect(202);
@@ -1077,7 +1090,7 @@ async fn the_server_can_be_corrected_until_a_sign_in_worked() {
     assert_eq!(shown["mailboxes"][1]["problem"], "password_other_server");
     let audit = p.value(
         "SELECT detail FROM audit.audit_logs WHERE action = 'mail_import.server_changed'
-           AND resource_id = $1::text ORDER BY id DESC LIMIT 1",
+           AND resource_id = $1 ORDER BY id DESC LIMIT 1",
         import,
     );
     let audit = audit.await;

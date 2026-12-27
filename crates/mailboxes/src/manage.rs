@@ -582,7 +582,8 @@ impl Mailboxes {
                 customers.insert(own.as_uuid());
             }
             let detail = json!({"unused_since": day.to_string()});
-            self.note_sign_ins(&mut tx, actor, client, &customers, &detail)
+            let action = Action::SignInsViewed;
+            self.note_sign_ins(&mut tx, actor, client, action, &customers, &detail)
                 .await?;
         }
         tx.commit().await?;
@@ -603,11 +604,12 @@ impl Mailboxes {
         tx: &mut ScopedTx,
         actor: &Identity,
         client: &Client,
+        action: Action,
         customers: &BTreeSet<Uuid>,
         detail: &serde_json::Value,
     ) -> Result<(), sqlx::Error> {
         let event = |customer: Uuid| Event {
-            action: Action::SignInsViewed,
+            action,
             actor: Some(actor.user_id),
             resource: ("customer", customer),
             tenant: Tenant::Customer(CustomerId::from_uuid(customer)),
@@ -721,7 +723,8 @@ impl Mailboxes {
             customers.remove(&own.as_uuid());
         }
         let detail = json!({"unused_since": filter.unused_since.map(|day| day.to_string())});
-        self.note_sign_ins(&mut tx, actor, client, &customers, &detail)
+        let action = Action::SignInsExported;
+        self.note_sign_ins(&mut tx, actor, client, action, &customers, &detail)
             .await?;
         tx.commit().await?;
         Ok(file.finish()?)

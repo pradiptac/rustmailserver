@@ -5,7 +5,9 @@ Commercial reseller platform for hosted email. A Rust control plane manages rese
 **Status: Phases 0 to 12 are built. Not in production yet.** Still open: a real domain and its DNS at Cloudflare, mail from and to the internet, online payment with a real Razorpay test account, and backups, email and Telegram with real services.
 
 - **Portals** for the platform, resellers and customers. A reseller can show customers its own name, logo, colour and address.
-- **Mail:** domains with proof of ownership and DNS checks, mailboxes, aliases, forwarding, CSV import, [Bulwark](https://github.com/bulwarkmail/webmail) as webmail.
+- **Mail:** domains with proof of ownership and DNS checks, mailboxes, aliases, forwarding, many mailboxes at once from a CSV file, lists, shared mailboxes, second domains with the same addresses, [Bulwark](https://github.com/bulwarkmail/webmail) as webmail.
+- **Moving in:** old mail comes along from Google, Microsoft 365, Zoho, GoDaddy and others, or from any server with IMAP or POP3.
+- **"Where is my email?":** what became of a message, sign-ins, mailboxes that are nearly full or unused, and lists as CSV files.
 - **Sales:** plans, prices per seller, subscriptions, prepaid wallets, GST invoices as PDF, online payment through Razorpay.
 - **Several mail servers:** new domains go to one with room; a domain moves to another with all its mail, the same passwords and unchanged DNS of the customer.
 - **Operation:** state of the mail servers, queue of waiting mail, audit trail, API keys.

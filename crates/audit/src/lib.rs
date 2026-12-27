@@ -10,7 +10,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 macro_rules! actions {
-    ($($variant:ident = $text:literal, $category:literal;)+) => {
+    ($($variant:ident = $text:literal, $category:literal, $words:literal;)+) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum Action { $($variant),+ }
         impl Action {
@@ -21,178 +21,185 @@ macro_rules! actions {
                 match self { $(Self::$variant => $category),+ }
             }
         }
+        /// For people who read a file. The portals say the same; a test compares them.
+        fn action_words(action: &str) -> String {
+            match action { $($text => $words.to_owned(),)+ _ => words(action) }
+        }
     };
 }
 
 actions! {
-    SignedIn = "session.signed_in", "security";
-    SignedOut = "session.signed_out", "security";
-    SessionEnded = "session.ended", "security";
-    RefreshTokenReused = "session.refresh_token_reused", "security";
-    MfaGuessingStopped = "session.mfa_guessing_stopped", "security";
-    PasswordChanged = "password.changed", "security";
-    PasswordReset = "password.reset", "security";
-    MfaSetupCodeSent = "mfa.setup_code_sent", "security";
-    MfaEnabled = "mfa.enabled", "security";
-    MfaDisabled = "mfa.disabled", "security";
-    RecoveryCodeUsed = "mfa.recovery_code_used", "security";
-    RecoveryCodesReplaced = "mfa.recovery_codes_replaced", "security";
-    UserEmailChangeRequested = "user.email_change_requested", "security";
-    UserEmailChanged = "user.email_changed", "security";
-    InvitationAccepted = "user.invitation_accepted", "security";
-    UserInvited = "user.invited", "admin";
-    UserRenamed = "user.renamed", "admin";
-    UserRoleChanged = "user.role_changed", "admin";
-    UserBlocked = "user.blocked", "admin";
-    UserRestored = "user.restored", "admin";
-    UserMfaReset = "user.mfa_reset", "admin";
-    UserSessionsEnded = "user.sessions_ended", "admin";
-    UserPermissionsChanged = "user.permissions_changed", "admin";
-    UserInvitationCancelled = "user.invitation_cancelled", "admin";
-    ResellerCreated = "reseller.created", "admin";
-    ResellerChanged = "reseller.changed", "admin";
-    ResellerSuspended = "reseller.suspended", "admin";
-    ResellerRestored = "reseller.restored", "admin";
-    ResellerClosed = "reseller.closed", "admin";
-    CustomerCreated = "customer.created", "admin";
-    CustomerChanged = "customer.changed", "admin";
-    CustomerSuspended = "customer.suspended", "admin";
-    CustomerRestored = "customer.restored", "admin";
-    CustomerSendingBlocked = "customer.sending_blocked", "admin";
-    CustomerSendingAllowed = "customer.sending_allowed", "admin";
-    CustomerClosed = "customer.closed", "admin";
-    CustomerErasureRequested = "customer.erasure_requested", "security";
+    SignedIn = "session.signed_in", "security", "Signed in";
+    SignedOut = "session.signed_out", "security", "Signed out";
+    SessionEnded = "session.ended", "security", "Ended a session";
+    RefreshTokenReused = "session.refresh_token_reused", "security", "Session ended for safety";
+    MfaGuessingStopped = "session.mfa_guessing_stopped", "security", "Too many wrong codes";
+    PasswordChanged = "password.changed", "security", "Changed the password";
+    PasswordReset = "password.reset", "security", "Set a new password by email";
+    MfaSetupCodeSent = "mfa.setup_code_sent", "security", "Asked for a code to set up two-step sign-in";
+    MfaEnabled = "mfa.enabled", "security", "Set up two-step sign-in";
+    MfaDisabled = "mfa.disabled", "security", "Turned two-step sign-in off";
+    RecoveryCodeUsed = "mfa.recovery_code_used", "security", "Used a recovery code";
+    RecoveryCodesReplaced = "mfa.recovery_codes_replaced", "security", "Made new recovery codes";
+    UserEmailChangeRequested = "user.email_change_requested", "security", "Asked for a new sign-in address";
+    UserEmailChanged = "user.email_changed", "security", "Changed the sign-in address";
+    InvitationAccepted = "user.invitation_accepted", "security", "Accepted the invitation";
+    UserInvited = "user.invited", "admin", "Invited a person";
+    UserRenamed = "user.renamed", "admin", "Changed a name";
+    UserRoleChanged = "user.role_changed", "admin", "Changed a role";
+    UserBlocked = "user.blocked", "admin", "Blocked a person";
+    UserRestored = "user.restored", "admin", "Lifted the block of a person";
+    UserMfaReset = "user.mfa_reset", "admin", "Reset two-step sign-in";
+    UserSessionsEnded = "user.sessions_ended", "admin", "Ended all sessions of a person";
+    UserPermissionsChanged = "user.permissions_changed", "admin", "Changed permissions";
+    UserInvitationCancelled = "user.invitation_cancelled", "admin", "Cancelled an invitation";
+    ResellerCreated = "reseller.created", "admin", "Created a reseller";
+    ResellerChanged = "reseller.changed", "admin", "Changed a reseller";
+    ResellerSuspended = "reseller.suspended", "admin", "Suspended a reseller";
+    ResellerRestored = "reseller.restored", "admin", "Restored a reseller";
+    ResellerClosed = "reseller.closed", "admin", "Closed a reseller";
+    CustomerCreated = "customer.created", "admin", "Created a customer";
+    CustomerChanged = "customer.changed", "admin", "Changed a customer";
+    CustomerSuspended = "customer.suspended", "admin", "Suspended a customer";
+    CustomerRestored = "customer.restored", "admin", "Restored a customer";
+    CustomerSendingBlocked = "customer.sending_blocked", "admin", "Stopped a customer from sending";
+    CustomerSendingAllowed = "customer.sending_allowed", "admin", "Allowed a customer to send again";
+    CustomerClosed = "customer.closed", "admin", "Closed a customer";
+    CustomerErasureRequested = "customer.erasure_requested", "security", "Asked to erase a customer's data";
     // The database writes it when it is done.
-    CustomerErased = "customer.erased", "security";
-    CustomerExported = "customer.exported", "security";
-    CustomerMoved = "customer.moved", "admin";
-    CustomerMovedAway = "customer.moved_away", "admin";
-    DomainAdded = "domain.added", "admin";
-    DomainVerified = "domain.verified", "admin";
-    DomainClaimExpired = "domain.claim_expired", "admin";
-    DomainSuspended = "domain.suspended", "admin";
-    DomainRestored = "domain.restored", "admin";
-    DomainMailNodeChosen = "domain.mail_node_chosen", "admin";
-    DomainDeletionRequested = "domain.deletion_requested", "admin";
-    DomainDeleted = "domain.deleted", "admin";
-    DomainMainChanged = "domain.main_changed", "admin";
-    DomainCatchAllChanged = "domain.catch_all_changed", "admin";
+    CustomerErased = "customer.erased", "security", "Erased a customer's data";
+    CustomerExported = "customer.exported", "security", "Exported a customer's data";
+    CustomerMoved = "customer.moved", "admin", "Moved a customer here";
+    CustomerMovedAway = "customer.moved_away", "admin", "Moved a customer away";
+    DomainAdded = "domain.added", "admin", "Added a domain";
+    DomainVerified = "domain.verified", "admin", "Domain ownership proven";
+    DomainClaimExpired = "domain.claim_expired", "admin", "Domain removed, never proven";
+    DomainSuspended = "domain.suspended", "admin", "Suspended a domain";
+    DomainRestored = "domain.restored", "admin", "Restored a domain";
+    DomainMailNodeChosen = "domain.mail_node_chosen", "admin", "Chose the mail server of a domain";
+    DomainDeletionRequested = "domain.deletion_requested", "admin", "Asked to delete a domain";
+    DomainDeleted = "domain.deleted", "admin", "Domain deleted";
+    DomainMainChanged = "domain.main_changed", "admin", "Changed whether a domain is a second name of another";
+    DomainCatchAllChanged = "domain.catch_all_changed", "admin", "Changed who gets mail to unknown names";
     // Written before Cloudflare is asked.
-    DomainCloudflareRequested = "domain.cloudflare_requested", "admin";
-    DomainCloudflareFailed = "domain.cloudflare_failed", "admin";
-    MailboxCreated = "mailbox.created", "admin";
-    MailboxChanged = "mailbox.changed", "admin";
-    MailboxPasswordReset = "mailbox.password_reset", "security";
-    MailboxAppPasswordsRevoked = "mailbox.app_passwords_revoked", "security";
-    MailboxSuspended = "mailbox.suspended", "admin";
-    MailboxRestored = "mailbox.restored", "admin";
-    MailboxDeletionRequested = "mailbox.deletion_requested", "admin";
-    MailboxDeletionCancelled = "mailbox.deletion_cancelled", "admin";
-    MailboxDeleted = "mailbox.deleted", "admin";
-    MailboxSendingBlocked = "mailbox.sending_blocked", "security";
-    MailboxSendingAllowed = "mailbox.sending_allowed", "security";
-    AbuseCaseChanged = "abuse_case.changed", "security";
-    AbuseCaseClosed = "abuse_case.closed", "security";
+    DomainCloudflareRequested = "domain.cloudflare_requested", "admin", "Set DNS records at Cloudflare";
+    DomainCloudflareFailed = "domain.cloudflare_failed", "admin", "Setting records at Cloudflare failed";
+    MailboxCreated = "mailbox.created", "admin", "Created a mailbox";
+    MailboxChanged = "mailbox.changed", "admin", "Changed a mailbox";
+    MailboxPasswordReset = "mailbox.password_reset", "security", "Set a mailbox password";
+    MailboxAppPasswordsRevoked = "mailbox.app_passwords_revoked", "security", "Removed the app passwords of a mailbox";
+    MailboxSuspended = "mailbox.suspended", "admin", "Suspended a mailbox";
+    MailboxRestored = "mailbox.restored", "admin", "Restored a mailbox";
+    MailboxDeletionRequested = "mailbox.deletion_requested", "admin", "Deleted a mailbox";
+    MailboxDeletionCancelled = "mailbox.deletion_cancelled", "admin", "Took the deletion of a mailbox back";
+    MailboxDeleted = "mailbox.deleted", "admin", "Mailbox destroyed with its mail";
+    MailboxSendingBlocked = "mailbox.sending_blocked", "security", "Blocked a mailbox from sending";
+    MailboxSendingAllowed = "mailbox.sending_allowed", "security", "Allowed a mailbox to send again";
+    AbuseCaseChanged = "abuse_case.changed", "security", "Changed who may end a block";
+    AbuseCaseClosed = "abuse_case.closed", "security", "Closed a case of abuse";
     // An administrator brought mail back from a backup. The first one is written before the
     // backup is opened; without one of the others it was cut off. The customer reads the
     // reason.
-    MailboxMailRestoreStarted = "mailbox.mail_restore_started", "admin";
-    MailboxMailRestored = "mailbox.mail_restored", "admin";
-    MailboxMailRestoreFailed = "mailbox.mail_restore_failed", "admin";
-    MailboxMembersChanged = "mailbox.members_changed", "security";
-    MailboxesImported = "mailbox.imported", "admin";
-    ForwarderCreated = "forwarder.created", "admin";
-    ForwarderChanged = "forwarder.changed", "admin";
-    ForwarderDeletionRequested = "forwarder.deletion_requested", "admin";
-    ForwarderDeleted = "forwarder.deleted", "admin";
-    ListCreated = "list.created", "admin";
-    ListChanged = "list.changed", "admin";
-    ListMembersChanged = "list.members_changed", "admin";
-    ListDeletionRequested = "list.deletion_requested", "admin";
-    ListDeleted = "list.deleted", "admin";
-    PlanCreated = "plan.created", "admin";
-    PlanChanged = "plan.changed", "admin";
-    PriceSet = "price.set", "admin";
-    PriceEnded = "price.ended", "admin";
-    TaxSettingsAdded = "tax_settings.added", "admin";
-    BillingProfileChanged = "billing_profile.changed", "admin";
+    MailboxMailRestoreStarted = "mailbox.mail_restore_started", "admin", "Opened a backup to bring back lost mail";
+    MailboxMailRestored = "mailbox.mail_restored", "admin", "Brought back lost mail from a backup";
+    MailboxMailRestoreFailed = "mailbox.mail_restore_failed", "admin", "Could not bring back all lost mail";
+    MailboxMembersChanged = "mailbox.members_changed", "security", "Changed who opens a shared mailbox";
+    MailboxesImported = "mailbox.imported", "admin", "Created many mailboxes";
+    ForwarderCreated = "forwarder.created", "admin", "Created a forwarding address";
+    ForwarderChanged = "forwarder.changed", "admin", "Changed a forwarding address";
+    ForwarderDeletionRequested = "forwarder.deletion_requested", "admin", "Deleted a forwarding address";
+    ForwarderDeleted = "forwarder.deleted", "admin", "Forwarding address removed";
+    ListCreated = "list.created", "admin", "Created a list";
+    ListChanged = "list.changed", "admin", "Changed a list";
+    ListMembersChanged = "list.members_changed", "admin", "Changed the members of a list";
+    ListDeletionRequested = "list.deletion_requested", "admin", "Deleted a list";
+    ListDeleted = "list.deleted", "admin", "List removed";
+    PlanCreated = "plan.created", "admin", "Created a plan";
+    PlanChanged = "plan.changed", "admin", "Changed a plan";
+    PriceSet = "price.set", "admin", "Set a price";
+    PriceEnded = "price.ended", "admin", "Ended a price";
+    TaxSettingsAdded = "tax_settings.added", "admin", "Added tax settings";
+    BillingProfileChanged = "billing_profile.changed", "admin", "Changed a billing address";
     // Of customers. They move along with one, so they never contain amounts.
-    SubscriptionOrdered = "subscription.ordered", "admin";
-    SubscriptionStarted = "subscription.started", "admin";
-    SubscriptionChanged = "subscription.changed", "admin";
-    SubscriptionCancelled = "subscription.cancelled", "admin";
-    SubscriptionRenewed = "subscription.renewed", "admin";
-    SubscriptionUnpaid = "subscription.unpaid", "admin";
-    SubscriptionBlocked = "subscription.blocked", "admin";
-    SubscriptionEnded = "subscription.ended", "admin";
-    WalletAdjusted = "wallet.adjusted", "admin";
-    WalletCreditLimitChanged = "wallet.credit_limit_changed", "admin";
-    WalletTopUpRequested = "wallet.top_up_requested", "admin";
-    PaymentReceived = "payment.received", "admin";
-    PaymentUnmatched = "payment.unmatched", "admin";
-    PaymentDisputed = "payment.disputed", "admin";
-    RefundRequested = "refund.requested", "admin";
-    RefundFinished = "refund.finished", "admin";
-    CreditNoteIssued = "credit_note.issued", "admin";
-    ApiKeyCreated = "api_key.created", "security";
-    ApiKeyRevoked = "api_key.revoked", "security";
+    SubscriptionOrdered = "subscription.ordered", "admin", "Ordered a subscription";
+    SubscriptionStarted = "subscription.started", "admin", "Subscription started";
+    SubscriptionChanged = "subscription.changed", "admin", "Subscription changed";
+    SubscriptionCancelled = "subscription.cancelled", "admin", "Cancelled a subscription";
+    SubscriptionRenewed = "subscription.renewed", "admin", "Subscription renewed";
+    SubscriptionUnpaid = "subscription.unpaid", "admin", "Subscription unpaid";
+    SubscriptionBlocked = "subscription.blocked", "admin", "Subscription blocked, unpaid";
+    SubscriptionEnded = "subscription.ended", "admin", "Subscription ended";
+    WalletAdjusted = "wallet.adjusted", "admin", "Entered a wallet payment or correction";
+    WalletCreditLimitChanged = "wallet.credit_limit_changed", "admin", "Changed a credit limit";
+    WalletTopUpRequested = "wallet.top_up_requested", "admin", "Started a wallet top-up";
+    PaymentReceived = "payment.received", "admin", "Payment received";
+    PaymentUnmatched = "payment.unmatched", "admin", "Payment could not be assigned";
+    PaymentDisputed = "payment.disputed", "admin", "Payment disputed";
+    RefundRequested = "refund.requested", "admin", "Asked for a refund";
+    RefundFinished = "refund.finished", "admin", "Refund finished";
+    CreditNoteIssued = "credit_note.issued", "admin", "Issued a credit note";
+    ApiKeyCreated = "api_key.created", "security", "Created an API key";
+    ApiKeyRevoked = "api_key.revoked", "security", "Revoked an API key";
     // The database writes the second one as well, when a session or a customer ends.
-    SupportOpened = "support.opened", "security";
-    SupportEnded = "support.ended", "security";
-    UsageExported = "usage.exported", "admin";
-    MailLogSearched = "mail_log.searched", "security";
-    SignInsViewed = "mail_log.sign_ins_viewed", "security";
-    MailboxesExported = "mailbox.list_exported", "security";
-    AuditLogExported = "audit_log.exported", "security";
-    CustomersExported = "customer.list_exported", "security";
+    SupportOpened = "support.opened", "security", "Support opened the customer to look at it";
+    SupportEnded = "support.ended", "security", "Support stopped looking at the customer";
+    UsageExported = "usage.exported", "admin", "Downloaded the usage of all";
+    MailLogSearched = "mail_log.searched", "security", "Searched for an email";
+    SignInsViewed = "mail_log.sign_ins_viewed", "security", "Looked at sign-ins to mailboxes";
+    // The same in the file of the mailboxes that somebody above the customer took.
+    SignInsExported = "mail_log.sign_ins_exported", "security", "Downloaded a list of mailboxes with their last sign-ins";
+    UnknownAddressesViewed = "mail_log.unknown_viewed", "security", "Looked at mail to unknown addresses";
+    MailboxesExported = "mailbox.list_exported", "security", "Downloaded the list of mailboxes";
+    AuditLogExported = "audit_log.exported", "security", "Downloaded the audit log";
+    CustomersExported = "customer.list_exported", "security", "Downloaded the list of customers";
     // The resource is the reseller, or the nil ID for the platform.
-    BrandChanged = "brand.changed", "admin";
-    BrandLogoChanged = "brand.logo_changed", "admin";
-    BrandLogoRemoved = "brand.logo_removed", "admin";
-    BrandBlocked = "brand.blocked", "admin";
-    BrandUnblocked = "brand.unblocked", "admin";
-    SupportContactChanged = "support_contact.changed", "admin";
-    MailNodeChanged = "mail_node.changed", "admin";
-    MailNodeRemoved = "mail_node.removed", "admin";
+    BrandChanged = "brand.changed", "admin", "Changed a brand";
+    BrandLogoChanged = "brand.logo_changed", "admin", "Changed a logo";
+    BrandLogoRemoved = "brand.logo_removed", "admin", "Removed a logo";
+    BrandBlocked = "brand.blocked", "admin", "Switched a brand off";
+    BrandUnblocked = "brand.unblocked", "admin", "Switched a brand on";
+    SupportContactChanged = "support_contact.changed", "admin", "Changed the support contact";
+    MailNodeChanged = "mail_node.changed", "admin", "Changed a mail server";
+    MailNodeRemoved = "mail_node.removed", "admin", "Removed a mail server";
     // The mail server shows password hashes to keys that may read accounts.
-    MailNodeShowsSecrets = "mail_node.shows_secrets", "security";
-    MailNodeMasksSecrets = "mail_node.masks_secrets", "security";
-    MailQueueViewed = "mail_queue.viewed", "admin";
+    MailNodeShowsSecrets = "mail_node.shows_secrets", "security", "Mail server shows password hashes";
+    MailNodeMasksSecrets = "mail_node.masks_secrets", "security", "Mail server hides password hashes again";
+    MailQueueViewed = "mail_queue.viewed", "admin", "Looked at waiting messages";
     // Written before the mail server is asked, so they say "requested".
-    MailQueueRetryRequested = "mail_queue.retry_requested", "admin";
-    MailQueueCancelRequested = "mail_queue.cancel_requested", "admin";
-    MailQueueRequestFailed = "mail_queue.request_failed", "admin";
+    MailQueueRetryRequested = "mail_queue.retry_requested", "admin", "Asked to deliver a message now";
+    MailQueueCancelRequested = "mail_queue.cancel_requested", "admin", "Asked to cancel a message";
+    MailQueueRequestFailed = "mail_queue.request_failed", "admin", "Request about a message failed";
     // They name mail servers, so they belong to the platform.
-    MailMovePlanned = "mail_move.planned", "admin";
-    MailMoveChanged = "mail_move.changed", "admin";
-    MailMoveCancelled = "mail_move.cancelled", "admin";
-    MailMoveClosed = "mail_move.closed", "admin";
-    MailMoveOpened = "mail_move.opened", "admin";
-    MailMoveFinished = "mail_move.finished", "admin";
+    MailMovePlanned = "mail_move.planned", "admin", "Planned a move";
+    MailMoveChanged = "mail_move.changed", "admin", "Changed the time of a move";
+    MailMoveCancelled = "mail_move.cancelled", "admin", "Move cancelled";
+    MailMoveClosed = "mail_move.closed", "admin", "Domain closed for its move";
+    MailMoveOpened = "mail_move.opened", "admin", "Domain open on its new server";
+    MailMoveFinished = "mail_move.finished", "admin", "Old copy of a moved domain deleted";
     // Old mail from other providers. Not `mailbox.imported`, which makes mailboxes.
-    MailImportCreated = "mail_import.created", "admin";
-    MailImportMailboxesAdded = "mail_import.mailboxes_added", "admin";
-    MailImportMailboxChanged = "mail_import.mailbox_changed", "admin";
-    MailImportServerChanged = "mail_import.server_changed", "admin";
-    MailImportMailboxRemoved = "mail_import.mailbox_removed", "admin";
-    MailImportStarted = "mail_import.started", "admin";
-    MailImportFinishRequested = "mail_import.finish_requested", "admin";
-    MailImportStopped = "mail_import.stopped", "admin";
-    MailImportEnded = "mail_import.ended", "admin";
-    MicrosoftConsentGiven = "microsoft_consent.given", "security";
-    MicrosoftConsentRemoved = "microsoft_consent.removed", "security";
+    MailImportCreated = "mail_import.created", "admin", "Set up an import of old mail";
+    MailImportMailboxesAdded = "mail_import.mailboxes_added", "admin", "Added mailboxes to an import";
+    MailImportMailboxChanged = "mail_import.mailbox_changed", "admin", "Changed the sign-in of an old mailbox";
+    MailImportServerChanged = "mail_import.server_changed", "admin", "Changed the old mail server of an import";
+    MailImportMailboxRemoved = "mail_import.mailbox_removed", "admin", "Stopped the import of a mailbox";
+    MailImportStarted = "mail_import.started", "admin", "Started an import of old mail";
+    MailImportFinishRequested = "mail_import.finish_requested", "admin", "Asked to finish an import";
+    MailImportStopped = "mail_import.stopped", "admin", "Stopped an import of old mail";
+    MailImportEnded = "mail_import.ended", "admin", "The import of old mail has ended";
+    MicrosoftConsentGiven = "microsoft_consent.given", "security", "Connected Microsoft 365";
+    MicrosoftConsentRemoved = "microsoft_consent.removed", "security", "Disconnected Microsoft 365";
     // For the whole platform.
-    MailImportsHalted = "mail_imports.halted", "admin";
-    MailImportsResumed = "mail_imports.resumed", "admin";
+    MailImportsHalted = "mail_imports.halted", "admin", "Stopped the imports of all customers";
+    MailImportsResumed = "mail_imports.resumed", "admin", "Let the imports of all customers go on";
     // After a database was restored. One entry for each thing that was set right.
-    RecoveryChanged = "recovery.changed", "admin";
-    RecoveryFinished = "recovery.finished", "admin";
+    RecoveryChanged = "recovery.changed", "admin", "Set something right after a restore";
+    RecoveryFinished = "recovery.finished", "admin", "The restore was finished";
     // By scripts/accept-database.sh.
-    DatabaseUpgradeAnnounced = "database_upgrade.announced", "admin";
-    DatabaseUpgradeAccepted = "database_upgrade.accepted", "admin";
-    DatabaseUpgradeCancelled = "database_upgrade.cancelled", "admin";
-    DatabaseUpgradeLost = "database_upgrade.lost", "admin";
-    ClockConfirmed = "clock.confirmed", "admin";
+    DatabaseUpgradeAnnounced = "database_upgrade.announced", "admin", "Announced the upgrade of a database";
+    DatabaseUpgradeAccepted = "database_upgrade.accepted", "admin", "Went on with an upgraded database";
+    DatabaseUpgradeCancelled = "database_upgrade.cancelled", "admin", "Cancelled the upgrade of a database";
+    DatabaseUpgradeLost = "database_upgrade.lost", "admin", "Said that an upgraded database has lost something";
+    ClockConfirmed = "clock.confirmed", "admin", "Confirmed the clock, so bills and old records go on";
 }
 
 pub struct Event<'a> {
@@ -513,6 +520,66 @@ pub fn iso(time: time::OffsetDateTime) -> String {
     format!("{} {hour:02}:{minute:02}:{second:02}", time.date())
 }
 
+/// `mail_import` as `Mail import`, for whatever has no better words.
+fn words(name: &str) -> String {
+    let text = name.replace(['_', '.'], " ");
+    let mut letters = text.chars();
+    let first = letters.next().map(|first| first.to_uppercase().to_string());
+    first.unwrap_or_default() + letters.as_str()
+}
+
+fn category_words(category: &str) -> &str {
+    match category {
+        "security" => "Safety of accounts",
+        "admin" => "Changes",
+        other => other,
+    }
+}
+
+/// As the portals say it (`SUBJECTS` in `audit-log.tsx`).
+fn subject_words(kind: &str) -> String {
+    match kind {
+        "user" => "Person",
+        "mailbox_import" => "Many mailboxes",
+        "mail_import" => "Import of old mail",
+        "forwarder" => "Forwarding address",
+        "api_key" => "API key",
+        "abuse_case" => "Case of abuse",
+        "mail_node" => "Mail server",
+        "mail_move" => "Move of a domain",
+        other => return words(other),
+    }
+    .to_owned()
+}
+
+/// `Address: anna@one.test; With other address: yes`, without what is empty.
+fn detail_words(detail: &serde_json::Value) -> String {
+    use serde_json::Value;
+    fn plain(value: &Value) -> String {
+        match value {
+            Value::Null => String::new(),
+            Value::Bool(yes) => if *yes { "yes" } else { "no" }.to_owned(),
+            // Beside the first column, a time in UTC would look like another one.
+            Value::String(text) => {
+                let rfc3339 = &time::format_description::well_known::Rfc3339;
+                time::OffsetDateTime::parse(text, rfc3339).map_or_else(|_| text.clone(), iso)
+            }
+            Value::Number(number) => number.to_string(),
+            Value::Array(all) => all.iter().map(plain).collect::<Vec<_>>().join(", "),
+            Value::Object(_) => detail_words(value),
+        }
+    }
+    let Value::Object(fields) = detail else {
+        return plain(detail);
+    };
+    let fields = fields.iter().map(|(name, value)| (name, plain(value)));
+    let told: Vec<String> = fields
+        .filter(|(_, value)| !value.is_empty())
+        .map(|(name, value)| format!("{}: {value}", words(name)))
+        .collect();
+    told.join("; ")
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ExportError {
     #[error(transparent)]
@@ -530,15 +597,15 @@ pub async fn export(
     client: &Client,
 ) -> Result<Vec<u8>, ExportError> {
     let mut file = CsvFile::new(&[
-        "Time",
+        "Time (IST)",
         "Category",
-        "Action",
+        "What",
         "Person",
         "Email",
-        "Kind",
+        "About",
         "ID",
         "IP address",
-        "Detail",
+        "Detail (times in IST)",
     ])?;
     let mut page = PageRequest {
         limit: LINES_AT_ONCE,
@@ -549,14 +616,14 @@ pub async fn export(
         for entry in &found.items {
             file.line([
                 iso(entry.created_at).as_str(),
-                &entry.category,
-                &entry.action,
+                category_words(&entry.category),
+                &action_words(&entry.action),
                 entry.actor_name.as_deref().unwrap_or(""),
                 entry.actor_email.as_deref().unwrap_or(""),
-                &entry.resource_type,
+                subject_words(&entry.resource_type).as_str(),
                 &entry.resource_id.to_string(),
                 entry.ip.as_deref().unwrap_or(""),
-                &entry.detail.to_string(),
+                &detail_words(&entry.detail),
             ])?;
         }
         page.before = found.next;
@@ -577,4 +644,27 @@ pub async fn export(
     };
     record(tx.conn(), event).await?;
     Ok(file.finish()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_says_things_in_words() {
+        assert_eq!(
+            action_words("mail_log.unknown_viewed"),
+            "Looked at mail to unknown addresses"
+        );
+        // Of a newer version.
+        assert_eq!(action_words("some_thing.done"), "Some thing done");
+        assert_eq!(subject_words("mail_import"), "Import of old mail");
+        assert_eq!(subject_words("domain"), "Domain");
+        let detail = serde_json::json!({"address": "a@b.test", "with_other_address": true,
+            "aliases": ["x", "y"], "until": "2026-12-26T23:03:32Z", "change": {"from": 1, "to": null}, "reason": null});
+        assert_eq!(
+            detail_words(&detail),
+            "Address: a@b.test; Aliases: x, y; Change: From: 1; Until: 2026-12-27 04:33:32; With other address: yes"
+        );
+    }
 }
