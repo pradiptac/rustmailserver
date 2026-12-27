@@ -92,6 +92,20 @@ const key = { id: NOBODY, name: "Shop", prefix: "rm_abc", key: "rm_abc_made_up",
   await focusOn("New customer", "the focus goes back after “Cancel”");
   step("a window takes the focus, keeps it, and gives it back");
 
+  // On a phone the keyboard would open over the window.
+  const phone = await browser.browser.newContext({ storageState: await page.context().storageState(), viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const small = await phone.newPage();
+  await small.goto(`${PORTAL}/customers`);
+  await settled(small);
+  await button("New customer", small).tap();
+  await small.getByRole("dialog").waitFor();
+  await small.waitForTimeout(500);
+  const at = await small.evaluate(() => ({ tag: document.activeElement?.tagName, inside: !!document.activeElement?.closest("[role=dialog]") }));
+  await phone.close();
+  assert(at.inside, "on a phone the focus is in the window too");
+  assert(!["INPUT", "SELECT", "TEXTAREA"].includes(at.tag), "on a phone no field has the focus at once");
+  step("on a phone a window does not open the keyboard");
+
   let release;
   const asked = await answer("**/api/v1/customers", "POST", async (time) => {
     if (time > 1) return refused({ contact_email: "This is no email address.", odd: "Something is odd." });

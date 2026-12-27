@@ -5,6 +5,12 @@ import { Button } from "../ui/button";
 import { Dialog as Root, DialogPopup } from "../ui/dialog";
 import { Checkbox, ErrorAlert, SubmitButton, useSubmit } from "./form";
 
+/**
+ * On a phone a field with the focus would open the keyboard over the window. The window does not
+ * hear itself that it was touched: it is opened by our own buttons.
+ */
+const onPhone = () => matchMedia("(pointer: coarse)").matches;
+
 /** The buttons at the end of a window. The one that does something stands last. */
 export function DialogActions({ children }: { children: ReactNode }) {
   return <div data-slot="dialog-actions" className="flex flex-wrap justify-end gap-2 pt-2">{children}</div>;
@@ -28,8 +34,7 @@ export function Dialog({ title, close, locked, children }: {
     <Root.Root open disablePointerDismissal onOpenChange={(open) => !open && !locked && close()}>
       <DialogPopup
         ref={popup}
-        // On a phone the first field would open the keyboard over the window.
-        initialFocus={(how) => (how === "touch" ? popup.current : true)}
+        initialFocus={() => (onPhone() ? popup.current : true)}
         className="space-y-4 p-5 text-sm sm:p-6"
       >
         <Root.Title className="text-lg font-semibold tracking-tight break-words">{title}</Root.Title>
@@ -43,11 +48,10 @@ const FIELDS = "input:not([type=hidden], :disabled), select:not(:disabled), text
 
 /**
  * While a form still loads, only its buttons are there, so the focus is on "Cancel". It goes to the
- * first field once there is one, unless it has left the buttons. Not on a phone, where the keyboard
- * would open over the window.
+ * first field once there is one, unless it has left the buttons. Not on a phone.
  */
 function firstField(form: HTMLFormElement | null) {
-  if (!form || form.querySelector(FIELDS) || matchMedia("(pointer: coarse)").matches) return;
+  if (!form || form.querySelector(FIELDS) || onPhone()) return;
   const watch = new MutationObserver(() => {
     const first = form.querySelector<HTMLElement>(FIELDS);
     if (!first) return;
