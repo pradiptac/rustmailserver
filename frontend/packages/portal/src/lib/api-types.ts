@@ -3896,7 +3896,8 @@ export interface components {
                 ended_at?: string | null;
                 /**
                  * Format: date-time
-                 * @description It ends then by itself. Known once the MX record was seen.
+                 * @description It ends then by itself. Known once the MX record was seen. Absent when that time is over
+                 *     and the first round of a large mailbox still goes on.
                  */
                 ends_at?: string | null;
                 host: string;
@@ -3978,11 +3979,18 @@ export interface components {
                 last_round_at?: string | null;
                 /** Format: uuid */
                 mailbox: string;
+                /**
+                 * Format: date-time
+                 * @description Then we delete it. One that is entered in the last 7 days before begins a new time.
+                 */
+                password_until?: string | null;
                 /** @description What is in the way, in one word. */
                 problem?: string | null;
                 /** @description The name at the old provider. */
                 source_user: string;
                 state: components["schemas"]["MailImportMailboxState"];
+                /** @description Folders that the last round could not read, as paths. Their mail is missing here. */
+                unread_folders: string[][];
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -6630,7 +6638,8 @@ export interface components {
                 ended_at?: string | null;
                 /**
                  * Format: date-time
-                 * @description It ends then by itself. Known once the MX record was seen.
+                 * @description It ends then by itself. Known once the MX record was seen. Absent when that time is over
+                 *     and the first round of a large mailbox still goes on.
                  */
                 ends_at?: string | null;
                 host: string;
@@ -7509,7 +7518,8 @@ export interface components {
             ended_at?: string | null;
             /**
              * Format: date-time
-             * @description It ends then by itself. Known once the MX record was seen.
+             * @description It ends then by itself. Known once the MX record was seen. Absent when that time is over
+             *     and the first round of a large mailbox still goes on.
              */
             ends_at?: string | null;
             host: string;
@@ -7567,7 +7577,7 @@ export interface components {
             mailboxes: number;
             /**
              * Format: int64
-             * @description Open ones with a `problem`.
+             * @description Those with a `problem`. If they have ended, they are not complete.
              */
             problems: number;
             /** Format: int64 */
@@ -7639,11 +7649,18 @@ export interface components {
             last_round_at?: string | null;
             /** Format: uuid */
             mailbox: string;
+            /**
+             * Format: date-time
+             * @description Then we delete it. One that is entered in the last 7 days before begins a new time.
+             */
+            password_until?: string | null;
             /** @description What is in the way, in one word. */
             problem?: string | null;
             /** @description The name at the old provider. */
             source_user: string;
             state: components["schemas"]["MailImportMailboxState"];
+            /** @description Folders that the last round could not read, as paths. Their mail is missing here. */
+            unread_folders: string[][];
         };
         /** @enum {string} */
         MailImportMailboxState: "checking" | "ready" | "running" | "ended" | "stopped";

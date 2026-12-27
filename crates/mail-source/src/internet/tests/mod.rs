@@ -298,6 +298,23 @@ async fn numbers_can_begin_anew() {
     assert_eq!(error, SourceError::FolderGone);
 }
 
+/// Review for loss of mail in phase 12, fails: only a folder that is not there is gone.
+#[tokio::test]
+async fn review_a_folder_that_is_refused_is_not_gone() {
+    let mut wrong = Vec::new();
+    for name in ["damaged", "refused", "noperm"] {
+        let (mut mailbox, folder, _) = Case::new(Kind::Imap, Trouble::None).open().await;
+        let folder = Folder {
+            name: name.into(),
+            ..folder
+        };
+        if mailbox.open(&folder).await.unwrap_err() == SourceError::FolderGone {
+            wrong.push(name);
+        }
+    }
+    assert!(wrong.is_empty(), "taken for gone: {wrong:?}");
+}
+
 #[tokio::test]
 async fn too_many_messages_are_refused() {
     for kind in BOTH {

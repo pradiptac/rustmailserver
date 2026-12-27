@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.folders SET tries = $2,\n                 problem = CASE WHEN $3 THEN $4 ELSE problem END,\n                 round = CASE WHEN $3 THEN $5 ELSE round END,\n                 cursor = CASE WHEN $3 THEN NULL ELSE cursor END,\n                 held = CASE WHEN $3 THEN 0 ELSE held END\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2",
+        "Bool",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3abce81f59068b2566b8546f6077791776f043abf5a1fb0a2c30a73387901bb4"
+}

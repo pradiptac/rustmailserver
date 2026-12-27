@@ -84,6 +84,12 @@ impl From<End> for SourceError {
     }
 }
 
+fn has_word(text: &[u8], word: &str) -> bool {
+    String::from_utf8_lossy(text)
+        .to_ascii_uppercase()
+        .contains(word)
+}
+
 fn is_not_connected(text: &[u8]) -> bool {
     String::from_utf8_lossy(text)
         .to_lowercase()
@@ -477,7 +483,12 @@ impl Imap {
             })
             .await
             .map_err(|end| match end {
-                End::No(text) if !refusal::is_later(&text) => SourceError::FolderGone,
+                End::No(text) if has_word(&text, "[NONEXISTENT]") => SourceError::FolderGone,
+                End::No(text) | End::Bad(text)
+                    if !refusal::is_later(&text) && !is_not_connected(&text) =>
+                {
+                    SourceError::FolderRefused
+                }
                 end => end.into(),
             })?;
             // Without one the numbers mean nothing the next time.

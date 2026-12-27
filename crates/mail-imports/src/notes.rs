@@ -110,6 +110,9 @@ pub(crate) struct Notes {
     fresh: HashMap<Digest, Vec<Entry>>,
     /// Copies with each stamp.
     stamps: HashMap<Stamp, u32>,
+    /// What imports before this one copied into the same mailbox, as long as it was not met here.
+    earlier: HashMap<Digest, Vec<Stamp>>,
+    earlier_stamps: HashMap<Stamp, u32>,
 }
 
 impl Notes {
@@ -124,7 +127,47 @@ impl Notes {
             stored,
             fresh: HashMap::new(),
             stamps,
+            ..Self::default()
         }
+    }
+
+    pub fn with_earlier(mut self, entries: impl Iterator<Item = Entry>) -> Self {
+        for entry in entries.filter(|entry| entry.fate.is_here()) {
+            self.earlier
+                .entry(entry.digest)
+                .or_default()
+                .push(entry.stamp);
+            *self.earlier_stamps.entry(entry.stamp).or_default() += 1;
+        }
+        let met: Vec<(Digest, Stamp)> = self
+            .stored
+            .iter()
+            .filter(|entry| entry.fate == Fate::Found)
+            .map(|entry| (entry.digest, entry.stamp))
+            .collect();
+        for (digest, stamp) in met {
+            self.meet(&digest, |earlier| *earlier == stamp);
+        }
+        self
+    }
+
+    fn meet(&mut self, digest: &Digest, is_it: impl Fn(&Stamp) -> bool) -> Option<Stamp> {
+        let stamps = self.earlier.get_mut(digest)?;
+        let stamp = stamps.swap_remove(stamps.iter().position(is_it)?);
+        if let Some(count) = self.earlier_stamps.get_mut(&stamp) {
+            *count = count.saturating_sub(1);
+        }
+        Some(stamp)
+    }
+
+    /// Under these an earlier import can have copied the same content: POP3 knows another time
+    /// for a message than IMAP.
+    pub fn earlier_stamps(&self, batch: &[Entry]) -> Vec<Stamp> {
+        let open = batch.iter().filter(|entry| entry.fate == Fate::Open);
+        open.filter_map(|entry| self.earlier.get(&entry.digest))
+            .flatten()
+            .copied()
+            .collect()
     }
 
     pub fn add(&mut self, entries: &[Entry]) {
@@ -184,20 +227,38 @@ impl Notes {
         }
     }
 
-    /// What our notes do not say, but time and size do. `at_server`: how many messages have
-    /// the stamp of each entry.
-    pub fn find(&self, batch: &mut [Entry], at_server: &[u32]) {
+    /// What our notes do not say, but those of earlier imports do, or time and size.
+    /// `at_server`: how many messages have each stamp. `by_content`: time and size alone are not
+    /// enough, because another old mailbox came here before. In doubt a message comes twice then,
+    /// which people can delete; one that is missing nobody would notice.
+    pub fn find(&mut self, batch: &mut [Entry], at_server: &HashMap<Stamp, u32>, by_content: bool) {
         let mut taken: HashMap<Stamp, u32> = HashMap::new();
-        for (entry, there) in batch.iter_mut().zip(at_server) {
-            if entry.fate != Fate::Open {
-                continue;
+        for entry in batch.iter_mut().filter(|entry| entry.fate == Fate::Open) {
+            // Those that nobody has claimed yet.
+            let free: HashMap<Stamp, u32> = self
+                .earlier
+                .get(&entry.digest)
+                .into_iter()
+                .flatten()
+                .chain([&entry.stamp])
+                .map(|stamp| {
+                    let of = |counts: &HashMap<Stamp, u32>| counts.get(stamp).copied().unwrap_or(0);
+                    let known = of(&self.stamps) + of(&taken);
+                    (*stamp, of(at_server).saturating_sub(known))
+                })
+                .collect();
+            let is_free = |stamp: &Stamp| free.get(stamp).is_some_and(|free| *free > 0);
+            if let Some(stamp) = self.meet(&entry.digest, is_free) {
+                entry.stamp = stamp;
+            } else {
+                let explained = self.earlier_stamps.get(&entry.stamp).copied();
+                let free = free.get(&entry.stamp).copied().unwrap_or_default();
+                if by_content || free <= explained.unwrap_or_default() {
+                    continue;
+                }
             }
-            let noted = self.stamps.get(&entry.stamp).copied().unwrap_or_default();
-            let taken = taken.entry(entry.stamp).or_default();
-            if *there > noted + *taken {
-                entry.fate = Fate::Found;
-                *taken += 1;
-            }
+            entry.fate = Fate::Found;
+            *taken.entry(entry.stamp).or_default() += 1;
         }
     }
 }
@@ -322,14 +383,54 @@ mod tests {
 
     #[test]
     fn after_a_restore_time_and_size_count() {
-        let notes = Notes::new([entry(spot(INBOX, 1), 7, Fate::Copied)].into_iter());
+        let mut notes = Notes::new([entry(spot(INBOX, 1), 7, Fate::Copied)].into_iter());
+        let there = |count| HashMap::from([(entry(spot(INBOX, 1), 7, Fate::Open).stamp, count)]);
         // Two with this stamp are there, one is noted, so one of the two is there.
         let mut batch = [2, 3].map(|id| entry(spot(INBOX, id), 7, Fate::Open));
-        notes.find(&mut batch, &[2, 2]);
+        notes.find(&mut batch, &there(2), false);
         assert_eq!(fates(&batch), "fo");
         let mut batch = [entry(spot(INBOX, 4), 8, Fate::Open)];
-        notes.find(&mut batch, &[0]);
+        notes.find(&mut batch, &there(2), false);
         assert_eq!(fates(&batch), "o");
+        // Nobody can say which of two old mailboxes the other one is from.
+        let mut batch = [entry(spot(INBOX, 5), 7, Fate::Open)];
+        notes.find(&mut batch, &there(2), true);
+        assert_eq!(fates(&batch), "o");
+    }
+
+    #[test]
+    fn earlier_imports_say_by_content_what_is_there() {
+        let stamp = |at| Stamp { at, bytes: 10 };
+        let one = |content: u8, at: i64, fate| Entry {
+            digest: [content; 16],
+            stamp: stamp(at),
+            ..entry(spot(INBOX, i64::from(content)), content, fate)
+        };
+        let earlier = [
+            one(1, 7, Fate::Copied),
+            one(2, 7, Fate::Copied),
+            one(3, 9, Fate::Copied),
+        ];
+        for by_content in [false, true] {
+            let mut notes = Notes::default().with_earlier(earlier.into_iter());
+            // Another one of the same second and size, one of another time, and one that people
+            // deleted here since.
+            let mut batch = [(4, 7), (1, 7), (2, 8), (3, 9), (1, 7)]
+                .map(|(content, at)| one(content, at, Fate::Open));
+            assert_eq!(notes.earlier_stamps(&batch).len(), 4);
+            let there = HashMap::from([(stamp(7), 2), (stamp(8), 0), (stamp(9), 0)]);
+            notes.find(&mut batch, &there, by_content);
+            assert_eq!(fates(&batch), "offoo");
+            assert_eq!(batch[2].stamp, stamp(7), "where it is");
+            notes.add(&batch);
+            // The same from the database, in the next turn.
+            let mut later = Notes::new(batch.into_iter()).with_earlier(earlier.into_iter());
+            for notes in [&mut notes, &mut later] {
+                let mut again = [one(1, 7, Fate::Open), one(2, 7, Fate::Open)];
+                notes.find(&mut again, &there, by_content);
+                assert_eq!(fates(&again), "oo");
+            }
+        }
     }
 
     #[test]

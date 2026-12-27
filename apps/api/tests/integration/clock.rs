@@ -610,7 +610,7 @@ const LEFT_ALONE: &[(&str, &str)] = &[
     ("imports.jobs", "created_at ended_at told_switch_at"),
     (
         "imports.mailboxes",
-        "told_at checked_at created_at ended_at",
+        "told_at password_told_at checked_at created_at ended_at",
     ),
     ("imports.microsoft_consents", "created_at"),
     ("imports.microsoft_tenants", "consented_at"),

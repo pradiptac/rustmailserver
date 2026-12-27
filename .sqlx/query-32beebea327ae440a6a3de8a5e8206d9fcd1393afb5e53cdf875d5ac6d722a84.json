@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.folders SET generation = $2, cursor = $3, begun = $4,\n                 held = CASE WHEN $3::bigint IS NULL THEN 0 ELSE held END WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "32beebea327ae440a6a3de8a5e8206d9fcd1393afb5e53cdf875d5ac6d722a84"
+}

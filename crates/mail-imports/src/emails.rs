@@ -20,7 +20,9 @@ pub enum Notice {
     /// Somebody of the seller has set it up. The customer's own people know.
     StartedForYou { mailboxes: i64 },
     /// Everything old is here, and the rest waits for the MX record.
-    ReadyToSwitch { hold_days: i16 },
+    ReadyToSwitch { hold_days: i16, missing: bool },
+    /// We delete these passwords in a few days, and the import goes on longer.
+    PasswordsEnd(Vec<String>),
     /// Goes on only if a person does something.
     NeedsYou(Vec<Unhappy>),
     Ended {
@@ -48,10 +50,22 @@ impl Notice {
                     counted(*mailboxes, "old mailbox", "old mailboxes")
                 ),
             ),
-            Self::ReadyToSwitch { hold_days } => (
+            Self::PasswordsEnd(addresses) => (
+                format!("The import of old mail for {domain} needs its passwords once more"),
+                format!(
+                    "We keep the password of an old mailbox for {} days at most. In {} days we \
+                     delete those for:{}\n\nThe import is not done with them yet. Please enter \
+                     these passwords again in the portal. The import goes on where it is, and \
+                     nothing that came is lost.",
+                    crate::DAYS_OF_PASSWORD,
+                    crate::DAYS_TO_ASK_AGAIN,
+                    lines(addresses.iter().cloned())
+                ),
+            ),
+            Self::ReadyToSwitch { hold_days, missing } => (
                 format!("{domain}: you can change the MX record now"),
                 format!(
-                    "The old mail for {domain} is in your new mailboxes{}.\n\nPlease do this next: \
+                    "The old mail for {domain} is in your new mailboxes{}.{}\n\nPlease do this next: \
                      set the MX record of {domain} to us. The portal shows what to enter on the \
                      page of the domain. As soon as we see it, the rest of the mail follows by \
                      itself, and for {} days also what still arrives in the old \
@@ -62,14 +76,20 @@ impl Notice {
                         1 => ", except for that of the last day".to_owned(),
                         days => format!(", except for that of the last {days} days"),
                     },
+                    if *missing {
+                        " Something could not be copied. The portal shows what, so please look \
+                         there."
+                    } else {
+                        ""
+                    },
                     crate::DAYS_AFTER_SWITCH
                 ),
             ),
             Self::NeedsYou(unhappy) => (
                 format!("The import of old mail for {domain} needs your help"),
                 format!(
-                    "Some mailboxes cannot go on by themselves:{}\n\nAfterwards the import goes on \
-                     where it was. Nothing is copied twice, and nothing was lost.",
+                    "Something is in the way at these mailboxes:{}\n\nAfterwards the import goes on \
+                     where it was. {NO_LOSS}",
                     list(unhappy)
                 ),
             ),
@@ -110,13 +130,19 @@ fn counted(number: i64, one: &str, more: &str) -> String {
 }
 
 fn list(unhappy: &[Unhappy]) -> String {
-    let mut lines: String = unhappy
-        .iter()
-        .take(NAMED)
-        .map(|one| format!("\n- {}: {}", one.address, what_to_do(&one.problem)))
-        .collect();
-    if unhappy.len() > NAMED {
-        lines += &format!("\n- and {} more, see the portal", unhappy.len() - NAMED);
+    lines(
+        unhappy
+            .iter()
+            .map(|one| format!("{}: {}", one.address, what_to_do(&one.problem))),
+    )
+}
+
+fn lines(all: impl ExactSizeIterator<Item = String>) -> String {
+    let count = all.len();
+    let named = all.take(NAMED).map(|one| format!("\n- {one}"));
+    let mut lines: String = named.collect();
+    if count > NAMED {
+        lines += &format!("\n- and {} more, see the portal", count - NAMED);
     }
     lines
 }
@@ -171,14 +197,22 @@ fn what_to_do(problem: &str) -> &'static str {
             "Microsoft does not let us into this mailbox yet. Please run the commands for Exchange \
              Online that the portal shows. It can take an hour until Microsoft knows them."
         }
+        "folders_unread" => {
+            "The old mail server does not let us read some folders, so their mail is missing here. \
+             The portal names them. Please ask the old provider, or save that mail yourself before \
+             you close the old mailbox."
+        }
         "microsoft_domain" => {
             "The address at Microsoft is not in one of your domains here any more. Please add \
              its domain again, or take this mailbox out of the import."
         }
         "wrong_sizes" | "unreachable" | "timeout" | "connection_lost" | "throttled"
-        | "protocol" | "folder_gone" => {
+        | "protocol" | "folder_gone" | "folder_refused" => {
             "The old mail server did not answer as it should. You can start another import for it; \
              nothing comes twice."
+        }
+        "incomplete" | "provider_limit" => {
+            "The import ended before everything was read. Please start another import for the rest."
         }
         "suspended" => "The new mailbox is suspended, so nothing was copied into it any more.",
         _ => "Something kept it from being complete. Please ask us about it.",

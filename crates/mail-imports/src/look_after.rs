@@ -8,7 +8,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::{
-    DAYS_AFTER_REFUSAL, DAYS_AFTER_SWITCH, DAYS_OF_PASSWORD,
+    DAYS_AFTER_REFUSAL, DAYS_AFTER_SWITCH, DAYS_OF_PASSWORD, DAYS_TO_ASK_AGAIN,
     emails::{Notice, Unhappy, tell},
     work::Worker,
 };
@@ -17,7 +17,8 @@ use crate::{
 const PIECES: i32 = 5000;
 
 /// Goes on only if a person does something.
-const FOR_A_PERSON: [&str; 18] = [
+pub(crate) const FOR_A_PERSON: [&str; 19] = [
+    "folders_unread",
     "sign_in_refused",
     "app_password_needed",
     "switched_off",
@@ -54,6 +55,7 @@ impl Worker {
         tx.commit().await?;
         self.ready_to_switch().await?;
         self.needs_you().await?;
+        self.passwords_end().await?;
         self.end_jobs().await?;
         let mut tx = self.db.begin_system().await?;
         let more = sqlx::query_scalar!(
@@ -96,7 +98,9 @@ impl Worker {
                                  AND i.state IN ('running', 'checking') AND i.refused_at IS NULL
                                  AND (i.problem IS NULL OR NOT (i.problem = ANY($1))))
              RETURNING j.id, j.customer_id, d.name AS domain, j.hold_days,
-                       before.told_switch_at IS NOT NULL AS "told!""#,
+                       before.told_switch_at IS NOT NULL AS "told!",
+                       EXISTS (SELECT 1 FROM imports.mailboxes i WHERE i.job_id = j.id
+                               AND (i.failed_messages > 0 OR i.problem IS NOT NULL)) AS "missing!""#,
             &FOR_A_PERSON.map(str::to_owned)
         )
         .fetch_all(tx.conn())
@@ -107,9 +111,11 @@ impl Worker {
                 customer_id: ready.customer_id,
                 domain: ready.domain,
             };
-            let hold_days = ready.hold_days;
-            self.tell(&mut tx, &job, &Notice::ReadyToSwitch { hold_days })
-                .await?;
+            let notice = Notice::ReadyToSwitch {
+                hold_days: ready.hold_days,
+                missing: ready.missing,
+            };
+            self.tell(&mut tx, &job, &notice).await?;
             tracing::info!(import = %job.id, "everything old is here");
         }
         tx.commit().await?;
@@ -151,6 +157,39 @@ impl Worker {
             .fetch_all(tx.conn())
             .await?;
             self.tell(&mut tx, &job, &Notice::NeedsYou(unhappy)).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// In good time: without a password an import of many days would stand still.
+    async fn passwords_end(&self) -> Result<(), QueueError> {
+        let mut tx = self.db.begin_system().await?;
+        let found = sqlx::query!(
+            r#"WITH told AS (
+                 UPDATE imports.mailboxes SET password_told_at = now()
+                 WHERE ended_at IS NULL AND state <> 'checking' AND password_sealed IS NOT NULL
+                   AND refused_at IS NULL AND password_told_at IS NULL
+                   AND password_at < now() - make_interval(days => $1)
+                   AND (SELECT infrastructure.time_is_sure())
+                 RETURNING job_id, mailbox_id)
+             SELECT j.id, j.customer_id, d.name AS domain,
+                    array_agg(m.local_part || '@' || d.name ORDER BY m.local_part) AS "addresses!"
+             FROM told t JOIN imports.jobs j ON j.id = t.job_id
+             JOIN mail.mailboxes m ON m.id = t.mailbox_id JOIN mail.domains d ON d.id = m.domain_id
+             GROUP BY j.id, d.name ORDER BY j.id"#,
+            DAYS_OF_PASSWORD - DAYS_TO_ASK_AGAIN
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        for row in found {
+            let job = Job {
+                id: row.id,
+                customer_id: row.customer_id,
+                domain: row.domain,
+            };
+            let notice = Notice::PasswordsEnd(row.addresses);
+            self.tell(&mut tx, &job, &notice).await?;
         }
         tx.commit().await?;
         Ok(())
@@ -250,18 +289,20 @@ async fn see_mx(tx: &mut SystemTx) -> Result<(), sqlx::Error> {
     )
     .fetch_all(tx.conn())
     .await?;
-    hurry(tx, &switched).await
+    hurry(tx, &switched, false).await
 }
 
-/// Those that wait for their next round, not those that wait because of a problem.
-async fn hurry(tx: &mut SystemTx, jobs: &[Uuid]) -> Result<(), sqlx::Error> {
+/// Those that wait for their next round. Those that wait because of a problem only if `all`.
+async fn hurry(tx: &mut SystemTx, jobs: &[Uuid], all: bool) -> Result<(), sqlx::Error> {
     if jobs.is_empty() {
         return Ok(());
     }
     sqlx::query!(
         "UPDATE imports.mailboxes SET next_run_at = now()
-         WHERE job_id = ANY($1) AND ended_at IS NULL AND problem IS NULL",
-        jobs
+         WHERE job_id = ANY($1) AND ended_at IS NULL
+           AND ($2 OR problem IS NULL OR problem = 'folders_unread')",
+        jobs,
+        all
     )
     .execute(tx.conn())
     .await
@@ -269,27 +310,48 @@ async fn hurry(tx: &mut SystemTx, jobs: &[Uuid]) -> Result<(), sqlx::Error> {
 }
 
 async fn end_by_time(tx: &mut SystemTx) -> Result<(), sqlx::Error> {
+    // Not while the first round of a mailbox goes on: some providers hand out 2 GB a day, and
+    // a large mailbox needs weeks. It goes on as long as nothing but time or ourselves is in the
+    // way, or something came in the last days. Whoever is asked for a password again has time to
+    // enter it.
     let last = sqlx::query_scalar!(
-        "UPDATE imports.jobs SET state = 'finishing', finish_requested_at = now()
+        "UPDATE imports.jobs j SET state = 'finishing', finish_requested_at = now()
          WHERE state = 'running' AND switched_at < now() - make_interval(days => $1)
            AND finish_requested_at IS NULL AND (SELECT infrastructure.time_is_sure())
+           AND NOT EXISTS (SELECT 1 FROM imports.mailboxes i
+               WHERE i.job_id = j.id AND i.state = 'running' AND i.rounds = 0 AND i.refused_at IS NULL
+                 AND CASE
+                     WHEN i.password_sealed IS NULL AND j.microsoft_tenant IS NULL
+                         THEN i.password_at > now() - make_interval(days => $2)
+                     WHEN i.problem = 'folder_refused' OR i.problem = ANY($3) THEN false
+                     ELSE i.problem IS NULL
+                         OR i.problem IN ('provider_limit', 'mail_server', 'domain_moving', 'suspended')
+                         OR EXISTS (SELECT 1 FROM imports.batches b WHERE b.import_mailbox_id = i.id
+                                    AND b.done_at > now() - interval '3 days') END)
          RETURNING id",
-        DAYS_AFTER_SWITCH
+        DAYS_AFTER_SWITCH,
+        DAYS_OF_PASSWORD + DAYS_AFTER_SWITCH,
+        &FOR_A_PERSON.map(str::to_owned)
     )
     .fetch_all(tx.conn())
     .await?;
-    hurry(tx, &last).await?;
-    // Those that cannot make the last round: nobody can, or a day was not enough. What is
+    hurry(tx, &last, true).await?;
+    // Those that cannot make the last round: nobody can, or nothing came for a day. What is
     // the matter stays with them and goes into the last email.
     sqlx::query!(
         "UPDATE imports.mailboxes i SET state = 'ended', ended_at = now(), password_sealed = NULL,
              problem = coalesce(i.problem, 'incomplete')
-         FROM imports.jobs j
+         FROM imports.jobs j, LATERAL (VALUES (interval '1 day'), (interval '3 days')) patience (long)
          WHERE j.id = i.job_id AND j.state = 'finishing' AND i.ended_at IS NULL
+           AND (patience.long = interval '3 days')
+               = (i.problem IS NOT DISTINCT FROM 'provider_limit')
            AND (i.leased_until IS NULL OR i.leased_until <= now())
            AND (i.refused_at IS NOT NULL OR i.state = 'ready'
                 OR i.password_sealed IS NULL AND j.microsoft_tenant IS NULL
-                OR j.finish_requested_at < now() - interval '1 day'
+                -- A provider with a limit for each day may need more than one.
+                OR j.finish_requested_at < now() - patience.long
+                   AND NOT EXISTS (SELECT 1 FROM imports.batches b WHERE b.import_mailbox_id = i.id
+                                   AND b.done_at > now() - patience.long)
                    AND (SELECT infrastructure.time_is_sure()))"
     )
     .execute(tx.conn())

@@ -281,6 +281,12 @@ impl Session {
                     }
                 },
                 "EXAMINE" if command.contains("gone") => end = "NO [NONEXISTENT] no such folder",
+                // As Dovecot says it after an error of the disk, and Cyrus about a damaged folder.
+                "EXAMINE" if command.contains("damaged") => {
+                    end = "NO [SERVERBUG] Internal error occurred. Refer to server log";
+                }
+                "EXAMINE" if command.contains("refused") => end = "NO System I/O error",
+                "EXAMINE" if command.contains("noperm") => end = "NO [NOPERM] Permission denied",
                 "EXAMINE" => {
                     self.say(format!(
                         "* FLAGS (\\Seen)\r\n* {} EXISTS\r\n* 0 RECENT\r\n* OK [UIDVALIDITY {}] x\r\n",
