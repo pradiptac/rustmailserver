@@ -1229,8 +1229,8 @@ async fn a_move_is_planned_only_if_everything_is_ready() {
             "permanent mail names",
         ),
         (
-            "UPDATE infrastructure.mail_nodes SET rules_version = 1 WHERE name = 'node02'",
             "UPDATE infrastructure.mail_nodes SET rules_version = 2 WHERE name = 'node02'",
+            "UPDATE infrastructure.mail_nodes SET rules_version = 1000 WHERE name = 'node02'",
             "was set up by an older version",
         ),
     ] {
