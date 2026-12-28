@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ApiFailure, errorText } from "../lib/session";
 import { Alert } from "../ui/alert";
@@ -21,7 +21,7 @@ function Labelled({ label, hint, error, children }: Around & {
   const id = useId();
   const note = error ?? hint;
   return (
-    <div className="space-y-1.5">
+    <div data-slot="field" className="space-y-1.5">
       <label htmlFor={id} className="block text-sm font-medium">
         {label}
       </label>
@@ -91,14 +91,37 @@ export function Checkbox({ label, hint, toggle, ...input }: Omit<ComponentProps<
 }
 
 /**
+ * The names of errors that were about what somebody changes now. A group (`fieldset`, or `data-together` for
+ * fields that are compared with each other) is one answer. A field without a name is not sent, so
+ * it changes nothing: the search of a list, or "Show what I type". Errors are found by their text;
+ * where many can be the same, as in rows, `data-about` has the name.
+ */
+function outdated(target: EventTarget | null, fields: Record<string, string>) {
+  if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) || !target.name) return [];
+  const about = target.closest<HTMLElement>("[data-about]")?.dataset.about;
+  if (about) return [about];
+  const around = target.closest("[data-together]") ?? target.closest("fieldset, [data-slot=field]");
+  const note = document.getElementById(target.getAttribute("aria-describedby") ?? "");
+  const shown = `${around?.textContent ?? ""}\n${note?.textContent ?? ""}`;
+  const found = Object.keys(fields).filter((name) => shown.includes(fields[name] ?? ""));
+  // The same words can stand at another field, which still has its old value.
+  const same = found.filter((name) => name === target.name);
+  return same.length > 0 && !around?.matches("[data-together]") ? same : found;
+}
+
+/**
  * Runs one submission at a time and keeps the error it ended with. The first
  * wrong field gets the focus, and its error is then read aloud with it. Errors
- * of fields that the form does not show become a part of the message.
+ * of fields that the form does not show become a part of the message. An error
+ * goes as soon as its field changes, because it was about the old value.
  */
 export function useSubmit(action: (data: FormData) => Promise<unknown>) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [homeless, setHomeless] = useState<string | null>(null);
+  /** Errors about something that was changed since. */
+  const [old, setOld] = useState<string[]>([]);
+  const listening = useRef<AbortController>(null);
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     // Of the form in a window that a part of this one has opened: React passes it on to here.
     if (event.target !== event.currentTarget) return;
@@ -108,6 +131,8 @@ export function useSubmit(action: (data: FormData) => Promise<unknown>) {
     setPending(true);
     setError(null);
     setHomeless(null);
+    setOld([]);
+    listening.current?.abort();
     try {
       await action(new FormData(form));
     } catch (failure) {
@@ -117,17 +142,25 @@ export function useSubmit(action: (data: FormData) => Promise<unknown>) {
       const missing = Object.values(failure.fields).filter((text) => !form.textContent.includes(text));
       setHomeless(missing.join(" ") || null);
       form.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
+      listening.current = new AbortController();
+      form.addEventListener("input", ({ target }) => {
+        const gone = outdated(target, failure.fields);
+        if (gone.length > 0) setOld((before) => [...before, ...gone]);
+        // Said by the form itself about all of it, such as "Nothing is chosen yet."
+        if (Object.keys(failure.fields).length === 0 && failure.code === "INVALID") setError(null);
+      }, { signal: listening.current.signal });
     } finally {
       setPending(false);
     }
   }
-  const fields = error instanceof ApiFailure ? error.fields : {};
+  const given = error instanceof ApiFailure ? error.fields : {};
+  const fields = Object.fromEntries(Object.entries(given).filter(([name]) => !old.includes(name)));
   return {
     onSubmit,
     pending,
     fields,
     // A message next to its field needs no second one above the form.
-    message: homeless ?? (error && Object.keys(fields).length === 0 ? errorText(error) : null),
+    message: homeless ?? (error && Object.keys(given).length === 0 ? errorText(error) : null),
   };
 }
 

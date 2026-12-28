@@ -5,6 +5,9 @@ import { ForgotPassword } from "./forgot-password";
 import { SignInFlow } from "./sign-in-flow";
 import { Title } from "./title";
 
+const SIGN_IN = { href: "/sign-in", label: "Sign in" };
+const WAYS = [SIGN_IN, { href: "/forgot-password", label: "Forgot your password?" }];
+
 /* The pages before the sign-in, the same in every portal. */
 
 export const signInMetadata: Metadata = { title: "Sign in" };
@@ -21,6 +24,8 @@ export const ResetPasswordPage = () => (
       endpoint="/api/v1/auth/password/reset"
       action="Change password"
       done="Your password was changed."
+      next={SIGN_IN}
+      ways={WAYS}
       help="If you have chosen a new password already, sign in with it. Otherwise ask for a new link."
     />
   </>
@@ -34,6 +39,8 @@ export const AcceptInvitationPage = () => (
       endpoint="/api/v1/auth/invitation/accept"
       action="Create account"
       done="Your account is ready."
+      next={SIGN_IN}
+      ways={WAYS}
       help="If you have chosen a password already, sign in with it. Otherwise ask whoever invited you for a new invitation."
     />
   </>

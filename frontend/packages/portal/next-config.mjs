@@ -31,6 +31,8 @@ const config = {
           { key: "Permissions-Policy", value: REFUSED.map((what) => `${what}=()`).join(", ") },
         ],
       },
+      // Their links open a mailbox. No other page needs to know that somebody was here.
+      { source: "/mailbox/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
     ];
   },
 };

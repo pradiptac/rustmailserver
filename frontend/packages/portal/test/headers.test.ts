@@ -40,3 +40,9 @@ test("every answer refuses what a portal never needs", async () => {
   assert.equal(value("X-Frame-Options"), "DENY");
   assert.equal(value("Cross-Origin-Opener-Policy"), "same-origin");
 });
+
+test("no other page learns that somebody opened a link of a mailbox", async () => {
+  // The last one that fits wins.
+  const last = (await config.headers?.())?.at(-1);
+  assert.deepEqual(last, { source: "/mailbox/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] });
+});

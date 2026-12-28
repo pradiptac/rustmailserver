@@ -54,6 +54,8 @@ Three more kinds of people:
 - Search with Ctrl K or ⌘ K for resellers, customers, domains, mailboxes and pages, as far as the person may see them.
 - A dashboard that shows first what needs attention, and leads new resellers and customers through the first steps.
 - Usable with the keyboard and with screen readers. Every page is tested against WCAG 2.2 AA.
+- Mailboxes can be ticked in the list, also over several searches, and changed together.
+- Owners of mailboxes have pages of their own, without an account in the portal: choose a password, replace a forgotten one, set an address for that.
 - Version, copyright and developer at the foot of each page, and a page with all licences. The admin portal also has "What is new".
 - Details: [14 Portals](docs/14-portals.md).
 

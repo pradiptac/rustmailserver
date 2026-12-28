@@ -8,6 +8,7 @@ import { FormDialog } from "../../components/dialog";
 import { Checkbox, Field, optional, text } from "../../components/form";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
+import { useSelection } from "../../components/selection";
 import { DataTable, FilterBar, SearchFilter, SelectFilter } from "../../components/table";
 import { Loading, Screen } from "../../components/ui";
 import { api } from "../../lib/api";
@@ -19,6 +20,7 @@ import { useFilters } from "../../lib/use-filters";
 import { Alert } from "../../ui/alert";
 import { Button, buttonLook } from "../../ui/button";
 import { Disclosure } from "../../ui/disclosure";
+import { BulkActions, BulkResults, MOST_AT_ONCE, type Outcome } from "./bulk";
 import { sharedPrice, type Person } from "./choosing";
 import { MAILBOX_STATUS, NoDomain, Storage } from "./mailbox-list";
 import { AddressField, addressesIn, fromGigabytes, typedAddress, useActiveDomains, useDomainOf, useIsCustomer, type Within } from "./parts";
@@ -55,6 +57,8 @@ export function SharedMailboxes({ customer, reseller, domain, section }: Within)
     },
     { refresh: (rows) => (rows.some((row) => row.pending && !row.moving) ? 3000 : rows.some((row) => row.moving) ? 15_000 : null) },
   );
+  const { chosen, choose } = useSelection<Mailbox>(list.rows);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
   const filtered = Boolean(filters.get(name) || filters.get(state) || (chosenDomain && !domain));
 
   return (
@@ -86,6 +90,13 @@ export function SharedMailboxes({ customer, reseller, domain, section }: Within)
       <DataTable<Mailbox>
         list={list}
         label="Shared mailboxes"
+        selection={manage && {
+          chosen,
+          choose,
+          most: MOST_AT_ONCE,
+          name: (row) => row.address,
+          actions: <BulkActions shared chosen={chosen} choose={choose} changed={list.reload} show={setOutcome} />,
+        }}
         columns={[
           { header: "Address", cell: (row) => <LinkTo to="sharedMailbox" id={row.id}>{row.address}</LinkTo> },
           { header: "Name", cell: (row) => row.display_name || "–" },
@@ -104,6 +115,7 @@ export function SharedMailboxes({ customer, reseller, domain, section }: Within)
           )
         }
       />
+      {outcome && <BulkResults {...outcome} close={() => setOutcome(null)} />}
       {creating && <CreateShared customer={customer} domain={domain} close={() => setCreating(false)} created={list.reload} />}
     </Screen>
   );
