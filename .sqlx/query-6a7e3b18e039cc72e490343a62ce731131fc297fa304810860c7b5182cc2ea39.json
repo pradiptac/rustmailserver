@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.id, m.kind, m.customer_id, m.engine_id, v.address AS \"address!\", v.state AS \"state!\",\n                  v.access IN ('full', 'no_sending') AND NOT v.server_work\n                      AND v.missing_since IS NULL AND d.state = 'active' AS \"works!\",\n                  d.id AS domain_id, d.engine_id AS domain_engine_id, n.name AS \"node?\",\n                  d.moving_since IS NOT NULL OR EXISTS (\n                      SELECT 1 FROM infrastructure.mail_moves v WHERE v.domain_id = d.id\n                          AND v.status IN ('planned', 'copying', 'closing', 'redirecting')) AS \"moves!\"\n           FROM mail.mailbox_details v\n           JOIN mail.mailboxes m ON m.id = v.id\n           JOIN mail.domains d ON d.id = m.domain_id\n           LEFT JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n           WHERE v.address = $1 OR $1 = ANY (v.aliases)\n           ORDER BY v.address = $1 DESC LIMIT 1",
+  "query": "SELECT m.id, m.kind, m.customer_id, m.engine_id, v.address AS \"address!\", v.state AS \"state!\",\n                  v.access IN ('full', 'no_sending') AND NOT v.server_work\n                      AND v.missing_since IS NULL AND d.state = 'active' AS \"works!\",\n                  d.id AS domain_id, d.engine_id AS domain_engine_id, n.name AS \"node?\",\n                  d.moving_since IS NOT NULL OR EXISTS (\n                      SELECT 1 FROM infrastructure.mail_moves v WHERE v.domain_id = d.id\n                          AND v.status IN ('planned', 'copying', 'closing', 'redirecting')) AS \"moves!\"\n           FROM mail.mailbox_details v\n           JOIN mail.mailboxes m ON m.id = v.id\n           JOIN mail.domains d ON d.id = m.domain_id\n           LEFT JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n           -- Somebody else can have the address of one that gave it away.\n           WHERE (v.address = $1 OR $1 = ANY (v.aliases)) AND m.address_free_at IS NULL\n           ORDER BY v.address = $1 DESC LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -134,5 +134,5 @@
       null
     ]
   },
-  "hash": "59d9d0f7ec54c31720400b43431582834f8ad789e91f50a0b7b4268fa18dcd46"
+  "hash": "6a7e3b18e039cc72e490343a62ce731131fc297fa304810860c7b5182cc2ea39"
 }

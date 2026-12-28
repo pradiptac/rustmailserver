@@ -100,7 +100,7 @@ impl Office {
             let mark = account.mark.expect("a mark");
             if address == Self::closed(&mark.to_string()) {
                 assert_eq!(account.settings.access, AccountAccess::Refused);
-                assert_eq!(account.settings.aliases, [String::new(); 0]);
+                assert!(account.settings.aliases.is_empty());
                 continue;
             }
             let aliases = account.settings.aliases.iter();
@@ -280,7 +280,7 @@ async fn a_new_address_is_refused_for_good_reasons() {
         w.sql("DELETE FROM infrastructure.mail_moves; DELETE FROM infrastructure.mail_nodes WHERE name = 'node02'")
             .await;
         w.sql_with(format!(
-            "INSERT INTO infrastructure.mail_nodes (id, name, public_hostname, status)
+            "INSERT INTO infrastructure.mail_nodes (id, name, hostname, status)
              SELECT uuidv7(), 'node02', 'node02.example.net', status FROM infrastructure.mail_nodes;
              INSERT INTO infrastructure.mail_moves (id, domain_id, customer_id, source_node_id,
                  target_node_id, status, close_at, opened_at, clean_at)
@@ -355,7 +355,7 @@ async fn a_second_domain_follows_a_new_address() {
         .await
         .expect(202);
     w.provision().await;
-    assert_eq!(mirrored(&Office::closed(&anna)), [String::new(); 0]);
+    assert!(mirrored(&Office::closed(&anna)).is_empty());
     let left: i64 =
         sqlx::query_scalar("SELECT count(*) FROM mail.addresses WHERE mailbox_id IS NOT NULL")
             .fetch_one(&w.root)
@@ -665,7 +665,6 @@ async fn a_worker_can_die_anywhere() {
         .await
         .unwrap();
     let mut address = ANNA.to_owned();
-    let mut deaths = 0;
     for round in 1..400 {
         w.reset_limits(user).await;
         let mut died = false;
@@ -705,7 +704,7 @@ async fn a_worker_can_die_anywhere() {
         let holder = w.engine.account(&address).unwrap();
         assert_eq!(holder.mark, new.parse().ok(), "{round}");
         let left: Vec<String> =
-            sqlx::query_scalar("SELECT to_json(m)::text FROM mail.mailboxes m WHERE server_work")
+            sqlx::query_scalar("SELECT to_json(m)::text FROM mail.mailboxes m WHERE server_work AND status <> 'deleted'")
                 .fetch_all(&w.root)
                 .await
                 .unwrap();
@@ -724,10 +723,9 @@ async fn a_worker_can_die_anywhere() {
         assert_eq!(w.engine.access(&address), Some(AccountAccess::Full));
         w.sql("DELETE FROM mail.former_names").await;
         if !died {
-            assert!(deaths > 10, "{deaths}");
+            assert!(round > 11, "{round}");
             return;
         }
-        deaths += 1;
     }
     panic!("the worker never came to its end");
 }

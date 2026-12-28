@@ -552,7 +552,8 @@ impl Imports {
                    EXISTS (SELECT 1 FROM imports.mailboxes i WHERE i.mailbox_id = m.id) AS "again!"
                FROM mail.mailboxes m
                WHERE m.domain_id = $1 AND m.customer_id = $2 AND m.local_part = ANY($3)
-                 AND m.status <> 'deleted' AND m.purge_at IS NULL"#,
+                 AND m.status <> 'deleted' AND m.purge_at IS NULL
+                 AND m.release_requested_at IS NULL"#,
             domain,
             entry.customer,
             &names

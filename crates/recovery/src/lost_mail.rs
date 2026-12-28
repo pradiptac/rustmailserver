@@ -240,7 +240,8 @@ async fn place(
            JOIN mail.mailboxes m ON m.id = v.id
            JOIN mail.domains d ON d.id = m.domain_id
            LEFT JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
-           WHERE v.address = $1 OR $1 = ANY (v.aliases)
+           -- Somebody else can have the address of one that gave it away.
+           WHERE (v.address = $1 OR $1 = ANY (v.aliases)) AND m.address_free_at IS NULL
            ORDER BY v.address = $1 DESC LIMIT 1"#,
         address
     )
@@ -272,7 +273,7 @@ async fn place(
         )));
     };
     // With the name that it had at that moment. One that was destroyed and made again by the same
-    // customer counts as the same. Not one whose address was given to somebody else, and not a
+    // customer counts as the same. Not one whose address went to somebody else, and not a
     // shared mailbox where a person had one: its members would read that mail.
     let then = sqlx::query!(
         r#"SELECT n.name, m.id, o.local_part || '@' || d.name AS "address!"
@@ -289,8 +290,8 @@ async fn place(
            JOIN infrastructure.mail_nodes n ON n.id = coalesce(v.source_node_id, d.mail_node_id)
            WHERE m.customer_id = $2 AND m.created_at <= $3
              AND (m.deleted_at IS NULL OR m.deleted_at > $3) AND m.kind = $4
-             AND (m.id = $5 OR m.status = 'deleted' AND o.local_part || '@' || d.name = $1
-                  AND m.address_free_at IS NULL)
+             AND (m.id = $5 OR m.status = 'deleted' AND m.address_free_at IS NULL
+                  AND o.local_part || '@' || d.name = $1 AND m.local_part || '@' || d.name = $1)
            ORDER BY m.id = $5 DESC, m.created_at DESC LIMIT 1"#,
         address,
         found.customer_id,
