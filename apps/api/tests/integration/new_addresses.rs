@@ -648,11 +648,11 @@ async fn an_old_address_rests_when_it_is_taken_away() {
         .lock()
         .unwrap()
         .insert(2, "joanna@example.com".into());
-    o.passes("1 minute").await;
     let before: OffsetDateTime = sqlx::query_scalar("SELECT now()")
         .fetch_one(&w.root)
         .await
         .unwrap();
+    o.passes("1 minute").await;
     create(w, &o.token, ANNA).await.expect(202);
     w.provision().await;
     o.nobody_has_the_mail_of_others().await;
