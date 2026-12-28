@@ -686,6 +686,10 @@ impl MailEngine for FakeEngine {
                 address,
             }))
     }
+    async fn check_account(&self, account: &AccountRef) -> Result<(), MailError> {
+        self.fails.lock().unwrap().clone().map_or(Ok(()), Err)?;
+        self.with_account(account, |_| ())
+    }
     async fn configure_account(
         &self,
         account: &AccountRef,

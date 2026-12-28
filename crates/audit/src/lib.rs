@@ -88,6 +88,8 @@ actions! {
     MailboxChanged = "mailbox.changed", "admin", "Changed a mailbox";
     MailboxPasswordReset = "mailbox.password_reset", "security", "Set a mailbox password";
     MailboxAppPasswordsRevoked = "mailbox.app_passwords_revoked", "security", "Removed the app passwords of a mailbox";
+    MailboxAbsenceSet = "mailbox.absence_set", "admin", "Set an automatic reply";
+    MailboxAbsenceEnded = "mailbox.absence_ended", "admin", "Ended an automatic reply";
     MailboxSuspended = "mailbox.suspended", "admin", "Suspended a mailbox";
     MailboxRestored = "mailbox.restored", "admin", "Restored a mailbox";
     MailboxDeletionRequested = "mailbox.deletion_requested", "admin", "Deleted a mailbox";
