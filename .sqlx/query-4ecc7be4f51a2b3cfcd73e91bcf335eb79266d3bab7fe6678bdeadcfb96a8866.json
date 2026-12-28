@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailbox_absences SET\n                 state = $4, enabled = $4 <> 'ended',\n                 ended_at = CASE WHEN $4 = 'ended' THEN coalesce(ended_at, now()) END,\n                 ended_by = CASE WHEN $4 = 'ended' THEN coalesce(ended_by, $5) END,\n                 on_server = $6, rested_filter = $7, careful = false,\n                 applied_revision = revision, leased_until = NULL, failures = 0,\n                 last_error = NULL,\n                 next_run_at = CASE\n                     WHEN next_run_at IS DISTINCT FROM $8 THEN next_run_at\n                     WHEN $9::float8 IS NULL THEN NULL\n                     ELSE least(now() + make_interval(secs => $9),\n                                CASE WHEN starts_at > now() THEN starts_at END,\n                                CASE WHEN ends_at > now() THEN ends_at END) END\n             WHERE mailbox_id = $1 AND leased_until = $2 AND revision = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Int8",
+        "Text",
+        "Text",
+        "Bool",
+        "Text",
+        "Timestamptz",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4ecc7be4f51a2b3cfcd73e91bcf335eb79266d3bab7fe6678bdeadcfb96a8866"
+}
