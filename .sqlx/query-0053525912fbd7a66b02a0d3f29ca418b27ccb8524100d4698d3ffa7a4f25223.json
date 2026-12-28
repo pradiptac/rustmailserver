@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.former_names\n                 (mailbox_id, domain_id, customer_id, local_part, alias, reason)\n             SELECT m.id, m.domain_id, m.customer_id, a.local_part, a.alias, 'released'\n             FROM mail.addresses a JOIN mail.mailboxes m ON m.id = a.mailbox_id\n             WHERE m.id = $1 AND NOT a.mirrored",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0053525912fbd7a66b02a0d3f29ca418b27ccb8524100d4698d3ffa7a4f25223"
+}

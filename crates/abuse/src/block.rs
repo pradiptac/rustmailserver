@@ -81,6 +81,8 @@ pub(crate) async fn follow_recreated(conn: &mut PgConnection) -> Result<(), sqlx
          WHERE k.state = 'blocked' AND old.id = k.mailbox_id AND old.status = 'deleted'
            AND new.customer_id = old.customer_id AND new.local_part = old.local_part
            AND nd.name = od.name AND new.status <> 'deleted'
+           -- Otherwise the address went to somebody else.
+           AND old.address_free_at IS NULL
            AND new.sending_blocked_at IS NOT NULL
            AND NOT EXISTS (SELECT 1 FROM abuse.cases other
                            WHERE other.mailbox_id = new.id AND other.kind = 'sending'
@@ -229,16 +231,19 @@ pub(crate) async fn block(
     mailbox: &Target,
     request: Block<'_>,
 ) -> Result<Uuid, AbuseError> {
-    // The one before counts as well if the mailbox was created again.
+    // The one before counts as well if the mailbox was created again. What counts is the
+    // mailbox: its address can have been that of somebody else.
     let before = sqlx::query_scalar!(
         r#"SELECT count(*) AS "count!" FROM abuse.case_events e
            JOIN abuse.cases k ON k.id = e.case_id
            JOIN mail.mailboxes m ON m.id = k.mailbox_id
            JOIN mail.domains d ON d.id = m.domain_id
            WHERE e.kind = 'blocked' AND e.at > now() - interval '30 days'
-             AND k.customer_id = $1 AND m.local_part || '@' || d.name = $2"#,
+             AND k.customer_id = $1 AND (m.id = $3 OR m.status = 'deleted'
+                 AND m.address_free_at IS NULL AND m.local_part || '@' || d.name = $2)"#,
         mailbox.customer,
-        mailbox.address
+        mailbox.address,
+        mailbox.id
     )
     .fetch_one(&mut *conn)
     .await?;

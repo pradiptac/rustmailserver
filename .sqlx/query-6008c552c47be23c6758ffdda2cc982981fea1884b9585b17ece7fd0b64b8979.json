@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.local_part, m.engine_id, m.release_requested_at IS NOT NULL AS \"released!\",\n               ARRAY(SELECT n.local_part FROM mail.former_names n\n                     WHERE n.mailbox_id = m.id AND NOT n.alias) AS \"former!\"\n           FROM mail.mailboxes m WHERE m.domain_id = $1 AND m.status <> 'deleted' ORDER BY m.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "local_part",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "local_part"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "engine_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "engine_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "released!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "former!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "6008c552c47be23c6758ffdda2cc982981fea1884b9585b17ece7fd0b64b8979"
+}

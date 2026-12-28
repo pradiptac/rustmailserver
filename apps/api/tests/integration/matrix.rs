@@ -524,6 +524,14 @@ fn routes() -> BTreeMap<&'static str, Access> {
             On(Mailbox, "mailboxes:manage", json!({"aliases": ["info"]})),
         ),
         (
+            "POST /api/v1/mailboxes/{id}/address",
+            On(
+                Mailbox,
+                "mailboxes:manage",
+                json!({"address": "new@example.com"}),
+            ),
+        ),
+        (
             "POST /api/v1/mailboxes/{id}/password",
             On(Mailbox, "mailboxes:manage", json!({"password": PASSWORD})),
         ),
@@ -1056,6 +1064,9 @@ fn any_body(route: &str) -> Value {
     if route.starts_with("GET") || route.starts_with("DELETE") {
         return Value::Null;
     }
+    if route.ends_with("/absence") {
+        return json!({"subject": "Away", "text": "Back soon"});
+    }
     let mut body = json!({"email": "a@example.com", "password": PASSWORD, "current_password": PASSWORD,
            "code": "000000", "token": "x", "display_name": "A", "role": "CUSTOMER_STAFF",
            "permissions": [], "kind": "reseller", "name": "A", "color": "#123456", "reason": "admin", "reseller": null,
@@ -1228,6 +1239,7 @@ const FOR_API_KEYS: &[&str] = &[
     "PATCH /api/v1/mailboxes/{id}",
     "DELETE /api/v1/mailboxes/{id}",
     "PUT /api/v1/mailboxes/{id}/aliases",
+    "POST /api/v1/mailboxes/{id}/address",
     "GET /api/v1/mailboxes/{id}/connection",
     "GET /api/v1/mailboxes/{id}/sending",
     "GET /api/v1/domains/{id}/dmarc",
@@ -2971,6 +2983,23 @@ async fn the_same_requests_work_inside_the_scope() {
                     .unwrap();
             };
             let mut body = body;
+            if route == "DELETE /api/v1/mailboxes/{id}/absence" {
+                let sql =
+                    "INSERT INTO mail.mailbox_absences (mailbox_id, customer_id, subject, body)
+                           SELECT id, customer_id, 'Away', 'Back soon' FROM mail.mailboxes
+                           WHERE id = $1 ON CONFLICT DO NOTHING";
+                sqlx::query(sql).bind(id).execute(&w.root).await.unwrap();
+            }
+            if route.ends_with("/mailboxes/{id}/address") {
+                let sql = "SELECT 'new@' || d.name FROM mail.mailboxes m
+                           JOIN mail.domains d ON d.id = m.domain_id WHERE m.id = $1";
+                let address: String = sqlx::query_scalar(sql)
+                    .bind(id)
+                    .fetch_one(&w.root)
+                    .await
+                    .unwrap();
+                body["address"] = json!(address);
+            }
             match route.split_once("/domains/{id}/") {
                 Some((method, "main")) => {
                     let other = active_domain(&w, a.customer, scene.mail_node).await;

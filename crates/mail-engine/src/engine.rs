@@ -21,12 +21,33 @@ pub struct DomainRef {
     pub owner_ref: Uuid,
 }
 
-/// An account on the mail server. Every call compares the address first: the
-/// server gives the ID of a deleted account to a new one.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// An account on the mail server. Every call first looks whose it is: the server gives the ID
+/// of a deleted account to a new one. What counts is the permanent mark with the ID of the
+/// mailbox. Accounts from before there were marks are known by one of their addresses.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AccountRef {
     pub id: String,
+    /// What it is called, or is to be called: see [`MailEngine::configure_account`].
     pub address: String,
+    /// Platform ID of the mailbox. `None` if nobody knows it, as for an account that is only on
+    /// the server: then the address has to be right.
+    pub mailbox: Option<Uuid>,
+    /// Addresses that it had before, for an account without a mark.
+    pub former: Vec<String>,
+}
+
+impl AccountRef {
+    /// Whether an account without a mark can be this one by its address.
+    pub(crate) fn is_called(&self, address: &str) -> bool {
+        if address == self.address || self.former.iter().any(|former| former == address) {
+            return true;
+        }
+        let Some((name, domain)) = address.rsplit_once('@') else {
+            return false;
+        };
+        let ours = self.address.rsplit_once('@').map(|(_, domain)| domain);
+        ours == Some(domain) && self.mailbox.is_some_and(|id| name == closed_name(id))
+    }
 }
 
 /// Result of an idempotent creation.
@@ -215,6 +236,38 @@ impl std::fmt::Debug for HiddenName {
     }
 }
 
+/// The permanent mark of an account is a further name with the ID of its mailbox. It is switched
+/// off, so it gets no mail, signs nobody in and is shown nowhere, and only we can change it.
+const MARK: &str = "resellermail-id-";
+/// What an account is called whose address is free for others.
+const CLOSED: &str = "resellermail-closed-";
+
+pub(crate) fn mark(mailbox: Uuid) -> String {
+    format!("{MARK}{mailbox}")
+}
+
+/// Whose account it is, by a name on the server.
+pub(crate) fn read_mark(local_part: &str) -> Option<Uuid> {
+    Uuid::try_parse(local_part.strip_prefix(MARK)?).ok()
+}
+
+/// What the account of this mailbox is called, before the @, once its address belongs to nobody
+/// or to somebody else. Also in `mail.closed_name()` of the database.
+#[must_use]
+pub fn closed_name(mailbox: Uuid) -> String {
+    format!("{CLOSED}{mailbox}")
+}
+
+/// Whether an address, or its part before @, is of the kind that only the platform gives. Nobody
+/// may give one: it would look like the mark of a mailbox, or lead mail around the rules of a list.
+#[must_use]
+pub fn is_reserved(address: &str) -> bool {
+    let address = address.trim().to_lowercase();
+    [HIDDEN, MARK, CLOSED]
+        .iter()
+        .any(|begin| address.starts_with(begin))
+}
+
 /// Whether an address, or its part before @, looks like the hidden name of a list. Nobody may
 /// give one: mail that is passed on to it would get past the rules of that list.
 #[must_use]
@@ -268,12 +321,13 @@ pub enum AccountKind {
 /// An account as the server has it. Only for the comparison after a restore.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EngineAccount {
+    /// With the ID of the mailbox if the account has a mark.
     pub account: AccountRef,
     /// As long as the account was never configured.
     pub owner_ref: Option<Uuid>,
     /// The access is never [`AccountAccess::NoSending`]: that looks the same as a
     /// forbidden [`AccountUses::sending`]. While the access is closed, `sending` is
-    /// always off. Masked addresses are left out of the aliases.
+    /// always off. Masked addresses and the mark are left out of the aliases.
     pub settings: AccountSettings,
     pub kind: AccountKind,
     /// IDs of the shared mailboxes that it can open.
@@ -417,6 +471,10 @@ pub trait MailEngine: Send + Sync {
     async fn check_account(&self, account: &AccountRef) -> Result<(), MailError>;
     /// Changes what differs. Access goes first, so nothing else can hold up a
     /// suspension.
+    ///
+    /// The account gets its mark, and the address of [`AccountRef`] if it has another one. Its
+    /// ID, mail and sign-in stay as they are then. A new address, its access and its further
+    /// names change in one step, so that nobody opens it under a name that is free already.
     async fn configure_account(
         &self,
         account: &AccountRef,
@@ -436,12 +494,16 @@ pub trait MailEngine: Send + Sync {
     /// ones included. `anna@example.com` also finds mail of `joanna@example.com`: the
     /// server compares nothing else, and showing senders takes the right to read mail.
     async fn waiting_from(&self, sender: &str) -> Result<Vec<QueuedMessageId>, MailError>;
+    /// The same for messages to this address, also to `name+anything@`. Whoever has the address
+    /// at the next attempt gets them.
+    async fn waiting_to(&self, recipient: &str) -> Result<Vec<QueuedMessageId>, MailError>;
     /// Removes them from the queue without telling the senders. One that is just being
     /// delivered stays, and the others are removed.
     async fn cancel_waiting(&self, messages: &[QueuedMessageId]) -> Result<TakenOut, MailError>;
     /// Permanently destroys the mailbox and its mail. Retention periods must
     /// have ended before this is called. An account that is gone already is a
-    /// success only on the server that has its domain.
+    /// success only on the server that has its domain, and only if nothing there has its
+    /// mark or, without a mark, one of its names. Otherwise [`MailError::Conflict`].
     async fn delete_account(
         &self,
         domain: &DomainRef,

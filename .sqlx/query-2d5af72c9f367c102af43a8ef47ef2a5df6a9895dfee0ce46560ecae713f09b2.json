@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id AS mailbox, m.engine_id AS \"id!\", m.local_part || '@' || d.name AS \"address!\",\n                      ARRAY(SELECT DISTINCT n.local_part || '@' || d.name FROM mail.former_names n\n                            WHERE n.mailbox_id = m.id AND NOT n.alias) AS \"former!\"\n               FROM mail.mailbox_members s\n               JOIN mail.mailboxes m ON m.id = s.member_id\n               JOIN mail.domains d ON d.id = m.domain_id\n               WHERE s.mailbox_id = $1 AND m.state = 'active' AND m.engine_id IS NOT NULL\n                 AND m.release_requested_at IS NULL\n               ORDER BY m.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "mailbox",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "id!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "engine_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "former!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "2d5af72c9f367c102af43a8ef47ef2a5df6a9895dfee0ce46560ecae713f09b2"
+}

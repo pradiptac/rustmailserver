@@ -571,6 +571,65 @@ async fn a_suspended_mailbox_pauses_and_a_destroyed_one_forgets() {
     assert_eq!(s.read().await, Value::Null);
 }
 
+/// The reply belongs to the account, whatever that is called.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn another_address_changes_nothing() {
+    let s = Scene::new().await;
+    s.has_filters(false);
+    s.set(away_with(json!({"replace_filters": true}))).await;
+    s.work().await;
+    let account = s.account();
+    let new = ANNA.replace("anna@", "anna.berg@");
+    let path = format!("/mailboxes/{}/address", s.anna);
+    let to = json!({"address": new});
+    call(&s.w, &s.token, "POST", &path, to).await.expect(202);
+    // Between the change here and the one at the server.
+    s.later().await;
+    assert_eq!(s.state().await, "on");
+    s.w.provision().await;
+    assert_eq!(s.w.engine.account(&new).unwrap().id, account);
+    s.later().await;
+    assert_eq!(s.state().await, "on");
+    assert_eq!(s.calls("put"), 1);
+
+    // Deleted, and the address given away.
+    let path = format!("/mailboxes/{}", s.anna);
+    let gone = format!("{path}?release_address=true");
+    let gone = call(&s.w, &s.token, "DELETE", &gone, Value::Null).await;
+    assert!(gone.status.as_u16() < 300, "{:?}", gone.status);
+    s.w.provision().await;
+    s.later().await;
+    assert_eq!(s.read().await["paused"], true);
+    assert_eq!(s.calls("put"), 1);
+    let failures: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM mail.mailbox_absences WHERE failures > 0")
+            .fetch_one(&s.w.root)
+            .await
+            .unwrap();
+    assert_eq!(failures, 0);
+    let back = format!("{path}/restore");
+    call(&s.w, &s.token, "POST", &back, json!({}))
+        .await
+        .expect(200);
+    s.w.provision().await;
+    s.later().await;
+    assert_eq!(s.read().await["paused"], false);
+    let ended = call(
+        &s.w,
+        &s.token,
+        "DELETE",
+        &format!("{path}/absence"),
+        Value::Null,
+    )
+    .await;
+    ended.expect(202);
+    s.work().await;
+    let owned = s.w.replies.boxes.lock().unwrap()[&account].clone();
+    assert!(!owned.on());
+    assert_eq!(owned.active.as_deref(), Some("mine"));
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn nothing_is_done_during_a_move_and_it_goes_on_afterwards() {

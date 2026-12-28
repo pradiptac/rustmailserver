@@ -952,9 +952,9 @@ async fn a_worker_can_die_before_and_after_every_call() {
 
 /// Ends after so many polls, wherever that is: also between the statements of a
 /// transaction and around every commit.
-struct Dying<'a, F> {
-    work: std::pin::Pin<Box<F>>,
-    polls: &'a AtomicUsize,
+pub struct Dying<'a, F> {
+    pub work: std::pin::Pin<Box<F>>,
+    pub polls: &'a AtomicUsize,
 }
 
 impl<F: Future> Future for Dying<'_, F> {

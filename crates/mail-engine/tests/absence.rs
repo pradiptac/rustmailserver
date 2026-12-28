@@ -112,6 +112,7 @@ impl Mailbox {
         AccountRef {
             id: self.account.clone(),
             address: self.address.clone(),
+            ..Default::default()
         }
     }
     async fn may(&self, engine: &StalwartEngine, access: AccountAccess) {

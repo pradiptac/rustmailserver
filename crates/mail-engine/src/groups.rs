@@ -1,7 +1,7 @@
 //! Shared mailboxes. The server calls them groups: accounts without a sign-in, and each
 //! person lists the ones that it can open.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
@@ -10,8 +10,8 @@ use crate::{
     StalwartEngine,
     client::SetResponse,
     stalwart::{
-        ACCOUNT_PROPERTIES, PAGE, Permissions, RawAccount, adopt_account, check_quota, may_exist,
-        normalize_local_part, owner_marker,
+        ACCOUNT_PROPERTIES, PAGE, Permissions, RawAccount, adopt_account, alias_list, check_quota,
+        may_exist, normalize_local_part, owner_marker,
     },
 };
 
@@ -36,6 +36,7 @@ impl StalwartEngine {
             "permissions": Permissions::Inherit
                 .with_access(AccountAccess::Refused, AccountUses::ALL),
             "quotas": {"maxDiskQuota": quota},
+            "aliases": alias_list(&BTreeSet::new(), Some(request.owner_ref), domain_id),
         });
         match self.client.create("Account", value).await {
             Ok(id) => Ok(Provisioned {
@@ -79,7 +80,7 @@ impl StalwartEngine {
         let mut new = Vec::new();
         let ids: Vec<String> = members.iter().map(|member| member.id.clone()).collect();
         for (members, ids) in members.chunks(PAGE).zip(ids.chunks(PAGE)) {
-            // The numbers of deleted accounts go to others, so the address decides.
+            // The numbers of deleted accounts go to others, so the ID alone is not enough.
             let found: Vec<RawAccount> = self
                 .client
                 .get_many("Account", ids, &ACCOUNT_PROPERTIES)
@@ -87,7 +88,7 @@ impl StalwartEngine {
             for member in members {
                 let right = found.iter().any(|account| {
                     account.id == member.id
-                        && account.email_address == member.address
+                        && account.is(member)
                         && account.domain_id == own.domain_id
                         && !account.is_group()
                 });

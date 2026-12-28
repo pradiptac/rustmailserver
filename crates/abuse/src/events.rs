@@ -126,6 +126,12 @@ impl Data {
         network(address).filter(|_| !(own && listener == "webmail"))
     }
 
+    fn is_internal(&self) -> bool {
+        self.listener_id
+            .as_deref()
+            .is_some_and(|name| name.starts_with("http"))
+    }
+
     fn sends(&self) -> bool {
         self.listener_id
             .as_deref()
@@ -192,6 +198,8 @@ pub struct Taken {
 struct Found {
     /// By the ID of the account on this server.
     accounts: HashMap<String, Owner>,
+    /// Of these, the ones whose address was given away.
+    closed: HashSet<String>,
     /// By the sender as in the event.
     senders: HashMap<String, Owner>,
     /// Domains of the platform among the recipients.
@@ -244,6 +252,13 @@ pub async fn take(db: &Db, node: &str, body: &[u8]) -> Result<Taken, IngestError
     let mut senders = BTreeSet::new();
     for event in &events {
         let data = &event.data;
+        // Nobody can sign in to a mailbox whose address was given away. That was the platform,
+        // which copies its mail for whoever takes over.
+        let closed = |id| found.closed.contains(&id_text(id));
+        if event.kind == "auth.success" && data.is_internal() && data.account_id.is_some_and(closed)
+        {
+            continue;
+        }
         // The clock of the server can be ahead.
         let at = event.created_at.to_offset(UtcOffset::UTC).min(now);
         let account = || {
@@ -367,7 +382,8 @@ async fn find(tx: &mut SystemTx, node: Uuid, events: &[Event]) -> Result<Found, 
         .collect();
     let ids: Vec<String> = ids.into_iter().collect();
     let accounts = sqlx::query!(
-        r#"SELECT m.engine_id AS "engine_id!", m.id, m.customer_id FROM mail.mailboxes m
+        r#"SELECT m.engine_id AS "engine_id!", m.id, m.customer_id,
+                  m.release_requested_at IS NOT NULL AS "closed!" FROM mail.mailboxes m
            JOIN mail.domains d ON d.id = m.domain_id
            WHERE d.mail_node_id = $1 AND m.engine_id = ANY($2) AND m.status <> 'deleted'"#,
         node,
@@ -376,11 +392,14 @@ async fn find(tx: &mut SystemTx, node: Uuid, events: &[Event]) -> Result<Found, 
     .fetch_all(tx.conn())
     .await?;
     let owner = |mailbox, customer| Owner { mailbox, customer };
+    let closed = accounts.iter().filter(|row| row.closed);
+    let closed = closed.map(|row| row.engine_id.clone()).collect();
     let accounts = accounts
         .into_iter()
         .map(|row| (row.engine_id, owner(row.id, row.customer_id)))
         .collect();
 
+    let first = events.iter().map(|event| event.created_at).min();
     // In other events a stranger can write what he wants there.
     let sent = || {
         events
@@ -404,12 +423,15 @@ async fn find(tx: &mut SystemTx, node: Uuid, events: &[Event]) -> Result<Found, 
            FROM unnest($2::text[], $3::text[], $4::text[]) AS t (name, local, domain)
            JOIN mail.domains d ON d.name = t.domain AND d.mail_node_id = $1
                               AND d.status <> 'deleted'
-           JOIN mail.addresses a ON a.domain_id = d.id AND a.local_part = t.local
-           JOIN mail.mailboxes m ON m.id = a.mailbox_id"#,
+           LEFT JOIN mail.addresses a ON a.domain_id = d.id AND a.local_part = t.local
+           -- An event can come late. Then somebody else can have the address by now.
+           JOIN mail.mailboxes m ON m.id = coalesce(
+               mail.holder_before(d.id, t.local, $5), a.mailbox_id)"#,
         node,
         &names,
         &locals,
-        &domains
+        &domains,
+        first
     )
     .fetch_all(tx.conn())
     .await?;
@@ -433,6 +455,7 @@ async fn find(tx: &mut SystemTx, node: Uuid, events: &[Event]) -> Result<Found, 
     .await?;
     Ok(Found {
         accounts,
+        closed,
         senders,
         ours: ours.into_iter().collect(),
     })

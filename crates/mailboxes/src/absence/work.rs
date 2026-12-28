@@ -274,6 +274,9 @@ impl AbsenceWorker {
                  a.on_server AS "on_server!", a.careful AS "careful!", a.rested_filter,
                  a.failures AS "failures!", a.next_run_at, a.leased_until AS "leased_until!",
                  v.address AS "address!", m.engine_id AS "engine_id!",
+                 ARRAY(SELECT DISTINCT n.local_part || '@' || d.name FROM mail.former_names n
+                       JOIN mail.domains d ON d.id = m.domain_id
+                       WHERE n.mailbox_id = m.id AND NOT n.alias) AS "former!",
                  v.access = 'full' AND m.allow_sending AND m.state = 'active'
                      AND NOT v.domain_suspended AS "answers!",
                  now() AS "now!", infrastructure.time_is_sure() AS "time_is_sure!"
@@ -291,6 +294,8 @@ impl AbsenceWorker {
             account: AccountRef {
                 id: row.engine_id,
                 address: row.address,
+                mailbox: Some(row.mailbox_id),
+                former: row.former,
             },
             wanted: Wanted {
                 enabled: row.enabled,

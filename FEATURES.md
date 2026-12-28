@@ -103,6 +103,8 @@ Three more kinds of people:
 
 - Create, change, suspend, restore and delete mailboxes. Size: 10 MB to 1 TB, at most what the plan allows.
 - Create up to 200 mailboxes at once from a CSV file. Missing passwords are made and shown once.
+- Give a mailbox another address in its domain, up to 3 times in 30 days. Mail, password and folders stay, and the old address goes on as an alias. For shared mailboxes too.
+- Give the address of a deleted mailbox to somebody else at once: a new mailbox, an alias, a list or a forwarding address. The deleted mailbox can still be restored, with another address if needed.
 - A deleted mailbox can be restored for 30 days. "Delete for good" does not wait. Only a person deletes a mailbox, never an unpaid bill.
 - Set a new password. This also ends all app passwords. If somebody outside the company does it, the company's administrators get an email.
 - See and remove the app passwords of a mailbox, and remove its two-step sign-in after a lost phone.

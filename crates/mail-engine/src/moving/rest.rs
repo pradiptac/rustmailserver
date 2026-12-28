@@ -945,7 +945,9 @@ impl StalwartMover {
         let mut names = BTreeSet::from([owner.email_address.clone()]);
         for of in &self.job.domains {
             let id = self.own_target(of).await?.id.0;
-            let aliases = owner.aliases.values().filter(|a| a.domain_id == id);
+            let aliases = owner.aliases.values();
+            // Without the mark, which is switched off.
+            let aliases = aliases.filter(|a| a.enable && a.domain_id == id);
             names.extend(aliases.map(|a| format!("{}@{}", a.name, of.name)));
         }
         Ok(names)

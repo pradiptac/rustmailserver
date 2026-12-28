@@ -1143,7 +1143,9 @@ impl Worker {
         let mut tx = self.begin(claimed).await?;
         let rows = sqlx::query!(
             r#"SELECT i.move_id, m.domain_id, i.kind, i.item_id, i.source_engine_id, i.target_engine_id, i.progress,
-                   coalesce(b.local_part, f.local_part) || '@' || d.name AS "address!",
+                   -- Somebody else can have the address of one that gave it away.
+                   coalesce(CASE WHEN b.address_free_at IS NOT NULL THEN mail.closed_name(b.id) END,
+                            b.local_part, f.local_part) || '@' || d.name AS "address!",
                    b.display_name, b.quota_bytes AS "quota_bytes?",
                    b.allow_imap AS "allow_imap?", b.allow_pop3 AS "allow_pop3?",
                    b.allow_manage_sieve AS "allow_manage_sieve?",

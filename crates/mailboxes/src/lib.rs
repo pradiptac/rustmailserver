@@ -17,6 +17,7 @@ mod limits;
 mod lists;
 mod lost_passwords;
 mod manage;
+mod names;
 mod password_told;
 mod shared;
 mod told;
@@ -68,6 +69,9 @@ pub enum MailboxError {
     Forbidden(&'static str),
     #[error("{0}")]
     Conflict(&'static str),
+    /// The address of a deleted mailbox belongs to somebody else by now.
+    #[error("somebody else has this address by now")]
+    AddressTaken,
     /// Closed for the move to another mail server.
     #[error("{0}")]
     Moving(String),
@@ -362,7 +366,13 @@ pub struct Mailbox {
     pub customer: Uuid,
     pub customer_name: String,
     pub domain: Uuid,
+    /// If `address_released`, what it was.
     pub address: String,
+    /// The address and all aliases belong to nobody or to somebody else now.
+    pub address_released: bool,
+    /// They are being given away, and nobody else can have them yet. That takes seconds, or some
+    /// hours while mail for one of them still waits: it goes back to its senders first.
+    pub address_releasing: bool,
     pub display_name: Option<String>,
     /// Further addresses that deliver to this mailbox and can send from it.
     pub aliases: Vec<String>,

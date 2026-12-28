@@ -20,6 +20,7 @@ use crate::{
     address::{Address, Owner, Place, lock_customer, parse_aliases, place, reserve},
     invalid,
     limits::{Limits, wrong_aliases, wrong_quota},
+    names::{WaitingMail, lock_domain, not_blocked_for_abuse, release_address, take_address_back},
     password_told,
     shared::{add_members, people},
 };
@@ -98,6 +99,8 @@ struct Row {
     customer_sending_blocked_at: Option<OffsetDateTime>,
     kind: String,
     members: Option<i64>,
+    address_released: bool,
+    address_releasing: bool,
 }
 
 impl Row {
@@ -111,6 +114,8 @@ impl Row {
             customer_name: self.customer_name,
             domain: self.domain_id,
             address: self.address,
+            address_released: self.address_released,
+            address_releasing: self.address_releasing,
             display_name: self.display_name,
             aliases: self.aliases,
             status: MailboxStatus::parse(&self.state)?,
@@ -162,6 +167,7 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, Mailbox
                allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
                two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,
                block_password_changed AS "block_password_changed!", kind AS "kind!", members,
+               address_released AS "address_released!", address_releasing AS "address_releasing!",
                (SELECT d.moving_since IS NOT NULL FROM mail.domains d
                 WHERE d.id = domain_id) AS "moving!",
                (SELECT c.name FROM customer.customers c
@@ -245,6 +251,7 @@ async fn select(
                allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
                two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,
                block_password_changed AS "block_password_changed!", kind AS "kind!", members,
+               address_released AS "address_released!", address_releasing AS "address_releasing!",
                (SELECT d.moving_since IS NOT NULL FROM mail.domains d
                 WHERE d.id = domain_id) AS "moving!",
                (SELECT c.name FROM customer.customers c
@@ -299,6 +306,7 @@ async fn select(
                allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
                two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,
                block_password_changed AS "block_password_changed!", kind AS "kind!", members,
+               address_released AS "address_released!", address_releasing AS "address_releasing!",
                (SELECT d.moving_since IS NOT NULL FROM mail.domains d
                 WHERE d.id = domain_id) AS "moving!",
                (SELECT c.name FROM customer.customers c
@@ -376,6 +384,9 @@ pub(crate) fn not_deleted(mailbox: &Mailbox) -> Result<(), MailboxError> {
             "This mailbox is deleted. Restore it first.",
         )),
         MailboxStatus::Purging => Err(MailboxError::Conflict("This mailbox is being destroyed.")),
+        _ if mailbox.address_released || mailbox.address_releasing => Err(MailboxError::Conflict(
+            "This mailbox is closed, because its address was given away.",
+        )),
         _ => Ok(()),
     }
 }
@@ -396,7 +407,7 @@ const ONLY_SENDING: MailboxError = invalid(
     "Members use their own mail programs. For a shared mailbox, only sending can be changed.",
 );
 
-fn has_alias(mailbox: &Mailbox, name: &str) -> bool {
+pub(crate) fn has_alias(mailbox: &Mailbox, name: &str) -> bool {
     let known = |alias: &String| {
         alias
             .rsplit_once('@')
@@ -513,7 +524,7 @@ pub(crate) async fn insert(
     Ok(free.then_some(id))
 }
 
-const TAKEN: MailboxError =
+pub(crate) const TAKEN: MailboxError =
     MailboxError::Conflict("This address or one of the aliases is already in use.");
 pub(crate) const KEY_USED: MailboxError =
     MailboxError::Conflict("This Idempotency-Key was already used for another request.");
@@ -1099,20 +1110,35 @@ impl Mailboxes {
 
     /// Takes a deletion back, or otherwise lifts the suspension. A mailbox that
     /// was suspended when it was deleted is suspended again.
+    /// If somebody else has the address of a deleted one by now, it comes back with `address`.
     pub async fn restore(
         &self,
         actor: &Identity,
         id: MailboxId,
+        address: Option<&str>,
         client: &Client,
     ) -> Result<Mailbox, MailboxError> {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        let found = find(&mut tx, id.as_uuid()).await?;
+        lock_customer(&mut tx, found.customer).await?;
+        lock_domain(&mut tx, found.domain).await?;
         let (before, rank) = target(&mut tx, id).await?;
+        if address.is_some() && before.status != MailboxStatus::Deleting {
+            return Err(invalid(
+                "address",
+                "Only a deleted mailbox can come back with another address.",
+            ));
+        }
         refuse_while_moving(tx.conn(), before.domain).await?;
         let action = match before.status {
             MailboxStatus::Purging => {
                 return Err(MailboxError::Conflict("This mailbox is being destroyed."));
             }
             MailboxStatus::Deleting => {
+                if before.address_released || before.address_releasing || address.is_some() {
+                    self.refuse_before_move(&mut tx, before.domain).await?;
+                    take_address_back(&mut tx, &before, address).await?;
+                }
                 sqlx::query!(
                     "UPDATE mail.mailboxes SET purge_at = NULL, destroy_at_once = false WHERE id = $1",
                     id.as_uuid()
@@ -1135,7 +1161,11 @@ impl Mailboxes {
             }
         };
         touch(&mut tx, id, false).await?;
-        let detail = json!({"address": before.address});
+        let after = find(&mut tx, id.as_uuid()).await?;
+        let mut detail = json!({"address": after.address});
+        if after.address != before.address {
+            detail["from"] = json!({"address": before.address});
+        }
         self.finish(tx, actor, &before, client, action, detail)
             .await
     }
@@ -1151,25 +1181,67 @@ impl Mailboxes {
         permanent: bool,
         client: &Client,
     ) -> Result<Mailbox, MailboxError> {
+        self.delete_it(actor, id, permanent, false, client).await
+    }
+
+    /// Deletes the mailbox, if that was not done before, and gives its address away: others can
+    /// have it as soon as the mail server has confirmed that it is free.
+    pub async fn delete_and_release(
+        &self,
+        actor: &Identity,
+        id: MailboxId,
+        client: &Client,
+    ) -> Result<Mailbox, MailboxError> {
+        self.delete_it(actor, id, false, true, client).await
+    }
+
+    async fn delete_it(
+        &self,
+        actor: &Identity,
+        id: MailboxId,
+        permanent: bool,
+        release: bool,
+        client: &Client,
+    ) -> Result<Mailbox, MailboxError> {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        if release {
+            let found = find(&mut tx, id.as_uuid()).await?;
+            lock_customer(&mut tx, found.customer).await?;
+            lock_domain(&mut tx, found.domain).await?;
+        }
         let (before, rank) = target(&mut tx, id).await?;
+        let release = release && !before.address_released && !before.address_releasing;
         let again = before.status == MailboxStatus::Deleting && !permanent;
-        if again || before.status == MailboxStatus::Purging {
+        if again && !release || before.status == MailboxStatus::Purging {
             return Ok(before);
+        }
+        if release {
+            not_blocked_for_abuse(&before)?;
+            self.refuse_before_move(&mut tx, before.domain).await?;
         }
         refuse_while_moving(tx.conn(), before.domain).await?;
         may_remove(&mut tx, actor, &before, rank).await?;
         sqlx::query!(
-            "UPDATE mail.mailboxes SET purge_at = now() + make_interval(days => $2),
+            "UPDATE mail.mailboxes
+             SET purge_at = CASE WHEN $4 THEN purge_at
+                                 ELSE now() + make_interval(days => $2) END,
                  destroy_at_once = $3 WHERE id = $1",
             id.as_uuid(),
             if permanent { 0 } else { KEEP_DAYS },
-            permanent
+            permanent,
+            again
         )
         .execute(tx.conn())
         .await?;
-        touch(&mut tx, id, true).await?;
-        let detail = json!({"address": before.address, "permanent": permanent});
+        if release {
+            release_address(&mut tx, id, WaitingMail::RunsOut).await?;
+        } else {
+            touch(&mut tx, id, true).await?;
+        }
+        let mut detail = json!({"address": before.address, "permanent": permanent});
+        if release {
+            detail["release_address"] = json!(true);
+        }
         let action = Action::MailboxDeletionRequested;
         self.finish(tx, actor, &before, client, action, detail)
             .await

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.former_names (mailbox_id, domain_id, customer_id, local_part, reason)\n             VALUES ($1, $2, $3, $4, 'renamed')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5d799faf19db23a8deed87846e30ef3c6ff549e6ffa619de867e7eba0f338649"
+}
