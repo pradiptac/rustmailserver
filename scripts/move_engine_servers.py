@@ -71,6 +71,8 @@ def setup(name, address):
         print(f"MOVE_{name.upper()}_{key}={secret}")
     secret = run("create-import-keys", network).split("=", 1)[1].strip()
     print(f"MOVE_{name.upper()}_IMPORT_KEY={secret}")
+    secret = run("create-absence-keys", network).split("=", 1)[1].strip()
+    print(f"MOVE_{name.upper()}_ABSENCE_KEY={secret}")
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@
 // The lint exempts test functions but not the helpers they share.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod absences;
 mod abuse;
 mod api_keys;
 mod backups;

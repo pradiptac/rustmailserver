@@ -1272,3 +1272,77 @@ async fn reports_of_others_are_read_and_deleted() {
     // Gone already.
     reports.delete(&found[0].id).await.unwrap();
 }
+
+/// With Exchange on, the key for automatic replies would open every mailbox. Then it is never sent.
+#[tokio::test]
+async fn the_key_for_replies_stays_unused_unless_exchange_is_off() {
+    let nothing = AbsenceNow {
+        state: "n".into(),
+        on: false,
+        reply: AbsenceReply {
+            subject: String::new(),
+            text: String::new(),
+            starts_at: None,
+            ends_at: None,
+        },
+        filters: None,
+    };
+    for status in [200, 302, 400, 401, 403, 405, 500, 503] {
+        let server = MockServer::start().await;
+        let answer = ResponseTemplate::new(status).insert_header("location", "/elsewhere");
+        Mock::given(path("/ews/exchange.asmx"))
+            .respond_with(answer)
+            .mount(&server)
+            .await;
+        let replies = StalwartAbsences::new(&server.uri(), "API_test-key".into(), None).unwrap();
+        let results = [
+            replies.closed().await.err(),
+            replies.look("e").await.err(),
+            replies.put("e", &nothing, &nothing.reply).await.err(),
+            replies.end("e", Some("mine")).await.err(),
+        ];
+        for error in results {
+            match error {
+                Some(AbsenceError::Exchange(found)) => assert_eq!(found, status),
+                // Something between us and the server has answered.
+                Some(AbsenceError::Mail(MailError::Unreached(_))) => assert_eq!(status, 503),
+                other => panic!("{status}: {other:?}"),
+            }
+        }
+        for request in server.received_requests().await.unwrap() {
+            assert_eq!(request.url.path(), "/ews/exchange.asmx");
+            assert!(!request.headers.contains_key("authorization"));
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_filter_that_the_server_did_not_switch_on_is_an_error() {
+    let scripts = |active: bool| {
+        json!({"state": "n", "notFound": [], "list": [
+            {"id": "a", "name": "managed", "isActive": true, "blobId": "x"},
+            {"id": "b", "name": "mine", "isActive": active, "blobId": "y"}]})
+    };
+    let server = server(vec![
+        ("SieveScript/get", reply("SieveScript/get", scripts(false))),
+        // It says nothing about a number that it does not know.
+        (
+            "SieveScript/set",
+            reply(
+                "SieveScript/set",
+                json!({"accountId": "e", "newState": "o"}),
+            ),
+        ),
+    ])
+    .await;
+    Mock::given(path("/ews/exchange.asmx"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    let replies = StalwartAbsences::new(&server.uri(), "API_test-key".into(), None).unwrap();
+    let end = replies.end("e", Some("mine")).await;
+    assert!(
+        matches!(end, Err(AbsenceError::Mail(MailError::Busy))),
+        "{end:?}"
+    );
+}

@@ -2,12 +2,12 @@ use axum::{extract::State, http::StatusCode};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
 use resellermail_core::{CustomerId, DomainId, MailboxId};
 use resellermail_mailboxes::{
-    AppPasswords, ChangeUses, Changes, Import, ImportResult, Mailbox, MailboxError, MailboxFilter,
-    MailboxKind, MailboxStatus, Members, Memberships, NewMailbox,
+    AbsenceOf, AppPasswords, ChangeUses, Changes, Import, ImportResult, Mailbox, MailboxError,
+    MailboxFilter, MailboxKind, MailboxStatus, Members, Memberships, NewAbsence, NewMailbox,
 };
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
-use time::Date;
+use time::{Date, OffsetDateTime};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -38,6 +38,8 @@ pub struct ListParams {
     /// Only active ones of persons without a sign-in since this day, in Indian time. Needs
     /// `mail-log:read` as well, and is noted in the audit log.
     unused_since: Option<Date>,
+    /// Only those with an automatic reply that has not ended.
+    absence: Option<bool>,
 }
 
 /// Mailboxes in your scope, newest first.
@@ -67,6 +69,7 @@ pub async fn list(
         search: params.search.filter(|text| !text.is_empty()),
         nearly_full: params.nearly_full.unwrap_or_default(),
         unused_since: params.unused_since,
+        absence: params.absence.unwrap_or_default(),
     };
     let page = state.mailboxes.list(&actor, &filter, page, &client).await?;
     Ok(ListResponse {
@@ -504,6 +507,102 @@ pub async fn set_members(
         .set_members(&actor, id, &body.members, &client)
         .await?;
     Ok(ApiResponse { data })
+}
+
+/// The automatic reply of a mailbox, set by whoever manages it.
+///
+/// Also when it has ended, for 30 days. One that the owner has set in the webmail is not here.
+#[utoipa::path(get, path = "/api/v1/mailboxes/{id}/absence", tag = "mailboxes",
+    operation_id = "absence", params(("id" = Uuid, Path)),
+    security(("access_token" = []), ("api_key" = [])),
+    responses((status = 200, body = ApiResponse<AbsenceOf>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError)))]
+pub async fn absence(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    Id(id): Id,
+) -> Result<ApiResponse<AbsenceOf>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::LIST, &who).await?;
+    let id = MailboxId::from_uuid(id);
+    let data = state.mailboxes.absence(&actor, id).await?;
+    Ok(ApiResponse { data })
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetAbsence {
+    /// Up to 200 characters and 511 bytes.
+    subject: String,
+    /// Plain text of up to 2,047 bytes.
+    text: String,
+    /// At once if absent.
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    starts_at: Option<OffsetDateTime>,
+    /// If absent, until somebody ends it.
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    ends_at: Option<OffsetDateTime>,
+    /// The mail server runs either the owner's filters or the reply. If true, the filters rest
+    /// meanwhile and come back at the end; otherwise the reply waits as `own_filters`.
+    #[serde(default)]
+    replace_filters: bool,
+}
+
+/// Set the automatic reply of a mailbox.
+///
+/// Whoever writes gets one answer in 30 days; lists and other automatic mail get none. It
+/// replaces the one before, also one that the owner has set in the webmail. The owner sees it
+/// there and can change it or turn it off, and then it stays off. If the owner's provider sets
+/// it, the administrators of the customer get an email.
+#[utoipa::path(put, path = "/api/v1/mailboxes/{id}/absence", tag = "mailboxes",
+    operation_id = "set_absence", params(("id" = Uuid, Path)), request_body = SetAbsence,
+    security(("access_token" = []), ("api_key" = [])),
+    responses((status = 202, body = ApiResponse<AbsenceOf>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError)))]
+pub async fn set_absence(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<SetAbsence>,
+) -> Result<(StatusCode, ApiResponse<AbsenceOf>)> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
+    let new = NewAbsence {
+        subject: body.subject,
+        text: body.text,
+        starts_at: body.starts_at,
+        ends_at: body.ends_at,
+        replace_filters: body.replace_filters,
+    };
+    let id = MailboxId::from_uuid(id);
+    let data = state
+        .mailboxes
+        .set_absence(&actor, id, new, &client)
+        .await?;
+    Ok((StatusCode::ACCEPTED, ApiResponse { data }))
+}
+
+/// End the automatic reply of a mailbox.
+///
+/// Filters of the owner that were resting for it run again. If there is none, nothing happens.
+#[utoipa::path(delete, path = "/api/v1/mailboxes/{id}/absence", tag = "mailboxes",
+    operation_id = "end_absence", params(("id" = Uuid, Path)),
+    security(("access_token" = []), ("api_key" = [])),
+    responses((status = 202, body = ApiResponse<AbsenceOf>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError)))]
+pub async fn end_absence(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+) -> Result<(StatusCode, ApiResponse<AbsenceOf>)> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
+    let id = MailboxId::from_uuid(id);
+    let data = state.mailboxes.end_absence(&actor, id, &client).await?;
+    Ok((StatusCode::ACCEPTED, ApiResponse { data }))
 }
 
 /// Suspend a mailbox.

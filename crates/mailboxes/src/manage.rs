@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::{
     ChangeUses, Entry, KEEP_DAYS, MAX_QUOTA, MIN_QUOTA, Mailbox, MailboxAccess, MailboxError,
     MailboxKind, MailboxStatus, MailboxUses, Mailboxes, SendingBlock,
+    absence::{add_absences, states},
     address::{Address, Owner, Place, lock_customer, parse_aliases, place, reserve},
     invalid,
     limits::{Limits, wrong_aliases, wrong_quota},
@@ -60,6 +61,8 @@ pub struct MailboxFilter {
     pub nearly_full: bool,
     /// Active, of a person, there before this day in India, and nobody signed in since.
     pub unused_since: Option<Date>,
+    /// With an automatic reply that has not ended.
+    pub absence: bool,
 }
 
 struct Row {
@@ -141,13 +144,14 @@ impl Row {
             missing_since: self.missing_since.filter(|_| platform),
             last_error: self.last_error.filter(|_| platform),
             last_sign_in_at: None,
+            absence: None,
         })
     }
 }
 
 pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, MailboxError> {
     let scope = tx.scope().filter();
-    sqlx::query_as!(
+    let mut mailbox = sqlx::query_as!(
         Row,
         r#"SELECT id AS "id!", customer_id AS "customer_id!", domain_id AS "domain_id!",
                address AS "address!", display_name, state AS "state!", suspension_reason, purge_at,
@@ -175,7 +179,9 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, Mailbox
     .fetch_optional(tx.conn())
     .await?
     .ok_or(MailboxError::NotFound)?
-    .into_mailbox(scope.all)
+    .into_mailbox(scope.all)?;
+    add_absences(tx, std::slice::from_mut(&mut mailbox)).await?;
+    Ok(mailbox)
 }
 
 /// `ids` come from the scope.
@@ -256,6 +262,7 @@ async fn select(
                       AND NOT EXISTS (SELECT 1 FROM trace.last_sign_ins l
                                       WHERE l.mailbox_id = mailbox_details.id
                                         AND l.at >= $9::timestamp AT TIME ZONE 'Asia/Kolkata'))
+                 AND (NOT $10 OR id IN (SELECT mailbox_id FROM mail.mailbox_absences WHERE enabled))
                ORDER BY id DESC LIMIT $6"#,
             status,
             filter.domain,
@@ -266,6 +273,7 @@ async fn select(
             kind,
             filter.nearly_full,
             filter.unused_since,
+            filter.absence,
         )
         .fetch_all(tx.conn())
         .await;
@@ -310,6 +318,8 @@ async fn select(
                          AND NOT EXISTS (SELECT 1 FROM trace.last_sign_ins l
                                          WHERE l.mailbox_id = mailbox_details.id
                                            AND l.at >= $14::timestamp AT TIME ZONE 'Asia/Kolkata'))
+                    AND (NOT $15 OR id IN (SELECT mailbox_id FROM mail.mailbox_absences
+                                           WHERE enabled AND customer_id = t.id))
                   ORDER BY id DESC LIMIT $10) m) found
         ORDER BY id DESC LIMIT $10
         "#,
@@ -327,6 +337,7 @@ async fn select(
         kind,
         filter.nearly_full,
         filter.unused_since,
+        filter.absence,
     )
     .fetch_all(tx.conn())
     .await
@@ -588,20 +599,22 @@ impl Mailboxes {
             self.note_sign_ins(&mut tx, actor, client, action, &customers, &detail)
                 .await?;
         }
-        tx.commit().await?;
         let page = Page::from_rows(rows, page.limit, |row| row.id);
-        Ok(Page {
-            items: page
-                .items
-                .into_iter()
-                .map(|row| {
-                    let last_sign_in_at = signed_in.get(&row.id).copied();
-                    Ok(Mailbox {
-                        last_sign_in_at,
-                        ..row.into_mailbox(platform)?
-                    })
+        let mut items = page
+            .items
+            .into_iter()
+            .map(|row| {
+                let last_sign_in_at = signed_in.get(&row.id).copied();
+                Ok(Mailbox {
+                    last_sign_in_at,
+                    ..row.into_mailbox(platform)?
                 })
-                .collect::<Result<_, MailboxError>>()?,
+            })
+            .collect::<Result<Vec<_>, MailboxError>>()?;
+        add_absences(&mut tx, &mut items).await?;
+        tx.commit().await?;
+        Ok(Page {
+            items,
             next: page.next,
         })
     }
@@ -664,6 +677,7 @@ impl Mailboxes {
             "Used (%)",
             "Last sign-in (IST)",
             "Created (IST)",
+            "Automatic reply",
         ];
         let shown = |place: usize| sign_ins || columns.get(place) != Some(&"Last sign-in (IST)");
         let head = columns.iter().enumerate();
@@ -686,6 +700,7 @@ impl Mailboxes {
             } else {
                 HashMap::new()
             };
+            let replies = states(&mut tx, &ids).await?;
             for row in &rows.items {
                 let percent = row
                     .used_bytes
@@ -702,6 +717,7 @@ impl Mailboxes {
                     &percent.map(|n| n.to_string()).unwrap_or_default(),
                     &signed_in.get(&row.id).copied().map(iso).unwrap_or_default(),
                     &iso(row.created_at),
+                    replies.get(&row.id).map_or("", String::as_str),
                 ];
                 let cells = cells.into_iter().enumerate();
                 file.line(cells.filter_map(|(place, cell)| shown(place).then_some(cell)))?;
@@ -722,7 +738,7 @@ impl Mailboxes {
                 "customer": filter.customer, "reseller": filter.reseller, "domain": filter.domain,
                 "import": filter.import, "search": filter.search,
                 "nearly_full": filter.nearly_full,
-                "last_sign_ins": sign_ins,
+                "last_sign_ins": sign_ins, "absence": filter.absence,
                 "unused_since": filter.unused_since.map(|day| day.to_string())}),
         };
         record(tx.conn(), event).await?;

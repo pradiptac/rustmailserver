@@ -175,6 +175,21 @@ while IFS='=' read -r name secret; do
   done
 done < .env.import
 pass "only the import worker holds the keys that add old mail to mailboxes"
+# They set the automatic reply of every mailbox.
+[[ -s .env.absence ]] || fail "there are no keys for automatic replies"
+[[ "$(stat -c %a .env.absence)" == 600 ]] || fail "others can read .env.absence"
+git check-ignore -q .env.absence || fail "git does not ignore .env.absence"
+while IFS='=' read -r name secret; do
+  [[ "$name" == *_KEY ]] || continue
+  for other in "${!passed[@]}"; do
+    if [[ "$other" == provisioning-worker ]]; then
+      [[ "${passed[$other]}" == *"$secret"* ]] || fail "$other lacks $name"
+    else
+      [[ "${passed[$other]}" != *"$secret"* ]] || fail "$other holds $name"
+    fi
+  done
+done < .env.absence
+pass "only the provisioning worker holds the keys for automatic replies"
 # With them, somebody could make sessions and codes, or read links in emails to users.
 only() { # name service...
   local secret name="$1" other; shift
@@ -395,8 +410,8 @@ through() { # authorization, more options of curl
 }
 inside="$(docker inspect -f '{{range $name, $n := .NetworkSettings.Networks}}{{$name}}={{$n.IPAddress}} {{end}}' \
   "$(compose ps -q api)" | tr ' ' '\n' | sed -n 's/.*mail-admin=//p')"
-for name in STALWART_API_KEY $(cat .env.move .env.import 2>/dev/null | grep -o '^[A-Z0-9_]*_KEY'); do
-  key="$(cat .env .env.move .env.import 2>/dev/null | sed -n "s/^$name=//p")"
+for name in STALWART_API_KEY $(cat .env.move .env.import .env.absence 2>/dev/null | grep -o '^[A-Z0-9_]*_KEY'); do
+  key="$(cat .env .env.move .env.import .env.absence 2>/dev/null | sed -n "s/^$name=//p")"
   # Stalwart reads the first of two headers, and knows a key that was used lately
   # also after the word "Basic".
   for way in "Bearer $key" "Basic $key" "Bearer $key, Basic eDp4"; do
@@ -472,7 +487,7 @@ while IFS='=' read -r name secret; do
   esac
   [[ -n "$secret" ]] || continue
   grep -qF -- "$secret" <<<"$logs" && fail "$name appears in the logs"
-done < <(cat .env .env.move .env.import 2>/dev/null)
+done < <(cat .env .env.move .env.import .env.absence 2>/dev/null)
 for name in AUTH_ENCRYPTION_KEYS EMAILS_ENCRYPTION_KEYS IMPORTS_ENCRYPTION_KEYS; do
   # Without the names of the keys, and each of several.
   for secret in $(value "$name" | tr ',' '\n' | cut -d: -f2); do

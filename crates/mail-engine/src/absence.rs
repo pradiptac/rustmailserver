@@ -61,7 +61,9 @@ pub struct Filters {
 #[derive(Debug, thiserror::Error)]
 pub enum AbsenceError {
     /// With Exchange on, the key would open all mailboxes.
-    #[error("Exchange is not switched off at this mail server (HTTP {0}), so the key for automatic replies is not used")]
+    #[error(
+        "Exchange is not switched off at this mail server (HTTP {0}), so the key for automatic replies is not used"
+    )]
     Exchange(u16),
     #[error(transparent)]
     Mail(#[from] MailError),
@@ -245,8 +247,10 @@ impl Absences for StalwartAbsences {
         match answer.status() {
             StatusCode::NOT_FOUND => Ok(()),
             // Between the server and us, or while it starts.
-            StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE
-            | StatusCode::GATEWAY_TIMEOUT | StatusCode::TOO_MANY_REQUESTS => {
+            StatusCode::BAD_GATEWAY
+            | StatusCode::SERVICE_UNAVAILABLE
+            | StatusCode::GATEWAY_TIMEOUT
+            | StatusCode::TOO_MANY_REQUESTS => {
                 Err(MailError::Unreached("no answer about Exchange".into()).into())
             }
             status => Err(AbsenceError::Exchange(status.as_u16())),
@@ -261,11 +265,9 @@ impl Absences for StalwartAbsences {
         if found.state != scripts.state {
             return Err(MailError::Busy.into());
         }
-        let reply = found
-            .list
-            .into_iter()
-            .next()
-            .ok_or_else(|| MailError::Protocol("no automatic reply, not even an empty one".into()))?;
+        let reply = found.list.into_iter().next().ok_or_else(|| {
+            MailError::Protocol("no automatic reply, not even an empty one".into())
+        })?;
         let running = scripts.list.iter().find(|script| script.is_active);
         let filters = match running.filter(|script| !script.is_made()) {
             Some(script) => {

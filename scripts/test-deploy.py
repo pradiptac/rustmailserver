@@ -605,7 +605,7 @@ def scan(*more):
 def secrets(pid):
     """No secret of .env is where others can see it."""
     known = {}
-    for line in on_server("cat", ".env").splitlines() + on_server("cat", ".env.move").splitlines() + on_server("cat", ".env.import").splitlines():
+    for line in on_server("cat", ".env").splitlines() + on_server("cat", ".env.move").splitlines() + on_server("cat", ".env.import").splitlines() + on_server("cat", ".env.absence").splitlines():
         name, _, value = line.partition("=")
         if re.search("PASSWORD|SECRET|TOKEN|KEY|CIPHER", name) and "KEY_ID" not in name and len(value) >= 8:
             for part in value.split(","):
@@ -618,7 +618,7 @@ def secrets(pid):
     for place, text in places.items():
         shown = [name for value, name in known.items() if value in text]
         expect(f"secrets in {place}", shown, [])
-    for path, mode in ((".", "700"), (".env", "600"), (".env.move", "600"), (".env.import", "600"), (".secrets", "700"), (".mail-nodes", "600")):
+    for path, mode in ((".", "700"), (".env", "600"), (".env.move", "600"), (".env.import", "600"), (".env.absence", "600"), (".secrets", "700"), (".mail-nodes", "600")):
         expect(f"rights of {path}", on_server("stat", "-c", "%a %U", path), f"{mode} root")
     names = {one["Config"]["Labels"].get("com.docker.compose.service") for one in json.loads(running)}
     expect("things for development", names & {"mailpit", "backup-storage", "mail-dns", "stalwart2"}, set())

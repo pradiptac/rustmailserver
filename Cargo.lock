@@ -4071,6 +4071,7 @@ dependencies = [
  "resellermail-domains",
  "resellermail-mail-engine",
  "resellermail-mailboxes",
+ "resellermail-metrics",
  "resellermail-rbac",
  "resellermail-recovery",
  "resellermail-runtime",

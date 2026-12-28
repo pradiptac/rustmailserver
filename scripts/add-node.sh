@@ -212,6 +212,9 @@ keys() { # node
     # shellcheck disable=SC2086
     keys="$(stalwart "$name" create-import-keys ${MAIL_MOVE_FROM//,/ })"
     store .env.import <<<"RM__IMPORT_NODES__${name^^}__BASE_URL=${inside[$name]}"$'\n'"$keys"
+    # Sets automatic replies, for the provisioning worker, which is in the same network.
+    # shellcheck disable=SC2086
+    stalwart "$name" create-absence-keys ${MAIL_MOVE_FROM//,/ } | store .env.absence
   fi
 }
 if [[ -n "$restored" ]]; then

@@ -382,6 +382,9 @@ services:
       RM__MAIL_NAMES__ZONE: ${MAIL_NAMES_ZONE:-}
       # Can redirect the mail of all customers, so no other process gets it.
       RM__MAIL_NAMES__CLOUDFLARE_TOKEN: ${MAIL_NAMES_CLOUDFLARE_TOKEN:-}
+    # Keys for automatic replies: they set the reply of every mailbox, and open none.
+    env_file:
+      - { path: ../../.env.absence, required: false }
   billing-worker:
     <<: *rust
     command: ["resellermail-billing-worker"]
@@ -838,7 +841,7 @@ services:
       # With 1 day until the next run and 4 days in the storage: gone after 21.
       KEEP_DAYS: ${BACKUP_FILES_KEEP_DAYS:-16}
       PLATFORM_FILES: >-
-        platform/.env platform/.env.move platform/.env.import platform/.mail-nodes platform/.certificates
+        platform/.env platform/.env.move platform/.env.import platform/.env.absence platform/.mail-nodes platform/.certificates
         webmail stalwart stalwart2 gone
     configs: [{ source: storage-files, target: /etc/storage-key.curl, mode: 0400 }]
     volumes:
