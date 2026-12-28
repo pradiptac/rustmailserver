@@ -2,7 +2,7 @@
 
 <!-- Written by scripts/api-md.py. Do not change it by hand: run scripts/api-types.sh. -->
 
-Version 0.12.0, 224 operations. The API describes itself at `/api/v1/openapi.json`, and this page is made from that. Rules and reasons are in [docs/05](docs/05-api-specification.md), what the product can do is in [FEATURES.md](FEATURES.md).
+Version 0.12.0, 238 operations. The API describes itself at `/api/v1/openapi.json`, and this page is made from that. Rules and reasons are in [docs/05](docs/05-api-specification.md), what the product can do is in [FEATURES.md](FEATURES.md).
 
 ## How it works
 
@@ -18,9 +18,10 @@ Version 0.12.0, 224 operations. The API describes itself at `/api/v1/openapi.jso
 - [Users](#users) (14)
 - [API keys](#api-keys) (3)
 - [Resellers](#resellers) (7)
-- [Customers](#customers) (10)
+- [Customers](#customers) (12)
 - [Domains](#domains) (15)
-- [Mailboxes](#mailboxes) (25)
+- [Mailboxes](#mailboxes) (28)
+- [Owners of mailboxes, without a sign-in](#owners-of-mailboxes-without-a-sign-in) (9)
 - [Forwarders](#forwarders) (5)
 - [Lists](#lists) (7)
 - [Old mail from another provider](#old-mail-from-another-provider) (21)
@@ -614,6 +615,25 @@ reseller loses access at once.
 - **Answer:** `200` [Customer](#customer)
 - **Refusals:** `403`, `404`, `409`
 
+### `GET /api/v1/customers/{id}/password-help`
+
+Whether owners can replace a forgotten mailbox password themselves.
+
+- **Access:** session or API key
+- **Answer:** `200` [PasswordHelp](#passwordhelp)
+- **Refusals:** `403`, `404`
+
+### `PUT /api/v1/customers/{id}/password-help`
+
+Allow owners to replace a forgotten mailbox password, or not.
+
+Off, no code is sent and none works any more. The outside addresses stay.
+
+- **Access:** session
+- **Body:** [PasswordHelp](#passwordhelp)
+- **Answer:** `200` [PasswordHelp](#passwordhelp)
+- **Refusals:** `403`, `404`
+
 ### `POST /api/v1/customers/{id}/restore`
 
 Undo a suspension or closure.
@@ -840,6 +860,7 @@ Mailboxes in your scope, newest first.
   - `nearly_full`: boolean; Only those that use 80 percent of their storage or more
   - `unused_since`: date; Only active ones of persons without a sign-in since this day, in Indian time. Needs `mail-log:read` as well, and is noted in the audit log
   - `absence`: boolean; Only those with an automatic reply that has not ended
+  - `awaiting_password`: boolean; Only those whose owner has not chosen a password yet
 - **Answer:** `200` list of [Mailbox](#mailbox)
 - **Refusals:** `403`, `404`
 
@@ -849,13 +870,13 @@ Create a mailbox.
 
 The mail server gets it in the background: the mailbox is `provisioning`
 until then. With the same `Idempotency-Key`, a repeated request returns the
-mailbox of the first.
+mailbox of the first, but not its link.
 
 - **Access:** session or API key
 - **Query:**
   - `Idempotency-Key`: string or null
 - **Body:** [CreateMailbox](#createmailbox)
-- **Answer:** `202` [Mailbox](#mailbox)
+- **Answer:** `202` [InvitedMailbox](#invitedmailbox)
 - **Refusals:** `403`, `409`, `422`
 
 ### `POST /api/v1/mailboxes/bulk`
@@ -891,6 +912,7 @@ The last sign-ins are in it only with `mail-log:read`.
   - `nearly_full`: boolean; Only those that use 80 percent of their storage or more
   - `unused_since`: date; Only active ones of persons without a sign-in since this day, in Indian time. Needs `mail-log:read` as well, and is noted in the audit log
   - `absence`: boolean; Only those with an automatic reply that has not ended
+  - `awaiting_password`: boolean; Only those whose owner has not chosen a password yet
 - **Answer:** `200` `text/csv`
 - **Refusals:** `403`, `404`, `422`, `429`
 
@@ -1044,6 +1066,29 @@ has no sign-in of its own: its members find it in theirs.
 - **Answer:** `200` [Connection](#connection)
 - **Refusals:** `403`, `404`, `409`
 
+### `POST /api/v1/mailboxes/{id}/invitation`
+
+Invite the owner of a mailbox to choose a password.
+
+The link works once and for 3 days; earlier ones stop working. Not possible with an API
+key, because whoever has the link opens the mail that is already there.
+
+- **Access:** session
+- **Body:** [InviteAgain](#inviteagain)
+- **Answer:** `202` [InvitedMailbox](#invitedmailbox)
+- **Refusals:** `403`, `404`, `409`, `422`
+
+### `DELETE /api/v1/mailboxes/{id}/invitation`
+
+Cancel the invitation to a mailbox.
+
+Its link stops working. The mailbox stays as it is; without a password of its owner it
+needs a new invitation or a password.
+
+- **Access:** session
+- **Answer:** `200` [Mailbox](#mailbox)
+- **Refusals:** `403`, `404`, `409`
+
 ### `GET /api/v1/mailboxes/{id}/members`
 
 Who can open a shared mailbox.
@@ -1086,6 +1131,16 @@ mail that is already there.
 - **Answer:** `202` [Mailbox](#mailbox)
 - **Refusals:** `403`, `404`, `409`, `422`
 
+### `DELETE /api/v1/mailboxes/{id}/recovery`
+
+Remove the outside address of a mailbox.
+
+The owner can no longer replace a forgotten password with it, and is told.
+
+- **Access:** session
+- **Answer:** `200` [Mailbox](#mailbox)
+- **Refusals:** `403`, `404`, `409`
+
 ### `POST /api/v1/mailboxes/{id}/restore`
 
 Take a deletion back, or lift a suspension.
@@ -1119,6 +1174,93 @@ reason `abuse`: then it is refused.
 - **Body:** [Suspend](#suspend)
 - **Answer:** `200` [Mailbox](#mailbox)
 - **Refusals:** `403`, `404`, `409`
+
+## Owners of mailboxes, without a sign-in
+
+### `POST /api/v1/mailbox-password/code`
+
+Exchange a code for a link that sets the password. Every refusal is the same.
+
+- **Access:** without signing in
+- **Body:** [MailboxCode](#mailboxcode)
+- **Answer:** `200` [CodeAccepted](#codeaccepted)
+- **Refusals:** `422`, `429`
+
+### `POST /api/v1/mailbox-password/forgot`
+
+Ask for a code to the outside address of a mailbox. The answer is always the same.
+
+Sets a cookie: the code works only in this browser, for 15 minutes.
+
+- **Access:** without signing in
+- **Body:** [WhichMailbox](#whichmailbox)
+- **Answer:** `202` no content
+- **Refusals:** `429`
+
+### `POST /api/v1/mailbox-password/open`
+
+Look at a link that chooses the password of a mailbox. Does not use it up.
+
+- **Access:** without signing in
+- **Body:** [LinkToken](#linktoken)
+- **Answer:** `200` [PasswordLink](#passwordlink)
+- **Refusals:** `409`, `422`, `429`
+
+### `POST /api/v1/mailbox-password/set`
+
+Choose the password of a mailbox with a link. App passwords end, two-step sign-in stays.
+
+- **Access:** without signing in
+- **Body:** [ChosenPassword](#chosenpassword)
+- **Answer:** `204` no content
+- **Refusals:** `409`, `422`, `429`
+
+### `POST /api/v1/mailbox-recovery/change`
+
+Name an outside address. It gets a link to confirm it.
+
+- **Access:** without signing in
+- **Body:** [NameAddress](#nameaddress)
+- **Answer:** `202` no content
+- **Refusals:** `409`, `422`, `429`
+
+### `POST /api/v1/mailbox-recovery/confirm`
+
+Confirm an outside address. It works after 7 days.
+
+The address from before and the administrators are told at once.
+
+- **Access:** without signing in
+- **Body:** [LinkToken](#linktoken)
+- **Answer:** `204` no content
+- **Refusals:** `409`, `422`, `429`
+
+### `POST /api/v1/mailbox-recovery/open`
+
+Look at a link about an outside address. Does not use it up.
+
+- **Access:** without signing in
+- **Body:** [LinkToken](#linktoken)
+- **Answer:** `200` [RecoveryLink](#recoverylink)
+- **Refusals:** `409`, `422`, `429`
+
+### `POST /api/v1/mailbox-recovery/request`
+
+Ask for a link into the mailbox, to name an outside address. The answer is always the same.
+
+- **Access:** without signing in
+- **Body:** [WhichMailbox](#whichmailbox)
+- **Answer:** `202` no content
+- **Refusals:** `429`
+
+### `POST /api/v1/mailbox-recovery/undo`
+
+Bring back the outside address from before a change. It works again at once.
+
+- **Access:** without signing in
+- **Body:** [LinkToken](#linktoken)
+- **Answer:** `204` no content
+- **Refusals:** `409`, `422`, `429`
 
 ## Forwarders
 
@@ -3125,6 +3267,14 @@ Absent fields stay as they are; of a new mailbox, all but `pop3` are on.
 |---|---|---|
 | `mail_node` | uuid or null | A mail server, or `null` to leave the choice to the platform. Must be present |
 
+### ChosenPassword
+
+| Field | Type | Notes |
+|---|---|---|
+| `keep_recovery` | boolean | Use the address that got the invitation for a forgotten password; optional |
+| `password` | password |  |
+| `token` | string | From the link, behind `#token=`, or from `/mailbox-password/code` |
+
 ### CloseAbuseCase
 
 | Field | Type | Notes |
@@ -3175,6 +3325,12 @@ What a write would do. It holds until `fingerprint` changes.
 | Field | Type | Notes |
 |---|---|---|
 | `code` | string | Six digits from the app, or a recovery code |
+
+### CodeAccepted
+
+| Field | Type | Notes |
+|---|---|---|
+| `token` | string | For `/mailbox-password/open` and `/mailbox-password/set`, within 15 minutes |
 
 ### ConfirmEmail
 
@@ -3250,9 +3406,10 @@ What a write would do. It holds until `fingerprint` changes.
 | `aliases` | list of string | Further names in the same domain, as many as the subscription allows; optional |
 | `allowed` | [ChangeMailboxUses](#changemailboxuses) or null | optional |
 | `display_name` | string or null | optional |
+| `invite` | [InviteOwner](#inviteowner) or null | optional |
 | `kind` | [MailboxKind](#mailboxkind) | A `shared` mailbox belongs to nobody: its members open it with their own sign-in; optional |
 | `members` | list of uuid | Who can open the shared mailbox: at most 20 mailboxes of people in the same domain; optional |
-| `password` | password or null | Stored only as a hash. Needed for a person; a shared mailbox has none; optional |
+| `password` | password or null | Stored only as a hash. A person needs one or `invite`; a shared mailbox has none; optional |
 | `quota_bytes` | integer or null | At most what the subscription allows; 1 GiB or that if absent; optional |
 
 ### CreatePlan
@@ -3757,11 +3914,29 @@ How far an import is.
 |---|---|---|
 | `address` | string |  |
 | `id` | uuid |  |
+| `invited` | boolean | The owner got an email to choose the password |
 | `password` | string or null | Generated, because the row had none. Shown only in this answer; optional |
 
 ### Interval
 
 `month`, `year`
+
+### InviteAgain
+
+| Field | Type | Notes |
+|---|---|---|
+| `email` | string or null | An address that the owner can read already, not one of this mailbox; optional |
+| `link` | boolean | `true`: the answer has the link, once, and you pass it on. The owner is told; optional |
+| `lock` | boolean | `true`: the present password and all app passwords stop working at once. Otherwise when the owner has chosen a new one; optional |
+
+### InviteOwner
+
+Where the link for the owner goes: exactly one of the two.
+
+| Field | Type | Notes |
+|---|---|---|
+| `email` | string or null | An address that the owner can read already, not one of this mailbox; optional |
+| `link` | boolean | `true`: the answer has the link, once, and you pass it on. The owner is told; optional |
 
 ### InviteUser
 
@@ -3771,6 +3946,47 @@ How far an import is.
 | `email` | string |  |
 | `role` | [Role](#role) |  |
 | `tenant` | [TenantRef](#tenantref) or null | optional |
+
+### InvitedMailbox
+
+| Field | Type | Notes |
+|---|---|---|
+| `absence` | [AbsenceSummary](#absencesummary) or null | optional |
+| `access` | [MailboxAccess](#mailboxaccess) |  |
+| `address` | string | If `address_released`, what it was |
+| `address_released` | boolean | The address and all aliases belong to nobody or to somebody else now |
+| `address_releasing` | boolean | They are being given away, and nobody else can have them yet. That takes seconds, or some hours while mail for one of them still waits: it goes back to its senders first |
+| `aliases` | list of string | Further addresses that deliver to this mailbox and can send from it |
+| `allowed` | [MailboxUses](#mailboxuses) |  |
+| `awaiting_password` | boolean | The owner has not chosen a password yet, and nobody knows the present one |
+| `checked_at` | date-time or null | optional |
+| `created_at` | date-time |  |
+| `customer` | uuid |  |
+| `customer_name` | string |  |
+| `customer_sending_blocked_at` | date-time or null | None of the customer's mailboxes can send, because several look stolen. Only the platform ends it; optional |
+| `display_name` | string or null | optional |
+| `domain` | uuid |  |
+| `domain_suspended` | boolean | Mail for the whole domain is stopped |
+| `id` | uuid |  |
+| `import` | uuid or null | optional |
+| `invitation` | [MailboxInvitation](#mailboxinvitation) or null | optional |
+| `kind` | [MailboxKind](#mailboxkind) |  |
+| `last_error` | string or null | Why the last step on the mail server failed; it is repeated. Only for the platform; optional |
+| `last_sign_in_at` | date-time or null | By any way, to about an hour. Only in the list with `unused_since`, and absent there if nobody has signed in since the mail log began; optional |
+| `members` | integer or null | How many people were chosen to open the shared mailbox. Absent for that of a person; optional |
+| `missing_since` | date-time or null | Since when the mail server no longer has it. It is not created anew. Only for the platform; optional |
+| `moving` | boolean | The domain is closed for up to an hour while it is moved to another server. Nobody can sign in, and all changes except suspending answer 409 |
+| `password_lost_at` | date-time or null | Its mail server was restored to a time before the last new password. As the old one may be stolen, nobody can sign in until a new one is set. Mail still arrives; optional |
+| `pending` | boolean | The mail server does not have the latest change yet |
+| `purge_at` | date-time or null | When a deleted mailbox is destroyed; optional |
+| `quota_bytes` | integer |  |
+| `recovery` | [MailboxRecovery](#mailboxrecovery) or null | optional |
+| `sending_block` | [SendingBlock](#sendingblock) or null | optional |
+| `status` | [MailboxStatus](#mailboxstatus) |  |
+| `suspension_reason` | [SuspensionReason](#suspensionreason) or null | optional |
+| `two_step` | boolean or null | Signing in also needs a code from an app, as the owner has set up. Known from the last check, absent before the first; optional |
+| `used_bytes` | integer or null | At the last check. Absent before the first; optional |
+| `invitation_link` | string or null | Only if you asked for the link, and only in this answer. Whoever has it chooses the password; optional |
 
 ### IssueCreditNote
 
@@ -3789,6 +4005,14 @@ How far an import is.
 | `finished_at` | date-time |  |
 | `kind` | [BackupKind](#backupkind) |  |
 | `result` | [BackupResult](#backupresult) |  |
+
+### LinkToken
+
+A link from an email or from an administrator.
+
+| Field | Type | Notes |
+|---|---|---|
+| `token` | string | From the link, behind `#token=` |
 
 ### LoginRecord
 
@@ -4348,6 +4572,7 @@ One entry in the settings of a mail program.
 | `address_releasing` | boolean | They are being given away, and nobody else can have them yet. That takes seconds, or some hours while mail for one of them still waits: it goes back to its senders first |
 | `aliases` | list of string | Further addresses that deliver to this mailbox and can send from it |
 | `allowed` | [MailboxUses](#mailboxuses) |  |
+| `awaiting_password` | boolean | The owner has not chosen a password yet, and nobody knows the present one |
 | `checked_at` | date-time or null | optional |
 | `created_at` | date-time |  |
 | `customer` | uuid |  |
@@ -4358,6 +4583,7 @@ One entry in the settings of a mail program.
 | `domain_suspended` | boolean | Mail for the whole domain is stopped |
 | `id` | uuid |  |
 | `import` | uuid or null | optional |
+| `invitation` | [MailboxInvitation](#mailboxinvitation) or null | optional |
 | `kind` | [MailboxKind](#mailboxkind) |  |
 | `last_error` | string or null | Why the last step on the mail server failed; it is repeated. Only for the platform; optional |
 | `last_sign_in_at` | date-time or null | By any way, to about an hour. Only in the list with `unused_since`, and absent there if nobody has signed in since the mail log began; optional |
@@ -4368,6 +4594,7 @@ One entry in the settings of a mail program.
 | `pending` | boolean | The mail server does not have the latest change yet |
 | `purge_at` | date-time or null | When a deleted mailbox is destroyed; optional |
 | `quota_bytes` | integer |  |
+| `recovery` | [MailboxRecovery](#mailboxrecovery) or null | optional |
 | `sending_block` | [SendingBlock](#sendingblock) or null | optional |
 | `status` | [MailboxStatus](#mailboxstatus) |  |
 | `suspension_reason` | [SuspensionReason](#suspensionreason) or null | optional |
@@ -4380,6 +4607,13 @@ What a mailbox may do, from its own suspension, the state of its customer and
 the DNS records of its domain. A suspended domain stops everything besides.
 
 `full`, `no_sending`, `blocked`, `refused`
+
+### MailboxCode
+
+| Field | Type | Notes |
+|---|---|---|
+| `address` | string | Of the mailbox |
+| `code` | string | Eight digits. Spaces and dashes do not matter |
 
 ### MailboxCounts
 
@@ -4401,6 +4635,16 @@ Each mailbox counts once.
 | `customer_name` | string |  |
 | `id` | uuid |  |
 
+### MailboxInvitation
+
+Of a mailbox whose owner is to choose the password.
+
+| Field | Type | Notes |
+|---|---|---|
+| `expired` | boolean |  |
+| `expires_at` | date-time |  |
+| `sent_to` | string or null | Absent if the link was shown to an administrator and not sent; optional |
+
 ### MailboxKind
 
 `person`, `shared`
@@ -4411,6 +4655,13 @@ Each mailbox counts once.
 |---|---|---|
 | `at` | date-time | Exact to about five minutes, and to about an hour for the webmail |
 | `way` | `webmail`, `imap`, `pop3`, `sending`, `other` |  |
+
+### MailboxRecovery
+
+| Field | Type | Notes |
+|---|---|---|
+| `email_hint` | string | Its first letter and domain |
+| `usable_from` | date-time | In the future after a change, so that the owner can undo one that somebody else made |
 
 ### MailboxRow
 
@@ -4607,6 +4858,13 @@ For somebody who is signed in.
 | `portal_url` | string | The portal where this account belongs |
 | `webmail_url` | string | Webmail under this brand |
 
+### NameAddress
+
+| Field | Type | Notes |
+|---|---|---|
+| `email` | string | At another provider: none of a domain on this platform |
+| `token` | string | From the link that came into the mailbox |
+
 ### NewMailMove
 
 | Field | Type | Notes |
@@ -4766,6 +5024,25 @@ Name, address and tax number of a seller or a buyer.
 |---|---|---|
 | `code` | string |  |
 | `password` | password |  |
+
+### PasswordHelp
+
+| Field | Type | Notes |
+|---|---|---|
+| `enabled` | boolean | Owners of mailboxes can replace a forgotten password with a code to their outside address |
+
+### PasswordLink
+
+What the page behind a link shows.
+
+| Field | Type | Notes |
+|---|---|---|
+| `address` | string |  |
+| `expires_at` | date-time |  |
+| `product` | string | The name of the brand |
+| `purpose` | string | `invite` or `reset` |
+| `sent_to_hint` | string or null | The address that got the invitation, if it can help with a forgotten password later; optional |
+| `webmail_url` | string |  |
 
 ### Payment
 
@@ -4965,6 +5242,18 @@ Why a customer has to publish a record.
 | Field | Type | Notes |
 |---|---|---|
 | `recovery_codes` | list of string | Shown once. Each works one time |
+
+### RecoveryLink
+
+What the page behind a link of an address shows.
+
+| Field | Type | Notes |
+|---|---|---|
+| `address` | string |  |
+| `email_hint` | string or null | The one that works now, the new one, or the one that would come back; optional |
+| `expires_at` | date-time |  |
+| `product` | string |  |
+| `purpose` | string | `address`: name one. `confirm`: the new one. `undo`: bring back the one from before |
 
 ### Refund
 
@@ -5569,3 +5858,9 @@ Part of an advance that an invoice uses up.
 | `balance_minor` | integer |  |
 | `credit_limit_minor` | integer |  |
 | `currency` | string |  |
+
+### WhichMailbox
+
+| Field | Type | Notes |
+|---|---|---|
+| `address` | string | Of the mailbox |

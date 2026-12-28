@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ErrorAlert, Field, SubmitButton, text, useSubmit } from "../../components/form";
 import { Loading } from "../../components/ui";
-import type { AddressLink } from "../../lib/api-types";
+import type { RecoveryLink as AddressLink } from "../../lib/api-types";
 import { useLinkToken } from "../../lib/link-token";
 import { publicCall } from "../../lib/session";
 import { Alert } from "../../ui/alert";

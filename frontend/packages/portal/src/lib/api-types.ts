@@ -637,6 +637,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customers/{id}/password-help": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether owners can replace a forgotten mailbox password themselves. */
+        get: operations["get_customers_id_password_help"];
+        /**
+         * Allow owners to replace a forgotten mailbox password, or not.
+         * @description Off, no code is sent and none works any more. The outside addresses stay.
+         */
+        put: operations["put_customers_id_password_help"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customers/{id}/restore": {
         parameters: {
             query?: never;
@@ -1605,6 +1626,165 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mailbox-password/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Exchange a code for a link that sets the password. Every refusal is the same. */
+        post: operations["post_mailbox_password_code"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-password/forgot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for a code to the outside address of a mailbox. The answer is always the same.
+         * @description Sets a cookie: the code works only in this browser, for 15 minutes.
+         */
+        post: operations["post_mailbox_password_forgot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-password/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look at a link that chooses the password of a mailbox. Does not use it up. */
+        post: operations["post_mailbox_password_open"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-password/set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Choose the password of a mailbox with a link. App passwords end, two-step sign-in stays. */
+        post: operations["post_mailbox_password_set"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-recovery/change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Name an outside address. It gets a link to confirm it. */
+        post: operations["post_mailbox_recovery_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-recovery/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm an outside address. It works after 7 days.
+         * @description The address from before and the administrators are told at once.
+         */
+        post: operations["post_mailbox_recovery_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-recovery/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look at a link about an outside address. Does not use it up. */
+        post: operations["post_mailbox_recovery_open"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-recovery/request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask for a link into the mailbox, to name an outside address. The answer is always the same. */
+        post: operations["post_mailbox_recovery_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-recovery/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring back the outside address from before a change. It works again at once. */
+        post: operations["post_mailbox_recovery_undo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mailboxes": {
         parameters: {
             query?: never;
@@ -1619,7 +1799,7 @@ export interface paths {
          * Create a mailbox.
          * @description The mail server gets it in the background: the mailbox is `provisioning`
          *     until then. With the same `Idempotency-Key`, a repeated request returns the
-         *     mailbox of the first.
+         *     mailbox of the first, but not its link.
          */
         post: operations["post_mailboxes"];
         delete?: never;
@@ -1776,6 +1956,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mailboxes/{id}/invitation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invite the owner of a mailbox to choose a password.
+         * @description The link works once and for 3 days; earlier ones stop working. Not possible with an API
+         *     key, because whoever has the link opens the mail that is already there.
+         */
+        post: operations["post_mailboxes_id_invitation"];
+        /**
+         * Cancel the invitation to a mailbox.
+         * @description Its link stops working. The mailbox stays as it is; without a password of its owner it
+         *     needs a new invitation or a password.
+         */
+        delete: operations["delete_mailboxes_id_invitation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mailboxes/{id}/members": {
         parameters: {
             query?: never;
@@ -1833,6 +2039,26 @@ export interface paths {
          */
         post: operations["post_mailboxes_id_password"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailboxes/{id}/recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove the outside address of a mailbox.
+         * @description The owner can no longer replace a forgotten password with it, and is told.
+         */
+        delete: operations["delete_mailboxes_id_recovery"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3729,6 +3955,13 @@ export interface components {
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_CodeAccepted: {
+            data: {
+                /** @description For `/mailbox-password/open` and `/mailbox-password/set`, within 15 minutes. */
+                token: string;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_Connection: {
             data: {
                 /**
@@ -3941,6 +4174,16 @@ export interface components {
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_InvitedMailbox: {
+            data: components["schemas"]["Mailbox"] & {
+                /**
+                 * @description Only if you asked for the link, and only in this answer. Whoever has it chooses the
+                 *     password.
+                 */
+                invitation_link?: string | null;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_Mailbox: {
             data: {
                 absence?: components["schemas"]["AbsenceSummary"] | null;
@@ -3957,6 +4200,8 @@ export interface components {
                 /** @description Further addresses that deliver to this mailbox and can send from it. */
                 aliases: string[];
                 allowed: components["schemas"]["MailboxUses"];
+                /** @description The owner has not chosen a password yet, and nobody knows the present one. */
+                awaiting_password: boolean;
                 /** Format: date-time */
                 checked_at?: string | null;
                 /** Format: date-time */
@@ -3979,6 +4224,7 @@ export interface components {
                 id: string;
                 /** Format: uuid */
                 import?: string | null;
+                invitation?: components["schemas"]["MailboxInvitation"] | null;
                 kind: components["schemas"]["MailboxKind"];
                 /**
                  * @description Why the last step on the mail server failed; it is repeated. Only for
@@ -4022,6 +4268,7 @@ export interface components {
                 purge_at?: string | null;
                 /** Format: int64 */
                 quota_bytes: number;
+                recovery?: components["schemas"]["MailboxRecovery"] | null;
                 sending_block?: components["schemas"]["SendingBlock"] | null;
                 status: components["schemas"]["MailboxStatus"];
                 suspension_reason?: components["schemas"]["SuspensionReason"] | null;
@@ -4469,6 +4716,32 @@ export interface components {
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_PasswordHelp: {
+            data: {
+                /**
+                 * @description Owners of mailboxes can replace a forgotten password with a code to their outside
+                 *     address.
+                 */
+                enabled: boolean;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_PasswordLink: {
+            /** @description What the page behind a link shows. */
+            data: {
+                address: string;
+                /** Format: date-time */
+                expires_at: string;
+                /** @description The name of the brand. */
+                product: string;
+                /** @description `invite` or `reset`. */
+                purpose: string;
+                /** @description The address that got the invitation, if it can help with a forgotten password later. */
+                sent_to_hint?: string | null;
+                webmail_url: string;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_Payment: {
             /** @description Money that arrived online. */
             data: {
@@ -4646,6 +4919,20 @@ export interface components {
             data: {
                 /** @description Shown once. Each works one time. */
                 recovery_codes: string[];
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_RecoveryLink: {
+            /** @description What the page behind a link of an address shows. */
+            data: {
+                address: string;
+                /** @description The one that works now, the new one, or the one that would come back. */
+                email_hint?: string | null;
+                /** Format: date-time */
+                expires_at: string;
+                product: string;
+                /** @description `address`: name one. `confirm`: the new one. `undo`: bring back the one from before. */
+                purpose: string;
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -5446,6 +5733,14 @@ export interface components {
              */
             mail_node: string | null;
         };
+        ChosenPassword: {
+            /** @description Use the address that got the invitation for a forgotten password. */
+            keep_recovery?: boolean;
+            /** Format: password */
+            password: string;
+            /** @description From the link, behind `#token=`, or from `/mailbox-password/code`. */
+            token: string;
+        };
         CloseAbuseCase: {
             /** @description What you found out, 1 to 2000 characters. */
             note?: string | null;
@@ -5497,6 +5792,10 @@ export interface components {
         Code: {
             /** @description Six digits from the app, or a recovery code. */
             code: string;
+        };
+        CodeAccepted: {
+            /** @description For `/mailbox-password/open` and `/mailbox-password/set`, within 15 minutes. */
+            token: string;
         };
         ConfirmEmail: {
             /** @description From the link in the email. */
@@ -5629,13 +5928,14 @@ export interface components {
             aliases?: string[];
             allowed?: components["schemas"]["ChangeMailboxUses"] | null;
             display_name?: string | null;
+            invite?: components["schemas"]["InviteOwner"] | null;
             /** @description A `shared` mailbox belongs to nobody: its members open it with their own sign-in. */
             kind?: components["schemas"]["MailboxKind"];
             /** @description Who can open the shared mailbox: at most 20 mailboxes of people in the same domain. */
             members?: string[];
             /**
              * Format: password
-             * @description Stored only as a hash. Needed for a person; a shared mailbox has none.
+             * @description Stored only as a hash. A person needs one or `invite`; a shared mailbox has none.
              */
             password?: string | null;
             /**
@@ -6173,6 +6473,8 @@ export interface components {
             address: string;
             /** Format: uuid */
             id: string;
+            /** @description The owner got an email to choose the password. */
+            invited: boolean;
             /** @description Generated, because the row had none. Shown only in this answer. */
             password?: string | null;
         };
@@ -6219,6 +6521,31 @@ export interface components {
         };
         /** @enum {string} */
         Interval: "month" | "year";
+        InviteAgain: {
+            /** @description An address that the owner can read already, not one of this mailbox. */
+            email?: string | null;
+            /** @description `true`: the answer has the link, once, and you pass it on. The owner is told. */
+            link?: boolean;
+            /**
+             * @description `true`: the present password and all app passwords stop working at once. Otherwise
+             *     when the owner has chosen a new one.
+             */
+            lock?: boolean;
+        };
+        InvitedMailbox: components["schemas"]["Mailbox"] & {
+            /**
+             * @description Only if you asked for the link, and only in this answer. Whoever has it chooses the
+             *     password.
+             */
+            invitation_link?: string | null;
+        };
+        /** @description Where the link for the owner goes: exactly one of the two. */
+        InviteOwner: {
+            /** @description An address that the owner can read already, not one of this mailbox. */
+            email?: string | null;
+            /** @description `true`: the answer has the link, once, and you pass it on. The owner is told. */
+            link?: boolean;
+        };
         InviteUser: {
             display_name: string;
             email: string;
@@ -6249,6 +6576,11 @@ export interface components {
             finished_at: string;
             kind: components["schemas"]["BackupKind"];
             result: components["schemas"]["BackupResult"];
+        };
+        /** @description A link from an email or from an administrator. */
+        LinkToken: {
+            /** @description From the link, behind `#token=`. */
+            token: string;
         };
         /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
         ListResponse_AbuseCase: {
@@ -6750,6 +7082,8 @@ export interface components {
                 /** @description Further addresses that deliver to this mailbox and can send from it. */
                 aliases: string[];
                 allowed: components["schemas"]["MailboxUses"];
+                /** @description The owner has not chosen a password yet, and nobody knows the present one. */
+                awaiting_password: boolean;
                 /** Format: date-time */
                 checked_at?: string | null;
                 /** Format: date-time */
@@ -6772,6 +7106,7 @@ export interface components {
                 id: string;
                 /** Format: uuid */
                 import?: string | null;
+                invitation?: components["schemas"]["MailboxInvitation"] | null;
                 kind: components["schemas"]["MailboxKind"];
                 /**
                  * @description Why the last step on the mail server failed; it is repeated. Only for
@@ -6815,6 +7150,7 @@ export interface components {
                 purge_at?: string | null;
                 /** Format: int64 */
                 quota_bytes: number;
+                recovery?: components["schemas"]["MailboxRecovery"] | null;
                 sending_block?: components["schemas"]["SendingBlock"] | null;
                 status: components["schemas"]["MailboxStatus"];
                 suspension_reason?: components["schemas"]["SuspensionReason"] | null;
@@ -7566,6 +7902,8 @@ export interface components {
             /** @description Further addresses that deliver to this mailbox and can send from it. */
             aliases: string[];
             allowed: components["schemas"]["MailboxUses"];
+            /** @description The owner has not chosen a password yet, and nobody knows the present one. */
+            awaiting_password: boolean;
             /** Format: date-time */
             checked_at?: string | null;
             /** Format: date-time */
@@ -7588,6 +7926,7 @@ export interface components {
             id: string;
             /** Format: uuid */
             import?: string | null;
+            invitation?: components["schemas"]["MailboxInvitation"] | null;
             kind: components["schemas"]["MailboxKind"];
             /**
              * @description Why the last step on the mail server failed; it is repeated. Only for
@@ -7631,6 +7970,7 @@ export interface components {
             purge_at?: string | null;
             /** Format: int64 */
             quota_bytes: number;
+            recovery?: components["schemas"]["MailboxRecovery"] | null;
             sending_block?: components["schemas"]["SendingBlock"] | null;
             status: components["schemas"]["MailboxStatus"];
             suspension_reason?: components["schemas"]["SuspensionReason"] | null;
@@ -7651,6 +7991,12 @@ export interface components {
          * @enum {string}
          */
         MailboxAccess: "full" | "no_sending" | "blocked" | "refused";
+        MailboxCode: {
+            /** @description Of the mailbox. */
+            address: string;
+            /** @description Eight digits. Spaces and dashes do not matter. */
+            code: string;
+        };
         /** @description Each mailbox counts once. */
         MailboxCounts: {
             /** Format: int64 */
@@ -7673,6 +8019,14 @@ export interface components {
             /** Format: uuid */
             id: string;
         };
+        /** @description Of a mailbox whose owner is to choose the password. */
+        MailboxInvitation: {
+            expired: boolean;
+            /** Format: date-time */
+            expires_at: string;
+            /** @description Absent if the link was shown to an administrator and not sent. */
+            sent_to?: string | null;
+        };
         /** @enum {string} */
         MailboxKind: "person" | "shared";
         MailboxLastSignIn: {
@@ -7683,6 +8037,15 @@ export interface components {
             at: string;
             /** @enum {string} */
             way: "webmail" | "imap" | "pop3" | "sending" | "other";
+        };
+        MailboxRecovery: {
+            /** @description Its first letter and domain. */
+            email_hint: string;
+            /**
+             * Format: date-time
+             * @description In the future after a change, so that the owner can undo one that somebody else made.
+             */
+            usable_from: string;
         };
         MailboxRow: {
             /** @description `null` if there is no such mailbox in your scope, or it was not tried. */
@@ -8581,6 +8944,12 @@ export interface components {
             /** @description Webmail under this brand. */
             webmail_url: string;
         };
+        NameAddress: {
+            /** @description At another provider: none of a domain on this platform. */
+            email: string;
+            /** @description From the link that came into the mailbox. */
+            token: string;
+        };
         NewMailboxAddress: {
             /** @description In the domain of the mailbox. */
             address: string;
@@ -8750,6 +9119,26 @@ export interface components {
             code: string;
             /** Format: password */
             password: string;
+        };
+        PasswordHelp: {
+            /**
+             * @description Owners of mailboxes can replace a forgotten password with a code to their outside
+             *     address.
+             */
+            enabled: boolean;
+        };
+        /** @description What the page behind a link shows. */
+        PasswordLink: {
+            address: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** @description The name of the brand. */
+            product: string;
+            /** @description `invite` or `reset`. */
+            purpose: string;
+            /** @description The address that got the invitation, if it can help with a forgotten password later. */
+            sent_to_hint?: string | null;
+            webmail_url: string;
         };
         /** @description Money that arrived online. */
         Payment: {
@@ -8979,6 +9368,17 @@ export interface components {
         RecoveryCodes: {
             /** @description Shown once. Each works one time. */
             recovery_codes: string[];
+        };
+        /** @description What the page behind a link of an address shows. */
+        RecoveryLink: {
+            address: string;
+            /** @description The one that works now, the new one, or the one that would come back. */
+            email_hint?: string | null;
+            /** Format: date-time */
+            expires_at: string;
+            product: string;
+            /** @description `address`: name one. `confirm`: the new one. `undo`: bring back the one from before. */
+            purpose: string;
         };
         Refund: {
             /** Format: int64 */
@@ -9767,6 +10167,10 @@ export interface components {
             credit_limit_minor: number;
             currency: string;
         };
+        WhichMailbox: {
+            /** @description Of the mailbox. */
+            address: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -9801,6 +10205,7 @@ export type ApiResponseAppPasswords = components['schemas']['ApiResponse_AppPass
 export type ApiResponseAvailability = components['schemas']['ApiResponse_Availability'];
 export type ApiResponseBrandSettings = components['schemas']['ApiResponse_BrandSettings'];
 export type ApiResponseCloudflarePlan = components['schemas']['ApiResponse_CloudflarePlan'];
+export type ApiResponseCodeAccepted = components['schemas']['ApiResponse_CodeAccepted'];
 export type ApiResponseConnection = components['schemas']['ApiResponse_Connection'];
 export type ApiResponseCreatedApiKey = components['schemas']['ApiResponse_CreatedApiKey'];
 export type ApiResponseCustomer = components['schemas']['ApiResponse_Customer'];
@@ -9813,6 +10218,7 @@ export type ApiResponseFigures = components['schemas']['ApiResponse_Figures'];
 export type ApiResponseForwarder = components['schemas']['ApiResponse_Forwarder'];
 export type ApiResponseImport = components['schemas']['ApiResponse_Import'];
 export type ApiResponseImportResult = components['schemas']['ApiResponse_ImportResult'];
+export type ApiResponseInvitedMailbox = components['schemas']['ApiResponse_InvitedMailbox'];
 export type ApiResponseMailbox = components['schemas']['ApiResponse_Mailbox'];
 export type ApiResponseMailboxSignIns = components['schemas']['ApiResponse_MailboxSignIns'];
 export type ApiResponseMailImport = components['schemas']['ApiResponse_MailImport'];
@@ -9837,6 +10243,8 @@ export type ApiResponseOptionParty = components['schemas']['ApiResponse_Option_P
 export type ApiResponseOptionSupportSeller = components['schemas']['ApiResponse_Option_SupportSeller'];
 export type ApiResponseOwnTenant = components['schemas']['ApiResponse_OwnTenant'];
 export type ApiResponseParty = components['schemas']['ApiResponse_Party'];
+export type ApiResponsePasswordHelp = components['schemas']['ApiResponse_PasswordHelp'];
+export type ApiResponsePasswordLink = components['schemas']['ApiResponse_PasswordLink'];
 export type ApiResponsePayment = components['schemas']['ApiResponse_Payment'];
 export type ApiResponsePaymentRequest = components['schemas']['ApiResponse_PaymentRequest'];
 export type ApiResponsePlan = components['schemas']['ApiResponse_Plan'];
@@ -9844,6 +10252,7 @@ export type ApiResponsePlanPrice = components['schemas']['ApiResponse_PlanPrice'
 export type ApiResponsePublicBrand = components['schemas']['ApiResponse_PublicBrand'];
 export type ApiResponseQuote = components['schemas']['ApiResponse_Quote'];
 export type ApiResponseRecoveryCodes = components['schemas']['ApiResponse_RecoveryCodes'];
+export type ApiResponseRecoveryLink = components['schemas']['ApiResponse_RecoveryLink'];
 export type ApiResponseRefund = components['schemas']['ApiResponse_Refund'];
 export type ApiResponseReseller = components['schemas']['ApiResponse_Reseller'];
 export type ApiResponseSearchHits = components['schemas']['ApiResponse_SearchHits'];
@@ -9908,6 +10317,7 @@ export type ChangePlan = components['schemas']['ChangePlan'];
 export type ChangeTenant = components['schemas']['ChangeTenant'];
 export type Choice = components['schemas']['Choice'];
 export type ChooseMailNode = components['schemas']['ChooseMailNode'];
+export type ChosenPassword = components['schemas']['ChosenPassword'];
 export type CloseAbuseCase = components['schemas']['CloseAbuseCase'];
 export type CloudflareApply = components['schemas']['CloudflareApply'];
 export type CloudflareChange = components['schemas']['CloudflareChange'];
@@ -9915,6 +10325,7 @@ export type CloudflareChangeAction = components['schemas']['CloudflareChangeActi
 export type CloudflarePlan = components['schemas']['CloudflarePlan'];
 export type CloudflarePreview = components['schemas']['CloudflarePreview'];
 export type Code = components['schemas']['Code'];
+export type CodeAccepted = components['schemas']['CodeAccepted'];
 export type ConfirmEmail = components['schemas']['ConfirmEmail'];
 export type Connection = components['schemas']['Connection'];
 export type Contents = components['schemas']['Contents'];
@@ -9972,9 +10383,13 @@ export type ImportProvider = components['schemas']['ImportProvider'];
 export type ImportResult = components['schemas']['ImportResult'];
 export type ImportServer = components['schemas']['ImportServer'];
 export type Interval = components['schemas']['Interval'];
+export type InviteAgain = components['schemas']['InviteAgain'];
+export type InvitedMailbox = components['schemas']['InvitedMailbox'];
+export type InviteOwner = components['schemas']['InviteOwner'];
 export type InviteUser = components['schemas']['InviteUser'];
 export type IssueCreditNote = components['schemas']['IssueCreditNote'];
 export type LastJob = components['schemas']['LastJob'];
+export type LinkToken = components['schemas']['LinkToken'];
 export type ListResponseAbuseCase = components['schemas']['ListResponse_AbuseCase'];
 export type ListResponseAlias = components['schemas']['ListResponse_Alias'];
 export type ListResponseApiKey = components['schemas']['ListResponse_ApiKey'];
@@ -10015,10 +10430,13 @@ export type MailAnswer = components['schemas']['MailAnswer'];
 export type MailArrives = components['schemas']['MailArrives'];
 export type Mailbox = components['schemas']['Mailbox'];
 export type MailboxAccess = components['schemas']['MailboxAccess'];
+export type MailboxCode = components['schemas']['MailboxCode'];
 export type MailboxCounts = components['schemas']['MailboxCounts'];
 export type MailboxHit = components['schemas']['MailboxHit'];
+export type MailboxInvitation = components['schemas']['MailboxInvitation'];
 export type MailboxKind = components['schemas']['MailboxKind'];
 export type MailboxLastSignIn = components['schemas']['MailboxLastSignIn'];
+export type MailboxRecovery = components['schemas']['MailboxRecovery'];
 export type MailboxRow = components['schemas']['MailboxRow'];
 export type MailboxRowError = components['schemas']['MailboxRowError'];
 export type MailboxSignIn = components['schemas']['MailboxSignIn'];
@@ -10084,6 +10502,7 @@ export type MicrosoftConsentLink = components['schemas']['MicrosoftConsentLink']
 export type MicrosoftTenant = components['schemas']['MicrosoftTenant'];
 export type MoveCustomer = components['schemas']['MoveCustomer'];
 export type MyBrand = components['schemas']['MyBrand'];
+export type NameAddress = components['schemas']['NameAddress'];
 export type NewMailboxAddress = components['schemas']['NewMailboxAddress'];
 export type NewMailboxPassword = components['schemas']['NewMailboxPassword'];
 export type NewMailMove = components['schemas']['NewMailMove'];
@@ -10103,6 +10522,8 @@ export type OwnTenant = components['schemas']['OwnTenant'];
 export type PageInfo = components['schemas']['PageInfo'];
 export type Party = components['schemas']['Party'];
 export type PasswordAndCode = components['schemas']['PasswordAndCode'];
+export type PasswordHelp = components['schemas']['PasswordHelp'];
+export type PasswordLink = components['schemas']['PasswordLink'];
 export type Payment = components['schemas']['Payment'];
 export type PaymentOutcome = components['schemas']['PaymentOutcome'];
 export type PaymentPurpose = components['schemas']['PaymentPurpose'];
@@ -10123,6 +10544,7 @@ export type RecordPurpose = components['schemas']['RecordPurpose'];
 export type RecordState = components['schemas']['RecordState'];
 export type RecordType = components['schemas']['RecordType'];
 export type RecoveryCodes = components['schemas']['RecoveryCodes'];
+export type RecoveryLink = components['schemas']['RecoveryLink'];
 export type Refund = components['schemas']['Refund'];
 export type RefundPayment = components['schemas']['RefundPayment'];
 export type RefundReason = components['schemas']['RefundReason'];
@@ -10190,6 +10612,7 @@ export type UserStatus = components['schemas']['UserStatus'];
 export type Wallet = components['schemas']['Wallet'];
 export type WalletEntry = components['schemas']['WalletEntry'];
 export type WalletSummary = components['schemas']['WalletSummary'];
+export type WhichMailbox = components['schemas']['WhichMailbox'];
 export type $defs = Record<string, never>;
 export interface operations {
     get_abuse_cases: {
@@ -12088,6 +12511,84 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_customers_id_password_help: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PasswordHelp"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    put_customers_id_password_help: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordHelp"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PasswordHelp"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15468,11 +15969,384 @@ export interface operations {
             };
         };
     };
+    post_mailbox_password_code: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailboxCode"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CodeAccepted"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mailbox_password_forgot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WhichMailbox"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mailbox_password_open: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkToken"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PasswordLink"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mailbox_password_set: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChosenPassword"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mailbox_recovery_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NameAddress"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mailbox_recovery_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkToken"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mailbox_recovery_open: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkToken"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RecoveryLink"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mailbox_recovery_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WhichMailbox"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mailbox_recovery_undo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkToken"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_mailboxes: {
         parameters: {
             query?: {
                 /** @description Only those with an automatic reply that has not ended. */
                 absence?: boolean;
+                /** @description Only those whose owner has not chosen a password yet. */
+                awaiting_password?: boolean;
                 cursor?: string;
                 customer?: string;
                 domain?: string;
@@ -15544,7 +16418,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponse_Mailbox"];
+                    "application/json": components["schemas"]["ApiResponse_InvitedMailbox"];
                 };
             };
             403: {
@@ -16108,6 +16982,108 @@ export interface operations {
             };
         };
     };
+    post_mailboxes_id_invitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteAgain"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_InvitedMailbox"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_mailboxes_id_invitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Mailbox"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_mailboxes_id_members: {
         parameters: {
             query?: never;
@@ -16295,6 +17271,51 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_mailboxes_id_recovery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Mailbox"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16663,6 +17684,8 @@ export interface operations {
             query?: {
                 /** @description Only those with an automatic reply that has not ended. */
                 absence?: boolean;
+                /** @description Only those whose owner has not chosen a password yet. */
+                awaiting_password?: boolean;
                 customer?: string;
                 domain?: string;
                 import?: string;
