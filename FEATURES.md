@@ -112,6 +112,7 @@ Three more kinds of people:
 - Invite the owner of a mailbox to choose the password, by an email to another address or with a link to pass on. The link works once, for 3 days. Nobody else knows the password then. Also as a column in the CSV file.
 - See who has not chosen a password yet, send the invitation again, or cancel it.
 - Remove the address outside that an owner set for a forgotten password, or switch this help off for the whole company.
+- A new password from an administrator, or by an invitation, also removes that address, so that a person who has left does not come back with a code. The administrator can keep it for the same person.
 - Set a new password. This also ends all app passwords. If somebody outside the company does it, the company's administrators get an email.
 - See and remove the app passwords of a mailbox, and remove its two-step sign-in after a lost phone.
 - Set an automatic reply for a mailbox, with a first and a last day if wanted. The owner sees it in the webmail and can turn it off. Filters of the owner that have to rest for it come back at its end. If a reseller or the platform sets it, the customer gets an email.

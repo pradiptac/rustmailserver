@@ -207,6 +207,13 @@ fn to(sent: &[Message], address: &str) -> Message {
     found[0].clone()
 }
 
+/// The one email to `address` that says `text`.
+fn about(sent: &[Message], address: &str, text: &str) -> Message {
+    let of_it = |email: &&Message| email.text.contains(text);
+    let found: Vec<Message> = sent.iter().filter(of_it).cloned().collect();
+    to(&found, address)
+}
+
 fn token_in(link: &str) -> String {
     link.split_once("#token=").unwrap().1.to_owned()
 }
@@ -608,8 +615,13 @@ async fn a_shown_link_is_told_to_the_owner_and_the_customer() {
     // Its use says that an administrator knew it.
     o.set(&link, NEW).await.expect(204);
     let sent = o.w.deliver().await;
-    assert!(to(&sent, ANNA).text.contains("had shown, and so knew"));
-    to(&sent, OUTSIDE);
+    // Also at the address outside, which has gone with that.
+    for address in [ANNA, OUTSIDE] {
+        about(&sent, address, "had shown, and so knew");
+        about(&sent, address, "no longer helps");
+    }
+    assert_eq!(sent.len(), 4);
+    o.give(OUTSIDE).await;
 
     // Somebody above does it: the administrators of the customer hear of it as well.
     let boss = platform(&o.w).await;
@@ -653,17 +665,18 @@ async fn an_invitation_closes_the_mailbox_only_if_asked() {
     let locked = o.password();
     assert!(locked.starts_with("$argon2id$") && locked != before);
     o.set(&first, NEW).await.expect_error(422, "INVALID_LINK");
-    let second = link_token(&to(&o.w.deliver().await, "ravi@other.test"), PAGE);
-    // The mailbox was in use, so a new address outside waits and the old one hears of it.
+    let sent = o.w.deliver().await;
+    let second = link_token(&to(&sent, "ravi@other.test"), PAGE);
+    // The old address outside hears both, and cannot undo it: its owner may have left.
+    about(&sent, OUTSIDE, "have stopped working");
+    about(&sent, OUTSIDE, "no longer helps");
+    // The mailbox was in use, so a new address outside waits.
     let body = json!({"token": second, "password": NEW, "keep_recovery": true});
     o.guest("mailbox-password/set", body).await.expect(204);
     let sent = o.w.deliver().await;
-    let told: Vec<&Message> = sent.iter().filter(|email| email.to == OUTSIDE).collect();
-    assert_eq!(told.len(), 2);
-    let undo = told
-        .iter()
-        .find(|email| email.text.contains("/undo#token="));
-    link_token(undo.unwrap(), "mailbox/recovery/undo");
+    assert!(sent.iter().all(|email| email.to != OUTSIDE));
+    assert!(sent.iter().all(|email| !email.text.contains("/undo#")));
+    assert_eq!(o.anna().await["recovery"]["email_hint"], "r•••@other.test");
     let mut browser = o.browser().await;
     browser.forgot(&o.w, ANNA).await.expect(202);
     assert!(o.w.deliver().await.is_empty());
@@ -1289,7 +1302,7 @@ async fn a_mailbox_that_opens_a_portal_gets_no_code() {
     assert_eq!(opened.data()["sent_to_hint"], Value::Null);
     let body = json!({"token": token, "password": NEW, "keep_recovery": true});
     o.guest("mailbox-password/set", body).await.expect(204);
-    assert_eq!(o.anna().await["recovery"]["email_hint"], HINT);
+    assert_eq!(o.anna().await["recovery"], Value::Null);
 }
 
 /// Mail also arrives by an address that nobody has, and domains have two ways of writing.
@@ -1489,6 +1502,53 @@ async fn an_address_outside_is_confirmed_on_both_sides_and_waits() {
     assert_eq!(ask().await, 0);
 }
 
+/// Somebody has left, and named an address outside long ago. A new password from an
+/// administrator is meant to end that, whichever way it is set.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn who_has_left_does_not_come_back_with_an_old_address() {
+    let o = Office::new().await;
+    let gone = async |o: &Office| {
+        assert_eq!(o.anna().await["recovery"], Value::Null);
+        o.w.deliver().await;
+        let mut browser = o.browser().await;
+        browser.forgot(&o.w, ANNA).await.expect(202);
+        assert!(o.w.deliver().await.is_empty(), "no code goes outside");
+        o.sql("DELETE FROM mail.mailbox_links").await;
+        o.give(OUTSIDE).await;
+    };
+    let path = format!("/mailboxes/{}/password", o.anna);
+    o.give(OUTSIDE).await;
+    let shown = o.call("POST", &path, json!({"password": NEW})).await;
+    assert_eq!(shown.expect(202).data()["recovery"], Value::Null);
+    // The person hears of it.
+    let sent = o.w.deliver().await;
+    assert!(to(&sent, OUTSIDE).text.contains("no longer helps"));
+    gone(&o).await;
+
+    let body = json!({"email": "next@other.test", "lock": true});
+    let shown = o.invite(body).await.expect(202);
+    assert_eq!(shown.data()["recovery"], Value::Null);
+    gone(&o).await;
+
+    // Without a lock, when the next person has chosen.
+    let link = o.shown_link().await;
+    assert_eq!(o.anna().await["recovery"]["email_hint"], HINT);
+    o.set(&link, PASSWORD).await.expect(204);
+    gone(&o).await;
+
+    // The same person, invited at this address, keeps it.
+    for lock in [false, true] {
+        let body = json!({"email": OUTSIDE, "lock": lock});
+        o.invite(body).await.expect(202);
+        let sent = o.w.deliver().await;
+        let link = link_token(&about(&sent, OUTSIDE, "/mailbox/password#"), PAGE);
+        o.set(&link, NEW).await.expect(204);
+        assert_eq!(o.anna().await["recovery"]["email_hint"], HINT);
+        o.w.deliver().await;
+    }
+}
+
 /// With a clock that is ahead, an address from yesterday looks as if it had been there for years.
 #[tokio::test]
 #[ignore = "needs services"]
@@ -1496,7 +1556,13 @@ async fn while_the_clock_may_be_wrong_no_address_counts_as_old() {
     let o = Office::new().await;
     let path = format!("/mailboxes/{}/password", o.anna);
     let anew = async || {
-        let reply = o.call("POST", &path, json!({"password": NEW})).await;
+        let reply = o
+            .call(
+                "POST",
+                &path,
+                json!({"password": NEW, "keep_recovery": true}),
+            )
+            .await;
         reply.expect(202).data()["recovery"].is_null()
     };
     o.sql(
@@ -1543,11 +1609,12 @@ async fn a_thief_cannot_stay_with_an_address_of_his_own() {
     let (owner, code) = o.code().await;
     owner.enter(&o.w, ANNA, &code).await.expect(200);
 
-    // Without the owner: a new password from the administrator removes his address, and one
-    // that is older stays.
+    // Without the owner: a new password from the administrator removes his address, also if
+    // that is to keep the address of the owner, and one that is older stays then.
     o.sql("DELETE FROM mail.mailbox_links").await;
     let path = format!("/mailboxes/{}/password", o.anna);
-    let reset = || o.call("POST", &path, json!({"password": PASSWORD}));
+    let body = json!({"password": PASSWORD, "keep_recovery": true});
+    let reset = || o.call("POST", &path, body.clone());
     reset().await.expect(202);
     assert_eq!(o.anna().await["recovery"]["email_hint"], HINT);
     o.name("thief@evil.test").await;

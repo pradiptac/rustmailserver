@@ -40,7 +40,7 @@ pub use import::{Import, ImportResult, ImportedMailbox};
 pub use links::{Invitation, Invited, PasswordLink, SendTo};
 pub use lists::{ChangeList, List, ListMembers, NewList};
 pub use lost_passwords::tell_lost_passwords;
-pub use manage::{Changes, MailboxFilter, NewMailbox};
+pub use manage::{Changes, MailboxFilter, NewMailbox, PasswordReset};
 pub use recovery::{RecoveryLink, address_requested, code_requested, tell_recovered_passwords};
 pub use shared::{Member, Members, Membership, Memberships};
 pub use work::{CancelError, Lane, Worker, cancel_mail_of};

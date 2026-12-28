@@ -31331,6 +31331,10 @@
           "password"
         ],
         "properties": {
+          "keep_recovery": {
+            "type": "boolean",
+            "description": "The address outside for a forgotten password goes on helping, if it is older than 30\ndays. Without it the address is removed: whoever had the mailbox until now could get a\ncode there and be in again."
+          },
           "password": {
             "type": "string",
             "format": "password"

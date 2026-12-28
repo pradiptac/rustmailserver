@@ -325,7 +325,7 @@ What limits the risk: the key works only from our network, and only the provisio
 
 **What stays:** whoever can read the address outside can take over the mailbox, as with every provider; a company can switch this off. Whoever has the password of a mailbox can ask for the link inside it. If the mailbox of a portal user passes its mail on to another mailbox by a filter that its owner made in the webmail, the platform does not know that, and the other mailbox gets codes. Only the key for automatic replies could read such filters, and they can be written in too many ways to be understood reliably. What limits it: everybody with a permission in a portal needs two-step sign-in, which a new password does not remove. An invitation that nobody has accepted yet has none.
 
-**An address outside that is older than 30 days stays when an administrator sets a new password or locks the mailbox with an invitation.** That is right for an owner who has forgotten the password, and wrong for a person who has left: that one gets a code and is in again. The dialog says so. Whoever takes a mailbox away from somebody also has to remove the address outside, or suspend the mailbox.
+**A person who has left cannot come back with an address outside:** a new password from an administrator removes it, a locking invitation at once, another one when the next person has chosen a password. Until then the old password works as well. The administrator can keep the address with a tick; that is wrong if the person has left, and the dialog says so.
 
 ## How long records are kept
 

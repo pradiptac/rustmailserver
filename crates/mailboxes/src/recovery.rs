@@ -170,19 +170,37 @@ pub(crate) async fn could_keep(
     .await
 }
 
-/// Removes an address that is younger than 30 days, because an administrator sets a new
-/// password. Perhaps that is because somebody else was in the mailbox, who named it.
-/// While the clock may be wrong, nobody knows how old one is, and every address goes.
-pub(crate) async fn drop_young(
+/// Which address outside may stay when an administrator is behind a new password.
+#[derive(Clone, Copy)]
+pub(crate) enum Stays<'a> {
+    /// The administrator says that the owner is still the same.
+    Any,
+    /// The owner is asked there for the new password, so it is the same person.
+    Only(Option<&'a str>),
+}
+
+/// Removes the address outside, because an administrator is behind a new password. Whoever had
+/// the mailbox until now may have left, and would be in again with a code. What may stay goes
+/// as well if it is younger than 30 days: perhaps somebody else was in the mailbox, who named
+/// it. While the clock may be wrong, nobody knows how old one is, and every address goes.
+pub(crate) async fn drop_address(
     conn: &mut PgConnection,
     mailbox: Uuid,
+    stays: Stays<'_>,
 ) -> Result<Option<String>, sqlx::Error> {
+    let (any, only) = match stays {
+        Stays::Any => (true, None),
+        Stays::Only(email) => (false, email),
+    };
     sqlx::query_scalar!(
         "DELETE FROM mail.mailbox_recovery WHERE mailbox_id = $1
              AND (confirmed_at > now() - interval '30 days' OR usable_from > now()
-                  OR NOT (SELECT infrastructure.time_is_sure()))
+                  OR NOT (SELECT infrastructure.time_is_sure())
+                  OR NOT ($2 OR email IS NOT DISTINCT FROM $3))
          RETURNING email",
-        mailbox
+        mailbox,
+        any,
+        only
     )
     .fetch_optional(conn)
     .await

@@ -4,6 +4,7 @@ use resellermail_core::{CustomerId, DomainId, MailboxId};
 use resellermail_mailboxes::{
     AbsenceOf, AppPasswords, ChangeUses, Changes, Import, ImportResult, Mailbox, MailboxError,
     MailboxFilter, MailboxKind, MailboxStatus, Members, Memberships, NewAbsence, NewMailbox,
+    PasswordReset,
 };
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
@@ -329,6 +330,11 @@ pub struct NewPassword {
     /// lost the phone. Without it, signing in still needs the code.
     #[serde(default)]
     remove_two_step: bool,
+    /// The address outside for a forgotten password goes on helping, if it is older than 30
+    /// days. Without it the address is removed: whoever had the mailbox until now could get a
+    /// code there and be in again.
+    #[serde(default)]
+    keep_recovery: bool,
 }
 
 /// Set a new password for a mailbox.
@@ -352,9 +358,13 @@ pub async fn reset_password(
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_PASSWORD, &who).await?;
     let id = MailboxId::from_uuid(id);
+    let options = PasswordReset {
+        remove_two_step: body.remove_two_step,
+        keep_recovery: body.keep_recovery,
+    };
     let data = state
         .mailboxes
-        .reset_password(&actor, id, &body.password, body.remove_two_step, &client)
+        .reset_password(&actor, id, &body.password, options, &client)
         .await?;
     Ok((StatusCode::ACCEPTED, ApiResponse { data }))
 }

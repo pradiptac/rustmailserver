@@ -165,8 +165,8 @@ function InviteOwner({ box, changed, close, show }: Part & { close: () => void; 
           )}
           {!waiting && box.recovery && (
             <p>
-              A code to the address for a forgotten password, {box.recovery.email_hint}, can still open this mailbox. If the person has left,
-              remove that address as well.
+              The address for a forgotten password, {box.recovery.email_hint}, is removed: at once if you stop the present password, otherwise when
+              a new one is chosen. It stays only if you send the link to that address and it is older than 30 days.
             </p>
           )}
           {!waiting && (

@@ -4884,6 +4884,7 @@ For somebody who is signed in.
 
 | Field | Type | Notes |
 |---|---|---|
+| `keep_recovery` | boolean | The address outside for a forgotten password goes on helping, if it is older than 30 days. Without it the address is removed: whoever had the mailbox until now could get a code there and be in again; optional |
 | `password` | password |  |
 | `remove_two_step` | boolean | Also turns off the two-step sign-in of the mailbox, for someone who has lost the phone. Without it, signing in still needs the code; optional |
 
