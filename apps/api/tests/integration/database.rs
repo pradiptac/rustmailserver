@@ -182,6 +182,7 @@ async fn policies_alone_separate_mail() {
         ("mail.mail_forwarders", 2),
         ("mail.addresses", 4),
         ("mail.mailbox_members", 1),
+        ("mail.mailbox_absences", 1),
         ("mail.list_members", 1),
         ("mail.mailbox_imports", 1),
         ("mail.handovers", 1),

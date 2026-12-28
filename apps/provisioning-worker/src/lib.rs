@@ -2,11 +2,12 @@
 
 pub mod after_restore;
 
-use std::time::Duration;
+use std::{convert::Infallible, sync::LazyLock, time::Duration};
 
 use anyhow::Context;
 use resellermail_domains::Names;
-use resellermail_mailboxes::Lane;
+use resellermail_mailboxes::{AbsenceWorker, Lane};
+use resellermail_metrics::Gauges;
 use resellermail_rbac::Db;
 use resellermail_runtime::repeat;
 use tokio::task::JoinSet;
@@ -30,7 +31,20 @@ const MAILBOXES: [Lane; 5] = [
 pub struct Workers {
     pub domains: resellermail_domains::Worker,
     pub mailboxes: resellermail_mailboxes::Worker,
+    pub absences: AbsenceWorker,
+    pub name: String,
 }
+
+/// With Exchange on, the key for automatic replies would open every mailbox. Whoever switched it
+/// on has to hear of it, also while there is no reply to set.
+static EXCHANGE: LazyLock<Gauges> = LazyLock::new(|| {
+    Gauges::new(
+        "resellermail_absence_exchange",
+        "Whether Exchange is on at a mail server, where the key for automatic replies would \
+         then open every mailbox",
+        &["node"],
+    )
+});
 
 /// Runs until it is dropped, which is safe at any point: whatever was being
 /// worked on becomes due again. Each mail server has loops of its own, so that one
@@ -90,6 +104,23 @@ fn start(loops: &mut JoinSet<()>, node: &Workers, idle: Duration) {
     loops.spawn(repeat("mail_server_rules", idle * 30, move || {
         let worker = worker.clone();
         async move { worker.rules_once().await }
+    }));
+    let worker = node.absences.clone();
+    loops.spawn(repeat("absences", idle, move || {
+        let worker = worker.clone();
+        async move { worker.run_once().await }
+    }));
+    let worker = node.absences.clone();
+    let name = node.name.clone();
+    loops.spawn(repeat("absence_exchange", idle * 60, move || {
+        let (worker, name) = (worker.clone(), name.clone());
+        async move {
+            // Without an answer the last one counts. That the server is down is another alarm.
+            if let Some(closed) = worker.is_closed().await {
+                EXCHANGE.set(&[&name], if closed { 0.0 } else { 1.0 });
+            }
+            Ok::<_, Infallible>(false)
+        }
     }));
     for lane in MAILBOXES {
         let worker = node.mailboxes.clone();

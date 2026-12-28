@@ -130,6 +130,11 @@ fn mail() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(mailboxes::members, mailboxes::set_members))
         .routes(routes!(mailboxes::memberships))
+        .routes(routes!(
+            mailboxes::absence,
+            mailboxes::set_absence,
+            mailboxes::end_absence
+        ))
         .routes(routes!(mailboxes::suspend))
         .routes(routes!(mailboxes::restore))
         .routes(routes!(aliases::list))

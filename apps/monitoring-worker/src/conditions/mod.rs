@@ -1,6 +1,7 @@
 //! States that are only in the database, as figures for the alarms. Each part of the
 //! platform has a module here and an entry in [`all`].
 
+mod absences;
 mod abuse;
 mod backups;
 mod billing;
@@ -47,6 +48,7 @@ pub fn all() -> Vec<Box<dyn Conditions>> {
         Box::new(mailboxes::Mailboxes),
         Box::new(moves::Moves),
         Box::new(imports::Imports),
+        Box::new(absences::Absences),
         Box::new(billing::Billing),
         Box::new(work::Work),
         Box::new(clock::Clock),

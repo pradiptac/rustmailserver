@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailbox_absences SET leased_until = NULL, failures = 0, last_error = NULL,\n                 next_run_at = CASE WHEN next_run_at IS DISTINCT FROM $3 THEN next_run_at\n                                    ELSE now() + make_interval(secs => $4) END\n             WHERE mailbox_id = $1 AND leased_until = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f608ebf61f4a28bbf032fad91e7b69957b6d23b508b08dcc65dd3f1d3428bcae"
+}

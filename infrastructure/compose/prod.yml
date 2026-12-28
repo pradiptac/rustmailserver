@@ -140,6 +140,7 @@ services:
       imports_encryption_keys]
   provisioning-worker:
     <<: *logging
+    entrypoint: ["/with-secrets.sh"]
     environment:
       <<: *database
       RM__DATABASE__URL: !reset null
@@ -149,7 +150,10 @@ services:
       RM__MAIL_NODES__NODE02__API_KEY__FILE: ${STALWART_NODE02_URL:+/run/secrets/node02_api_key}
       RM__MAIL_NAMES__CLOUDFLARE_TOKEN: !reset null
       RM__MAIL_NAMES__CLOUDFLARE_TOKEN__FILE: ${MAIL_NAMES_CLOUDFLARE_TOKEN:+/run/secrets/mail_names_cloudflare_token}
-    secrets: [database_url, node01_api_key, node02_api_key, mail_names_cloudflare_token]
+      ENVIRONMENT_FILE: /run/secrets/absence.env
+    env_file: !reset []
+    volumes: ["./with-secrets.sh:/with-secrets.sh:ro"]
+    secrets: [database_url, node01_api_key, node02_api_key, mail_names_cloudflare_token, absence.env]
   billing-worker:
     <<: *logging
     environment:
@@ -362,6 +366,7 @@ secrets:
   node02_event_secret: { file: ../../.secrets/node02_event_secret }
   move.env: { file: ../../.secrets/move.env }
   import.env: { file: ../../.secrets/import.env }
+  absence.env: { file: ../../.secrets/absence.env }
   imports_encryption_keys: { file: ../../.secrets/imports_encryption_keys }
   microsoft_client_secret: { file: ../../.secrets/microsoft_client_secret }
   razorpay_webhook_secret: { file: ../../.secrets/razorpay_webhook_secret }

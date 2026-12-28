@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id FROM mail.domains d\n             JOIN mail.mailboxes m ON m.domain_id = d.id\n             JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n             WHERE m.id = $1 AND n.name = $2 AND m.engine_id = $3 FOR SHARE OF d",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3ffcf4fae367e17eb330a786b6a66cb54efb6c374b3a82f4ecdeae340221ab46"
+}

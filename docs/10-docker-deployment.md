@@ -37,6 +37,8 @@ It ends by itself when no move needs it within the next ten minutes. With `--wai
 
 In development the first four are in `.env.move`. It also needs `RM__EMAILS__ENCRYPTION_KEYS` and the addresses of the portals, for its emails.
 
+**Automatic replies.** The provisioning worker sets them with a key of its own for each mail server, `RM__ABSENCE_NODES__<NAME>__API_KEY`. There is nothing to set up: `dev-up.sh` and `deploy.sh`, also as part of an upgrade, put them into `.env.absence`. **Never switch Exchange on in the settings of a mail server:** with it, this key would open every mailbox. `scripts/doctor.sh` and the alarm `ExchangeIsOn` look after it.
+
 **Import worker.** It brings old mail along from other providers and always runs. It is the only process that connects to servers that customers name, so it is alone in the network `import-out`. There is nothing to set up: `dev-up.sh` and `deploy.sh`, also as part of an upgrade, make `IMPORTS_ENCRYPTION_KEYS` and the keys in `.env.import`.
 
 | Setting in `.env` | Meaning |
@@ -490,6 +492,7 @@ This starts the images and files of the version before. The databases stay, so n
   | Mail log | It has a gap (read, not tried) |
 
   **Going up again repairs it:** the upgrade writes all names and members anew within minutes. Mail that went back or did not reach somebody meanwhile does not come again. If an upgrade from 0.11 fails later and goes back by itself, it says the same.
+- **To 0.12, it refuses while there are automatic replies.** Version 0.12 does not know them: those that are on answer until their last day, those that wait do not begin, and filters that rest do not come back. End them first, or go back with `--anyway`. Going up again repairs it: the replies end or begin then.
 - **To 0.11, it refuses while a domain is on its way to another mail server,** also with `--anyway`. The version before 0.12 does not know that second domains, shared mailboxes and lists move along: it would work on each domain by itself, and deleting the copy of one could delete mailboxes of the other. Cancel the moves under Moves, or wait until they are done. A domain that has opened on its new server is no obstacle, nor is a planned move of a domain without any of these.
 
 ### Ports and firewall
@@ -692,7 +695,7 @@ The database has to learn the password too. `\password` asks for it twice and sh
 | `AUTH_SIGNING_KEY` | API | [Below](#the-key-that-signs-sessions) | Nothing | Yes |
 | `AUTH_ENCRYPTION_KEYS`, `EMAILS_ENCRYPTION_KEYS` | API; the second also the notification, billing, monitoring, move and import worker | [Below](#encryption-keys) | Nothing | Yes |
 | `IMPORTS_ENCRYPTION_KEYS` | API, import worker | [Below](#encryption-keys). **After a leak** ask the customers to change the passwords of their old mailboxes | Nothing | In the integration tests |
-| `STALWART_API_KEY`, `STALWART_QUEUE_KEY`, `STALWART_MONITOR_KEY`, `STALWART_REPORTS_KEY`, and the keys in `.env.move` and `.env.import` | One process each | `scripts/deploy.sh mail`. It makes new ones for all and puts them into `.env`; the old ones stop at once | Mail server and portals are away for about a minute. Work that waits goes on | Not in Phase 10 |
+| `STALWART_API_KEY`, `STALWART_QUEUE_KEY`, `STALWART_MONITOR_KEY`, `STALWART_REPORTS_KEY`, and the keys in `.env.move`, `.env.import` and `.env.absence` | One process each | `scripts/deploy.sh mail`. It makes new ones for all and puts them into `.env`; the old ones stop at once | Mail server and portals are away for about a minute. Work that waits goes on | Not in Phase 10 |
 | `STALWART_EVENT_SECRET`, `STALWART_METRICS_PASSWORD` | Mail server and monitoring worker; mail server and Prometheus | Remove the line from `.env`, then `scripts/deploy.sh mail` | The same | No |
 | `STALWART_DB_PASSWORD` | Mail server and its database | Put the new one into `.env`, then `scripts/deploy.sh mail`. It also gives it to the database | The same | No |
 | `GRAFANA_PASSWORD` | Grafana. It keeps the first one, so `.env` alone changes nothing | `docker compose exec grafana grafana cli admin reset-admin-password --password-from-stdin`. It shows what you type. Put the same into `.env` | Nothing | The command alone, on an empty Grafana |

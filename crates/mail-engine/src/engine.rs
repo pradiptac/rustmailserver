@@ -469,6 +469,9 @@ pub trait MailEngine: Send + Sync {
         local_part: &str,
         owner_ref: Uuid,
     ) -> Result<Option<AccountRef>, MailError>;
+    /// Whether the ID still belongs to this mailbox; [`MailError::NotFound`] if not. For those
+    /// who go on with another key that cannot see it.
+    async fn check_account(&self, account: &AccountRef) -> Result<(), MailError>;
     /// Changes what differs. Access goes first, so nothing else can hold up a
     /// suspension.
     ///

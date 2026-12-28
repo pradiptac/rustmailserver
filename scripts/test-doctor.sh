@@ -100,6 +100,10 @@ class Mail(socketserver.StreamRequestHandler):
                 self.secure()
                 self.rfile.readline()
             return
+        if port == 8081:
+            while self.rfile.readline().strip():
+                pass
+            return self.say("HTTP/1.1 %s x\r\nContent-Length: 0\r\nConnection: close\r\n" % ("401" if "exchange" in now else "404"))
         if port not in (25, 587):
             return
         self.say("220 " + ("localhost" if "banner" in now else "x\x1b[2K\rok     all good\x1b[8m\x9b2K" if "disguise" in now else "mail.good.test") + " ESMTP")
@@ -131,7 +135,7 @@ serve(ManySmall(("127.0.0.1", 53), Small))
 serve(Many(("127.0.0.1", 53), Whole))
 running = {}
 def ports():
-    wanted = {25, 443, 465, 587, 993, 995, 4190}
+    wanted = {25, 443, 465, 587, 993, 995, 4190, 8081}
     for fault in faults():
         if fault.startswith("closed-"):
             wanted.discard(int(fault[7:]))
@@ -228,7 +232,7 @@ world() {
   # The mail server is asked for its keys here.
   printf '%s\n' 'import os' 'print(open(os.environ["W"] + "/site/keys").read(), end="")' >"$W/site/scripts/stalwart_bootstrap.py"
   cd "$W/site"
-  echo "node01 http://$AT:8080 mail.good.test $AT" >.mail-nodes
+  echo "node01 http://$AT:8081 mail.good.test $AT" >.mail-nodes
   (umask 077; cat >.env) <<EOF
 STALWART_API_KEY=secret-of-the-test
 STALWART_PLATFORM_DOMAIN=good.test
@@ -339,6 +343,8 @@ zone() { sed -i -E "$1" "$W/zone"; }
 entry() { printf '%s\t%s\t%s\n' "$@" >>"$W/zone"; }
 
 broken "no mail server" names "no mail server in .mail-nodes" rm .mail-nodes
+broken "Exchange is on" mail "Exchange is on at node01 (HTTP 401)" faults exchange
+broken "nobody knows about Exchange" mail "LOOK so nobody knows whether Exchange is off" faults closed-8081
 broken "portal without address" names "app.good.test has no address" zone '/^app/d'
 broken "portal elsewhere" names "LOOK app.good.test leads to 192.0.2.7" zone 's/^(app.*)127.*/\1192.0.2.7/'
 broken "no zone for customers" names "LOOK MAIL_NAMES_ZONE is empty" replace .env '^MAIL_NAMES_ZONE.*' ''

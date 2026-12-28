@@ -82,6 +82,8 @@ def program(name, bind, metrics, *args):
         "RM__MAIL_NODES__NODE01__API_KEY": keys.get({"resellermail-api": "QUEUE_KEY", WORKER: "API_KEY"}[name], "none"),
         "PATH": os.environ["PATH"], "HOME": "/nonexistent",
     }
+    if name == WORKER:
+        ours["RM__ABSENCE_NODES__NODE01__API_KEY"] = keys.get("RM__ABSENCE_NODES__NODE01__API_KEY", "none")
     if name != WORKER:
         ours["RM__EMAILS__ENCRYPTION_KEYS"] = f"a:{base64.b64encode(bytes(32)).decode()}"
     if args == ("migrate",):
@@ -151,6 +153,7 @@ def up():
     provide("MtaDeliverySchedule", "local", {"retry": soon, "expiry": {"@type": "Ttl", "expire": 3_600_000}})
     provide("MtaInboundThrottle", "Sender IP throttle", {"enable": False}, by="description")
     made = subprocess.run(["python3", "scripts/stalwart_bootstrap.py", "create-keys"], check=True, capture_output=True, text=True).stdout
+    made += subprocess.run(["python3", "scripts/stalwart_bootstrap.py", "create-absence-keys", HOST], check=True, capture_output=True, text=True).stdout
     keys.update((name.removeprefix("STALWART_"), key) for name, key in (line.split("=", 1) for line in made.split() if "=" in line))
     docker("restart", f"{P}mail")
     server_ready()
@@ -494,6 +497,34 @@ def encrypted():
     check("and nothing else is there", inbox(), ["to the colleagues"])
 
 
+def replies():
+    print("\nSomebody leaves with an automatic reply")
+    gina, hans, ina = make_mailbox("gina"), make_mailbox("hans"), make_mailbox("ina")
+    address = f"gina@{DOMAIN}"
+    answers = lambda who: [row[0] for row in folders(f"{who}@{DOMAIN}")["Inbox"] if "Gone fishing" in row[0]]
+    ask("PUT", f"/mailboxes/{gina}/absence", {"subject": "Gone fishing", "text": "Back soon"}, token)
+    state = lambda: ask("GET", f"/mailboxes/{gina}/absence", token=token)["absence"]
+    until("the reply is on", lambda: state()["state"] == "on")
+    check("a letter", send(f"hans@{DOMAIN}", address, "before"), None)
+    until("is answered", lambda: answers("hans"))
+    ask("POST", f"/mailboxes/{gina}/handover", {"members": [hans], "old_mail": False}, token)
+    check("the hand-over ends it", (state()["enabled"], state()["ended_by"]), (False, "person"))
+    until("the mail server has it off", lambda: not state()["pending"], 60)
+    until("the colleague has the address", lambda: "Inbox" in folders(f"hans@{DOMAIN}", below=f"Shared Folders/{address}/"))
+    # The server answers each sender once, so this has to be somebody new.
+    check("a letter from somebody else", send(f"ina@{DOMAIN}", address, "after"), None)
+    until("comes to the colleague", lambda: folders(f"hans@{DOMAIN}", below=f"Shared Folders/{address}/")["Inbox"])
+    time.sleep(8)
+    check("and is not answered", answers("ina"), [])
+    ask("DELETE", f"/mailboxes/{gina}/handover", {"address_for_shared": f"later@{DOMAIN}"}, token)
+    until("she has the address again", lambda: signs_in(address), 60)
+    check("another letter", send(f"ina@{DOMAIN}", address, "after taking it back"), None)
+    until("comes to her", lambda: "after taking it back" in {row[0] for row in folders(address)["Inbox"]})
+    time.sleep(8)
+    check("and is not answered either", answers("ina"), [])
+    check("the reply is off", state()["state"], "ended")
+
+
 def private():
     print("\nWhat must not be there")
     said = "".join(open(f"{folder}/{name}").read() for name in os.listdir(folder) if name.endswith(".log"))
@@ -517,7 +548,7 @@ if __name__ == "__main__":
         make_domain()
         start(WORKER, 8002, 9002)
         chosen = os.environ.get("ONLY", "").split(",")
-        for part in (hand_over, encrypted, private):
+        for part in (hand_over, encrypted, replies, private):
             if chosen == [""] or part.__name__ in chosen:
                 part()
     finally:

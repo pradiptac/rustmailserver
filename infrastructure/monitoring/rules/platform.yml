@@ -240,6 +240,23 @@ groups:
           summary: "Old mail does not come over from other providers ({{ $labels.reason }}: {{ $value }} mailboxes)."
           action: "{{ if eq $labels.reason \"microsoft\" }}Microsoft refuses the app of the platform. Often its secret has ended: make a new one there, put it into MICROSOFT_CLIENT_SECRET, then run scripts/deploy.sh apply.{{ else }}Read the errors in the log of the container import-worker.{{ end }}"
 
+      # The worker stops using the key by itself, but whoever finds the key could use it.
+      - alert: ExchangeIsOn
+        expr: resellermail_absence_exchange > 0
+        for: 5m
+        labels: { severity: urgent }
+        annotations:
+          summary: "Exchange is on at the mail server {{ $labels.node }}. The key for automatic replies would open every mailbox there."
+          action: "Switch it off in the settings of the mail server, then set new keys with scripts/deploy.sh mail. docs/11, \"The key for automatic replies\"."
+
+      - alert: AutomaticRepliesStandStill
+        expr: resellermail_absences_standing > 0
+        for: 30m
+        labels: { severity: important, hidden_by: database mail_server recovery }
+        annotations:
+          summary: "Automatic replies do not begin or end ({{ $labels.reason }}: {{ $value }} mailboxes)."
+          action: "{{ if eq $labels.reason \"no_key\" }}The mail server has no key for them. Make new keys with scripts/deploy.sh mail.{{ else }}Read the errors in the log of the container provisioning-worker.{{ end }}"
+
   - name: money
     rules:
       - alert: WalletBooksDiffer

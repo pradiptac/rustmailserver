@@ -311,6 +311,8 @@ Each server has its own keys, `STALWART_NODE02_API_KEY` and so on.
 
 **The import worker** has an account of its own, `svc-import`, with one key, see [below](#importing-old-mail).
 
+**Automatic replies** have an account of their own, `svc-absence`, with one key, see [below](#automatic-replies). The provisioning worker holds it beside its own.
+
 **Whoever may read queue entries may also download the waiting messages.** Stalwart has one permission for both (`BlobClass::Queued` in `crates/jmap/src/blob/download.rs`, confirmed on a running server). That is why the queue has a key of its own, which only the API holds. The engine never asks for the content or its ID.
 
 **The provisioning key can change every lookup list,** also `moved`: Stalwart has one permission for all. Whoever holds it could send mail of a domain to another of our servers, but not out of the platform. It could set new passwords before as well, so nothing worse is possible than before.
@@ -385,6 +387,21 @@ The domain, the mailboxes and the forwarding addresses are made with the provisi
 **Exactly one copy of each message.** Nothing is written to the message, as a move does it, because the key cannot remove a mark. Before a batch is sent, the platform stores its messages and how many of the same second and size are at the server. After a crash the difference says how much of the batch arrived: the server takes messages in the order of the request. For that nobody else may add one of the same second and size meanwhile, which only a move does; both exclude each other.
 
 **Differences to the original:** the server adds the keywords `$hasattachment` and `$hasnoattachment` itself. `$junk` and `$notjunk` are left out, or the spam filter would learn from them. Folders more than 10 levels deep are joined. A message above 75 MB does not come.
+
+## Automatic replies
+
+`StalwartAbsences` (`crates/mail-engine/src/absence.rs`) reads and sets the automatic reply of a mailbox, which is `VacationResponse` of JMAP. When it is set and ended, and what happens to the owner's filters, is in [09](09-provisioning-workflow.md#automatic-replies).
+
+- **The server keeps the reply as a filter script named `managed`,** and only one script runs at a time. Turning the reply on switches the owner's filters off. Turning it off switches `managed` off, but **not the filters on again**, and the end date passing changes nothing but the answers. So the platform ends each reply itself and names the script that has to run again (`onSuccessActivateScript`).
+- **Filters that include `managed`,** as the webmail writes them, answer by themselves. Then the reply is changed and the filters go on.
+- **A script that does not exist gives no error.** The answer has to name it under `updated`.
+- **`ifInState`** refuses a change if the owner has changed something since we looked.
+- **Subject and text arrive as they were written,** also with quotes, `${}` and other alphabets. Each sender gets one answer in 30 days, which is the server's own setting.
+- **A mailbox that may not send answers nobody,** and starts again by itself when it may.
+
+**The key** (`create-absence-keys` in `scripts/stalwart_bootstrap.py`) may sign in, act for a mailbox (`impersonate`), read and change automatic replies, and read and delete filters. Deleting is what the server asks for before it switches a script on. It must **never** get `jmapSieveScriptCreate` or `jmapSieveScriptUpdate`: with these it could send all mail of every mailbox to a stranger. What it can do nevertheless is in [11](11-security-assessment.md#the-key-for-automatic-replies). `crates/mail-engine/tests/absence.rs` tries it on a running server.
+
+**Exchange must be off,** as it is after the installation. That interface looks only at `impersonate`, so it would open every mailbox to this key. The worker therefore asks `/ews/exchange.asmx` without a key before each use: `404` means off. Anything else, and the key is not sent; the alarm `ExchangeIsOn` says so.
 
 ## Licence
 

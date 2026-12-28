@@ -637,6 +637,8 @@ async fn suspensions_do_not_wait_behind_slow_claims() {
         vec![Workers {
             domains: w.worker(),
             mailboxes: w.mailbox_worker(),
+            absences: w.absence_worker(),
+            name: "node01".into(),
         }],
         Duration::from_millis(50),
     ));

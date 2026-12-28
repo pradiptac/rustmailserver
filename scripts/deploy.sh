@@ -894,14 +894,20 @@ knows_groups() { # version
   local settings; settings="$(sed -n 's/^mail_setup=//p' "releases/$1/scripts/lib.sh")"
   ((${settings:-0} >= 14))
 }
+# Automatic replies came with these.
+knows_absences() { # version
+  local settings; settings="$(sed -n 's/^mail_setup=//p' "releases/$1/scripts/lib.sh")"
+  ((${settings:-0} >= 18))
+}
 # What the version before does to them, as tried with 0.11.0: scripts/test-way-back.sh. Says
 # nothing if there are none, or if the upgrade never came to the database.
 unknown_to() { # version
   local what count found
-  ! knows_groups "$1" || return 0
+  ! knows_absences "$1" || return 0
   found="$(sql "SELECT to_regprocedure('infrastructure.unknown_before()') IS NOT NULL")" || return 1
   [[ "$found" == t ]] || return 0
   found="$(sql "SELECT what, how_many FROM infrastructure.unknown_before()")" || return 1
+  ! knows_groups "$1" || found="$(sed -n '/^automatic replies|/p' <<<"$found")"
   [[ -n "$found" ]] || return 0
   echo "Version $1 does not know all that people have here:"
   while IFS='|' read -r what count; do
@@ -910,6 +916,7 @@ unknown_to() { # version
       lists) what+=". Members who come or go no longer change them. A list that also has addresses elsewhere reaches only those within a day, and nobody tells its members" ;;
       "shared mailboxes") what+=". They go on, but nobody can add or take out people" ;;
       "imports of old mail") what+=". They stand still" ;;
+      "automatic replies") what+=". Those that are on answer until their last day, but none begins, and filters of their owners that rest for them do not come back" ;;
     esac
     echo "  $count $what."
   done <<<"$found"

@@ -25,7 +25,7 @@ use crate::{
         take_address_back,
     },
     shared::{add_members, people},
-    told::{outsider, tell_administrators},
+    told::outsider,
 };
 
 const REASON: std::ops::RangeInclusive<usize> = 5..=500;
@@ -278,6 +278,8 @@ impl Mailboxes {
         .execute(tx.conn())
         .await?;
         release_address(&mut tx, id, WaitingMail::GoesToNewHolder).await?;
+        // Nobody writes to the person here any more. It also stays off after taking this back.
+        self.absence_ends(&mut tx, actor, &before, client).await?;
         // The person has no portal account. Here is the place to tell the confirmed address
         // outside, once a mailbox can have one: the mailbox itself is closed from now on.
         if let Some(who) = outsider(actor) {
@@ -293,8 +295,8 @@ impl Mailboxes {
                     "They do not see its old mail."
                 }
             );
-            self.tell(&mut tx, &before, "handed over to colleagues", &text)
-                .await?;
+            let subject = format!("{}: handed over to colleagues", before.address);
+            self.tell(&mut tx, &before, &subject, &text).await?;
         }
         let mut detail = json!({
             "address": before.address, "to": shared.as_uuid(), "members": members,
@@ -455,7 +457,8 @@ impl Mailboxes {
                     "The shared mailbox stays with all its mail, as {address}. "
                 ))
             );
-            self.tell(&mut tx, &before, "given back", &text).await?;
+            let subject = format!("{}: given back", before.address);
+            self.tell(&mut tx, &before, &subject, &text).await?;
         }
         let detail = json!({
             "address": before.address,
@@ -465,19 +468,6 @@ impl Mailboxes {
         let action = Action::MailboxHandoverUndone;
         self.finish(tx, actor, &before, client, action, detail)
             .await
-    }
-
-    async fn tell(
-        &self,
-        tx: &mut ScopedTx,
-        mailbox: &Mailbox,
-        what: &str,
-        text: &str,
-    ) -> Result<(), MailboxError> {
-        let subject = format!("{}: {what}", mailbox.address);
-        let path = format!("/mailboxes/{}", mailbox.id);
-        let customer = mailbox.customer;
-        tell_administrators(tx.conn(), &self.auth, customer, &subject, text, &path).await
     }
 }
 

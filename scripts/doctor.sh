@@ -412,6 +412,20 @@ check_own_domain() {
     LOOK "MAIL_POSTMASTER_TO is empty. Who reads what is sent to postmaster@ and abuse@ of the own domain?"
 }
 
+# With it on, the key for automatic replies could open every mailbox (docs/11). The workers then
+# stop using it, but nobody else has to have it either.
+check_exchange() {
+  local name at code
+  while read -r name at _; do
+    [[ -n "$name" && "$name" != \#* ]] || continue
+    code="$(curl -s -k -m 10 -o /dev/null -w '%{http_code}' --noproxy '*' "$at/ews/exchange.asmx" 2>/dev/null)" || code="${code:-000}"
+    case "$code" in
+      404) ok "Exchange is off at $name" ;;
+      000) LOOK "$name does not answer at $at, so nobody knows whether Exchange is off. It has to be." ;;
+      *) WRONG "Exchange is on at $name (HTTP $code). Switch it off in the settings of the mail server, then set new keys with $set_up: with it on, the key for automatic replies opens every mailbox." ;;
+    esac
+  done < <(cat .mail-nodes 2>/dev/null)
+}
 check_mail() {
   title "Mail servers"
   local entry public at address
@@ -419,6 +433,7 @@ check_mail() {
     read -r _ public at <<<"$entry"
     for address in ${at//,/ }; do mail_server "$address" "$public"; done
   done
+  check_exchange
   # Many hosts block it until somebody asks them.
   local there
   there="$(lookup MX "${DOCTOR_FOREIGN:-gmail.com}" | sort -n | head -1)"

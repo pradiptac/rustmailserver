@@ -511,6 +511,8 @@ fn method_error(result: Value) -> MailError {
         "serverUnavailable" | "serverFail" | "serverPartialFail" | "limit" => {
             MailError::Unavailable(message)
         }
+        // Something has changed since the caller looked.
+        "stateMismatch" => MailError::Busy,
         _ => MailError::Protocol(message),
     }
 }

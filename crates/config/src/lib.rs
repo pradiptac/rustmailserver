@@ -69,6 +69,10 @@ pub struct Settings {
     /// Only for the import worker.
     #[serde(default)]
     pub import_nodes: BTreeMap<String, ImportNodeSettings>,
+    /// The same servers with keys for automatic replies: `RM__ABSENCE_NODES__NODE01__API_KEY`.
+    /// Only for the provisioning worker, which has their addresses in `mail_nodes`.
+    #[serde(default)]
+    pub absence_nodes: BTreeMap<String, AbsenceNodeSettings>,
     /// Only for the API and the import worker.
     pub imports: Option<ImportSettings>,
     /// Before there were several mail servers. Refused, so that nobody wonders.
@@ -193,6 +197,13 @@ pub struct ImportNodeSettings {
     /// Can add mail to every mailbox and search it, but not open, change or delete it.
     pub api_key: SecretString,
     pub ca_certificate_path: Option<PathBuf>,
+}
+
+/// The key for automatic replies on a mail server.
+#[derive(Clone, Debug, Deserialize)]
+pub struct AbsenceNodeSettings {
+    /// Can set the automatic reply of every mailbox, and choose which of its filters run.
+    pub api_key: SecretString,
 }
 
 /// As in the table of the mail servers.
@@ -534,6 +545,7 @@ impl Settings {
             ),
             ("move_nodes", !self.move_nodes.is_empty()),
             ("import_nodes", !self.import_nodes.is_empty()),
+            ("absence_nodes", !self.absence_nodes.is_empty()),
             ("imports.encryption_keys", self.imports.is_some()),
             (
                 "imports.microsoft_client_secret",
@@ -599,6 +611,10 @@ impl Settings {
             let setting = |key| format!("import_nodes.{name}.{key}");
             production::real_host(&setting("base_url"), &node.base_url)?;
             production::not_guessable(&setting("api_key"), &node.api_key)?;
+        }
+        for (name, node) in &self.absence_nodes {
+            let setting = format!("absence_nodes.{name}.api_key");
+            production::not_guessable(&setting, &node.api_key)?;
         }
         if let Some(zone) = &self.mail_names.zone {
             production::real_name("mail_names.zone", zone)?;
@@ -705,6 +721,11 @@ impl Settings {
                     "import_nodes: base_url must use https in production",
                 ));
             }
+        }
+        if !self.absence_nodes.keys().all(|name| is_node_name(name)) {
+            return Err(ConfigError::Invalid(
+                "absence_nodes: use the same names as in mail_nodes",
+            ));
         }
         let mut dns = self.dns.resolver_urls()?.to_vec();
         dns.push(self.dns.cloudflare_url.clone());
@@ -1342,6 +1363,35 @@ mod tests {
         assert!(load(&BASE).unwrap().import_nodes().is_err());
         assert!(load(&[&node[..], &[("RM__ENVIRONMENT", "production")]].concat()).is_err());
         assert!(load(&node[..4]).is_err());
+    }
+
+    #[test]
+    fn the_provisioning_worker_has_keys_for_automatic_replies() {
+        let node = [
+            BASE[0],
+            BASE[1],
+            BASE[2],
+            ("RM__MAIL_NODES__NODE01__BASE_URL", "http://mail1:8080"),
+            ("RM__MAIL_NODES__NODE01__API_KEY", "secret-one"),
+            ("RM__ABSENCE_NODES__NODE01__API_KEY", "secret-two"),
+        ];
+        let settings = load(&node).unwrap();
+        assert_eq!(settings.absence_nodes.len(), 1);
+        assert!(!format!("{settings:?}").contains("secret-"));
+        let refused = settings.refuse_secrets_except(&["mail_nodes.api_key"]);
+        assert!(refused.unwrap_err().to_string().contains("absence_nodes"));
+        assert!(
+            settings
+                .refuse_secrets_except(&["mail_nodes.api_key", "absence_nodes"])
+                .is_ok()
+        );
+        // One of a server that was taken away stops nothing.
+        let other = ("RM__ABSENCE_NODES__NODE02__API_KEY", "secret-two");
+        assert!(load(&[&node[..5], &[other]].concat()).is_ok());
+        let empty = ("RM__ABSENCE_NODES__NODE01__API_KEY", "");
+        // As if there were none, which the alarm tells as soon as somebody needs it.
+        let none = load(&[&node[..5], &[empty]].concat()).unwrap();
+        assert!(none.absence_nodes.is_empty());
     }
 
     #[test]

@@ -20,10 +20,12 @@
 //! but not open, change or delete it.
 //!
 //! [`OldMail`] copies what is in the closed mailbox of somebody who left into a shared one.
+//! [`Absences`] sets the automatic reply of a mailbox, with a key that can do nothing else.
 //!
 //! This crate knows nothing about resellers, customers or billing. Callers
 //! must check ownership before they call it.
 
+mod absence;
 mod client;
 mod dns;
 mod engine;
@@ -40,6 +42,7 @@ mod reports;
 mod stalwart;
 mod unconfirmed;
 
+pub use absence::*;
 pub use dns::DnsRecord;
 pub use engine::*;
 pub use error::MailError;

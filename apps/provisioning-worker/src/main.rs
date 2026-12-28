@@ -7,14 +7,19 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use resellermail_dns::{Cloudflare, DnsSettings, Resolver};
 use resellermail_domains::{Names, Pace, Worker};
-use resellermail_mail_engine::{MailEngine, StalwartEngine};
+use resellermail_mail_engine::{Absences, MailEngine, StalwartAbsences, StalwartEngine};
+use resellermail_mailboxes::AbsenceWorker;
 use resellermail_provisioning_worker::{
     Workers, after_restore::Command, work, work_on_contacts, work_on_names,
 };
 use resellermail_rbac::Db;
 use resellermail_runtime::Parts;
 
-const SECRETS: [&str; 2] = ["mail_nodes.api_key", "mail_names.cloudflare_token"];
+const SECRETS: [&str; 3] = [
+    "mail_nodes.api_key",
+    "mail_names.cloudflare_token",
+    "absence_nodes",
+];
 const IDLE: Duration = Duration::from_secs(2);
 
 #[tokio::main]
@@ -45,7 +50,20 @@ async fn main() -> anyhow::Result<()> {
             let ca = resellermail_runtime::mail_ca(mail)?;
             let engine = StalwartEngine::new(&mail.base_url, mail.api_key.clone(), ca.as_deref())?;
             let engine = Arc::new(engine);
+            let replies = match settings.absence_nodes.get(name) {
+                Some(node) => {
+                    let key = node.api_key.clone();
+                    let replies = StalwartAbsences::new(&mail.base_url, key, ca.as_deref())?;
+                    Some(Arc::new(replies) as Arc<dyn Absences>)
+                }
+                None => {
+                    tracing::warn!(mail_node = name, "no key for automatic replies (docs/10)");
+                    None
+                }
+            };
             nodes.push(Workers {
+                absences: AbsenceWorker::new(db.clone(), engine.clone(), replies, name),
+                name: name.to_owned(),
                 domains: Worker::new(
                     db.clone(),
                     engine.clone(),

@@ -466,3 +466,34 @@ async fn imports_that_stand_still_are_counted_by_reason() {
         .await;
     shown(0, 0, 1).await;
 }
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn automatic_replies_that_stand_still_are_counted_by_reason() {
+    let (w, _, _) = crate::mailboxes::with_mailbox().await;
+    let shown = async |no_key: u8, server: u8| {
+        read(&w, "absences").await;
+        assert_shows(&[
+            &format!("resellermail_absences_standing{{reason=\"no_key\"}} {no_key}"),
+            &format!("resellermail_absences_standing{{reason=\"mail_server\"}} {server}"),
+        ]);
+    };
+    w.sql(
+        "INSERT INTO mail.mailbox_absences (mailbox_id, customer_id, subject, body)
+         SELECT id, customer_id, 'x', 'x' FROM mail.mailboxes",
+    )
+    .await;
+    shown(0, 0).await;
+    w.sql("UPDATE mail.mailbox_absences SET last_error = 'no_key', failures = 1")
+        .await;
+    shown(1, 0).await;
+    w.sql("UPDATE mail.mailbox_absences SET last_error = 'unavailable', failures = 2")
+        .await;
+    shown(0, 0).await;
+    w.sql("UPDATE mail.mailbox_absences SET failures = 9").await;
+    shown(0, 1).await;
+    // The provisioning worker raises that one.
+    w.sql("UPDATE mail.mailbox_absences SET last_error = 'exchange_on'")
+        .await;
+    shown(0, 0).await;
+}

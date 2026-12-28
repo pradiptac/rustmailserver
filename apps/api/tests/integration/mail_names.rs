@@ -113,6 +113,8 @@ async fn a_new_domain_gets_its_permanent_name_from_the_start() {
         let nodes = vec![Workers {
             domains: w.patient_worker(Duration::from_secs(5)),
             mailboxes: w.mailbox_worker(),
+            absences: w.absence_worker(),
+            name: "node01".into(),
         }];
         let own = own.clone();
         let idle = Duration::from_millis(20);

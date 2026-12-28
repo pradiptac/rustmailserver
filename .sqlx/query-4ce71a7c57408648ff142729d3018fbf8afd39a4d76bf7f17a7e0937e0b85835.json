@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.mailbox_absences AS a\n                 (mailbox_id, customer_id, subject, body, starts_at, ends_at, replace_filters)\n             VALUES ($1, $2, $3, $4, $5, $6, $7)\n             ON CONFLICT (mailbox_id) DO UPDATE SET\n                 subject = excluded.subject, body = excluded.body,\n                 starts_at = excluded.starts_at, ends_at = excluded.ends_at,\n                 replace_filters = excluded.replace_filters,\n                 enabled = true, state = 'waiting', set_at = now(), ended_at = NULL,\n                 ended_by = NULL, revision = a.revision + 1, careful = false,\n                 rested_filter = CASE WHEN a.on_server THEN a.rested_filter END,\n                 next_run_at = now(), failures = 0, last_error = NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4ce71a7c57408648ff142729d3018fbf8afd39a4d76bf7f17a7e0937e0b85835"
+}
