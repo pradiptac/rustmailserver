@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.handovers SET leased_until = NULL, next_run_at = now(), failures = 0,\n             last_error = NULL\n         WHERE domain_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "31836d25bd47ca85babde412d36174db76a7250c7d24a4b461d47ca69feb93a5"
+}

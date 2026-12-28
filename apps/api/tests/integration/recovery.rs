@@ -63,15 +63,17 @@ struct ServerThen {
 
 impl ServerThen {
     fn of(engine: &FakeEngine) -> Self {
+        let letters = engine.letters.lock().unwrap().mail.clone();
+        let open = engine.letters.lock().unwrap().open.clone();
         Self {
+            letters,
+            open,
             domains: engine.domains.lock().unwrap().clone(),
             accounts: engine.accounts.lock().unwrap().clone(),
             forwarders: engine.forwarders.lock().unwrap().clone(),
             mirrored: engine.mirrored.lock().unwrap().clone(),
             lookups: engine.lookups.lock().unwrap().clone(),
             hidden_names: engine.hidden_names.lock().unwrap().clone(),
-            letters: engine.letters.lock().unwrap().mail.clone(),
-            open: engine.letters.lock().unwrap().open.clone(),
         }
     }
     fn text(&self) -> String {

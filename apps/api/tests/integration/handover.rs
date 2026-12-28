@@ -566,7 +566,7 @@ async fn a_worker_can_die_at_every_step() {
     let c = colleagues().await;
     let (o, w) = (&c.o, &c.o.w);
     c.write(17);
-    w.sql("UPDATE billing.plans SET shared_mailboxes = 1000000")
+    w.sql("UPDATE billing.plans SET shared_mailboxes = 1000")
         .await;
     // First every step, then in larger ones, as there are hundreds.
     for (deaths, polls) in (1..60).chain((60..).step_by(7)).enumerate() {

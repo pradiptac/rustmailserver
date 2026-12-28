@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mail.handovers h USING mail.mailboxes m\n         WHERE m.id = h.mailbox_id AND h.domain_id = $1 AND m.release_requested_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0782c419e69c225aa1ed35cdbd3995921a0a860a9994fedeeb24981178d7490e"
+}

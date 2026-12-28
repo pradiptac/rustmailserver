@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET revision = revision + 1, next_run_at = now()\n                 WHERE id = $1 AND status IN ('provisioning', 'active') AND $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "438efa01e994fe0d4037d534a6b5e8767e9f75db48c3308c50a0d32203a2f98a"
+}

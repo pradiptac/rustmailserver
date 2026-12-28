@@ -1038,6 +1038,7 @@ impl MailEngine for FakeEngine {
     async fn describe_accounts(&self, domain: &DomainRef) -> Result<Vec<EngineAccount>, MailError> {
         let end = self.address(domain, "")?;
         self.called(format!("describe {end}"))?;
+        let open = self.letters.lock().unwrap().open.clone();
         let accounts = self.accounts.lock().unwrap();
         let found = accounts.iter().filter(|(name, _)| name.ends_with(&end));
         Ok(found
@@ -1061,20 +1062,12 @@ impl MailEngine for FakeEngine {
                     } else {
                         AccountKind::Person
                     },
-                    copying: self.letters.lock().unwrap().open.contains_key(&found.id),
+                    copying: open.contains_key(&found.id),
                     member_of: accounts
                         .values()
                         .filter(|group| group.members.iter().flatten().any(|m| m == address))
                         .map(|group| group.id.clone())
-                        .chain(
-                            self.letters
-                                .lock()
-                                .unwrap()
-                                .open
-                                .get(&found.id)
-                                .cloned()
-                                .flatten(),
-                        )
+                        .chain(open.get(&found.id).cloned().flatten())
                         .collect(),
                 }
             })

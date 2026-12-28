@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.handovers SET total = $3, unreadable = $4\n                 WHERE mailbox_id = $1 AND leased_until = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "274cc0b854b9e27e55665a80602f3d8767ddbbfd6dab22d7555fe04b06678073"
+}
