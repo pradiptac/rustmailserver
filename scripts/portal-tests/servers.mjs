@@ -35,6 +35,8 @@ const CLEAR = `
   DELETE FROM mail.domain_dns_records WHERE domain_id IN (${domains});
   DELETE FROM mail.domains WHERE id IN (${domains});
   DELETE FROM monitoring.mail_node_checks WHERE mail_node_id IN (${nodes});
+  -- The monitoring worker looks every hour whether a mail server is on a blocklist.
+  DELETE FROM abuse.blocklist_states WHERE mail_node_id IN (${nodes});
   DELETE FROM infrastructure.mail_nodes WHERE id IN (${nodes});
   DELETE FROM infrastructure.move_worker WHERE nodes && ARRAY['testeast'];
   UPDATE infrastructure.mail_zone SET zone = NULL, automatic = false, last_error = NULL, next_run_at = now();`;
