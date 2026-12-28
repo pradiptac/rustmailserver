@@ -1078,6 +1078,10 @@ fn any_body(route: &str) -> Value {
     if route.starts_with("GET") || route.starts_with("DELETE") {
         return Value::Null;
     }
+    // Refuses what it does not know: a `lock` with a typing mistake would keep a password.
+    if route == "POST /api/v1/mailboxes/{id}/invitation" {
+        return json!({"link": true});
+    }
     let mut body = json!({"email": "a@example.com", "password": PASSWORD, "current_password": PASSWORD,
            "code": "000000", "token": "x", "display_name": "A", "role": "CUSTOMER_STAFF",
            "permissions": [], "kind": "reseller", "name": "A", "color": "#123456", "reason": "admin", "reseller": null,
