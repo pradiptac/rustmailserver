@@ -167,6 +167,14 @@ const AHEAD: &[(&str, &str)] = &[
         "bool_and(until <= now()) FROM mail.former_names",
     ),
     (
+        "INSERT INTO mail.handovers (mailbox_id, shared_id, domain_id, customer_id, folder, old_mail,
+             open_there, finished_at, next_run_at, leased_until)
+         SELECT id, uuidv7(), domain_id, customer_id, 'Anna', 'copying', true, {t}, {t}, {t}
+         FROM mail.mailboxes",
+        "bool_and(finished_at <= now() AND next_run_at <= now() AND leased_until IS NULL)
+         FROM mail.handovers",
+    ),
+    (
         "UPDATE mail.domains SET next_run_at = {t}, leased_until = {t}, mailboxes_compared_at = {t}",
         "bool_and(next_run_at <= now() AND leased_until IS NULL AND mailboxes_compared_at <= now()) FROM mail.domains",
     ),
@@ -664,6 +672,11 @@ const LEFT_ALONE: &[(&str, &str)] = &[
         "created_at verified_at deleted_at sending_since moving_since",
     ),
     ("mail.mail_forwarders", "created_at deleted_at"),
+    // The last is when an old message arrived.
+    (
+        "mail.handovers",
+        "requested_at address_moved_at undone_at reached_at",
+    ),
     ("mail.mailbox_links", "created_at used_at"),
     ("mail.mailbox_members", "created_at"),
     ("mail.list_members", "created_at"),

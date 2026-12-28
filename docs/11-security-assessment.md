@@ -282,6 +282,16 @@ Customers name a server, and we connect to it with a password. What could go wro
 - **The key of the import worker.** It cannot open, change or delete mail, but **it can search every mailbox by content**: `Email/query` takes words of the subject and the body, sender and recipient. Whoever steals it can learn whether a mailbox has mail with a certain word, and by many questions much more. Stalwart has one permission for every search and no narrower one. The worker needs it to count what is there of a time and size: otherwise a crash or a restore would bring mail twice or lose it. What limits the risk: the key works only from our network and is with this one process.
 - **Mail that is lost silently.** The reader compares what comes with what the server announced, and a refusal is always an error. What cannot be copied is listed for the customer.
 
+## Phase 13: handing a mailbox over
+
+| Risk | Answer |
+|---|---|
+| Colleagues get mail that was not meant for them | Only a person with `mailboxes:manage` can ask for the copy, with a reason that stays in the audit log. A reseller cannot do it unseen: the administrators of the customer get an email. Folders that others had shared with the person are not copied (tested with a real server) |
+| The closed mailbox stays open after a crash | The database says that it is open before the server opens it. The next worker closes it, and a restore closes every such account before the server can be reached. The password is random and is stored nowhere, so nobody could use the time (tested: killed at every step) |
+| Somebody outside takes the address between the two mailboxes | It is never free: the same transaction takes it from one and gives it to the other (tested) |
+| A blocked mailbox gets around its block | It cannot be handed over |
+| The key of the provisioning worker is stolen | No new right: it could set a password before as well |
+
 ## How long records are kept
 
 The usage worker deletes old records every hour, a few thousand at a time. The application role cannot delete audit entries, sign-ins, reasons of support or cases itself. It can only call a function that belongs to the owner of the database and has the time written in it (`0034_old_records.sql`).
@@ -306,6 +316,7 @@ With a wrong clock everything would look old. So nothing goes because of its age
 | Last sign-in of a mailbox | A time for each way | As long as the mailbox |
 | Figures of DMARC reports | Per domain and day | 90 days |
 | Storage per mailbox | Per day | 90 days, and gone with the mailbox |
+| Hand-over of a mailbox | Name of the folder, numbers. The reason is in the audit log | As long as the closed mailbox |
 | Deleted mailboxes and forwarding addresses | Address, name, destinations | 1 year, then only the ID stays. Longer while a case about it is open |
 | Messages of the payment provider | Email address and phone number of the payer | 90 days, then empty |
 | Reports of a restore | Addresses | 1 year, also those of an erased customer |

@@ -163,6 +163,17 @@ async fn policies_alone_separate_mail() {
         let domain = active_domain(&w, customer, node).await;
         let mail = mail_in(&w, customer, domain).await;
         groups_in(&w, customer, domain, mail.mailbox).await;
+        sqlx::query(
+            "INSERT INTO mail.handovers
+                 (mailbox_id, shared_id, domain_id, customer_id, folder, old_mail)
+             SELECT p.id, s.id, p.domain_id, p.customer_id, 'Anna', 'none'
+             FROM mail.mailboxes p JOIN mail.mailboxes s ON s.domain_id = p.domain_id
+             WHERE p.domain_id = $1 AND p.kind = 'person' AND s.kind = 'shared'",
+        )
+        .bind(domain)
+        .execute(&w.root)
+        .await
+        .unwrap();
         domains.push(domain);
     }
     let tables = [
@@ -173,6 +184,7 @@ async fn policies_alone_separate_mail() {
         ("mail.mailbox_members", 1),
         ("mail.list_members", 1),
         ("mail.mailbox_imports", 1),
+        ("mail.handovers", 1),
         ("mail.mailbox_usage_snapshots", 1),
         ("mail.mailbox_details", 2),
     ];

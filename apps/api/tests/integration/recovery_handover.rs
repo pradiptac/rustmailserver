@@ -40,10 +40,19 @@ impl Left {
         let shared = &reply.data()["handed_over"]["to"];
         shared.as_str().unwrap().to_owned()
     }
+    /// From the database, because a restore of the platform ends every session.
     async fn anna(&self) -> Value {
-        let path = format!("/mailboxes/{}", self.anna);
-        let reply = self.lab.send("GET", &path, Value::Null).await;
-        reply.data().clone()
+        sqlx::query_scalar(
+            "SELECT jsonb_build_object('handed_over', mail.handed_over(m.id),
+                 'address', m.local_part || '@' || d.name,
+                 'address_released', m.address_free_at IS NOT NULL)
+             FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id
+             WHERE m.id = $1::uuid",
+        )
+        .bind(&self.anna)
+        .fetch_one(&self.lab.w.root)
+        .await
+        .unwrap()
     }
     fn fails(&self, error: Option<MailError>) {
         let mut letters = self.lab.w.engine.letters.lock().unwrap();

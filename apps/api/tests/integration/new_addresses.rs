@@ -88,6 +88,12 @@ impl Office {
     /// Every name that an account has on the mail server is reserved for its mailbox here, or
     /// it is the closed name of that mailbox and opens nothing.
     pub async fn nobody_has_the_mail_of_others(&self) {
+        assert_eq!(self.names_of_others().await, []);
+    }
+
+    /// Names that an account has on the mail server, but not here, with the mark of the account.
+    pub async fn names_of_others(&self) -> Vec<(String, Uuid)> {
+        let mut found = Vec::new();
         let reserved: Vec<(String, Uuid)> = sqlx::query_as(
             "SELECT a.local_part || '@' || d.name, a.mailbox_id FROM mail.addresses a
              JOIN mail.domains d ON d.id = a.domain_id WHERE a.mailbox_id IS NOT NULL",
@@ -107,9 +113,12 @@ impl Office {
             let mut names: Vec<String> = aliases.map(|a| format!("{a}@example.com")).collect();
             names.push(address);
             for name in names {
-                assert!(reserved.contains(&(name.clone(), mark)), "{name}");
+                if !reserved.contains(&(name.clone(), mark)) {
+                    found.push((name, mark));
+                }
             }
         }
+        found
     }
 
     /// Runs the worker until it dies after so many polls. `false`: it came to its end.

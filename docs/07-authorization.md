@@ -169,6 +169,7 @@ Only administrators may call it, in a session of their own. Every change is audi
 - **Deletion** needs the authority to lift the suspension of the mailbox and of its customer. Otherwise a new mailbox under the same address would lift it, and evidence of abuse would be gone.
 - **Only a person deletes a mailbox.** It can be restored for 30 days, so that a mistake can be undone. Whoever may manage mailboxes can also destroy it at once. No status of a customer or reseller ever leads to deletion.
 - **A new password** can be set by everyone with `mailboxes:manage`, also by the reseller, who could then read the mail. The audit log shows it to the customer.
+- **Handing a mailbox over** gives colleagues the address of somebody who has left and, if wanted, a copy of the old mail. Everyone with `mailboxes:manage` can do it, also the reseller. The copy needs a reason. The audit log shows both to the customer, and if somebody outside the customer did it, the administrators of the customer get an email. Whoever chose the colleagues should know what the law says about private mail.
 - **While its domain moves to another mail server,** nobody can change a mailbox for up to an hour. Suspending works all the time.
 - **Limits** come from the plan. Deleted mailboxes that can still be restored count.
 

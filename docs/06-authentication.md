@@ -25,6 +25,8 @@
 
 The mail server checks the sign-in of a mailbox. After a new address the old one signs in as well, because it is an alias. Once an address is given away it signs in to nothing, and whoever gets it next has his own password: nothing of the mailbox before goes along, see [09](09-provisioning-workflow.md#another-address).
 
+**Handed over to colleagues:** nobody signs in to the closed mailbox, not even its owner. If old mail is copied, the platform replaces the password by a random one that it does not keep, and app passwords end. So after taking the hand-over back, the owner needs a new password.
+
 ## API keys
 
 - A key acts for the person who made it, with the permissions chosen for it, and **never more than that person has at this moment**. If they are blocked, lose a permission or leave, the key follows at once.

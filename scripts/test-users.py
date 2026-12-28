@@ -231,6 +231,14 @@ def send(sender, to, subject, size=0):
     return None
 
 
+def is_taken(address):
+    """What the server says to a stranger who has a letter for this address, without sending one."""
+    with smtplib.SMTP(MAIL, 25, timeout=15) as server:
+        server.ehlo("foreign.example")
+        server.mail("stranger@foreign.example")
+        return server.rcpt(address)[0]
+
+
 def signs_in(address, password=PASSWORD):
     server = imaplib.IMAP4_SSL(MAIL, 993, ssl_context=TLS, timeout=15)
     try:
@@ -248,12 +256,22 @@ def folders(address, password=PASSWORD, below=""):
     with imaplib.IMAP4_SSL(MAIL, 993, ssl_context=TLS, timeout=30) as server:
         server.login(address, password)
         for line in server.list()[1]:
-            name = re.search(rb'"/" "?(.*?)"?$', line)[1].decode()
-            if not name.startswith(below) or rb"\NoSelect" in line or server.select(f'"{name}"', readonly=True)[0] != "OK":
+            shown = re.search(rb'"/" "?(.*?)"?$', line) or sys.exit(f"{address} has the folder {line!r}")
+            name = shown[1].decode()
+            if not name.startswith(below) or rb"\NoSelect" in line:
                 continue
-            count = int(server.select(f'"{name}"', readonly=True)[1][0])
+            # We look more often than a mail program.
+            for _ in range(20):
+                state, said = server.select(f'"{name}"', readonly=True)
+                if b"[LIMIT]" not in said[0]:
+                    break
+                time.sleep(2)
+            if state != "OK":
+                continue
+            count = int(said[0])
             rows = server.fetch("1:*", "(INTERNALDATE FLAGS BODY.PEEK[HEADER.FIELDS (SUBJECT)])")[1] if count else []
-            found[name[len(below):]] = sorted(
+            # The first folder of an own mailbox has this name in IMAP only.
+            found[re.sub("^INBOX(?=/|$)", "Inbox", name[len(below):])] = sorted(
                 (row[1].decode().split(":", 1)[1].strip(), re.search(rb'INTERNALDATE "(.*?)"', row[0])[1].decode(), rb"\Seen" in row[0])
                 for row in rows if isinstance(row, tuple))
     return found
@@ -278,7 +296,7 @@ class Jmap:
                 time.sleep(0.5)
 
     def do(self, method, arguments, account=None):
-        using = ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"]
+        using = ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:stalwart:jmap"]
         body = {"using": using, "methodCalls": [[method, {"accountId": account or self.own, **arguments}, "0"]]}
         return self.get("", json.dumps(body).encode())["methodResponses"][0][1]
 
@@ -305,9 +323,10 @@ class Jmap:
 class Watch(threading.Thread):
     """Looks all the time whether somebody can do what nobody may."""
 
-    def __init__(self, look):
+    def __init__(self, look, pause=0.05):
         super().__init__(daemon=True)
-        self.look, self.seen, self.looks, self.on = look, [], 0, True
+        self.look, self.pause, self.seen, self.on = look, pause, [], True
+        self.start()
 
     def run(self):
         while self.on:
@@ -316,7 +335,7 @@ class Watch(threading.Thread):
             except (OSError, smtplib.SMTPException, imaplib.IMAP4.error) as error:
                 value = f"error {type(error).__name__}"
             self.seen.append((time.monotonic(), value))
-            time.sleep(0.05)
+            time.sleep(self.pause)
 
     def end(self):
         self.on = False
@@ -379,7 +398,10 @@ def hand_over():
     body = {"members": [ben, carl], "old_mail": True, "reason": "Open orders of customers"}
     handed = ask("POST", f"/mailboxes/{anna}/handover", body, token)["handed_over"]
     check("the hand-over is accepted", (handed["address"], handed["old_mail"]), (address, "waiting"))
-    door = Watch(lambda: send(f"dora@{DOMAIN}", address, "to the address"))
+    # The server takes 100 letters an hour of a mailbox.
+    letters_in = Watch(lambda: send(f"dora@{DOMAIN}", address, "to the address"), 3)
+    # And a stranger may ask for 500 recipients.
+    door = Watch(lambda: is_taken(address), 0.25)
     key = Watch(lambda: [name for name in (address, f"info@{DOMAIN}", f"resellermail-closed-{anna}@{DOMAIN}") if signs_in(name)])
     start(WORKER, 8002, 9002)
     until("the address is given over", lambda: sql("SELECT address_moved_at FROM mail.handovers"))
@@ -398,25 +420,30 @@ def hand_over():
     print(f"      worker killed {kills} times, {open_after} times with the mailbox open")
     check("the worker died while the mailbox was open", open_after > 0)
     time.sleep(3)
-    answers, entries = door.end(), key.end()
-    gap = [at for at, value in answers if value is not None]
+    answers, entries, letters_in = door.end(), key.end(), letters_in.end()
+    gap = [at for at, value in answers if value != 250]
+    check("the server never says anything but yes or no", {value for _, value in answers} <= {250, 550})
     first = next((at for at, value in entries if value == []), None)
     late = [value for at, value in entries if first and at > first and value != []]
     check("nobody signs in as her since it is closed", (late, len(entries) > 20), ([], True))
-    print(f"      {len(answers)} letters to the address: {collections.Counter(str(value) for _, value in answers)}, "
-          f"refused for {gap[-1] - gap[0] if gap else 0:.2f} s")
+    print(f"      asked {len(answers)} times: {dict(collections.Counter(value for _, value in answers))}, "
+          f"nobody had the address for {gap[-1] - gap[0] if gap else 0:.2f} s; "
+          f"{len(letters_in)} letters: {dict(collections.Counter(str(value) for _, value in letters_in))}")
     found = mailbox(anna)["handed_over"]
     check("all is copied", (found["copied"], found["total"], found["unreadable"]), (902, 902, 0))
 
     folder = f"Shared Folders/{address}/"
     copies = folders(f"ben@{DOMAIN}", below=folder + "Anna Berg/")
     check("the same folders, times, marks, and each letter once", copies, old)
-    new = {row[0] for row in folders(f"carl@{DOMAIN}", below=folder)["INBOX"]}
-    check("new mail comes to the colleagues, and what waited", new, {"to the address", "waited in the queue"})
-    until("the queue is empty", lambda: not queue())
-    taken = sum(value is None for _, value in answers)
-    count = lambda: len(folders(f"ben@{DOMAIN}", below=folder)["INBOX"])
-    check("every letter that was taken is there", until("the letters", lambda: count() >= taken + 1 and count()), taken + 1)
+    until("the queue is empty", lambda: not queue(), 90)
+    # The server refuses a letter whose next attempt falls into the moment when nobody has the address.
+    new = lambda: collections.Counter(row[0] for row in folders(f"carl@{DOMAIN}", below=folder)["Inbox"])
+    back = lambda: len(folders(f"dora@{DOMAIN}")["Inbox"])
+    taken = sum(value is None for _, value in letters_in) + 1
+    until("every letter that was taken comes to the colleagues or back to its sender", lambda: new().total() + back() >= taken)
+    check("and only once", (new().total() + back(), set(new()) <= {"to the address", "waited in the queue"}), (taken, True))
+    print(f"      {new()['to the address']} new letters and {new()['waited in the queue']} from the queue came, {back()} went back")
+    check("nearly all of them come", back() <= 3)
     seen = {row[0] for rows in folders(f"dora@{DOMAIN}").values() for row in rows}
     check("somebody else sees nothing of it", any("letter" in text for text in seen), False)
     account = call("x:Account/get", {"ids": [owner.own], "properties": ["memberGroupIds", "permissions", "credentials"]})["list"][0]
@@ -439,14 +466,38 @@ def hand_over():
     check("and none of the colleagues", any("to the address" in row[0] for rows in own.values() for row in rows), False)
     check("their mailbox stays", folders(f"ben@{DOMAIN}", below=f"Shared Folders/{team}/Anna Berg/"), old)
     check("mail to her", (send(f"dora@{DOMAIN}", f"info@{DOMAIN}", "to her again"), send(f"dora@{DOMAIN}", team, "to the team")), (None, None))
-    until("reaches her", lambda: "to her again" in {row[0] for row in folders(address, ANOTHER)["INBOX"]})
-    until("and them", lambda: "to the team" in {row[0] for row in folders(f"ben@{DOMAIN}", below=f"Shared Folders/{team}/")["INBOX"]})
+    until("reaches her", lambda: "to her again" in {row[0] for row in folders(address, ANOTHER)["Inbox"]})
+    until("and them", lambda: "to the team" in {row[0] for row in folders(f"ben@{DOMAIN}", below=f"Shared Folders/{team}/")["Inbox"]})
+
+
+def encrypted():
+    print("\nA mailbox whose owner has it encrypted")
+    fred, eva = make_mailbox("fred"), make_mailbox("eva")
+    address = f"eva@{DOMAIN}"
+    owner = Jmap(address)
+    with open("crates/mail-engine/tests/importing-key.asc") as file:
+        key = owner.do("x:PublicKey/set", {"create": {"new": {"description": "x", "key": file.read()}}})["created"]["new"]["id"]
+    on = {"@type": "Enabled", "publicKey": key, "encryptOnAppend": True, "allowSpamTraining": False}
+    done = owner.do("x:AccountSettings/set", {"update": {"singleton": {"encryptionAtRest": on}}})
+    check("it is encrypted", bool(done.get("updated")))
+    owner.put([(owner.roles()["inbox"], "secret of Eva", 100, False)])
+    body = {"members": [fred], "old_mail": True, "reason": "Open orders of customers"}
+    ask("POST", f"/mailboxes/{eva}/handover", body, token)
+    state = lambda: mailbox(eva)["handed_over"]
+    until("the copy ends", lambda: state()["old_mail"] in ("done", "failed"), 60)
+    check("nothing is copied, and the reason is said", (state()["old_mail"], state()["old_mail_problem"]), ("failed", "encrypted"))
+    check("the server never opened it", (sql("SELECT count(*) FROM mail.handovers WHERE open_there"), signs_in(address)), ("0", False))
+    until("the colleague has the address", lambda: "Inbox" in folders(f"fred@{DOMAIN}", below=f"Shared Folders/{address}/"))
+    check("mail to it", send(f"fred@{DOMAIN}", address, "to the colleagues"), None)
+    inbox = lambda: [row[0] for row in folders(f"fred@{DOMAIN}", below=f"Shared Folders/{address}/")["Inbox"]]
+    until("arrives", inbox)
+    check("and nothing else is there", inbox(), ["to the colleagues"])
 
 
 def private():
     print("\nWhat must not be there")
     said = "".join(open(f"{folder}/{name}").read() for name in os.listdir(folder) if name.endswith(".log"))
-    words = (PASSWORD, ANOTHER, f"anna@{DOMAIN}", "Open orders", "letter 1")
+    words = (PASSWORD, ANOTHER, f"anna@{DOMAIN}", "Open orders", "letter 1", "secret of Eva")
     check("no address, password or reason in the logs of our programs", [word for word in words if word in said], [])
 
 
@@ -466,7 +517,7 @@ if __name__ == "__main__":
         make_domain()
         start(WORKER, 8002, 9002)
         chosen = os.environ.get("ONLY", "").split(",")
-        for part in (hand_over, private):
+        for part in (hand_over, encrypted, private):
             if chosen == [""] or part.__name__ in chosen:
                 part()
     finally:

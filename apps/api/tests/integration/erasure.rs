@@ -55,6 +55,10 @@ impl Scene {
         s.call(&s.owner, "POST", "/forwarders", body)
             .await
             .expect(202);
+        let body = json!({"address": "office@quillon.example", "kind": "shared", "members": []});
+        s.call(&s.owner, "POST", "/mailboxes", body)
+            .await
+            .expect(202);
         s.w.provision().await;
         // The worker makes postmaster@ and abuse@.
         while resellermail_mailboxes::provide_contacts(&s.db)
@@ -121,6 +125,11 @@ impl Scene {
              FROM mail.mailboxes WHERE customer_id = $1",
             "INSERT INTO trace.last_sign_ins (mailbox_id, way, customer_id, at)
              SELECT id, 'imap', $1, now() FROM mail.mailboxes WHERE customer_id = $1",
+            "INSERT INTO mail.handovers (mailbox_id, shared_id, domain_id, customer_id, folder,
+                 old_mail, next_run_at)
+             SELECT p.id, s.id, p.domain_id, $1, 'Zorbax Quillon', 'done', 'infinity'
+             FROM mail.mailboxes p JOIN mail.mailboxes s ON s.domain_id = p.domain_id
+             WHERE p.customer_id = $1 AND p.kind = 'person' AND s.kind = 'shared'",
             "INSERT INTO trace.unknown_recipients (day, domain_id, customer_id, address, count,
                  last_at)
              SELECT current_date, id, $1, 'zorbaxx@quillon.example', 1, now()

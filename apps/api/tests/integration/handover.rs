@@ -287,8 +287,8 @@ async fn wrong_requests_change_nothing() {
     c.undo("anna2@example.com").await.expect(409);
     for (sql, back) in [
         (
-            "UPDATE mail.mailboxes SET sending_blocked_at = now() WHERE local_part = 'anna'",
-            "UPDATE mail.mailboxes SET sending_blocked_at = NULL",
+            "UPDATE mail.mailboxes SET sending_blocked_at = now(), sending_block_rank = 10 WHERE local_part = 'anna'",
+            "UPDATE mail.mailboxes SET sending_blocked_at = NULL, sending_block_rank = NULL",
         ),
         (
             "UPDATE mail.domains SET suspension_reason = 'admin', suspension_rank = 10",
@@ -553,7 +553,7 @@ async fn taken_back_after_the_shared_mailbox_changed() {
     // Nobody gets rid of a block for abuse in this way.
     c.hand_over(body).await.expect(202);
     w.provision().await;
-    w.sql("UPDATE mail.mailboxes SET sending_blocked_at = now() WHERE kind = 'shared'")
+    w.sql("UPDATE mail.mailboxes SET sending_blocked_at = now(), sending_block_rank = 10 WHERE kind = 'shared'")
         .await;
     c.undo("other@example.com").await.expect(409);
 }
@@ -606,7 +606,16 @@ async fn a_worker_can_die_at_every_step() {
         c.undo("team@example.com").await.expect(202);
         for _ in 0..3 {
             died |= o.dies_after(polls).await;
-            o.nobody_has_the_mail_of_others().await;
+            // Until the mail server has the new address of the shared mailbox, mail still goes to
+            // the colleagues, who had it until now. Nobody else gets any.
+            let still: Vec<_> = o.names_of_others().await;
+            let had = [ANNA, "a.berg@example.com", "sales@example.com"];
+            for (name, holder) in &still {
+                assert_eq!(holder.to_string(), shared, "{polls}: {name}");
+                assert!(had.contains(&name.as_str()), "{polls}: {name}");
+            }
+            let moved = w.engine.account("team@example.com").is_some();
+            assert!(!moved || still.is_empty(), "{polls}: {still:?}");
             o.due().await;
         }
         for _ in 0..2 {
@@ -614,6 +623,7 @@ async fn a_worker_can_die_at_every_step() {
             o.due().await;
         }
         w.provision().await;
+        o.nobody_has_the_mail_of_others().await;
         assert_eq!(w.engine.access(ANNA), Some(AccountAccess::Full), "{polls}");
         c.nothing_is_open();
         assert_eq!(
@@ -699,7 +709,7 @@ async fn a_copy_that_cannot_be_made_ends_with_a_reason() {
     type Change = fn(&mut crate::internet::Letters);
     let cases: [(&str, i64, Change); 4] = [
         ("encrypted", 0, |letters| letters.encrypted = true),
-        ("full", 4, |letters| letters.used = 0),
+        ("full", 8, |letters| letters.used = 0),
         ("messages_refused", 19, |letters| {
             letters.refused = vec!["letter 5".into()];
         }),
@@ -714,10 +724,10 @@ async fn a_copy_that_cannot_be_made_ends_with_a_reason() {
         change(&mut w.engine.letters.lock().unwrap());
         c.hand_over(c.with_old_mail()).await.expect(202);
         if problem == "full" {
-            // Room for less than two seconds of mail below 90 percent.
+            // Room for the first eight below 90 percent, which come together, and not for the next.
             w.sql("UPDATE mail.mailboxes SET quota_bytes = 10485760 WHERE kind = 'shared'")
                 .await;
-            w.engine.letters.lock().unwrap().used = 9_437_184 - 5 * LETTER_BYTES;
+            w.engine.letters.lock().unwrap().used = 9_437_184 - 9 * LETTER_BYTES;
         }
         for _ in 0..8 {
             w.provision().await;
