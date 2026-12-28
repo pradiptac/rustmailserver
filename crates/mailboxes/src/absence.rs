@@ -362,6 +362,12 @@ impl Mailboxes {
         let (mailbox, _) = target(&mut tx, id).await?;
         of_one_person(&mailbox)?;
         not_deleted(&mailbox)?;
+        // It would begin by itself when the hand-over is taken back.
+        if mailbox.handed_over.is_some() {
+            return Err(MailboxError::Conflict(
+                "This mailbox was handed over to colleagues. They answer the mail.",
+            ));
+        }
         refuse_while_moving(tx.conn(), mailbox.domain).await?;
         let new = new.checked(OffsetDateTime::now_utc())?;
         // Filters of the owner may be resting for the one before.
@@ -421,18 +427,14 @@ impl Mailboxes {
         Ok(AbsenceOf { absence })
     }
 
-    /// Ends it and gives the owner's filters back. Nothing happens if it has ended.
-    pub async fn end_absence(
+    /// `false` if none was on. The worker takes it off the server and gives the filters back.
+    pub(crate) async fn absence_ends(
         &self,
+        tx: &mut ScopedTx,
         actor: &Identity,
-        id: MailboxId,
+        mailbox: &Mailbox,
         client: &Client,
-    ) -> Result<AbsenceOf, MailboxError> {
-        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
-        let (mailbox, _) = target(&mut tx, id).await?;
-        of_one_person(&mailbox)?;
-        not_deleted(&mailbox)?;
-        refuse_while_moving(tx.conn(), mailbox.domain).await?;
+    ) -> Result<bool, MailboxError> {
         let ended = sqlx::query!(
             "UPDATE mail.mailbox_absences
              SET enabled = false, state = 'ended', ended_at = now(), ended_by = 'person',
@@ -445,33 +447,44 @@ impl Mailboxes {
         .execute(tx.conn())
         .await?
         .rows_affected();
-        if ended > 0 {
-            let detail = json!({"address": mailbox.address, "by": AbsenceEnd::Person.as_str()});
-            self.note(
-                &mut tx,
-                actor,
-                &mailbox,
-                client,
-                Action::MailboxAbsenceEnded,
-                detail,
-            )
+        if ended == 0 {
+            return Ok(false);
+        }
+        let detail = json!({"address": mailbox.address, "by": AbsenceEnd::Person.as_str()});
+        let action = Action::MailboxAbsenceEnded;
+        self.note(tx, actor, mailbox, client, action, detail)
             .await?;
-            if let Some(who) = outsider(actor) {
-                let address = &mailbox.address;
-                let text = format!(
-                    "Somebody at {who} ended the automatic reply of the mailbox {address}. If \
-                     filters of the owner were resting for it, they run again.\n\nThe mailbox:"
-                );
-                let subject = format!("Automatic reply of {address} ended");
-                self.tell(&mut tx, &mailbox, &subject, &text).await?;
-            }
+        Ok(true)
+    }
+
+    /// Ends it and gives the owner's filters back. Nothing happens if it has ended.
+    pub async fn end_absence(
+        &self,
+        actor: &Identity,
+        id: MailboxId,
+        client: &Client,
+    ) -> Result<AbsenceOf, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        let (mailbox, _) = target(&mut tx, id).await?;
+        of_one_person(&mailbox)?;
+        not_deleted(&mailbox)?;
+        refuse_while_moving(tx.conn(), mailbox.domain).await?;
+        let ended = self.absence_ends(&mut tx, actor, &mailbox, client).await?;
+        if let (true, Some(who)) = (ended, outsider(actor)) {
+            let address = &mailbox.address;
+            let text = format!(
+                "Somebody at {who} ended the automatic reply of the mailbox {address}. If \
+                 filters of the owner were resting for it, they run again.\n\nThe mailbox:"
+            );
+            let subject = format!("Automatic reply of {address} ended");
+            self.tell(&mut tx, &mailbox, &subject, &text).await?;
         }
         let absence = read(&mut tx, &mailbox).await?;
         tx.commit().await?;
         Ok(AbsenceOf { absence })
     }
 
-    async fn tell(
+    pub(crate) async fn tell(
         &self,
         tx: &mut ScopedTx,
         mailbox: &Mailbox,

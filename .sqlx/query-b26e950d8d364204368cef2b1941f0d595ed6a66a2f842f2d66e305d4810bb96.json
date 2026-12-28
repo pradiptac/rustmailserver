@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.handovers SET undone_at = now(), next_run_at = now()\n                 WHERE mailbox_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b26e950d8d364204368cef2b1941f0d595ed6a66a2f842f2d66e305d4810bb96"
+}

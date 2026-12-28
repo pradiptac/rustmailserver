@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.handovers\n                 (mailbox_id, shared_id, domain_id, customer_id, folder, old_mail)\n             VALUES ($1, $2, $3, $4, $5, CASE WHEN $6 THEN 'waiting' ELSE 'none' END)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e14b63913ea9413b9d075bac96489177bd6ce988645be3906a16430021e1f2b4"
+}

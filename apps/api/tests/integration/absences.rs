@@ -4,7 +4,7 @@
 use std::{collections::BTreeMap, sync::Mutex, time::Duration};
 
 use resellermail_mail_engine::{
-    AbsenceError, AbsenceNow, AbsenceReply, Absences, Filters, MailError,
+    AbsenceError, AbsenceNow, AbsenceReply, Absences, AccountAccess, Filters, MailError,
 };
 use resellermail_mailboxes::Lane;
 use resellermail_rbac::Db;
@@ -462,6 +462,66 @@ async fn whoever_manages_the_mailbox_ends_it() {
     s.set(away_with(json!({"replace_filters": true}))).await;
     s.ask(&s.token, "DELETE", Value::Null).await.expect(202);
     s.work().await;
+    assert_eq!(s.calls("put"), 1);
+}
+
+/// Colleagues get the address, so nothing answers for somebody who has left, and nothing begins
+/// to when he comes back.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_hand_over_ends_it_for_good() {
+    let s = Scene::new().await;
+    let ben = create(&s.w, &s.token, "ben@example.com").await.expect(202);
+    let ben = id_of(ben.data());
+    s.w.provision().await;
+    s.has_filters(false);
+    s.set(away_with(json!({"replace_filters": true}))).await;
+    s.work().await;
+    assert!(s.is_on());
+    let number = s.account();
+    let old = || s.w.replies.boxes.lock().unwrap()[&number].clone();
+
+    let path = format!("/mailboxes/{}/handover", s.anna);
+    let body = json!({"members": [ben], "old_mail": false});
+    call(&s.w, &s.token, "POST", &path, body).await.expect(202);
+    assert_eq!(s.state().await, "ended by person");
+    assert_eq!(s.ends().await, ["person"]);
+    // The mailbox is closed first, so nothing comes in that could be answered.
+    let looks = s.calls("look");
+    s.work().await;
+    assert_eq!(s.calls("look"), looks);
+    s.w.provision().await;
+    let closed = s.w.engine.accounts.lock().unwrap().clone();
+    let closed = closed
+        .values()
+        .find(|one| one.id == number)
+        .unwrap()
+        .clone();
+    assert_eq!(closed.settings.access, AccountAccess::Refused);
+    assert_ne!(s.account(), number, "the address leads to the colleagues");
+    s.later().await;
+    assert!(!old().on());
+    assert_eq!(old().active.as_deref(), Some("mine"));
+    assert_eq!(s.read().await["pending"], false);
+    // Nor can anybody prepare one for the time after it.
+    s.ask(&s.token, "PUT", away())
+        .await
+        .expect_error(409, "CONFLICT");
+
+    let body = json!({"address_for_shared": "team@example.com"});
+    call(&s.w, &s.token, "DELETE", &path, body)
+        .await
+        .expect(202);
+    for _ in 0..2 {
+        s.w.sql("UPDATE mail.mailboxes SET next_run_at = now()")
+            .await;
+        s.w.provision().await;
+        s.later().await;
+    }
+    assert_eq!(s.account(), number, "Anna has it again");
+    assert_eq!(s.w.engine.access(ANNA), Some(AccountAccess::Full));
+    assert!(!s.is_on());
+    assert_eq!(s.state().await, "ended by person");
     assert_eq!(s.calls("put"), 1);
 }
 

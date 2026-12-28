@@ -28,7 +28,7 @@ use crate::{
     invalid,
     limits::Limits,
     manage::{find, not_deleted, of_a_person, target},
-    recovery::{self, drop_young},
+    recovery::{self, Stays, drop_address},
     told::{Post, outsider},
 };
 
@@ -506,6 +506,8 @@ impl Mailboxes {
                 "This mailbox, its domain or its customer is suspended. Restore it first.",
             ));
         }
+        // Whoever loses the address outside by this still hears there why.
+        let told = recovery::owner_addresses(tx.conn(), before.id, &before.address).await?;
         let most = Limits::of(&mut tx, customer).await?.invitations();
         note_invitation(&mut tx, before.id, &to, lock).await?;
         let mut removed = None;
@@ -519,7 +521,7 @@ impl Mailboxes {
             )
             .execute(tx.conn())
             .await?;
-            removed = drop_young(tx.conn(), before.id).await?;
+            removed = drop_address(tx.conn(), before.id, Stays::Only(to.email())).await?;
         }
         let mut detail = to.detail();
         detail["address"] = json!(before.address);
@@ -546,7 +548,7 @@ impl Mailboxes {
         }
         let post = Post::of(tx.conn(), self.auth.emails(), customer).await?;
         let link = send_invitation(&mut tx, &post, before.id, &before.address, &to).await?;
-        self.tell_about_invitation(&mut tx, &post, actor, &before, &to, lock)
+        self.tell_about_invitation(&mut tx, &post, actor, &before, &told, (&to, lock))
             .await?;
         if let Some(removed) = removed {
             recovery::tell_removed(&mut tx, &post, before.id, &before.address, &removed).await?;
@@ -563,8 +565,8 @@ impl Mailboxes {
         post: &Post<'_>,
         actor: &Identity,
         mailbox: &Mailbox,
-        to: &SendTo,
-        lock: bool,
+        told: &[String],
+        (to, lock): (&SendTo, bool),
     ) -> Result<(), MailboxError> {
         if mailbox.awaiting_password {
             return Ok(());
@@ -588,8 +590,8 @@ impl Mailboxes {
              did not ask for it, ask your administrator for the reason.\n"
         );
         let subject = format!("Link for a new password of {address}");
-        for to in recovery::owner_addresses(tx.conn(), mailbox.id, address).await? {
-            post.send(tx.conn(), &to, &subject, owner.clone(), None)
+        for to in told {
+            post.send(tx.conn(), to, &subject, owner.clone(), None)
                 .await?;
         }
         if outsider(actor).is_some() {
@@ -703,9 +705,12 @@ impl Mailboxes {
         let invited = link.purpose == INVITE;
         let invited_at = invited.then_some(link.created_at);
         may_change(tx.conn(), owner.id, owner.domain, invited_at).await?;
+        // Whoever loses the address outside by this still hears there why.
+        let told = recovery::owner_addresses(tx.conn(), owner.id, &owner.address).await?;
         let mut removed = None;
         if invited {
-            removed = drop_young(tx.conn(), owner.id).await?;
+            let stays = Stays::Only(link.email.as_deref());
+            removed = drop_address(tx.conn(), owner.id, stays).await?;
         } else {
             // The administrator may have removed the address, or the owner changed it.
             let email = link.email.as_deref().unwrap_or_default();
@@ -740,7 +745,7 @@ impl Mailboxes {
         };
         record_own(tx.conn(), action, &owner, client, detail).await?;
         let post = Post::of(tx.conn(), self.auth.emails(), owner.customer).await?;
-        self.tell_new_password(&mut tx, &post, &owner, &link)
+        self.tell_new_password(&mut tx, &post, &owner, &told, &link)
             .await?;
         if let Some(removed) = removed {
             let detail = json!({"by_password": true});
@@ -768,6 +773,7 @@ impl Mailboxes {
         tx: &mut SystemTx,
         post: &Post<'_>,
         owner: &Owner,
+        told: &[String],
         link: &Link,
     ) -> Result<(), MailboxError> {
         let address = &owner.address;
@@ -790,8 +796,8 @@ impl Mailboxes {
              else can read your mail.\n"
         );
         let subject = format!("New password for {address}");
-        for to in recovery::owner_addresses(tx.conn(), owner.id, address).await? {
-            post.send(tx.conn(), &to, &subject, text.clone(), None)
+        for to in told {
+            post.send(tx.conn(), to, &subject, text.clone(), None)
                 .await?;
         }
         Ok(())

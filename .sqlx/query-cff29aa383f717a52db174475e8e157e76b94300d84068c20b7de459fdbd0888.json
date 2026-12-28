@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH due AS (\n                   SELECT h.mailbox_id, h.open_there, mail.copy_of_old_mail(h.mailbox_id) AS can\n                   FROM mail.handovers h\n                   JOIN mail.mailboxes m ON m.id = h.mailbox_id\n                   JOIN mail.domains d ON d.id = h.domain_id\n                   JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n                   WHERE n.name = $1 AND h.next_run_at <= now()\n                     AND (h.open_there OR h.old_mail IN ('waiting', 'copying'))\n                     AND (h.leased_until IS NULL\n                          OR h.leased_until <= now() - make_interval(secs => $3))\n                     AND (m.leased_until IS NULL OR m.leased_until <= now())\n                   ORDER BY h.undone_at IS NULL, h.next_run_at\n                   LIMIT 1 FOR UPDATE OF h, m SKIP LOCKED\n               )\n               UPDATE mail.handovers h\n               SET leased_until = now() + make_interval(secs => $2),\n                   open_there = h.open_there OR due.can = 'go' AND h.undone_at IS NULL\n               FROM due WHERE h.mailbox_id = due.mailbox_id\n               RETURNING h.mailbox_id, due.open_there AS was_open, due.can AS \"can!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "mailbox_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.handovers",
+            "name": "mailbox_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "was_open",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.handovers",
+            "name": "open_there"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "can!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Float8",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "cff29aa383f717a52db174475e8e157e76b94300d84068c20b7de459fdbd0888"
+}

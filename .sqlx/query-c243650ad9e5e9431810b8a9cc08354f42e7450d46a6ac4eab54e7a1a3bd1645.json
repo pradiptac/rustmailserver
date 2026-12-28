@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes\n             SET revision = revision + 1, next_run_at = now() + make_interval(secs => $2)\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c243650ad9e5e9431810b8a9cc08354f42e7450d46a6ac4eab54e7a1a3bd1645"
+}

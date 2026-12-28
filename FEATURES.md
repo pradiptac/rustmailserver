@@ -108,10 +108,12 @@ Three more kinds of people:
 - Suspend, restore, delete, or change the size and the allowed programs of up to 100 mailboxes at once, with a result for each. New passwords and deleting for good stay one by one.
 - Give a mailbox another address in its domain, up to 3 times in 30 days. Mail, password and folders stay, and the old address goes on as an alias. For shared mailboxes too.
 - Give the address of a deleted mailbox to somebody else without waiting 30 days: a new mailbox, an alias, a list or a forwarding address. It is usually free after about 15 minutes, also when a mailbox is destroyed at once, so that nobody gets mail that was already on its way to the person before. The deleted mailbox can still be restored, with another address if needed.
+- **Somebody leaves:** close the mailbox and give its address and aliases to a new shared mailbox for up to 20 colleagues, in one step. If wanted with a copy of the old mail, in a folder with the name of the person, without junk and trash. That needs a reason, which stays in the audit log. It can be taken back: the person gets the address again, and the colleagues keep their mailbox under another one. The person is told at the address outside, if there is one. An automatic reply ends.
 - A deleted mailbox can be restored for 30 days. "Delete for good" does not wait. Only a person deletes a mailbox, never an unpaid bill.
 - Invite the owner of a mailbox to choose the password, by an email to another address or with a link to pass on. The link works once, for 3 days. Nobody else knows the password then. Also as a column in the CSV file.
 - See who has not chosen a password yet, send the invitation again, or cancel it.
 - Remove the address outside that an owner set for a forgotten password, or switch this help off for the whole company.
+- A new password from an administrator, or by an invitation, also removes that address, so that a person who has left does not come back with a code. The administrator can keep it for the same person.
 - Set a new password. This also ends all app passwords. If somebody outside the company does it, the company's administrators get an email.
 - See and remove the app passwords of a mailbox, and remove its two-step sign-in after a lost phone.
 - Set an automatic reply for a mailbox, with a first and a last day if wanted. The owner sees it in the webmail and can turn it off. Filters of the owner that have to rest for it come back at its end. If a reseller or the platform sets it, the customer gets an email.

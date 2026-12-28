@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id!\", customer_id AS \"customer_id!\", domain_id AS \"domain_id!\",\n               address AS \"address!\", display_name, state AS \"state!\", suspension_reason, purge_at,\n               quota_bytes AS \"quota_bytes!\", used_bytes, checked_at, missing_since, import_id,\n               created_at AS \"created_at!\", server_work AS \"server_work!\", last_error,\n               domain_suspended AS \"domain_suspended!\", access AS \"access!\", aliases AS \"aliases!\",\n               allow_imap AS \"allow_imap!\", allow_pop3 AS \"allow_pop3!\",\n               allow_manage_sieve AS \"allow_manage_sieve!\", allow_sending AS \"allow_sending!\",\n               two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,\n               block_password_changed AS \"block_password_changed!\", kind AS \"kind!\", members,\n               address_released AS \"address_released!\", address_releasing AS \"address_releasing!\",\n               (SELECT d.moving_since IS NOT NULL FROM mail.domains d\n                WHERE d.id = domain_id) AS \"moving!\",\n               (SELECT c.name FROM customer.customers c\n                WHERE c.id = customer_id) AS \"customer_name!\"\n               FROM mail.mailbox_details\n               WHERE ($1::text IS NULL OR state = $1)\n                 AND ($2::uuid IS NULL OR domain_id = $2)\n                 AND ($3::uuid IS NULL OR import_id = $3)\n                 AND ($4::text IS NULL OR strpos(address, lower($4)) > 0)\n                 AND ($5::uuid IS NULL OR id < $5)\n                 AND ($7::text IS NULL OR kind = $7)\n                 AND (NOT $8 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 8)\n                 AND ($9::date IS NULL OR state = 'active' AND kind = 'person'\n                      AND created_at < $9::timestamp AT TIME ZONE 'Asia/Kolkata'\n                      AND NOT EXISTS (SELECT 1 FROM trace.last_sign_ins l\n                                      WHERE l.mailbox_id = mailbox_details.id\n                                        AND l.at >= $9::timestamp AT TIME ZONE 'Asia/Kolkata'))\n                 AND (NOT $10 OR id IN (SELECT mailbox_id FROM mail.mailbox_absences WHERE enabled))\n                 AND (NOT $11 OR EXISTS (SELECT 1 FROM mail.mailboxes w\n                                        WHERE w.id = mailbox_details.id AND w.awaiting_password))\n               ORDER BY id DESC LIMIT $6",
+  "query": "SELECT id AS \"id!\", customer_id AS \"customer_id!\", domain_id AS \"domain_id!\",\n               address AS \"address!\", display_name, state AS \"state!\", suspension_reason, purge_at,\n               quota_bytes AS \"quota_bytes!\", used_bytes, checked_at, missing_since, import_id,\n               created_at AS \"created_at!\", server_work AS \"server_work!\", last_error,\n               domain_suspended AS \"domain_suspended!\", access AS \"access!\", aliases AS \"aliases!\",\n               allow_imap AS \"allow_imap!\", allow_pop3 AS \"allow_pop3!\",\n               allow_manage_sieve AS \"allow_manage_sieve!\", allow_sending AS \"allow_sending!\",\n               two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,\n               block_password_changed AS \"block_password_changed!\", kind AS \"kind!\", members,\n               address_released AS \"address_released!\", address_releasing AS \"address_releasing!\",\n               mail.handed_over(id) AS \"handed_over: sqlx::types::Json<HandedOver>\",\n               (SELECT d.moving_since IS NOT NULL FROM mail.domains d\n                WHERE d.id = domain_id) AS \"moving!\",\n               (SELECT c.name FROM customer.customers c\n                WHERE c.id = customer_id) AS \"customer_name!\"\n           FROM mail.mailbox_details\n           WHERE id = $4 AND ($1 OR customer_id = $3 OR customer_id IN (\n               SELECT c.id FROM customer.customers c\n               JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n               WHERE h.ancestor_id = $2))",
   "describe": {
     "columns": [
       {
@@ -357,12 +357,18 @@
       },
       {
         "ordinal": 32,
+        "name": "handed_over: sqlx::types::Json<HandedOver>",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 33,
         "name": "moving!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 33,
+        "ordinal": 34,
         "name": "customer_name!",
         "type_info": "Text",
         "origin": "Expression"
@@ -370,17 +376,10 @@
     ],
     "parameters": {
       "Left": [
-        "Text",
-        "Uuid",
-        "Uuid",
-        "Text",
-        "Uuid",
-        "Int8",
-        "Text",
         "Bool",
-        "Date",
-        "Bool",
-        "Bool"
+        "Uuid",
+        "Uuid",
+        "Uuid"
       ]
     },
     "nullable": [
@@ -417,8 +416,9 @@
       true,
       true,
       null,
+      null,
       null
     ]
   },
-  "hash": "ee16657db635faadfa4c7db4ac9cffead3475eb9fe572ae7b937d50a80ea4a52"
+  "hash": "532acd945bc4b38501558bd5dc6dc8fc099e03c3c4c8b79280599136a8f31371"
 }

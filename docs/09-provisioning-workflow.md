@@ -176,6 +176,32 @@ A mailbox is known by its ID, on the mail server by the [permanent mark](08-stal
 - **A destroyed mailbox** follows the same rule. Its account and mail go at once, and it stays `purging` until its names have rested and no mail waits for them. One that the server has refused for more than a day and a quarter of an hour, as after the 30 days, does not rest again.
 - **Lists and forwarding addresses need no rest.** The server replaces their name with the recipients as soon as it hears it, so no transfer and no queue ever has the name itself.
 
+## Somebody leaves
+
+The address does not [rest](#another-address) here, neither on the way to the colleagues nor back: a letter whose transfer began before the change goes to whoever has the address when it ends, and both are meant to get it.
+
+One request (`crates/mailboxes/src/handover.rs`) closes the mailbox, gives its address away and creates the shared mailbox with its members, in one transaction. A row in `mail.handovers` says so. The rest is work that can be repeated:
+
+1. **The address** goes the way of [another address](#another-address), with one difference: the transaction that would make it free gives it, with the aliases, to the shared mailbox. So nobody else can take it in between. Mail that arrives while neither account has it is refused by the server with an error that the sender sees, usually for a few seconds.
+2. **The shared mailbox** is made like every other one, once it has the address.
+3. **The copy** (`crates/mailboxes/src/old_mail.rs`), if wanted, into a folder with the name of the person. It is a lane of its own, so that it never keeps other work waiting.
+
+**An automatic reply** ends with the hand-over, and it stays off when that is taken back. The worker takes it off the server and gives the filters back once the mailbox is closed; until then nothing can come in that it could answer. While the mailbox is handed over, no new one can be set.
+
+**Links and the address outside:** all links and codes of the person end, because colleagues read the mail that brings them. The address outside stays, only to tell the person what happened; nothing opens with it. See [06](06-authentication.md#owners-of-mailboxes) for what becomes of it afterwards.
+
+**The copy opens the closed mailbox,** for nobody but this worker, see [08](08-stalwart-integration.md):
+
+- `open_there` is written before the server opens it and taken away after the server has confirmed that it is closed. Whatever kills the worker, the next one finds the mark and closes first. While it stands, no other work touches the mailbox there, the domain does not begin to move, and the mailbox is not destroyed.
+- The worker closes it after a minute at the latest and opens it again for the next turn.
+- **Nothing twice:** it goes by the time of arrival, at most 200 messages in one request, and stores the last second that is finished (`reached_at`). Before each batch it compares what the folder has beyond that second, message by message. A message that the person had twice is there twice.
+- **It ends** as `failed` before the shared mailbox is 90% full, if that is deleted, if the mailbox is encrypted, or after the server has refused the same five times. What was copied stays.
+- **It waits** while one of the two is suspended, and while the domain is closed for its move.
+
+**Limits:** the person counts in the subscription until deleted. Memberships of the person in lists and other shared mailboxes do not go to the colleagues, and neither does the catch-all. Filters and automatic replies are not copied, nor contacts and calendars.
+
+**Taken back:** the shared mailbox gets another address first, then the person gets the old one with its aliases. Until the mail server has done that, usually for seconds, new mail still reaches the colleagues. A copy that is on ends, and what it has copied stays with the colleagues.
+
 ## Shared mailboxes
 
 Same steps as for a mailbox, without a password, and then the members (`step_shared` in `crates/mailboxes/src/work.rs`): create, store the ID, settings, members. Each can be repeated, so a worker that dies in between is followed by another that finishes. A change of a member raises the revision of the shared mailbox; if somebody leaves, it goes to the urgent loop.

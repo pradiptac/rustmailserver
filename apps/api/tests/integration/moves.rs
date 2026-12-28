@@ -1356,6 +1356,33 @@ async fn the_customer_is_told() {
 
 #[tokio::test]
 #[ignore = "needs services"]
+async fn a_move_waits_until_a_mailbox_is_closed_again_after_the_copy_of_old_mail() {
+    let lab = Lab::new().await;
+    lab.plan().await;
+    let worker = lab.w.move_worker(&lab.servers, PATIENT);
+    lab.until(&worker, "copying").await;
+    lab.w
+        .sql(
+            "INSERT INTO mail.handovers (mailbox_id, shared_id, domain_id, customer_id, folder,
+                 old_mail, open_there, address_moved_at, next_run_at)
+             SELECT a.id, b.id, a.domain_id, a.customer_id, 'Anna', 'copying', true, now(),
+                 'infinity'
+             FROM mail.mailboxes a JOIN mail.mailboxes b ON b.domain_id = a.domain_id
+             WHERE a.local_part = 'anna' AND b.local_part = 'ben'",
+        )
+        .await;
+    for _ in 0..4 {
+        lab.turn(&worker).await;
+        assert_eq!(lab.status().await, "copying");
+    }
+    lab.w
+        .sql("UPDATE mail.handovers SET open_there = false")
+        .await;
+    lab.until(&worker, "opened").await;
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
 async fn a_move_that_cannot_work_ends_before_people_notice() {
     // What cannot move is found while people still work.
     let lab = Lab::new().await;

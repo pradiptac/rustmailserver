@@ -100,6 +100,11 @@ impl Limits {
         }
     }
 
+    /// The most that one mailbox can have.
+    pub const fn storage(&self) -> i64 {
+        self.storage_bytes
+    }
+
     pub fn aliases(&self, count: usize) -> Result<(), &'static str> {
         if i64::try_from(count).is_ok_and(|count| count <= self.aliases) {
             return Ok(());

@@ -755,14 +755,21 @@ impl World {
         worker.block_moving_once().await.unwrap();
         while worker.run_once().await.unwrap() {}
         let worker = self.mailbox_worker_on(node, engine);
-        for lane in [Lane::Urgent, Lane::Mailboxes, Lane::Rest] {
+        // The copy of old mail leaves work for the others.
+        for lane in [
+            Lane::Urgent,
+            Lane::Mailboxes,
+            Lane::Rest,
+            Lane::OldMail,
+            Lane::Mailboxes,
+        ] {
             while worker.run_once(lane).await.unwrap() {}
         }
     }
 
     /// The same after every waiting time.
     pub async fn provision_later(&self) {
-        for table in ["domains", "mailboxes", "mail_forwarders"] {
+        for table in ["domains", "mailboxes", "mail_forwarders", "handovers"] {
             let sql = format!("UPDATE mail.{table} SET next_run_at = now(), leased_until = NULL");
             sqlx::query(sqlx::AssertSqlSafe(sql))
                 .execute(&self.root)

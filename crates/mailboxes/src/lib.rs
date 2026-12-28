@@ -14,6 +14,7 @@ mod bulk;
 mod contacts;
 mod forwarders;
 mod full;
+mod handover;
 mod import;
 mod limits;
 mod links;
@@ -21,6 +22,7 @@ mod lists;
 mod lost_passwords;
 mod manage;
 mod names;
+mod old_mail;
 mod password_told;
 mod recovery;
 mod shared;
@@ -36,11 +38,12 @@ pub use bulk::{Bulk, BulkAction, BulkChange};
 pub use contacts::provide_contacts;
 pub use forwarders::{Forwarder, ForwarderFilter, ForwarderKind, ForwarderStatus, NewForwarder};
 pub use full::{tell_administrators_of_full, warn_full};
+pub use handover::{HandOver, HandedOver, OldMailProblem, OldMailState};
 pub use import::{Import, ImportResult, ImportedMailbox};
 pub use links::{Invitation, Invited, PasswordLink, SendTo};
 pub use lists::{ChangeList, List, ListMembers, NewList};
 pub use lost_passwords::tell_lost_passwords;
-pub use manage::{Changes, MailboxFilter, NewMailbox};
+pub use manage::{Changes, MailboxFilter, NewMailbox, PasswordReset};
 pub use recovery::{RecoveryLink, address_requested, code_requested, tell_recovered_passwords};
 pub use shared::{Member, Members, Membership, Memberships};
 pub use work::{CancelError, Lane, Worker, cancel_mail_of};
@@ -387,6 +390,8 @@ pub struct Mailbox {
     /// They are being given away, and nobody else can have them yet. That takes seconds, or some
     /// hours while mail for one of them still waits: it goes back to its senders first.
     pub address_releasing: bool,
+    /// Colleagues have its address, in a shared mailbox. It stays closed until that is taken back.
+    pub handed_over: Option<HandedOver>,
     pub display_name: Option<String>,
     /// Further addresses that deliver to this mailbox and can send from it.
     pub aliases: Vec<String>,

@@ -19,7 +19,13 @@ const DOMAINS: usize = 4;
 const PROVEN_ONLY: usize = 2;
 
 /// One loop per entry. The urgent lane never waits behind an import.
-const MAILBOXES: [Lane; 4] = [Lane::Urgent, Lane::Mailboxes, Lane::Mailboxes, Lane::Rest];
+const MAILBOXES: [Lane; 5] = [
+    Lane::Urgent,
+    Lane::Mailboxes,
+    Lane::Mailboxes,
+    Lane::Rest,
+    Lane::OldMail,
+];
 
 /// Both work on the same mail server.
 pub struct Workers {

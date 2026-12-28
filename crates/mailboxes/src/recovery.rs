@@ -145,10 +145,22 @@ pub(crate) async fn owner_addresses(
          FROM mail.mailbox_recovery WHERE mailbox_id = $1",
         mailbox
     )
-    .fetch_optional(conn)
+    .fetch_optional(&mut *conn)
     .await?
     .flatten();
-    Ok(std::iter::once(address.to_owned()).chain(outside).collect())
+    let own = reads_own_address(conn, mailbox).await?;
+    let own = own.then(|| address.to_owned());
+    Ok(own.into_iter().chain(outside).collect())
+}
+
+/// Not while the mailbox is handed over: colleagues read what goes to its address.
+async fn reads_own_address(conn: &mut PgConnection, mailbox: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT release_requested_at IS NULL AS "own!" FROM mail.mailboxes WHERE id = $1"#,
+        mailbox
+    )
+    .fetch_one(conn)
+    .await
 }
 
 /// Whether the address that got an invitation can help later. Does not say why not.
@@ -170,17 +182,37 @@ pub(crate) async fn could_keep(
     .await
 }
 
-/// Removes an address that is younger than 30 days, because an administrator sets a new
-/// password. Perhaps that is because somebody else was in the mailbox, who named it.
-pub(crate) async fn drop_young(
+/// Which address outside may stay when an administrator is behind a new password.
+#[derive(Clone, Copy)]
+pub(crate) enum Stays<'a> {
+    /// The administrator says that the owner is still the same.
+    Any,
+    /// The owner is asked there for the new password, so it is the same person.
+    Only(Option<&'a str>),
+}
+
+/// Removes the address outside, because an administrator is behind a new password. Whoever had
+/// the mailbox until now may have left, and would be in again with a code. What may stay goes
+/// as well if it is younger than 30 days: perhaps somebody else was in the mailbox, who named
+/// it. While the clock may be wrong, nobody knows how old one is, and every address goes.
+pub(crate) async fn drop_address(
     conn: &mut PgConnection,
     mailbox: Uuid,
+    stays: Stays<'_>,
 ) -> Result<Option<String>, sqlx::Error> {
+    let (any, only) = match stays {
+        Stays::Any => (true, None),
+        Stays::Only(email) => (false, email),
+    };
     sqlx::query_scalar!(
         "DELETE FROM mail.mailbox_recovery WHERE mailbox_id = $1
-             AND (confirmed_at > now() - interval '30 days' OR usable_from > now())
+             AND (confirmed_at > now() - interval '30 days' OR usable_from > now()
+                  OR NOT (SELECT infrastructure.time_is_sure())
+                  OR NOT ($2 OR email IS NOT DISTINCT FROM $3))
          RETURNING email",
-        mailbox
+        mailbox,
+        any,
+        only
     )
     .fetch_optional(conn)
     .await
@@ -203,7 +235,8 @@ pub(crate) async fn tell_removed(
         post.envelope.portal
     );
     let subject = format!("Outside address of {address} removed");
-    for to in [address, removed] {
+    let own = reads_own_address(tx.conn(), mailbox).await?;
+    for to in own.then_some(address).into_iter().chain([removed]) {
         post.send(tx.conn(), to, &subject, text.clone(), None)
             .await?;
     }

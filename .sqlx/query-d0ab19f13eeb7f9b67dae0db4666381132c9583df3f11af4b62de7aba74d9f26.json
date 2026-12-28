@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.handovers SET address_moved_at = now(), next_run_at = now()\n         WHERE mailbox_id = $1 AND address_moved_at IS NULL AND undone_at IS NULL\n         RETURNING shared_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "shared_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.handovers",
+            "name": "shared_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d0ab19f13eeb7f9b67dae0db4666381132c9583df3f11af4b62de7aba74d9f26"
+}

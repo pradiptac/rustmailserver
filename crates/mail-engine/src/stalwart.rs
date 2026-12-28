@@ -14,7 +14,7 @@ use crate::{
     AccountUses, CreateAccountRequest, CreateDomainRequest, CreateGroupRequest, CredentialKind,
     DnsRecord, DomainRef, EngineAccount, EngineDomain, EngineDomainId, EngineForwarder,
     EngineForwarderId, ForwarderRequest, HiddenName, ListWriters, Lookups, MailEngine, MailError,
-    MirroredName, Provisioned, QueuedMessageId, RULES, TakenOut, TwoStep,
+    MirroredName, OldMail, Provisioned, QueuedMessageId, RULES, TakenOut, TwoStep,
     client::{JmapClient, SetResponse, ignore_missing},
     dns,
     engine::{HIDDEN, mark, read_mark},
@@ -73,6 +73,17 @@ const INVITATIONS: [&str; 4] = [
     "calendarPollInvite",
     "calendarPollPublicLink",
     "calendarBookingPublish",
+];
+/// All that an account can do while its old mail is copied, see [`crate::OldMail`]: read its own
+/// folders and mail, and add folders and mail. It can change or delete nothing.
+const COPYING: [&str; 7] = [
+    AUTHENTICATE,
+    "jmapMailboxGet",
+    "jmapMailboxCreate",
+    "jmapEmailQuery",
+    "jmapEmailGet",
+    "jmapBlobGet",
+    "jmapEmailImport",
 ];
 /// The permissions that the platform decides about, with [`INVITATIONS`].
 const MANAGED: [&str; 6] = [
@@ -140,6 +151,47 @@ impl RawAccount {
     /// description: its owner can change that.
     pub fn mark(&self) -> Option<Uuid> {
         mark_among(&self.aliases, &self.domain_id)
+    }
+
+    /// A patch that leaves only this password: without app passwords, API keys and two-step
+    /// sign-in.
+    pub fn only_password(
+        &self,
+        password: &SecretString,
+    ) -> Result<serde_json::Map<String, Value>, MailError> {
+        let mut patch = self.new_password(password)?;
+        if let Some(slot) = self.password_slot() {
+            patch.insert(format!("credentials/{slot}/otpUrl"), Value::Null);
+        }
+        Ok(patch)
+    }
+
+    fn password_slot(&self) -> Option<&String> {
+        let mut all = self.credentials.iter();
+        all.find(|(_, credential)| credential.kind == "Password")
+            .map(|(slot, _)| slot)
+    }
+
+    /// App passwords and API keys are in the same list. The owner of the mailbox can create
+    /// them, and so can whoever knew the old password: they go with it.
+    fn new_password(
+        &self,
+        password: &SecretString,
+    ) -> Result<serde_json::Map<String, Value>, MailError> {
+        let slot = self
+            .password_slot()
+            .ok_or_else(|| MailError::Conflict("account has no password credential".into()))?;
+        let mut patch: serde_json::Map<String, Value> = self
+            .credentials
+            .keys()
+            .filter(|other| *other != slot)
+            .map(|other| (format!("credentials/{other}"), Value::Null))
+            .collect();
+        patch.insert(
+            format!("credentials/{slot}/secret"),
+            password.expose_secret().into(),
+        );
+        Ok(patch)
     }
 
     pub fn is(&self, account: &AccountRef) -> bool {
@@ -281,8 +333,28 @@ pub(crate) enum Permissions {
 }
 
 impl Permissions {
+    pub fn copying() -> Self {
+        Self::Replace {
+            enabled_permissions: COPYING.map(|name| (name.to_owned(), true)).into(),
+            disabled_permissions: PermissionSet::new(),
+        }
+    }
+
+    fn is_copying(&self) -> bool {
+        matches!(self, Self::Replace { enabled_permissions, .. }
+            if enabled_permissions.keys().eq(PermissionSet::from(
+                COPYING.map(|name| (name.to_owned(), true))).keys()))
+    }
+
     /// What [`Self::with_access`] has decided, as far as it can be seen.
     fn access(&self) -> (AccountAccess, AccountUses) {
+        if self.is_copying() {
+            let allowed = AccountUses {
+                sending: false,
+                ..AccountUses::ALL
+            };
+            return (AccountAccess::Refused, allowed);
+        }
         let disabled = match self {
             Self::Inherit => return (AccountAccess::Full, AccountUses::ALL),
             Self::Merge {
@@ -312,6 +384,10 @@ impl Permissions {
     /// Changes only the permissions in [`MANAGED`] and [`INVITATIONS`], and keeps
     /// any other customisation of the account.
     pub fn with_access(self, access: AccountAccess, allowed: AccountUses) -> Self {
+        if self.is_copying() {
+            // Left over from a copy that was cut off. It is no customisation.
+            return Self::Inherit.with_access(access, allowed);
+        }
         let blocked: &[&str] = match access {
             AccountAccess::Full => &[],
             AccountAccess::NoSending => &[EMAIL_SEND],
@@ -436,6 +512,7 @@ impl EngineAccount {
                 .filter(|(_, member)| **member)
                 .map(|(id, _)| id.clone())
                 .collect(),
+            copying: raw.permissions.is_copying(),
             account: raw.into(),
         }
     }
@@ -1419,32 +1496,31 @@ impl MailEngine for StalwartEngine {
         password: &SecretString,
         two_step: TwoStep,
     ) -> Result<(), MailError> {
-        // App passwords and API keys are in the same list. The owner of the
-        // mailbox can create them, and so can whoever knew the old password:
-        // they go with it.
         let current = self.own_account(account).await?;
-        let slot = current
-            .credentials
-            .iter()
-            .find(|(_, credential)| credential.kind == "Password")
-            .map(|(slot, _)| slot)
-            .ok_or_else(|| MailError::Conflict("account has no password credential".into()))?;
-        let mut patch: serde_json::Map<String, Value> = current
-            .credentials
-            .keys()
-            .filter(|other| *other != slot)
-            .map(|other| (format!("credentials/{other}"), Value::Null))
-            .collect();
-        patch.insert(
-            format!("credentials/{slot}/secret"),
-            password.expose_secret().into(),
-        );
-        if two_step == TwoStep::Remove {
-            patch.insert(format!("credentials/{slot}/otpUrl"), Value::Null);
-        }
+        let patch = match two_step {
+            TwoStep::Remove => current.only_password(password)?,
+            TwoStep::Keep => current.new_password(password)?,
+        };
         self.client
             .update("Account", &account.id, Value::Object(patch))
             .await
+    }
+
+    async fn old_mail_is_encrypted(&self, account: &AccountRef) -> Result<bool, MailError> {
+        self.is_encrypted(account).await
+    }
+
+    async fn open_old_mail(
+        &self,
+        from: &AccountRef,
+        to: &AccountRef,
+        folder: &str,
+    ) -> Result<Box<dyn OldMail>, MailError> {
+        self.open_for_copy(from, to, folder).await
+    }
+
+    async fn close_old_mail(&self, from: &AccountRef) -> Result<(), MailError> {
+        self.close_after_copy(from).await
     }
 
     async fn revoke_app_passwords(&self, account: &AccountRef) -> Result<(), MailError> {

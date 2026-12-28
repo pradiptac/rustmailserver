@@ -317,8 +317,137 @@ pub struct Account {
     pub mark: Option<Uuid>,
 }
 
+/// Mail in the mailboxes, and which of them are open for a copy.
+#[derive(Default)]
+pub struct Letters {
+    /// By the ID of the account. Each with its second, text, and folder.
+    pub mail: BTreeMap<String, Vec<(i64, String, String)>>,
+    /// The closed account and the shared one that it can see. `None`: it can sign in, but was taken
+    /// out of that.
+    pub open: BTreeMap<String, Option<String>>,
+    pub encrypted: bool,
+    /// Texts that the server does not take.
+    pub refused: Vec<String>,
+    /// Requests until the server fails.
+    pub works_for: Option<usize>,
+    pub fails: Option<MailError>,
+    /// How much the shared mailbox holds.
+    pub used: u64,
+    pub requests: usize,
+    /// How often any mailbox was opened.
+    pub opened: usize,
+}
+
+const SENDS: usize = 3;
+pub const LETTER_BYTES: u64 = 1000;
+
+struct Copying {
+    letters: Arc<Mutex<Letters>>,
+    from: String,
+    to: String,
+    folder: String,
+}
+
+impl Copying {
+    /// As the real one: whoever is closed out gets no answer.
+    fn enter(&self) -> Result<std::sync::MutexGuard<'_, Letters>, MailError> {
+        let letters = self.letters.lock().unwrap();
+        match letters.open.get(&self.from) {
+            Some(Some(to)) if *to == self.to => Ok(letters),
+            Some(_) => Err(MailError::Forbidden("not a member".into())),
+            None => Err(MailError::Unauthorized),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl OldMail for Copying {
+    async fn count(&self) -> Result<OldMailCount, MailError> {
+        let letters = self.enter()?;
+        Ok(OldMailCount {
+            messages: letters.mail.get(&self.from).map_or(0, Vec::len) as u64,
+            unreadable: 1,
+        })
+    }
+    async fn next(
+        &self,
+        after: Option<time::OffsetDateTime>,
+    ) -> Result<Option<OldMailBatch>, MailError> {
+        let letters = self.enter()?;
+        let after = after.map_or(i64::MIN, time::OffsetDateTime::unix_timestamp);
+        let mut mail = letters.mail.get(&self.from).cloned().unwrap_or_default();
+        mail.retain(|(at, ..)| *at > after);
+        mail.sort();
+        let Some((until, ..)) = mail.get(4).or(mail.last()).cloned() else {
+            return Ok(None);
+        };
+        mail.retain(|(at, ..)| *at <= until);
+        let mut there = letters.mail.get(&self.to).cloned().unwrap_or_default();
+        let mut missing = Vec::new();
+        for (at, text, folder) in &mail {
+            let known = there.iter().position(|(a, t, _)| (a, t) == (at, text));
+            if let Some(known) = known {
+                there.remove(known);
+                continue;
+            }
+            missing.push(OldMessage {
+                blob: text.clone(),
+                folders: vec![format!("{}/{folder}", self.folder)],
+                keywords: Vec::new(),
+                received_at: at.to_string(),
+                size: LETTER_BYTES,
+            });
+        }
+        Ok(Some(OldMailBatch {
+            until: time::OffsetDateTime::from_unix_timestamp(until).unwrap(),
+            messages: mail.len() as u64,
+            bytes: missing.len() as u64 * LETTER_BYTES,
+            parts: missing
+                .chunks(SENDS)
+                .map(|part| OldMailPart(part.to_vec()))
+                .collect(),
+        }))
+    }
+    async fn used(&self) -> Result<u64, MailError> {
+        Ok(self.letters.lock().unwrap().used)
+    }
+    async fn copy(&self, part: &OldMailPart) -> Result<Copied, MailError> {
+        let mut copied = Copied::default();
+        for message in &part.0 {
+            {
+                let mut letters = self.enter()?;
+                letters.requests += 1;
+                if let Some(error) = letters.fails.clone() {
+                    match &mut letters.works_for {
+                        Some(left) if *left > 0 => *left -= 1,
+                        _ => return Err(error),
+                    }
+                }
+                if letters.refused.contains(&message.blob) {
+                    copied.refused += 1;
+                    continue;
+                }
+                letters.used += message.size;
+                let at = message.received_at.parse().unwrap();
+                let letter = (at, message.blob.clone(), message.folders[0].clone());
+                letters
+                    .mail
+                    .entry(self.to.clone())
+                    .or_default()
+                    .push(letter);
+            }
+            // Somebody can kill the worker between two messages.
+            tokio::task::yield_now().await;
+        }
+        Ok(copied)
+    }
+}
+
 #[derive(Default)]
 pub struct FakeEngine {
+    pub letters: Arc<Mutex<Letters>>,
+    /// A mailbox that is open for a copy cannot be closed.
+    pub cannot_shut: Mutex<bool>,
     pub domains: Mutex<BTreeMap<String, EngineDomain>>,
     /// Answer to every call from now on.
     pub fails: Mutex<Option<MailError>>,
@@ -757,6 +886,7 @@ impl MailEngine for FakeEngine {
     ) -> Result<AccountState, MailError> {
         self.called(format!("configure {}", account.address))?;
         self.rename(account, settings)?;
+        self.letters.lock().unwrap().open.remove(&account.id);
         let state = self.with_account(account, |found| {
             let changed = found.settings != *settings;
             found.settings = settings.clone();
@@ -786,6 +916,53 @@ impl MailEngine for FakeEngine {
         });
         self.answer().await;
         result
+    }
+    async fn old_mail_is_encrypted(&self, account: &AccountRef) -> Result<bool, MailError> {
+        self.called(format!("encrypted {}", account.address))?;
+        self.with_account(account, |_| ())?;
+        Ok(self.letters.lock().unwrap().encrypted)
+    }
+    async fn open_old_mail(
+        &self,
+        from: &AccountRef,
+        to: &AccountRef,
+        folder: &str,
+    ) -> Result<Box<dyn OldMail>, MailError> {
+        self.called(format!("open {} {}", from.address, to.address))?;
+        self.with_account(to, |found| found.members.is_some())?
+            .then_some(())
+            .ok_or(MailError::Conflict("not a shared mailbox".into()))?;
+        self.with_account(from, |found| {
+            assert_eq!(found.settings.access, AccountAccess::Refused);
+            found.password = Uuid::new_v4().to_string();
+            found.credentials.clear();
+            found.two_step = false;
+        })?;
+        {
+            let mut letters = self.letters.lock().unwrap();
+            letters.open.insert(from.id.clone(), Some(to.id.clone()));
+            letters.opened += 1;
+        }
+        self.answer().await;
+        Ok(Box::new(Copying {
+            letters: Arc::clone(&self.letters),
+            from: from.id.clone(),
+            to: to.id.clone(),
+            folder: folder.to_owned(),
+        }))
+    }
+    async fn close_old_mail(&self, from: &AccountRef) -> Result<(), MailError> {
+        self.called(format!("shut {}", from.address))?;
+        if *self.cannot_shut.lock().unwrap() {
+            return Err(MailError::Unavailable("no answer".into()));
+        }
+        self.with_account(from, |found| {
+            found.password = Uuid::new_v4().to_string();
+            found.settings.access = AccountAccess::Refused;
+        })?;
+        self.letters.lock().unwrap().open.remove(&from.id);
+        self.answer().await;
+        Ok(())
     }
     async fn revoke_app_passwords(&self, account: &AccountRef) -> Result<(), MailError> {
         self.called(format!("revoke {}", account.address))?;
@@ -865,6 +1042,7 @@ impl MailEngine for FakeEngine {
     async fn describe_accounts(&self, domain: &DomainRef) -> Result<Vec<EngineAccount>, MailError> {
         let end = self.address(domain, "")?;
         self.called(format!("describe {end}"))?;
+        let open = self.letters.lock().unwrap().open.clone();
         let accounts = self.accounts.lock().unwrap();
         let found = accounts.iter().filter(|(name, _)| name.ends_with(&end));
         Ok(found
@@ -888,10 +1066,12 @@ impl MailEngine for FakeEngine {
                     } else {
                         AccountKind::Person
                     },
+                    copying: open.contains_key(&found.id),
                     member_of: accounts
                         .values()
                         .filter(|group| group.members.iter().flatten().any(|m| m == address))
                         .map(|group| group.id.clone())
+                        .chain(open.get(&found.id).cloned().flatten())
                         .collect(),
                 }
             })
@@ -950,6 +1130,12 @@ impl MailEngine for FakeEngine {
         for member in members {
             if self.with_account(member, |_| ()).is_err() {
                 return Err(MailError::Conflict("a member is missing".into()));
+            }
+        }
+        for member in self.letters.lock().unwrap().open.iter_mut() {
+            let stays = members.iter().any(|one| one.id == *member.0);
+            if member.1.as_ref() == Some(&group.id) && !stays {
+                *member.1 = None;
             }
         }
         let changed = self.with_account(group, |found| {

@@ -4,7 +4,7 @@ use secrecy::SecretString;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{DnsRecord, MailError, QueuedMessageId};
+use crate::{DnsRecord, MailError, OldMail, QueuedMessageId};
 
 /// Identifier assigned by the mail server to a domain.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -332,6 +332,9 @@ pub struct EngineAccount {
     pub kind: AccountKind,
     /// IDs of the shared mailboxes that it can open.
     pub member_of: Vec<String>,
+    /// Open for the copy of old mail, for nobody but the worker: a copy was going on. Its access
+    /// says [`AccountAccess::Refused`].
+    pub copying: bool,
 }
 
 /// A forwarding address as the server has it.
@@ -530,6 +533,22 @@ pub trait MailEngine: Send + Sync {
         group: &AccountRef,
         members: &[AccountRef],
     ) -> Result<bool, MailError>;
+
+    /// Whether the server keeps the mail of this mailbox encrypted, with a key of its owner. A
+    /// copy would be of no use for anybody else.
+    async fn old_mail_is_encrypted(&self, account: &AccountRef) -> Result<bool, MailError>;
+    /// Opens a closed mailbox for one thing: copying its mail into this shared mailbox, below a
+    /// folder of this name. Its password, app passwords, API keys, two-step sign-in and other
+    /// shared mailboxes are gone after that. [`Self::close_old_mail`] has to follow, always.
+    async fn open_old_mail(
+        &self,
+        from: &AccountRef,
+        to: &AccountRef,
+        folder: &str,
+    ) -> Result<Box<dyn OldMail>, MailError>;
+    /// Closes it again, however far the copy or its opening came. Nobody can sign in, it is in no
+    /// shared mailbox, and nobody knows its password.
+    async fn close_old_mail(&self, from: &AccountRef) -> Result<(), MailError>;
 
     /// Creates the address, or gives the existing one these destinations.
     /// The sender of forwarded mail is not rewritten, so SPF fails at outside

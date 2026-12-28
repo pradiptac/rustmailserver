@@ -28,18 +28,22 @@ Most people only have a mailbox. Whoever can choose its password can read all of
 | Topic | Design |
 |---|---|
 | Links | 256 random bits, stored as SHA-256, in the URL fragment, once. Invitation 3 days, link into the mailbox and link to confirm 1 and 24 hours, undo 7 days, after a right code 15 minutes. A newer one ends the one before, and a new password ends all of them |
-| Codes | 8 digits, 15 minutes, 5 tries. Only the browser that asked can use one: a random value in a `__Host-` cookie is part of the hash. So a code that somebody saw or talked out of the owner is worth nothing elsewhere |
+| Codes | 8 digits, 15 minutes, 5 tries. Only the browser that asked can use one: a random value in a `__Host-` cookie is part of the hash. So a code that the owner has asked for is worth nothing elsewhere. It does not help against somebody who asks himself and then gets the code out of the owner; the email warns of that |
 | When a link is used | The state is read again under a lock: suspended, blocked for abuse, deleted, customer closed or unpaid, moving, help switched off. After a block for abuse only an invitation works that is newer than the block |
 | Unknown addresses | The API only queues the request, and answers the same after the same 0.4 seconds, with a cookie as well. The worker looks up the mailbox |
 | Address outside | Named with a link that was sent into the mailbox, and confirmed at the new address. It cannot be on this platform: whoever lost the password could not read it either. If somebody used the mailbox before, it works only after 7 days. The mailbox, the address before and the administrators hear of it at once; the address before can take it back, and an administrator can remove it |
-| A stolen mailbox | A new password from an administrator removes an address outside that is younger than 30 days: the thief may have set it |
-| Mailboxes that open a portal | If mail to the sign-in address of a portal user reaches a mailbox, by an alias, a second domain, a shared mailbox, a list, a forwarding address or a catch-all, it gets no code. Otherwise the address outside would also open the portal. A stranger is not told; an email into the mailbox says it |
+| A stolen mailbox | A new password from an administrator, or with an invitation, removes the address outside: otherwise a person who has left gets a code and is in again. It stays if the administrator says so (`keep_recovery`), or if the invitation went to that very address. One that is younger than 30 days goes in any case: a thief may have set it |
+| Mailboxes that open a portal | If mail to the sign-in address of a portal user reaches a mailbox, by an alias, a second domain, a shared mailbox, a list, a forwarding address or a catch-all, also one after the other, it gets no code. Otherwise the address outside would also open the portal. A stranger is not told; an email into the mailbox says it |
 | Emails that strangers cause | For each mailbox and day 3 from one network and 10 from all networks where its owner never signed in, and 5 from the others. So a stranger cannot use up those of the owner |
 | Afterwards | App passwords end, two-step sign-in stays. Mailbox and address outside are told, with the names of the shared mailboxes that open as well. Administrators get one email a day |
 
 ## Mailboxes with another address
 
 The mail server checks the sign-in of a mailbox. After a new address the old one signs in as well, because it is an alias. Once an address is given away it signs in to nothing, and whoever gets it next has his own password: nothing of the mailbox before goes along, see [09](09-provisioning-workflow.md#another-address).
+
+**Handed over to colleagues:** nobody signs in to the closed mailbox, not even its owner. If old mail is copied, the platform replaces the password by a random one that it does not keep, and app passwords end. So after taking the hand-over back, the owner needs a new password.
+
+All links and codes of the owner end with a hand-over, and none is made while it lasts: an administrator cannot set a password or invite either. The address outside gets an email about it. Once the hand-over is taken back, it helps with a forgotten password again only if the old password still works and the address was 30 days old before the hand-over. Otherwise it goes, and the owner can name it again. For the seconds until the mail server has given the address back, no code and no link into the mailbox is sent, because it would still reach the colleagues.
 
 ## API keys
 

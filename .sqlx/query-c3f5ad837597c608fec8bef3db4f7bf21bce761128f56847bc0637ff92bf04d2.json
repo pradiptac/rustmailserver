@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.handovers SET\n                   leased_until = NULL, open_there = $3,\n                   next_run_at = CASE WHEN undone_at IS NULL OR $4::text IS NOT NULL\n                                      THEN now() + make_interval(secs => $5) ELSE now() END,\n                   failures = CASE WHEN $4::text IS NULL THEN 0 ELSE least(failures + 1, 1000) END,\n                   last_error = $4,\n                   old_mail = CASE WHEN $6::text = 'done' AND refused > 0 THEN 'failed'\n                                   ELSE coalesce($6, old_mail) END,\n                   problem = CASE WHEN $6::text = 'done' AND refused > 0 THEN 'messages_refused'\n                                  ELSE coalesce($7, problem) END,\n                   finished_at = CASE WHEN $6::text IS NOT NULL THEN now() ELSE finished_at END\n               WHERE mailbox_id = $1 AND leased_until = $2\n               RETURNING undone_at IS NOT NULL AND NOT open_there AS \"gone!\", old_mail, copied",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "gone!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "old_mail",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.handovers",
+            "name": "old_mail"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "copied",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mail.handovers",
+            "name": "copied"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Bool",
+        "Text",
+        "Float8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "c3f5ad837597c608fec8bef3db4f7bf21bce761128f56847bc0637ff92bf04d2"
+}

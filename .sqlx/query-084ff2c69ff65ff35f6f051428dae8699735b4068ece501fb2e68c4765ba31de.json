@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.handovers\n             SET reached_at = $3, copied = copied + $4, refused = refused + $5, failures = 0\n             WHERE mailbox_id = $1 AND leased_until = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "084ff2c69ff65ff35f6f051428dae8699735b4068ece501fb2e68c4765ba31de"
+}

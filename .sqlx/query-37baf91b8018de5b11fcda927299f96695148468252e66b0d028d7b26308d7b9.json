@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mail.mailbox_recovery r USING mail.handovers h\n         WHERE r.mailbox_id = $1 AND h.mailbox_id = r.mailbox_id\n           AND ($2 OR r.confirmed_at > h.requested_at - interval '30 days'\n                OR r.usable_from > h.requested_at\n                OR NOT (SELECT infrastructure.time_is_sure()))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "37baf91b8018de5b11fcda927299f96695148468252e66b0d028d7b26308d7b9"
+}

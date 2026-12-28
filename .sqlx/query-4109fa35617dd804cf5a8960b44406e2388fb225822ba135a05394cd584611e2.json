@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.addresses SET alias = true\n         WHERE mailbox_id = $1 AND NOT alias AND NOT mirrored",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4109fa35617dd804cf5a8960b44406e2388fb225822ba135a05394cd584611e2"
+}
