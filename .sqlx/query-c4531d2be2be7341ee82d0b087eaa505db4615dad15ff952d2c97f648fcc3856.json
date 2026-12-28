@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailbox_absences\n             SET on_server = true, applied_revision = 0, rested_filter = $4, careful = false\n             WHERE mailbox_id = $1 AND leased_until = $2 AND revision = $3 AND enabled",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c4531d2be2be7341ee82d0b087eaa505db4615dad15ff952d2c97f648fcc3856"
+}

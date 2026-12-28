@@ -1299,6 +1299,10 @@ impl MailEngine for StalwartEngine {
             .map(Into::into))
     }
 
+    async fn check_account(&self, account: &AccountRef) -> Result<(), MailError> {
+        self.own_account(account).await.map(drop)
+    }
+
     async fn configure_account(
         &self,
         account: &AccountRef,

@@ -1,0 +1,151 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT enabled, subject, body, starts_at, ends_at, replace_filters, state, set_at,\n                  ended_at, ended_by,\n                  CASE WHEN enabled THEN applied_revision <> revision ELSE on_server END\n                      AS \"pending!\",\n                  enabled AND on_server AND rested_filter IS NOT NULL AS \"filters_resting!\"\n           FROM mail.mailbox_absences WHERE mailbox_id = $1 AND customer_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_absences",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "subject",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_absences",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "body",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_absences",
+            "name": "body"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "starts_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_absences",
+            "name": "starts_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "ends_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_absences",
+            "name": "ends_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "replace_filters",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_absences",
+            "name": "replace_filters"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_absences",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "set_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_absences",
+            "name": "set_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "ended_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_absences",
+            "name": "ended_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "ended_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_absences",
+            "name": "ended_by"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "pending!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "filters_resting!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "5d4b9922a928bc889e5e65b793454c1a37e07f6f76d79726459fb8d7d499eae3"
+}

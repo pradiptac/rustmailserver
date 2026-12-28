@@ -52,6 +52,10 @@ create-move-keys creates the two accounts of the move worker, each with one key,
 create-import-keys creates the account of the import worker with its key, the same way. The
             key works only from the given addresses and networks. It adds and searches
             mail in every mailbox, and can neither open, change nor delete it
+create-absence-keys creates the account for automatic replies with its key, the same way. The
+            key works only from the given addresses and networks. It sets the automatic reply
+            of every mailbox and says which filters run. It can neither open nor send mail, nor
+            write a filter. Never switch Exchange on at a server that has it: docs/11
 new-imap-numbers only after the database of this server was restored, and before
             anybody signs in: mail programs would take new messages for lost
             ones with the same number. They load all mailboxes anew. Restart
@@ -1135,6 +1139,24 @@ def create_import_keys(*addresses):
     replace_keys(account, keys, f"RM__IMPORT_NODES__{NODE.upper()}__", addresses)
 
 
+# What crates/mail-engine/src/absence.rs needs. The last one is only for giving people their
+# filters back when a reply ends. With "Create" or "Update" instead, whoever has the key could
+# have the mail of everybody sent to himself.
+ABSENCE_KEY = """
+authenticate impersonate
+jmapVacationResponseGet jmapVacationResponseUpdate jmapSieveScriptGet jmapSieveScriptDestroy
+""".split()
+
+
+def create_absence_keys(*addresses):
+    if not addresses:
+        sys.exit("create-absence-keys needs the addresses of the provisioning worker")
+    account = service_account("svc-absence", "ResellerMail automatic replies")
+    rights = dict.fromkeys(ABSENCE_KEY, True)
+    keys = {"API_KEY": ("ResellerMail automatic replies", rights)}
+    replace_keys(account, keys, f"RM__ABSENCE_NODES__{NODE.upper()}__", addresses)
+
+
 def every(kind):
     """The IDs of all objects."""
     ids = []
@@ -1201,6 +1223,7 @@ if __name__ == "__main__":
         "create-keys": (create_keys, 0),
         "create-move-keys": (create_move_keys, None),
         "create-import-keys": (create_import_keys, None),
+        "create-absence-keys": (create_absence_keys, None),
         "new-imap-numbers": (new_imap_numbers, 0),
     }
     command, count = commands.get("".join(sys.argv[1:2]), (None, 0))

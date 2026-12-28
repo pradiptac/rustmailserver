@@ -670,6 +670,9 @@ const LEFT_ALONE: &[(&str, &str)] = &[
     ("mail.mail_forwarders", "created_at deleted_at"),
     ("mail.mailbox_links", "created_at used_at"),
     ("mail.mailbox_members", "created_at"),
+    // A person says when, and the end asks whether the time is sure. The rest is only shown, or
+    // the row stays for longer.
+    ("mail.mailbox_absences", "starts_at ends_at set_at ended_at"),
     ("mail.list_members", "created_at"),
     ("mail.mailbox_imports", "created_at"),
     (

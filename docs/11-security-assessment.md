@@ -282,6 +282,31 @@ Customers name a server, and we connect to it with a password. What could go wro
 - **The key of the import worker.** It cannot open, change or delete mail, but **it can search every mailbox by content**: `Email/query` takes words of the subject and the body, sender and recipient. Whoever steals it can learn whether a mailbox has mail with a certain word, and by many questions much more. Stalwart has one permission for every search and no narrower one. The worker needs it to count what is there of a time and size: otherwise a crash or a restore would bring mail twice or lose it. What limits the risk: the key works only from our network and is with this one process.
 - **Mail that is lost silently.** The reader compares what comes with what the server announced, and a refusal is always an error. What cannot be copied is listed for the customer.
 
+## Phase 13: automatic replies
+
+| Risk | Answer |
+|---|---|
+| A reply lets a stranger's mail through or sends mail away | Subject and text are plain text and never part of a filter that we write. The platform never writes a filter |
+| Somebody sets a reply for a mailbox of another customer | Checked in the query and by the policy of the table (tested) |
+| A reseller speaks for a customer without its knowledge | The administrators of the customer get an email, and the audit log names who it was |
+| The text says more than strangers should know | The person who writes it decides. It is in no log, audit entry or email of ours |
+| A reply tells strangers that an address exists | Yes, as with every automatic reply. Lists, spam and other automatic mail are not answered |
+
+### The key for automatic replies
+
+It has six permissions: `authenticate`, `impersonate`, reading and changing automatic replies, reading and deleting filters. It cannot read, write, delete or redirect mail, open a mailbox by IMAP or make further keys (each tried on a running server, `crates/mail-engine/tests/absence.rs`). Whoever steals it **can** nevertheless, for every mailbox of the server:
+
+- set, change and end automatic replies, and so write in the name of a person to everybody who writes to that person
+- read and delete filters. A filter can name addresses to which mail is passed on
+- switch filters off or on again
+- store files that nobody sees, which count towards the space of the mailbox for a while
+- download a message **if it knows the full ID of its content**, as with the key of the import worker. It learns no such ID
+- see whether an address exists
+
+**With Exchange switched on, it would open every mailbox,** because that interface asks only for `impersonate`. It is off after the installation. The worker asks before each use and stops with an urgent alarm, and `scripts/doctor.sh` says it too. That protects against a mistake, not against somebody with the key **and** administrator rights at the mail server, who needs no key.
+
+What limits the risk: the key works only from our network, and only the provisioning worker has it. That one also holds the key that sets passwords, which is worse.
+
 ## How long records are kept
 
 The usage worker deletes old records every hour, a few thousand at a time. The application role cannot delete audit entries, sign-ins, reasons of support or cases itself. It can only call a function that belongs to the owner of the database and has the time written in it (`0034_old_records.sql`).
@@ -295,6 +320,7 @@ With a wrong clock everything would look old. So nothing goes because of its age
 | Passwords of old mailboxes, while mail is brought along | The password, sealed with a key of its own | Until the import ends or is stopped. 7 days after the old provider refused it, 60 days at the latest |
 | Notes of an import: folders, and time, size and fingerprint of each message | No subject, no sender | 30 days after its end |
 | Which old mailbox was imported | Address or name there, server | As long as the mailbox here |
+| Automatic reply of a mailbox | Its text | 30 days after its end. The mail server keeps the last one for the owner |
 | Failed sign-ins at old providers | A hash | 1 day |
 | Emails to users | Who got one, and when. The text goes when it was sent | 1 year |
 | Sessions, refresh tokens, links from emails | Network address, browser, a new email address | 7 days after they ended |

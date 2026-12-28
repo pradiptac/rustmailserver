@@ -6,6 +6,7 @@
 //! Passwords are hashed before they are stored, and the hash goes once the mail
 //! server has it.
 
+mod absence;
 mod address;
 mod aliases;
 mod app_passwords;
@@ -24,6 +25,9 @@ mod shared;
 mod told;
 mod work;
 
+pub use absence::{
+    Absence, AbsenceEnd, AbsenceOf, AbsenceState, AbsenceSummary, AbsenceWorker, NewAbsence,
+};
 pub use aliases::{Alias, AliasFilter};
 pub use app_passwords::{AppPassword, AppPasswordKind, AppPasswords};
 pub use bulk::{Bulk, BulkAction, BulkChange};
@@ -429,6 +433,9 @@ pub struct Mailbox {
     /// nobody has signed in since the mail log began.
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_sign_in_at: Option<OffsetDateTime>,
+    /// The automatic reply, if there was one in the last 30 days. One that the owner has set
+    /// in the webmail is not here.
+    pub absence: Option<AbsenceSummary>,
 }
 
 /// What signed-in users can see and do.

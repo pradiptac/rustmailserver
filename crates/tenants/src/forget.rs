@@ -22,9 +22,10 @@ enum Old {
     DeletedAddresses,
     Payers,
     Recoveries,
+    Absences,
 }
 
-const ALL: [Old; 11] = [
+const ALL: [Old; 12] = [
     Old::Entries,
     Old::SignIns,
     Old::Emails,
@@ -36,6 +37,7 @@ const ALL: [Old; 11] = [
     Old::DeletedAddresses,
     Old::Payers,
     Old::Recoveries,
+    Old::Absences,
 ];
 
 /// Does the next piece of erasing a closed customer. `false`: nobody waits.
@@ -171,6 +173,23 @@ async fn forget(db: &Db, old: Old) -> Result<i64, sqlx::Error> {
             sqlx::query_scalar!(r#"SELECT infrastructure.forget_recoveries() AS "n!""#)
                 .fetch_one(conn)
                 .await?
+        }
+        // Automatic replies: until then the text can be used again.
+        Old::Absences => {
+            sqlx::query_scalar!(
+                r#"WITH gone AS (
+                       DELETE FROM mail.mailbox_absences WHERE mailbox_id = ANY (ARRAY(
+                           SELECT mailbox_id FROM mail.mailbox_absences
+                           WHERE NOT enabled AND NOT on_server
+                             AND ended_at < now() - interval '30 days'
+                             AND (SELECT infrastructure.time_is_sure())
+                           LIMIT $1))
+                       RETURNING 1)
+                   SELECT count(*) AS "n!" FROM gone"#,
+                i64::from(AT_ONCE)
+            )
+            .fetch_one(conn)
+            .await?
         }
     };
     tx.commit().await?;

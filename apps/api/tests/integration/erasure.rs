@@ -109,6 +109,9 @@ impl Scene {
              SELECT id, $1, 'Zorbax/' || n, ARRAY['Zorbax', n::text], 1
              FROM imports.mailboxes, generate_series(1, 3) n WHERE customer_id = $1",
             "INSERT INTO imports.microsoft_tenants (customer_id, tenant) VALUES ($1, uuidv7())",
+            "INSERT INTO mail.mailbox_absences (mailbox_id, customer_id, subject, body)
+             SELECT id, $1, 'Zorbax is away', 'Ask Quillon' FROM mail.mailboxes
+             WHERE customer_id = $1 AND local_part = 'zorbax'",
             "INSERT INTO trace.deliveries (day, id, mail_node_id, customer_id, holder_id,
                  direction, sender, recipient, state, changed_at)
              SELECT current_date, uuidv7(), uuidv7(), $1, id, 'sent', 'zorbax@quillon.example',

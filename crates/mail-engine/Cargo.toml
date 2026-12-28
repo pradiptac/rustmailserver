@@ -25,6 +25,7 @@ uuid.workspace = true
 proptest.workspace = true
 anyhow.workspace = true
 argon2.workspace = true
+base64.workspace = true
 lettre = { workspace = true, features = ["rustls", "aws-lc-rs", "rustls-native-certs"] }
 native-tls = "0.2"
 wiremock = "0.6"

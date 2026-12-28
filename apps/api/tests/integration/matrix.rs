@@ -475,6 +475,22 @@ fn routes() -> BTreeMap<&'static str, Access> {
             On(Mailbox, "mailboxes:read", none.clone()),
         ),
         (
+            "GET /api/v1/mailboxes/{id}/absence",
+            On(Mailbox, "mailboxes:manage", none.clone()),
+        ),
+        (
+            "PUT /api/v1/mailboxes/{id}/absence",
+            On(
+                Mailbox,
+                "mailboxes:manage",
+                json!({"subject": "Away", "text": "Back soon"}),
+            ),
+        ),
+        (
+            "DELETE /api/v1/mailboxes/{id}/absence",
+            On(Mailbox, "mailboxes:manage", none.clone()),
+        ),
+        (
             "GET /api/v1/mailboxes/{id}/members",
             On(Shared, "mailboxes:read", none.clone()),
         ),
@@ -1049,6 +1065,9 @@ fn any_body(route: &str) -> Value {
     if route.starts_with("GET") || route.starts_with("DELETE") {
         return Value::Null;
     }
+    if route.ends_with("/absence") {
+        return json!({"subject": "Away", "text": "Back soon"});
+    }
     let mut body = json!({"email": "a@example.com", "password": PASSWORD, "current_password": PASSWORD,
            "code": "000000", "token": "x", "display_name": "A", "role": "CUSTOMER_STAFF",
            "permissions": [], "kind": "reseller", "name": "A", "color": "#123456", "reason": "admin", "reseller": null,
@@ -1236,6 +1255,9 @@ const FOR_API_KEYS: &[&str] = &[
     "DELETE /api/v1/mailboxes/{id}/app-passwords",
     "POST /api/v1/mailboxes/{id}/suspend",
     "POST /api/v1/mailboxes/{id}/restore",
+    "GET /api/v1/mailboxes/{id}/absence",
+    "PUT /api/v1/mailboxes/{id}/absence",
+    "DELETE /api/v1/mailboxes/{id}/absence",
     "GET /api/v1/mailboxes/{id}/members",
     "GET /api/v1/mailboxes/{id}/memberships",
     "PUT /api/v1/mailboxes/{id}/members",
@@ -1475,6 +1497,7 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'case event ' || t::text FROM abuse.case_events t
          UNION ALL SELECT 'forwarder ' || t::text FROM mail.mail_forwarders t
          UNION ALL SELECT 'member ' || t::text FROM mail.mailbox_members t
+         UNION ALL SELECT 'absence ' || t::text FROM mail.mailbox_absences t
          UNION ALL SELECT 'list member ' || t::text FROM mail.list_members t
          UNION ALL SELECT 'address ' || t::text FROM mail.addresses t
          UNION ALL SELECT 'import ' || t::text FROM mail.mailbox_imports t
@@ -1772,6 +1795,8 @@ pub async fn groups_in(w: &World, customer: Uuid, domain: Uuid, member: Uuid) ->
          VALUES ($3, $5, $2, $1)",
         "INSERT INTO mail.list_members (forwarder_id, mailbox_id, domain_id, customer_id)
          VALUES ($4, $5, $2, $1)",
+        "INSERT INTO mail.mailbox_absences (mailbox_id, customer_id, subject, body)
+         VALUES ($5, $1, 'Away', 'Back soon')",
     ] {
         let sql =
             format!("WITH p AS (SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid) {sql}");
@@ -2963,6 +2988,13 @@ async fn the_same_requests_work_inside_the_scope() {
                     .unwrap();
             };
             let mut body = body;
+            if route == "DELETE /api/v1/mailboxes/{id}/absence" {
+                let sql =
+                    "INSERT INTO mail.mailbox_absences (mailbox_id, customer_id, subject, body)
+                           SELECT id, customer_id, 'Away', 'Back soon' FROM mail.mailboxes
+                           WHERE id = $1 ON CONFLICT DO NOTHING";
+                sqlx::query(sql).bind(id).execute(&w.root).await.unwrap();
+            }
             if route.ends_with("/mailboxes/{id}/address") {
                 let sql = "SELECT 'new@' || d.name FROM mail.mailboxes m
                            JOIN mail.domains d ON d.id = m.domain_id WHERE m.id = $1";

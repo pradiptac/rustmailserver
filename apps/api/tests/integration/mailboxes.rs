@@ -1126,6 +1126,8 @@ async fn blocking_does_not_wait_behind_an_import() {
         vec![Workers {
             domains: w.worker(),
             mailboxes: w.mailbox_worker(),
+            absences: w.absence_worker(),
+            name: "node01".into(),
         }],
         Duration::from_millis(50),
     ));

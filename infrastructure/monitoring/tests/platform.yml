@@ -565,6 +565,34 @@ tests:
             exp_annotations:
               summary: "Old mail does not come over from other providers (microsoft: 1 mailboxes)."
               action: "Microsoft refuses the app of the platform. Often its secret has ended: make a new one there, put it into MICROSOFT_CLIENT_SECRET, then run scripts/deploy.sh apply."
+  - name: automatic replies
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_absence_exchange{node="node01"}', values: "0x200" }
+      - { series: 'resellermail_absence_exchange{node="node02"}', values: "1x200" }
+      - { series: 'resellermail_absences_standing{reason="no_key"}', values: "3x200" }
+      - { series: 'resellermail_absences_standing{reason="mail_server"}', values: "2x200" }
+    alert_rule_test:
+      - { eval_time: 4m, alertname: ExchangeIsOn, exp_alerts: [] }
+      - eval_time: 6m
+        alertname: ExchangeIsOn
+        exp_alerts:
+          - exp_labels: { severity: urgent, node: node02 }
+            exp_annotations:
+              summary: "Exchange is on at the mail server node02. The key for automatic replies would open every mailbox there."
+              action: "Switch it off in the settings of the mail server, then set new keys with scripts/deploy.sh mail. docs/11, \"The key for automatic replies\"."
+      - { eval_time: 29m, alertname: AutomaticRepliesStandStill, exp_alerts: [] }
+      - eval_time: 31m
+        alertname: AutomaticRepliesStandStill
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: database mail_server recovery, reason: no_key }
+            exp_annotations:
+              summary: "Automatic replies do not begin or end (no_key: 3 mailboxes)."
+              action: "The mail server has no key for them. Make new keys with scripts/deploy.sh mail."
+          - exp_labels: { severity: important, hidden_by: database mail_server recovery, reason: mail_server }
+            exp_annotations:
+              summary: "Automatic replies do not begin or end (mail_server: 2 mailboxes)."
+              action: "Read the errors in the log of the container provisioning-worker."
   - name: money
     interval: 15s
     input_series:

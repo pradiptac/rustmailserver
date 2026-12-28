@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH gone AS (\n                       DELETE FROM mail.mailbox_absences WHERE mailbox_id = ANY (ARRAY(\n                           SELECT mailbox_id FROM mail.mailbox_absences\n                           WHERE NOT enabled AND NOT on_server\n                             AND ended_at < now() - interval '30 days'\n                             AND (SELECT infrastructure.time_is_sure())\n                           LIMIT $1))\n                       RETURNING 1)\n                   SELECT count(*) AS \"n!\" FROM gone",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "dc7e286b0f3695d99b17834679041236e30a95a424abffc38d08eea220a0d55d"
+}

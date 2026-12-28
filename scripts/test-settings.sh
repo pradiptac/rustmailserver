@@ -284,7 +284,7 @@ if part "a copy after a change"; then
   applied "in another order"; copies 1 "although only the order has changed"
   mkdir "$W/site/.certificates"
   count=1
-  for name in .env .env.move .env.import .mail-nodes .certificates/one; do
+  for name in .env .env.move .env.import .env.absence .mail-nodes .certificates/one; do
     echo "# $name" >> "$W/site/$name"
     applied "after a change of $name"; copies "$((++count))" "after a change of $name"
   done
@@ -413,6 +413,7 @@ if part "a way back that would cut off lists and second domains"; then
   refuses scripts/deploy.sh rollback
   for words in "0.11.0 does not know" "2 second domains" "3 lists" "1 shared mailboxes" "4 imports of old mail" \
     "goes back to its sender" "scripts/deploy.sh rollback --anyway"; do says "$words"; done
+  never_says "automatic replies"
   # The switch is not for domains on their way.
   echo moving.test > "$W/world/moves"
   refuses scripts/deploy.sh rollback --anyway
@@ -425,6 +426,17 @@ if part "a way back that would cut off lists and second domains"; then
   never_says "no such service"
   grep -qx "VERSION=0.11.0" "$W/site/.env" || fail "$what: another version runs"
   ok "$what: refused with numbers, and possible for whoever wants it"
+fi
+
+if part "a way back that forgets automatic replies"; then
+  versions 17
+  echo 0.11.0 > "$W/site/releases/previous"
+  printf '%s\n' "lists|3" "automatic replies|2" > "$W/world/groups"
+  refuses scripts/deploy.sh rollback
+  says "2 automatic replies"
+  says "filters"
+  never_says "3 lists"
+  ok "$what: says which, and not what the version before knows"
 fi
 
 if part "a way back that cuts off nothing"; then
@@ -445,6 +457,12 @@ if part "a way back that cuts off nothing"; then
   echo "lists|3" > "$W/world/groups"
   echo moving.test > "$W/world/moves"
   run scripts/deploy.sh rollback || fail "$what: refused although the version before knows lists"
+  # Version 0.12 has lists, but no automatic replies.
+  begin
+  versions 17
+  echo 0.11.0 > "$W/site/releases/previous"
+  echo "lists|3" > "$W/world/groups"
+  run scripts/deploy.sh rollback || fail "$what: refused because of lists that the version before knows"
   ok "$what: goes on without a question"
 fi
 

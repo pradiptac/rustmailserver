@@ -170,6 +170,7 @@ Only administrators may call it, in a session of their own. Every change is audi
 - **Only a person deletes a mailbox.** It can be restored for 30 days, so that a mistake can be undone. Whoever may manage mailboxes can also destroy it at once. No status of a customer or reseller ever leads to deletion.
 - **Many mailboxes at once** need the same permission, and for each mailbox the same rules hold as for one: nobody gets around a suspension from above, the limit of the plan or that of an hour. It cannot destroy anything at once. When several are deleted, all administrators of the customer get an email, also about their own people: it can be a mistake, or somebody with a stolen password.
 - **A new password** can be set by everyone with `mailboxes:manage`, also by the reseller, who could then read the mail. The audit log shows it to the customer.
+- **An automatic reply** can be set and ended by everyone with `mailboxes:manage`, also by the reseller; then the administrators of the customer get an email. Its text needs the same permission, the list shows only that there is one. The owner can always turn it off in the webmail, and that counts: the platform does not turn it on again.
 - **While its domain moves to another mail server,** nobody can change a mailbox for up to an hour. Suspending works all the time.
 - **Limits** come from the plan. Deleted mailboxes that can still be restored count.
 

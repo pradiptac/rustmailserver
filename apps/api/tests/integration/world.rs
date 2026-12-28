@@ -42,6 +42,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use crate::{
+    absences::FakeAbsences,
     internet::{FakeEngine, Internet, OWN_TOKEN, OWN_ZONE},
     razorpay::{OLD_WEBHOOK_SECRET, Razorpay, WEBHOOK_SECRET},
     two_servers::{FakeMovers, Servers},
@@ -301,6 +302,7 @@ pub struct World {
     pub auth: Arc<Auth>,
     pub queue: Arc<FakeQueue>,
     pub engine: Arc<FakeEngine>,
+    pub replies: Arc<FakeAbsences>,
     pub internet: Internet,
     pub razorpay: Razorpay,
     /// Superuser connection: sees everything and can move time.
@@ -498,6 +500,7 @@ impl World {
             offline: router(offline, Arc::default()),
             queue,
             engine: Arc::default(),
+            replies: Arc::default(),
             internet,
             razorpay: Razorpay::start().await,
             root,
@@ -623,6 +626,19 @@ impl World {
     ) -> resellermail_mailboxes::Worker {
         let engine = Arc::clone(engine) as Arc<dyn MailEngine>;
         resellermail_mailboxes::Worker::new(self.auth.db().clone(), engine, node)
+    }
+
+    pub fn absence_worker(&self) -> resellermail_mailboxes::AbsenceWorker {
+        let replies = Arc::clone(&self.replies) as Arc<dyn resellermail_mail_engine::Absences>;
+        self.absence_worker_with(Some(replies))
+    }
+
+    pub fn absence_worker_with(
+        &self,
+        replies: Option<Arc<dyn resellermail_mail_engine::Absences>>,
+    ) -> resellermail_mailboxes::AbsenceWorker {
+        let engine = Arc::clone(&self.engine) as Arc<dyn MailEngine>;
+        resellermail_mailboxes::AbsenceWorker::new(self.auth.db().clone(), engine, replies, NODE)
     }
 
     pub fn move_worker(

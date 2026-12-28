@@ -228,6 +228,9 @@ def main():
     # Keys that add mail to every mailbox, for the import worker only.
     imports = ROOT / ".env.import"
     files["import.env"] = (imports.read_text() if imports.exists() else "", None)
+    # Keys for automatic replies, for the provisioning worker only.
+    absences = ROOT / ".env.absence"
+    files["absence.env"] = (absences.read_text() if absences.exists() else "", None)
     for name, (content, owner) in files.items():
         if write(folder, name, content, owner):
             print(name)
