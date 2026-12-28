@@ -228,6 +228,16 @@ def act(mailbox, action, body=None, status=200):
     return settled(mailbox)
 
 
+def names_rested(customer):
+    """An address that is given away or destroyed rests for 15 minutes. As if they were over, for
+    those that the mail server refuses already."""
+    sql(f"""UPDATE mail.mailboxes SET rested = mail.name_rest(), next_run_at = now()
+            WHERE customer_id = '{customer}' AND refused_since IS NOT NULL
+              AND rested < mail.name_rest() AND (status = 'purging'
+                  OR release_requested_at IS NOT NULL AND address_free_at IS NULL)""")
+    return True
+
+
 def clean(customer):
     if sql(f"SELECT status FROM customer.customers WHERE id = '{customer}'") != "active":
         call("POST", f"/customers/{customer}/restore")
@@ -237,7 +247,7 @@ def clean(customer):
                 continue  # goes with the last mailbox, or goes already
             call("DELETE", f"/{kind}/{item['id']}{query}", status=202 if query else 204)
     left = f"SELECT count(*) FROM mail.addresses WHERE customer_id = '{customer}'"
-    until("removed addresses", lambda: sql(left) == "0", 90)
+    until("removed addresses", lambda: names_rested(customer) and sql(left) == "0", 90)
     for domain in call("GET", f"/domains?customer={customer}"):
         call("DELETE", f"/domains/{domain['id']}", status=204)
     until("removed domains", lambda: call("GET", f"/domains?customer={customer}") == [])

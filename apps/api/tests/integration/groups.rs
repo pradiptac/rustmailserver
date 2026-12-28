@@ -339,7 +339,7 @@ async fn whoever_is_suspended_or_deleted_leaves_at_once_and_comes_back() {
     // Destroyed: gone for good, also for somebody new of the same name.
     let path = format!("{anna}?permanent=true");
     o.call("DELETE", &path, Value::Null).await.expect(202);
-    o.w.provision().await;
+    o.w.provision_and_rest().await;
     let shown = o.members(&format!("/lists/{chosen}/members")).await;
     assert_eq!(shown, ["ben@example.com true"]);
     create(&o.w, &o.token, "anna@example.com").await.expect(202);
@@ -418,7 +418,7 @@ async fn a_shared_mailbox_can_be_suspended_blocked_and_destroyed() {
     o.call("DELETE", &format!("{path}?permanent=true"), Value::Null)
         .await
         .expect(202);
-    o.w.provision().await;
+    o.w.provision_and_rest().await;
     assert!(o.w.engine.account(SUPPORT).is_none());
     assert_eq!(
         o.count("SELECT count(*) FROM mail.mailbox_members").await,
@@ -959,7 +959,7 @@ async fn shared_mailboxes_beyond_the_included_count() {
     // Room comes back with a shared one as with a person.
     let ben = format!("/mailboxes/{}?permanent=true", o.ben);
     o.call("DELETE", &ben, Value::Null).await.expect(202);
-    o.w.provision().await;
+    o.w.provision_and_rest().await;
     assert_eq!(used().await, [2, 3, 3, 2]);
 
     // Lists are forwarding addresses: 2 for a domain.

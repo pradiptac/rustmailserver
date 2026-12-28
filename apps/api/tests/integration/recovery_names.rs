@@ -21,7 +21,7 @@ impl Lab {
     async fn release(&self, id: &str) {
         let path = format!("/mailboxes/{id}?release_address=true");
         self.send("DELETE", &path, Value::Null).await;
-        self.w.provision().await;
+        self.w.provision_and_rest().await;
     }
     /// With a new session: none outlives a restore.
     async fn again(&self, method: &str, path: &str, body: Value) -> Reply {

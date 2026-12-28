@@ -366,6 +366,7 @@ impl Lab {
             Value::Null,
         )
         .await;
+        self.w.provision_and_rest().await;
     }
     /// The mailbox can no longer send, because it is stolen.
     async fn block(&self, id: &str) {
@@ -591,7 +592,8 @@ async fn the_platform_went_back() {
     assert_eq!(lab.row("carl").await, "active");
     told.about("carl@", "taken back");
     // Destroyed: gone here too. Not yet: a week more.
-    assert_eq!(lab.row("hans").await, "deleted");
+    // Nobody knows since when, so its address rests before anybody can have it.
+    assert_eq!(lab.row("hans").await, "purging 30");
     assert_eq!(lab.row("jan").await, "active 7");
     // Permanently destroyed without a trace here: a person looks.
     told.about("kim@", "is not on node01");
@@ -781,6 +783,7 @@ async fn a_mail_server_went_back() {
     )
     .await;
     lab.work().await;
+    w.provision_and_rest().await;
     lab.work().await;
     for address in ["dora@example.com", "zoe@gone.com"] {
         assert!(w.engine.account(address).is_none(), "{address}");

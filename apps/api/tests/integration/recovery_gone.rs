@@ -131,6 +131,7 @@ impl Lab {
             .await;
         for _ in 0..3 {
             self.w.provision_later().await;
+            self.w.provision_and_rest().await;
         }
     }
 
@@ -204,7 +205,7 @@ async fn a_customer_who_was_erased_is_erased_again() {
         let id = lab.customer.to_string();
         for told in [&looked, &told] {
             assert_eq!(told.about(&id, "had to be erased"), NoteKind::Changed);
-            told.about("anna@example.com", "is gone from node01. Done");
+            told.about("anna@example.com", "is gone from node01");
             // It does not send anybody to look for what had to go.
             told.nothing_about("Only the platform deletes there");
             told.nothing_about("its mail is lost");

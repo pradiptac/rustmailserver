@@ -160,6 +160,8 @@ async fn destroy(case: &Case, id: &str) {
     let reply = case.w.call("DELETE", &path).token(&case.token).send().await;
     reply.expect(202);
     case.w.provision_later().await;
+    case.w.names_have_rested().await;
+    case.w.provision().await;
 }
 
 #[tokio::test]
@@ -511,6 +513,7 @@ async fn old_mail_is_looked_for_under_the_address_of_that_time() {
         Value::Null,
     )
     .await;
+    case.w.provision_and_rest().await;
     let newest = create(&case.w, &case.token, ANNA).await;
     assert_ne!(newest, new);
     let released = case.refused(&request).await;

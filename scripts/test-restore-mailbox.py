@@ -344,7 +344,7 @@ def main():
     settled(ids[small])
     for address in (carl, info):
         call("DELETE", f"/mailboxes/{ids[address]}?permanent=true", status=202)
-    until("destroyed mailboxes", lambda: sql(
+    until("destroyed mailboxes", lambda: names_rested(a) and sql(
         f"SELECT count(*) FROM mail.mailboxes WHERE status = 'deleted' AND customer_id = '{a}'") == "2", 90)
     call("DELETE", f"/domains/{c}", status=204)
     until("destroyed domain", lambda: sql(f"SELECT status FROM mail.domains WHERE id = '{c}'") == "deleted", 60)

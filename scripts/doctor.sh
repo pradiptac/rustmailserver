@@ -426,6 +426,24 @@ check_exchange() {
     esac
   done < <(cat .mail-nodes 2>/dev/null)
 }
+# An address that is given away rests for 15 minutes. That is only enough while no connection
+# from before can hand in mail for longer than that.
+check_session_limit() {
+  local name url prefix limit
+  while read -r name url _; do
+    [[ -n "$name" && "$name" != \#* ]] || continue
+    prefix="$([[ "$name" == node01 ]] && echo STALWART || echo "STALWART_${name^^}")"
+    limit="$(STALWART_URL="$url" STALWART_KEY="$(setting "${prefix}_API_KEY")" STALWART_NODE="$name" \
+      python3 "$self/stalwart_bootstrap.py" session-limit 2>/dev/null)" || limit=''
+    if [[ -z "$limit" ]]; then
+      LOOK "$name does not say after how long it ends a connection that hands in mail. It has to be 10 minutes. If the key is from an older version, set new keys with $set_up."
+    elif [[ "$limit" =~ ^[0-9]+$ ]] && ((limit <= 600)); then
+      ok "$name ends every connection that hands in mail after $limit seconds"
+    else
+      WRONG "$name may take longer than 10 minutes to end a connection that hands in mail (seconds: $limit). Whoever gets the address of somebody else could then get mail for the one before. Set the limit again with $set_up."
+    fi
+  done < <(cat .mail-nodes 2>/dev/null)
+}
 check_mail() {
   title "Mail servers"
   local entry public at address
@@ -434,6 +452,7 @@ check_mail() {
     for address in ${at//,/ }; do mail_server "$address" "$public"; done
   done
   check_exchange
+  check_session_limit
   # Many hosts block it until somebody asks them.
   local there
   there="$(lookup MX "${DOCTOR_FOREIGN:-gmail.com}" | sort -n | head -1)"

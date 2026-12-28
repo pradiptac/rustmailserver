@@ -1723,8 +1723,20 @@ async fn not_there(
     let address = format!("{}@{}", mailbox.local_part, domain.name);
     let subject = ("mailbox", mailbox.id);
     if mailbox.purge_at.is_some() {
-        forget(step, domain, mailbox).await?;
-        let text = format!("{address}: was to be destroyed and is gone from {node}. Done.");
+        // Nobody knows since when, so its worker lets the address rest before it is free.
+        sqlx::query!(
+            "UPDATE mail.mailboxes SET status = 'purging', urgent = true, next_run_at = now(),
+                 leased_until = NULL
+             WHERE id = $1",
+            mailbox.id
+        )
+        .execute(step.conn())
+        .await?;
+        step.audit("mailbox_gone", subject, &address).await?;
+        let text = format!(
+            "{address}: was to be destroyed and is gone from {node}. Its address is free in about \
+             15 minutes."
+        );
         step.note(NoteKind::Changed, text);
         return Ok(());
     }

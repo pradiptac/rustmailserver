@@ -580,7 +580,10 @@ try {
     await call("DELETE", `/mailboxes/${id}?permanent=true`, undefined, 202);
   }
   const left = `SELECT count(*) FROM mail.addresses WHERE customer_id = '${customer}'`;
-  await until("removed mailboxes", () => sql(left) === "0", 90);
+  // As if the 15 minutes were over in which an address rests before it is free.
+  const rested = `UPDATE mail.mailboxes SET rested = mail.name_rest(), next_run_at = now()
+    WHERE customer_id = '${customer}' AND status = 'purging' AND refused_since IS NOT NULL AND rested < mail.name_rest()`;
+  await until("removed mailboxes", () => { sql(rested); return sql(left) === "0"; }, 90);
   for (const { id } of await call("GET", `/domains?customer=${customer}`)) {
     await call("DELETE", `/domains/${id}`, undefined, 204);
   }

@@ -58,6 +58,15 @@ const DOMAIN = "northwind-demo.example";
 const mark = unique();
 const named = (what) => `users-${what}-${mark}`;
 const at = (local) => `${local}@${DOMAIN}`;
+/** Waits until others can have the address of a deleted mailbox, as if it had rested its 15 minutes. */
+const freed = (id) => until("the address is free", async () => {
+  if (!MOCK) {
+    const { sql } = await import("./servers.mjs");
+    sql(`UPDATE mail.mailboxes SET rested = mail.name_rest(), next_run_at = now()
+      WHERE id = '${id}' AND refused_since IS NOT NULL AND address_free_at IS NULL AND rested < mail.name_rest()`);
+  }
+  return (await call("GET", `/mailboxes/${id}`)).address_released;
+});
 const outside = (what) => `${what}-${mark}@home.example`;
 const PASSWORD = `a long password of ${mark}`;
 
@@ -544,7 +553,7 @@ await part("names", async () => {
 
   await ready(at(named("newname")));
   await button("Delete").click();
-  const release = dialog.getByLabel("Let me use the address again at once");
+  const release = dialog.getByLabel("Let me use the address again soon");
   await release.check();
   await dialog.getByText("Whoever gets the address next also gets mail that is meant for the person before.").waitFor();
   await look("delete");
@@ -554,7 +563,7 @@ await part("names", async () => {
   await release.check();
   await button("Delete mailbox", dialog).click();
   await gone();
-  await until("the address is free", async () => (await call("GET", `/mailboxes/${box.id}`)).address_released);
+  await freed(box.id);
   await call("POST", "/mailboxes", { address: at(named("newname")), password: PASSWORD });
   await go(`/mailboxes/${box.id}`);
   await page.getByText("is free, or somebody else has it already.").waitFor();
@@ -570,7 +579,7 @@ await part("names", async () => {
   await button("Restore mailbox", dialog).click();
   await gone();
   await page.getByRole("heading", { name: at(named("back")), level: 1 }).waitFor();
-  step("an address is used again at once, and the deleted mailbox comes back under another one");
+  step("an address is used again, and the deleted mailbox comes back under another one");
 
   const other = await make("free");
   await call("DELETE", `/mailboxes/${other.id}`);
@@ -578,7 +587,7 @@ await part("names", async () => {
   await button("Use the address again").click();
   await button("Free the address", dialog).click();
   await gone();
-  await until("the address is free", async () => (await call("GET", `/mailboxes/${other.id}`)).address_released);
+  await freed(other.id);
   step("the address of a deleted mailbox can be freed later as well");
 });
 

@@ -150,7 +150,7 @@ The strictest rule that applies wins. `mail.mailbox_access` decides, and nothing
 
 ## Deletion
 
-Deleting is always a person's request. The mailbox gets `refused` at once and `purge_at` 30 days later; until then it can be restored with all mail, and its addresses stay taken. Then the worker sets `purging`, from where there is no way back, destroys the account and frees the addresses. `?permanent=true` skips the 30 days. Nothing is destroyed for three days after the clock of the platform jumped, except what was deleted with `permanent`, see [15](15-monitoring-and-recovery.md#a-wrong-clock). A subscription that ends, a suspension or a closed customer never deletes mail.
+Deleting is always a person's request. The mailbox gets `refused` at once and `purge_at` 30 days later; until then it can be restored with all mail, and its addresses stay taken. Then the worker sets `purging`, from where there is no way back, destroys the account, and frees the addresses once they have [rested](#another-address). `?permanent=true` skips the 30 days. Nothing is destroyed for three days after the clock of the platform jumped, except what was deleted with `permanent`, see [15](15-monitoring-and-recovery.md#a-wrong-clock). A subscription that ends, a suspension or a closed customer never deletes mail.
 
 Not done: mail that waits in the queue for a deleted mailbox is not cancelled, see [08](08-stalwart-integration.md#queue).
 
@@ -162,17 +162,19 @@ A mailbox is known by its ID, on the mail server by the [permanent mark](08-stal
 - **Lists, shared mailboxes, catch-all and second domains** follow by triggers. An import goes on: it knows the mailbox by its ID.
 - **From the planning of a move until the domain is open again** no address changes. The move finds a mailbox by its address.
 
-**An address is given away in two steps,** so that nobody ever gets the mail of somebody else:
+**An address is given away in three steps,** so that nobody ever gets the mail of somebody else:
 
 1. `release_requested_at`. Every row in `mail.addresses` stays, so the address is still taken. The worker closes the account and gives it its closed name in one patch, and repeats that until the server has confirmed it.
-2. The worker asks the queue. Mail that waits for the address goes back to its senders, because the server refuses it at its next attempt. Only when nothing waits, one transaction sets `address_free_at`, takes the rows away and writes them to `mail.former_names`. From here on others can have the address.
+2. The names rest for 15 minutes: `mail.name_rest()`, 10 for the longest connection to the mail server and 5 to spare. Who gets a mail is decided when its transfer ends, so somebody who began before the closing could still reach the next holder. The rest begins when the server refuses the mailbox and no list, contact address or catch-all there leads to it any more. The worker comes every minute and counts at most two minutes for each visit, so a clock that jumps ahead shortens nothing. Whatever opens the mailbox, and every restore, begins the rest again. Without `release_waits_for_mail`, when a colleague takes over the address with its mail, nothing rests.
+3. The worker asks the queue. Mail that waits for the address goes back to its senders, because the server refuses it at its next attempt. Only when nothing waits, one transaction sets `address_free_at`, takes the rows away and writes them to `mail.former_names`. From here on others can have the address.
 
 `mail.former_names` says which mailbox had a name until when. The mail log, the signs of abuse, a restore and bringing mail back ask it, because their events and copies can be older than the present holder. A row goes when the mailbox is erased or forgotten.
 
-- **Taken back** before the second step, the mailbox just opens again. Afterwards it gets the names that are still free.
+- **Taken back** before the last step, the mailbox just opens again. Afterwards it gets the names that are still free.
 - **A block for abuse** cannot be shaken off: no address is given away before it ends, and a mailbox that is created again under any address that the blocked one had is blocked too.
-- **Limits:** the search in the queue finds a message to several people until all of them have it, so a release can wait for days. If the mail server has lost the account, the address stays taken. A transfer from another server that began before the release and ends after it can reach the next holder.
-- **`?permanent=true` does not wait for the queue.** Its address is free as soon as the mailbox is destroyed, as before.
+- **Limits:** the search in the queue finds a message to several people until all of them have it, so a release can wait for days. If the mail server has lost the account, the address stays taken. A foreign server that keeps mail in its own queue and first tries again when the address has a new holder reaches that one; nobody can see such mail. An alias that is taken from a mailbox which goes on, and the names of a second domain that ends, are free at once, without rest. An address that was given away after the last backup of the platform gets no rest when that backup is restored, because its new holder may be on the mail server already.
+- **A destroyed mailbox** follows the same rule. Its account and mail go at once, and it stays `purging` until its names have rested and no mail waits for them. One that the server has refused for more than a day and a quarter of an hour, as after the 30 days, does not rest again.
+- **Lists and forwarding addresses need no rest.** The server replaces their name with the recipients as soon as it hears it, so no transfer and no queue ever has the name itself.
 
 ## Shared mailboxes
 

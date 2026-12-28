@@ -1,0 +1,63 @@
+-- An address of a mailbox that was destroyed or given away is free only after it has rested.
+--
+-- A mail server decides at the end of a transfer who gets the mail. Somebody can have begun one
+-- while the mailbox was open, and can end it minutes later. The mail server breaks off every
+-- connection after 10 minutes (MtaInboundSession.maxDuration, set by
+-- scripts/stalwart_bootstrap.py). So whoever gets the address later than that gets none of it.
+
+-- 10 minutes for the connections and 5 to spare. Raise it together with that limit.
+CREATE FUNCTION mail.name_rest() RETURNS interval LANGUAGE sql IMMUTABLE PARALLEL SAFE
+RETURN interval '15 minutes';
+
+ALTER TABLE mail.mailboxes
+    -- Since when the mail server takes no mail for it, neither from outside nor through a list.
+    ADD COLUMN refused_since timestamptz,
+    -- How long the name has rested, counted from visit to visit of the worker, and the last
+    -- visit. Two times of the clock would not do: a clock that jumps ahead by an hour is not
+    -- noticed (0037 notices a day), and would end the rest at once.
+    ADD COLUMN rested interval NOT NULL DEFAULT '0',
+    ADD COLUMN rest_seen_at timestamptz;
+
+-- Whether the mail server may still write the address of this mailbox on mail to another one:
+-- to a list, to postmaster@ or abuse@, or to a name that nobody has.
+CREATE FUNCTION mail.still_passed_on(mailbox uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id
+        WHERE m.id = mailbox AND (
+            EXISTS (SELECT 1 FROM mail.mail_forwarders f
+                    WHERE f.domain_id = m.domain_id AND f.status <> 'deleted'
+                      AND CASE WHEN f.kind = 'list' THEN f.server_work
+                               -- Those of a domain that is not active stay as they are.
+                               ELSE f.automatic AND (f.server_work OR d.status = 'active'
+                                   AND m.local_part || '@' || d.name = ANY (f.destinations)) END)
+            OR EXISTS (SELECT 1 FROM mail.domains o
+                       WHERE m.domain_id IN (o.id, o.main_domain_id) AND o.status = 'active'
+                         AND o.settings_revision <> o.applied_settings)))
+$$;
+
+-- When a restore is finished. A mail server from a backup has the queue and the settings of that
+-- time, and a platform from a backup does not know what was opened since. So every rest begins
+-- again.
+CREATE FUNCTION mail.rest_again_after_restore() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE mail.mailboxes SET refused_since = NULL, rest_seen_at = NULL, rested = '0'
+    WHERE refused_since IS NOT NULL OR rest_seen_at IS NOT NULL OR rested > '0';
+    RETURN NULL;
+END
+$$;
+-- The version before goes on: it knows no rest.
+CREATE TRIGGER rest_again_after_restore AFTER UPDATE OF finished_at ON infrastructure.recoveries
+    FOR EACH ROW WHEN (OLD.finished_at IS NULL AND NEW.finished_at IS NOT NULL)
+    EXECUTE FUNCTION mail.rest_again_after_restore();
+
+-- Times that cannot be ahead.
+-- The version before goes on: it only calls this function.
+DO $do$
+DECLARE
+    old constant text := $$'release_requested_at', 'address_free_at']$$;
+    body text := pg_get_functiondef('infrastructure.times_ahead'::regproc);
+BEGIN
+    IF strpos(body, old) = 0 THEN RAISE EXCEPTION 'infrastructure.times_ahead is another function'; END IF;
+    EXECUTE replace(body, old, $$'release_requested_at', 'address_free_at', 'refused_since', 'rest_seen_at']$$);
+END
+$do$;

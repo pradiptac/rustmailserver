@@ -1891,3 +1891,175 @@ async fn an_address_changes_and_goes_to_somebody_else() {
     world.accounts[1] = new;
     world.remove().await;
 }
+
+/// A transfer that somebody begins and ends later.
+struct Transfer {
+    smtp: BufReader<native_tls::TlsStream<TcpStream>>,
+    began: Instant,
+}
+
+impl Transfer {
+    /// The server has accepted the recipient and waits for the message.
+    fn begin(from: &str, to: &str) -> Self {
+        use base64::prelude::{BASE64_STANDARD, Engine as _};
+        pace();
+        let tls = native_tls::TlsConnector::builder()
+            .danger_accept_invalid_certs(true)
+            .danger_accept_invalid_hostnames(true)
+            .build()
+            .unwrap();
+        let tcp = TcpStream::connect(("127.0.0.1", port("LIVE_SMTPS_PORT"))).unwrap();
+        tcp.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        let smtp = BufReader::new(tls.connect("localhost", tcp).unwrap());
+        let mut this = Self {
+            smtp,
+            began: Instant::now(),
+        };
+        this.answer();
+        let login = BASE64_STANDARD.encode(format!("\0{from}\0{PASSWORD}"));
+        for command in [
+            "EHLO sender.test".to_owned(),
+            format!("AUTH PLAIN {login}"),
+            format!("MAIL FROM:<{from}>"),
+            format!("RCPT TO:<{to}>"),
+            "DATA".to_owned(),
+        ] {
+            assert!(this.write(&command));
+            let answer = this.answer();
+            assert!(answer.starts_with(['2', '3']), "{answer}");
+        }
+        let head = format!("From: {from}\r\nTo: {to}\r\nSubject: began before");
+        assert!(this.write(&head));
+        this
+    }
+
+    fn write(&mut self, line: &str) -> bool {
+        write!(self.smtp.get_mut(), "{line}\r\n").is_ok()
+    }
+
+    /// Empty if the server has closed the connection.
+    fn answer(&mut self) -> String {
+        loop {
+            let mut line = String::new();
+            if self.smtp.read_line(&mut line).is_err() || line.is_empty() {
+                return String::new();
+            }
+            if line.get(3..4) != Some("-") {
+                return line;
+            }
+        }
+    }
+
+    fn end(mut self) -> String {
+        self.write("\r\nHello\r\n.");
+        self.answer()
+    }
+
+    /// Goes on writing the message until the server has had enough. Its last words, and how
+    /// long it took.
+    fn drag_on(mut self) -> (String, Duration) {
+        let mut line = 0;
+        while self.began.elapsed() < Duration::from_secs(900) {
+            line += 1;
+            if !self.write(&format!("X-Slow: {line}")) {
+                break;
+            }
+            // Something to read before the message has ended can only be a refusal.
+            let mut said = String::new();
+            let wait = Some(Duration::from_secs(5));
+            self.smtp
+                .get_ref()
+                .get_ref()
+                .set_read_timeout(wait)
+                .unwrap();
+            match self.smtp.read_line(&mut said) {
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                _ => return (said, self.began.elapsed()),
+            }
+        }
+        (String::new(), self.began.elapsed())
+    }
+}
+
+/// Who gets a mail is decided when its transfer ends. So an address that is given away rests
+/// until the server has ended every connection from before (`mail.name_rest`). Takes as long as
+/// that: ten minutes.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a running Stalwart; use scripts/test-live.sh"]
+async fn a_transfer_that_began_before_reaches_no_new_holder() {
+    let mut world = Fixture::new(&["alice", "ben", "carl"]).await;
+    let own = domain_ref(&world.domain);
+    let alice = world.address("alice");
+    let (ben, carl) = (world.address("ben"), world.address("carl"));
+    let early = Transfer::begin(&alice, &ben);
+    let slow = Transfer::begin(&alice, &ben);
+    let careless = Transfer::begin(&alice, &carl);
+
+    // Both are given away.
+    let key = env("LIVE_MAIL_API_KEY").into();
+    let engine = StalwartEngine::new(&env("LIVE_MAIL_URL"), key, None).unwrap();
+    let settings = |access| AccountSettings {
+        display_name: None,
+        quota_bytes: 10 * MIB,
+        aliases: Vec::new(),
+        mirrored: Vec::new(),
+        access,
+        allowed: AccountUses::ALL,
+    };
+    let domain = world.domain.name.clone();
+    for account in &mut world.accounts[1..] {
+        let mark = Uuid::new_v4();
+        account.mailbox = account.mailbox.or(Some(mark));
+        account.former.push(account.address.clone());
+        let closed = closed_name(account.mailbox.unwrap());
+        account.address = format!("{closed}@{domain}");
+        engine
+            .configure_account(account, &settings(AccountAccess::Refused))
+            .await
+            .unwrap();
+    }
+    engine.refresh().await.unwrap();
+    let new_holder = async |local_part: &str| {
+        let request = CreateAccountRequest {
+            domain: own.clone(),
+            local_part: local_part.into(),
+            password: SecretString::from(NEW_PASSWORD),
+            owner_ref: Uuid::new_v4(),
+            quota_bytes: 10 * MIB,
+        };
+        let new = engine.create_account(request).await.unwrap().value;
+        engine
+            .configure_account(&new, &settings(AccountAccess::Full))
+            .await
+            .unwrap();
+        new
+    };
+
+    // What the rest is for: without it the new holder gets mail for the one before. If this
+    // fails one day, the server has become better, and the rest is not needed any more.
+    let new_carl = new_holder("carl").await;
+    assert!(careless.end().starts_with("250"));
+    wait_for_inbox(&carl, NEW_PASSWORD, 1);
+
+    // One that ends while the address rests goes back to its sender.
+    assert!(early.end().starts_with("250"));
+    wait_for_inbox(&alice, PASSWORD, 1);
+    // And no transfer outlives the rest.
+    let (said, after) = tokio::task::spawn_blocking(|| slow.drag_on())
+        .await
+        .unwrap();
+    assert!(said.starts_with("421 4.3.2"), "{said:?} after {after:?}");
+    let limit = Duration::from_secs(590)..Duration::from_secs(660);
+    assert!(limit.contains(&after), "{after:?}");
+    let waits = engine.waiting_to(&ben).await.unwrap();
+    assert!(waits.is_empty(), "{waits:?}");
+
+    let new_ben = new_holder("ben").await;
+    send(&alice, PASSWORD, &ben, "to the new one".into()).unwrap();
+    wait_for_inbox(&ben, NEW_PASSWORD, 1);
+    settle();
+    assert_eq!(inbox(&ben, NEW_PASSWORD), Ok(1));
+    assert_eq!(inbox(&alice, PASSWORD), Ok(1), "nothing else came back");
+    world.accounts.extend([new_ben, new_carl]);
+    world.remove().await;
+}

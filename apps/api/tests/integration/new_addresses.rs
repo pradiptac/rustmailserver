@@ -349,7 +349,7 @@ async fn a_second_domain_follows_a_new_address() {
     call(&w, &token, "DELETE", &path, Value::Null)
         .await
         .expect(202);
-    w.provision().await;
+    w.provision_and_rest().await;
     assert!(mirrored(&Office::closed(&anna)).is_empty());
     let left: i64 =
         sqlx::query_scalar("SELECT count(*) FROM mail.addresses WHERE mailbox_id IS NOT NULL")
@@ -377,7 +377,7 @@ async fn the_address_of_a_deleted_mailbox_goes_to_somebody_else() {
     assert_eq!(gone.data()["address_releasing"], true);
     // Not before the mail server says so.
     create(w, &o.token, ANNA).await.expect(409);
-    w.provision().await;
+    w.provision_and_rest().await;
     let shown = o.show(anna).await;
     assert_eq!(shown["address"], ANNA);
     assert_eq!(shown["address_released"], true);
@@ -432,7 +432,7 @@ async fn the_address_of_a_deleted_mailbox_goes_to_somebody_else() {
 
     // Destroyed under its closed name; the new holder of its old name stays.
     o.release(anna).await.expect(202);
-    w.provision().await;
+    w.provision_and_rest().await;
     o.delete(anna, "?permanent=true").await.expect(202);
     w.provision().await;
     assert!(w.engine.account(&Office::closed(anna)).is_none());
@@ -463,7 +463,7 @@ async fn a_release_is_taken_back_with_everything() {
     // Of one that was deleted before. Its 30 days do not begin again.
     o.release(&o.anna).await.expect(202);
     assert!(o.count(left).await <= 3600);
-    w.provision().await;
+    w.provision_and_rest().await;
     assert_eq!(o.show(&o.anna).await["address_released"], true);
     let back = o.post(&o.anna, "restore", json!({})).await.expect(200);
     assert_eq!(back.data()["address"], ANNA);
@@ -502,11 +502,250 @@ async fn an_address_is_not_free_while_mail_waits_for_it() {
     let soon =
         "SELECT count(*) FROM mail.mailboxes WHERE next_run_at <= now() + interval '1 minute'";
     assert_eq!(o.count(soon).await, 1);
+    // Also after the name has rested.
+    w.names_have_rested().await;
+    w.provision().await;
+    create(w, &o.token, ANNA).await.expect(409);
+    assert_eq!(o.count(soon).await, 1);
     w.engine.waiting_to.lock().unwrap().remove(&1);
     o.due().await;
     w.provision().await;
     // That of longer addresses is somebody else's.
     assert_eq!(o.show(&o.anna).await["address_released"], true);
+    create(w, &o.token, ANNA).await.expect(202);
+}
+
+// How long a name rests --------------------------------------------------------------------
+
+impl Office {
+    /// As if so much time had passed since the last visit of the worker. The clock of the
+    /// database stays, so the times go back instead.
+    async fn passes(&self, time: &str) {
+        self.w
+            .sql_with(format!(
+                "UPDATE mail.mailboxes SET rest_seen_at = rest_seen_at - interval '{time}',
+                     refused_since = refused_since - interval '{time}'"
+            ))
+            .await;
+        self.due().await;
+        self.w.provision().await;
+    }
+    async fn rested_minutes(&self) -> i64 {
+        self.count("SELECT round(extract(epoch FROM max(rested)) / 60)::int8 FROM mail.mailboxes")
+            .await
+    }
+    async fn status(&self, id: &str) -> String {
+        sqlx::query_scalar("SELECT status FROM mail.mailboxes WHERE id = $1")
+            .bind(id.parse::<Uuid>().unwrap())
+            .fetch_one(&self.w.root)
+            .await
+            .unwrap()
+    }
+    async fn is_taken(&self, address: &str) {
+        create(&self.w, &self.token, address).await.expect(409);
+    }
+}
+
+/// Whoever began to hand in mail before the address was given away can end that minutes later, and
+/// the mail server decides only then who gets it.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_address_that_is_given_away_rests_first() {
+    let o = office().await;
+    let w = &o.w;
+    o.set_aliases(&o.anna, &["info"]).await.expect(200);
+    w.provision().await;
+    o.release(&o.anna).await.expect(202);
+    w.provision().await;
+    // Closed at once, but free for nobody.
+    assert!(w.engine.account(&Office::closed(&o.anna)).is_some());
+    for name in [ANNA, "info@example.com"] {
+        o.is_taken(name).await;
+    }
+    for minute in 1..15 {
+        o.passes("1 minute").await;
+        assert_eq!(o.rested_minutes().await, minute);
+        assert_eq!(o.show(&o.anna).await["address_releasing"], true, "{minute}");
+    }
+    o.is_taken(ANNA).await;
+    o.passes("1 minute").await;
+    assert_eq!(o.show(&o.anna).await["address_released"], true);
+    create(w, &o.token, ANNA).await.expect(202);
+    create(w, &o.token, "info@example.com").await.expect(202);
+    w.provision().await;
+    o.nobody_has_the_mail_of_others().await;
+}
+
+/// Neither a clock that jumps ahead nor a worker that was away ends the rest.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_jump_of_the_clock_does_not_shorten_the_rest() {
+    let o = office().await;
+    let w = &o.w;
+    o.release(&o.anna).await.expect(202);
+    w.provision().await;
+    // Nobody notices a jump of less than a day.
+    for (jump, minutes) in [("5 hours", 2), ("18 hours", 4)] {
+        o.passes(jump).await;
+        assert_eq!(o.rested_minutes().await, minutes, "{jump}");
+        o.is_taken(ANNA).await;
+    }
+    // One of days is noticed, and then the time since the closing says nothing.
+    w.clock_moves("10 days").await;
+    for _ in 0..2 {
+        o.passes("5 days").await;
+        o.is_taken(ANNA).await;
+        assert!(!w.look_at_clock().await);
+    }
+    assert_eq!(o.show(&o.anna).await["address_releasing"], true);
+    // Back again: no time is lost, and none is won.
+    let before = o.rested_minutes().await;
+    o.passes("-1 hour").await;
+    assert_eq!(o.rested_minutes().await, before);
+    o.is_taken(ANNA).await;
+    while o.rested_minutes().await < 15 {
+        o.passes("1 minute").await;
+    }
+    assert_eq!(o.show(&o.anna).await["address_released"], true);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn whatever_opens_a_mailbox_begins_the_rest_again() {
+    let o = office().await;
+    let w = &o.w;
+    let nearly =
+        "UPDATE mail.mailboxes SET rested = interval '14 minutes' WHERE rest_seen_at IS NOT NULL";
+    // Taken back while its name rests, and given away once more.
+    o.release(&o.anna).await.expect(202);
+    w.provision().await;
+    w.sql(nearly).await;
+    o.post(&o.anna, "restore", Value::Null).await.expect(200);
+    w.provision().await;
+    assert_eq!(w.engine.access(ANNA), Some(AccountAccess::Full));
+    assert_eq!(o.rested_minutes().await, 0);
+    o.release(&o.anna).await.expect(202);
+    w.provision().await;
+    o.passes("2 minutes").await;
+    assert_eq!(o.rested_minutes().await, 2);
+    o.is_taken(ANNA).await;
+
+    // Somebody opened it on the mail server.
+    w.sql(nearly).await;
+    {
+        let mut accounts = w.engine.accounts.lock().unwrap();
+        let account = accounts.get_mut(&Office::closed(&o.anna)).unwrap();
+        account.settings.access = AccountAccess::Full;
+    }
+    o.passes("2 minutes").await;
+    assert_eq!(o.rested_minutes().await, 0);
+    o.is_taken(ANNA).await;
+
+    // After a restore nobody knows what was open meanwhile.
+    w.sql(nearly).await;
+    w.sql(
+        "INSERT INTO infrastructure.recoveries (servers) VALUES ('[{\"server\": \"platform\"}]');
+         UPDATE infrastructure.recoveries SET finished_at = now() WHERE finished_at IS NULL",
+    )
+    .await;
+    o.passes("2 minutes").await;
+    assert_eq!(o.rested_minutes().await, 0);
+    o.passes("2 minutes").await;
+    assert_eq!(o.rested_minutes().await, 2);
+    o.is_taken(ANNA).await;
+    w.names_have_rested().await;
+    w.provision().await;
+    assert_eq!(o.show(&o.anna).await["address_released"], true);
+}
+
+/// The mail server writes the address of a member on mail to a list, until it knows that the
+/// member is gone.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_rest_begins_when_no_list_has_the_address_any_more() {
+    let o = office().await;
+    let w = &o.w;
+    let ben = create(w, &o.token, "ben@example.com").await.expect(202);
+    let members = json!([o.anna, id_of(ben.data())]);
+    let body = json!({"address": "all@example.com", "members": members});
+    call(w, &o.token, "POST", "/lists", body).await.expect(202);
+    w.provision().await;
+    let away = "UPDATE mail.mail_forwarders SET next_run_at = now() + interval '1 hour'";
+    o.release(&o.anna).await.expect(202);
+    w.sql(away).await;
+    w.provision().await;
+    let both = Some(vec![ANNA.to_owned(), "ben@example.com".to_owned()]);
+    assert_eq!(w.engine.forwards("all@example.com"), both);
+    for _ in 0..3 {
+        o.passes("2 minutes").await;
+        assert_eq!(o.rested_minutes().await, 0);
+    }
+    w.sql("UPDATE mail.mail_forwarders SET next_run_at = now()")
+        .await;
+    w.provision().await;
+    o.passes("2 minutes").await;
+    o.passes("2 minutes").await;
+    assert_eq!(o.rested_minutes().await, 2);
+    o.is_taken(ANNA).await;
+}
+
+/// The same for one that is destroyed: its mail is gone at once, and its names rest.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_address_of_a_destroyed_mailbox_rests_as_well() {
+    let o = office().await;
+    let w = &o.w;
+    o.set_aliases(&o.anna, &["info"]).await.expect(200);
+    w.provision().await;
+    o.delete(&o.anna, "?permanent=true").await.expect(202);
+    w.provision().await;
+    assert!(w.engine.account(ANNA).is_none());
+    assert_eq!(o.status(&o.anna).await, "purging");
+    // There is no way back.
+    o.post(&o.anna, "restore", Value::Null).await.expect(409);
+    for _ in 1..15 {
+        o.passes("1 minute").await;
+    }
+    for name in [ANNA, "info@example.com"] {
+        o.is_taken(name).await;
+    }
+    // Nor while mail waits for one of its names.
+    let waits = (1, "info@example.com".to_owned());
+    w.engine.waiting_to.lock().unwrap().extend([waits]);
+    o.passes("2 minutes").await;
+    assert_eq!(o.status(&o.anna).await, "purging");
+    o.is_taken(ANNA).await;
+    w.engine.waiting_to.lock().unwrap().remove(&1);
+    o.due().await;
+    w.provision().await;
+    assert_eq!(o.status(&o.anna).await, "deleted");
+    let new = id_of(create(w, &o.token, ANNA).await.expect(202).data());
+    w.provision().await;
+    assert_eq!(w.engine.account(ANNA).unwrap().mark, new.parse().ok());
+}
+
+/// After 30 days in which the mail server refused everything nobody waits once more.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_mailbox_that_was_closed_for_long_does_not_rest_again() {
+    let o = office().await;
+    let w = &o.w;
+    o.delete(&o.anna, "").await.expect(202);
+    w.provision().await;
+    // The visit of each day.
+    o.passes("25 hours").await;
+    assert_eq!(o.status(&o.anna).await, "active");
+    // Mail that waits holds it back even now.
+    let waits = (1, ANNA.to_owned());
+    w.engine.waiting_to.lock().unwrap().extend([waits]);
+    w.sql("UPDATE mail.mailboxes SET purge_at = now()").await;
+    o.passes("29 days").await;
+    assert!(w.engine.account(ANNA).is_none());
+    assert_eq!(o.status(&o.anna).await, "purging");
+    w.engine.waiting_to.lock().unwrap().remove(&1);
+    o.due().await;
+    w.provision().await;
+    assert_eq!(o.status(&o.anna).await, "deleted");
     create(w, &o.token, ANNA).await.expect(202);
 }
 
@@ -547,7 +786,7 @@ async fn a_block_belongs_to_the_mailbox() {
     w.sql("UPDATE mail.mailboxes SET sending_blocked_at = now(), sending_block_rank = 1")
         .await;
     o.delete(&o.anna, "?permanent=true").await.expect(202);
-    w.provision().await;
+    w.provision_and_rest().await;
     for address in [ANNA, BERG] {
         let again = create(w, &o.token, address).await.expect(202);
         assert_eq!(o.show(&id_of(again.data())).await["access"], "no_sending");
@@ -560,7 +799,7 @@ async fn a_block_belongs_to_the_mailbox() {
     let first = id_of(create(w, &o.token, ben).await.expect(202).data());
     w.provision().await;
     o.release(&first).await.expect(202);
-    w.provision().await;
+    w.provision_and_rest().await;
     // A move or a restore can find one like this.
     w.sql_with(format!(
         "UPDATE mail.mailboxes SET sending_blocked_at = now(), sending_block_rank = 1
@@ -636,7 +875,7 @@ async fn a_lost_answer_is_recognised() {
     assert_eq!(o.show(&o.anna).await["address_releasing"], true);
     *w.engine.cannot_refresh.lock().unwrap() = None;
     o.due().await;
-    w.provision().await;
+    w.provision_and_rest().await;
     assert_eq!(o.show(&o.anna).await["address_released"], true);
 
     // Taken back, and the answer is lost.
@@ -678,6 +917,12 @@ async fn a_worker_can_die_anywhere() {
         o.release(&o.anna).await.expect(202);
         died |= o.dies_after(round).await;
         o.nobody_has_the_mail_of_others().await;
+        o.is_taken(&address).await;
+        o.due().await;
+        w.provision().await;
+        w.names_have_rested().await;
+        died |= o.dies_after(round).await;
+        o.nobody_has_the_mail_of_others().await;
         // Somebody wants the address at this moment.
         let body = json!({"address": address, "password": PASSWORD});
         let early = call(w, &o.token, "POST", "/mailboxes", body.clone()).await;
@@ -706,6 +951,13 @@ async fn a_worker_can_die_anywhere() {
         assert!(left.is_empty(), "{round}: {left:?}");
 
         o.delete(&new, "?permanent=true").await.expect(202);
+        died |= o.dies_after(round).await;
+        o.nobody_has_the_mail_of_others().await;
+        o.is_taken(&address).await;
+        o.due().await;
+        w.provision().await;
+        assert_eq!(o.status(&new).await, "purging", "{round}");
+        w.names_have_rested().await;
         died |= o.dies_after(round).await;
         o.nobody_has_the_mail_of_others().await;
         o.due().await;

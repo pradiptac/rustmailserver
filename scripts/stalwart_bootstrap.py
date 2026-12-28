@@ -9,11 +9,13 @@ dns         development only: asks the DNS server with the given address, and
 limits      limits how many recipients a sender reaches, and how much forwarded mail
             leaves for one domain: STALWART_FORWARDED_PER_HOUR (1000)
 sending     refuses a sender in a message that is not the mailbox itself or one of its
-            aliases, answers mail to closed mailboxes with an error at once, and
-            opens port 587 beside 465
+            aliases, answers mail to closed mailboxes with an error at once, ends every
+            connection that hands in mail after 10 minutes, and opens port 587 beside 465
 own-domain  gives the signing keys of the platform's own domain names that no other
             server uses. With an address, mail for postmaster@ and abuse@ there,
             and for "postmaster" without a domain, goes to it
+session-limit  prints after how many seconds the server ends a connection that hands in
+            mail, or "unknown". Needs only the provisioning key, in STALWART_KEY
 own-keys    prints the DNS records of these keys, as NAME=VALUE. Needs only the
             provisioning key, in STALWART_KEY
 events      reports sign-ins and sent mail to the address given, that of
@@ -509,6 +511,11 @@ def sending():
         }
     }
     call("x:MtaStageRcpt/set", {"update": {"singleton": recipient}})
+    # Stalwart's own value, for ports 25, 465 and 587 alike. Written here because something
+    # depends on it: who gets a mail is decided when its transfer ends, so an address goes to
+    # somebody else only when all transfers from before have ended (mail.name_rest in the
+    # database of the platform, which has to be longer).
+    call("x:MtaInboundSession/set", {"update": {"singleton": {"maxDuration": {"match": {}, "else": "10m"}}}})
     # Filters that people write themselves do not pass the rule for the sender.
     # The first four are Stalwart's own.
     headers = ("Original-Subject", "Original-From", "Received", "Auto-Submitted", "From", "Sender",
@@ -531,6 +538,15 @@ def sending():
     }
     provide("NetworkListener", "submission", listener)
     print("people send only as themselves, also on port 587")
+
+
+def print_session_limit():
+    limit = call("x:MtaInboundSession/get", {"ids": ["singleton"]})["list"][0]["maxDuration"]
+    values = [limit["else"], *(rule["then"] for rule in limit["match"].values())]
+    parts = [re.fullmatch(r"(\d+)(ms|s|m|h|d)", value) for value in values]
+    units = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400}
+    known = all(parts)
+    print(round(max(int(part[1]) * units[part[2]] for part in parts)) if known else "unknown")
 
 
 def own_keys():
@@ -1005,6 +1021,8 @@ def provisioning():
         # Whether the server has the rules that something needs.
         "sysSieveSystemScriptGet": True,
         "sysMtaOutboundStrategyGet": True,
+        # After how long it ends a connection: doctor.sh asks.
+        "sysMtaInboundSessionGet": True,
     }
 
 
@@ -1208,6 +1226,7 @@ if __name__ == "__main__":
         "limits": (limits, 0),
         "sending": (sending, 0),
         "own-domain": (own_domain, None),
+        "session-limit": (print_session_limit, 0),
         "own-keys": (print_own_keys, 0),
         "events": (events, 1),
         "mail-log": (mail_log, 1),

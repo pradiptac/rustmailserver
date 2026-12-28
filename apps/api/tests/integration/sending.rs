@@ -297,7 +297,7 @@ async fn late_reports_do_not_count_for_the_next_holder_of_an_address() {
     let path = format!("/mailboxes/{}?release_address=true", s.anna);
     let reply = s.call(&s.owner, "DELETE", &path, Value::Null).await;
     reply.expect(202);
-    s.w.provision().await;
+    s.w.provision_and_rest().await;
     let new = s.mailbox(ANNA, 1001).await;
     let now = OffsetDateTime::now_utc();
     let before = now - Duration::minutes(20);
@@ -669,7 +669,7 @@ async fn creating_a_blocked_mailbox_again_does_not_open_it() {
              WHERE purge_at IS NOT NULL",
     )
     .await;
-    s.w.provision().await;
+    s.w.provision_and_rest().await;
     let body = json!({"address": ANNA, "password": PASSWORD});
     let made = s.call(&s.owner, "POST", "/mailboxes", body).await;
     let again = id_of(made.expect(202).data());

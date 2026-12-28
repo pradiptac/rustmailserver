@@ -360,6 +360,9 @@ impl Node {
 
     /// Delivers over SMTP like another mail server. Returns the last answer.
     fn deliver(self, from: &str, to: &str, content: &str) -> String {
+        // The server takes five connections in a second from one address, and closes the next
+        // ones without a word (MtaInboundThrottle).
+        std::thread::sleep(Duration::from_millis(250));
         let port: u16 = self.env("SMTP").parse().unwrap();
         let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
         stream
@@ -376,7 +379,8 @@ impl Node {
                 }
             }
         };
-        answer();
+        let greeting = answer();
+        assert!(greeting.starts_with("220"), "no greeting: {greeting:?}");
         let commands = [
             "EHLO sender.test".to_owned(),
             format!("MAIL FROM:<{from}>"),

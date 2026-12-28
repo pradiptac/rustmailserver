@@ -111,6 +111,8 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 
 `0048_names.sql` (Phase 13): `mail.former_names` has the names that a mailbox had, `until` when, and whether they were given away (`released`) or the address changed (`renamed`). `mail.holder_before()` asks it who had an address at a time. `release_requested_at` and `address_free_at` of `mail.mailboxes` are the two steps of [giving an address away](09-provisioning-workflow.md#another-address).
 
+`0053_names_rest.sql` (Phase 13): how long a name rests before somebody else can have it, `mail.name_rest()`. In `mail.mailboxes`, `refused_since` says since when the mail server takes no mail for the mailbox, `rested` how much of the rest has passed, and `rest_seen_at` when the worker last counted. `mail.still_passed_on()` says whether a list, a contact address or a catch-all may still lead there. When a restore is finished, every rest begins again.
+
 `0049_mailbox_links.sql` (Phase 13): `mail.mailbox_links` holds all links and codes for owners of mailboxes, as hashes; only connections without tenant limits write it, so links are made at the end of a transaction (`into_system`). `mail.mailbox_recovery` has the address outside, and for some days the one before. `mail.password_refused()` is the only place that says why no link may change a password now: whatever closes a mailbox in a new way belongs there. `mail.opens_a_portal()` says whether mail to a portal user arrives in a mailbox.
 
 ## Billing (Phase 6)

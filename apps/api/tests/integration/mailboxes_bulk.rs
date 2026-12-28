@@ -220,7 +220,7 @@ async fn an_address_that_was_given_away_stops_only_its_own_row() {
     call(&w, &token, "DELETE", &path, Value::Null)
         .await
         .expect(202);
-    w.provision().await;
+    w.provision_and_rest().await;
     let body = json!({"mailboxes": ids, "action": "suspend"});
     assert_eq!(outcomes(&bulk(&w, &token, body).await), ["CONFLICT", "ok"]);
     let successor = made(&w, &token, &["anna"]).await;

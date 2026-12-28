@@ -562,7 +562,7 @@ async fn a_link_asks_again_whether_the_mailbox_is_open() {
     ))
     .await;
     o.w.provision_later().await;
-    o.w.provision_later().await;
+    o.w.provision_and_rest().await;
     let left = "SELECT count(*) FROM mail.mailbox_links WHERE used_at IS NULL";
     assert_eq!(o.one(left).await, "0");
     let left = "SELECT count(*) FROM mail.mailbox_recovery";

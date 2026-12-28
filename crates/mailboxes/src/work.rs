@@ -785,15 +785,10 @@ impl Worker {
     }
 
     /// The mail server has confirmed that nothing there has the address of this mailbox any
-    /// more. `false`: mail still waits for it, and whoever has it at the next attempt gets that
-    /// mail. The server refuses it then, so it goes back to its sender.
+    /// more. `false`: it is not free yet.
     async fn free_address(&self, mailbox: &Claimed) -> Result<bool, StepError> {
-        if mailbox.release_waits_for_mail {
-            for address in self.addresses_of(mailbox).await? {
-                if !self.nothing_waits_for(&address).await? {
-                    return Ok(false);
-                }
-            }
+        if mailbox.release_waits_for_mail && !self.nobody_gets_its_mail(mailbox).await? {
+            return Ok(false);
         }
         let mut tx = self.result_of(mailbox).await?;
         // Whoever took it back meanwhile, or changed anything, has raised the revision.
@@ -834,6 +829,53 @@ impl Worker {
         tx.commit().await?;
         tracing::info!(mailbox_id = %mailbox.id, "address given away");
         Ok(true)
+    }
+
+    /// Whether somebody else can have the addresses of this mailbox without getting any of its
+    /// mail. The mail server has to refuse that mail already.
+    ///
+    /// Transfers that began before end first (see `mail.name_rest`). Then no mail may wait:
+    /// whoever has the address at the next attempt gets it. The server refuses it then, so it
+    /// goes back to its sender.
+    async fn nobody_gets_its_mail(&self, mailbox: &Claimed) -> Result<bool, StepError> {
+        if !self.names_rested(mailbox).await? {
+            return Ok(false);
+        }
+        for address in self.addresses_of(mailbox).await? {
+            if !self.nothing_waits_for(&address).await? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Counts the time since the last visit, but at most two minutes of it, because the clock
+    /// can have jumped. One that was closed for more than a day has rested long ago: a jump of
+    /// that size is noticed.
+    async fn names_rested(&self, mailbox: &Claimed) -> Result<bool, StepError> {
+        let mut tx = self.result_of(mailbox).await?;
+        let rested = sqlx::query_scalar!(
+            r#"UPDATE mail.mailboxes m
+               SET refused_since = CASE WHEN p.passed_on THEN NULL
+                                        ELSE coalesce(m.refused_since, now()) END,
+                   rest_seen_at = CASE WHEN p.passed_on THEN NULL ELSE now() END,
+                   rested = CASE WHEN p.passed_on THEN interval '0'
+                                 ELSE m.rested + least(interval '2 minutes',
+                                     greatest(interval '0', now() - coalesce(m.rest_seen_at, now())))
+                                 END
+               FROM (SELECT mail.still_passed_on($1) AS passed_on) p
+               WHERE m.id = $1 AND m.leased_until = $2
+               RETURNING NOT p.passed_on AND (m.rested >= mail.name_rest()
+                   OR (m.refused_since < now() - interval '1 day' - mail.name_rest()
+                       AND infrastructure.time_is_sure())) AS "rested!""#,
+            mailbox.id,
+            mailbox.leased_until
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        tx.commit().await?;
+        // Without a row the work took too long, and somebody else does it.
+        Ok(rested.unwrap_or(false))
     }
 
     async fn nothing_waits_for(&self, address: &str) -> Result<bool, StepError> {
@@ -903,6 +945,7 @@ impl Worker {
             tracing::warn!(mailbox_id = %mailbox.id,
                 "the mail server had other settings than the platform; corrected");
         }
+        let changed = state.changed;
         let used = i64::try_from(state.used_bytes).unwrap_or(i64::MAX);
         let credentials: Vec<_> = state
             .credentials
@@ -920,8 +963,14 @@ impl Worker {
                  password_hash = CASE WHEN password_hash = $4 THEN NULL ELSE password_hash END,
                  cancel_mail_requested_at = CASE WHEN cancel_mail_requested_at = $9 THEN NULL
                                                  ELSE cancel_mail_requested_at END,
+                 -- If the server had something else until now, it perhaps took mail.
+                 refused_since = CASE WHEN r.refuses AND NOT $11 THEN coalesce(refused_since, now())
+                                      WHEN r.refuses THEN now() END,
+                 rest_seen_at = CASE WHEN r.refuses AND NOT $11 THEN rest_seen_at END,
+                 rested = CASE WHEN r.refuses AND NOT $11 THEN rested ELSE interval '0' END,
                  urgent = urgent AND (revision <> $2
                      OR (password_hash IS NOT NULL AND password_hash IS DISTINCT FROM $4))
+             FROM (SELECT $10 AND NOT mail.still_passed_on($1) AS refuses) r
              WHERE id = $1 AND status IN ('provisioning', 'active') AND leased_until = $8",
             mailbox.id,
             mailbox.revision,
@@ -931,7 +980,9 @@ impl Worker {
             state.two_step,
             mailbox.revoke_requested_at,
             mailbox.leased_until,
-            mailbox.cancel_mail_requested_at
+            mailbox.cancel_mail_requested_at,
+            mailbox.access == "refused",
+            changed
         )
         .execute(tx.conn())
         .await?
@@ -1017,6 +1068,10 @@ impl Worker {
                 .await?;
         }
         mailbox.unconfirmed.settle(self.engine.refresh()).await?;
+        // The mail is gone. The names stay taken for a while, unless they were given away before.
+        if !mailbox.address_free && !self.nobody_gets_its_mail(mailbox).await? {
+            return Ok(MINUTE);
+        }
         let mut tx = self.result_of(mailbox).await?;
         let ended = sqlx::query!(
             "UPDATE mail.mailboxes

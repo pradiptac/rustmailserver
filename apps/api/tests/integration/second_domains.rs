@@ -295,7 +295,7 @@ async fn every_address_exists_in_the_second_domain_as_well() {
     )
     .await;
     w.provision_later().await;
-    w.provision().await;
+    w.provision_and_rest().await;
     let both = ["anna@company.test", "info@company.test"];
     assert_eq!(mirrored(&w, "anna@company.example"), both);
     // A deleted list frees both.

@@ -181,6 +181,9 @@ async fn nothing_counts_before_the_server_forgets_the_old_state() {
     assert_eq!(mailbox_state().await.0, "purging");
     refresh(None);
     again(Lane::Urgent).await;
+    assert_eq!(mailbox_state().await.0, "purging");
+    w.names_have_rested().await;
+    again(Lane::Urgent).await;
     assert_eq!(mailbox_state().await.0, "deleted");
 
     let body = json!({"address": "team@example.com", "destinations": ["x@example.org"]});
@@ -796,6 +799,7 @@ async fn a_deleted_mailbox_can_be_restored_for_thirty_days() {
     w.sql("UPDATE mail.mailboxes SET purge_at = now()").await;
     w.provision_later().await;
     assert!(w.engine.account(ANNA).is_none());
+    w.provision_and_rest().await;
     call(&w, &token, "GET", &path, Value::Null)
         .await
         .expect(404);
@@ -856,6 +860,7 @@ async fn mail_is_not_destroyed_while_the_clock_may_be_wrong() {
     w.waiting_is_over().await;
     w.provision_later().await;
     assert!(w.engine.account(ANNA).is_none());
+    w.provision_and_rest().await;
     assert_eq!(column(&w, &id, "status").await.as_deref(), Some("deleted"));
 }
 
@@ -891,6 +896,7 @@ async fn permanent_deletion_happens_at_once_and_only_on_request() {
         .expect(202);
     w.provision().await;
     assert!(w.engine.account(ANNA).is_none());
+    w.provision_and_rest().await;
     assert_eq!(column(&w, &id, "status").await.as_deref(), Some("deleted"));
 }
 
@@ -909,6 +915,9 @@ async fn a_domain_in_use_cannot_be_deleted() {
     delete().await.expect(409);
     remove(&w, &token, &id, "?permanent=true").await.expect(202);
     w.provision().await;
+    // Its address is not free yet, and the next owner of the domain could use it.
+    delete().await.expect(409);
+    w.provision_and_rest().await;
     let team = forward(&w, &token, "team@example.com", &["x@example.org"])
         .await
         .expect(202);
@@ -975,7 +984,7 @@ async fn a_worker_that_dies_is_replaced_at_every_step() {
     mailbox(&w, &token, &id, "restore", Value::Null)
         .await
         .expect(409);
-    w.provision().await;
+    w.provision_and_rest().await;
     assert_eq!(column(&w, &id, "status").await.as_deref(), Some("deleted"));
 
     // Created without anybody knowing, then deleted: it does not stay behind.
@@ -1203,6 +1212,7 @@ async fn differences_on_the_server_are_corrected_or_reported() {
     // It can still be deleted.
     remove(&w, &token, &id, "?permanent=true").await.expect(202);
     w.provision_later().await;
+    w.provision_and_rest().await;
     assert_eq!(column(&w, &id, "status").await.as_deref(), Some("deleted"));
 }
 
@@ -2126,7 +2136,9 @@ async fn strangers_reach_somebody_in_every_domain() {
         remove(&w, &token, &post, "?permanent=true")
             .await
             .expect(202);
-        // The name is free once the mail server has destroyed the mailbox.
+        // The name is free once the mail server has destroyed the mailbox, and it has rested.
+        contacts(&w).await;
+        w.provision_and_rest().await;
         contacts(&w).await;
         assert_eq!(contacts(&w).await, [to(ANNA), to("it@example.org")]);
     }
@@ -2152,9 +2164,12 @@ async fn strangers_reach_somebody_in_every_domain() {
     call(&w, &token, "DELETE", &path, Value::Null)
         .await
         .expect(204);
-    w.provision().await;
+    // The contact addresses still lead to a mailbox that is gone.
+    contacts(&w).await;
+    w.provision_and_rest().await;
     let domain = format!("/domains/{domain}");
-    assert!(forwarder_named(&w, &token, postmaster).await.is_some());
+    // The last mailbox is gone, so nobody is left who could read them.
+    assert!(forwarder_named(&w, &token, postmaster).await.is_none());
     call(&w, &token, "DELETE", &domain, Value::Null)
         .await
         .expect(204);
@@ -2170,7 +2185,7 @@ async fn strangers_reach_somebody_in_every_domain() {
 /// delete them, so they must not hold the domain meanwhile.
 #[tokio::test]
 #[ignore = "needs services"]
-async fn a_domain_can_go_at_once_after_its_last_mailbox() {
+async fn a_domain_can_go_after_its_last_mailbox() {
     let (w, _, token, domain) = ready().await;
     let anna = create(&w, &token, ANNA).await.expect(202);
     let anna = id_of(anna.data());
@@ -2187,6 +2202,13 @@ async fn a_domain_can_go_at_once_after_its_last_mailbox() {
         "SELECT count(*) FROM mail.mail_forwarders WHERE status = 'deleting' AND id <> $1";
     assert_eq!(w.count(leaving, Uuid::nil()).await, 2);
     let path = format!("/domains/{domain}");
+    // The address of the mailbox does, until it has rested. Whoever adds the domain next could
+    // make the same address.
+    call(&w, &token, "DELETE", &path, Value::Null)
+        .await
+        .expect(409);
+    w.provision_later().await;
+    w.provision_and_rest().await;
     call(&w, &token, "DELETE", &path, Value::Null)
         .await
         .expect(204);

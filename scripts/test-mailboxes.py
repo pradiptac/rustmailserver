@@ -271,7 +271,7 @@ def main(customer):
     call("DELETE", f"/mailboxes/{a}", status=202)
     sql(f"UPDATE mail.mailboxes SET purge_at = now(), next_run_at = now() WHERE id = '{a}'")
     gone = lambda box: sql(f"SELECT status FROM mail.mailboxes WHERE id = '{box}'") == "deleted"
-    until("the end of 30 days", lambda: gone(a))
+    until("the end of 30 days", lambda: names_rested(customer) and gone(a))
     a = make_mailbox(anna)
     expect("mail in a new mailbox", inbox(anna), [])
     ok("delete, restore with all mail, destroy after the time, and create anew")
@@ -292,7 +292,7 @@ def main(customer):
     for box in made["mailboxes"]:
         call("DELETE", f"/mailboxes/{box['id']}?permanent=true", status=202)
     left = f"SELECT count(*) FROM mail.mailboxes WHERE import_id = '{made['id']}' AND status <> 'deleted'"
-    interrupted(lambda: sql(left) == "0")
+    interrupted(lambda: names_rested(customer) and sql(left) == "0")
     expect("deleted mailboxes", [inbox(f"n{n}@{ONE}") for n in (0, 13, 27, 39)], [None] * 4)
     expect("other mailboxes", inbox(anna), before)
     ok("create 40, suspend, and destroy 40 while the worker is killed six times")

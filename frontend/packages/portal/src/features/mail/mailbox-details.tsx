@@ -205,7 +205,7 @@ function Situation({ box, free }: { box: Mailbox; /** Makes its address free for
   const shared = box.kind === "shared";
   const closed = shared ? "its members cannot open it or write as this address" : "nobody can sign in or send";
   const note = (tone: "error" | "warning", text: ReactNode, action?: ReactNode) => <Alert tone={tone} action={action}>{text}</Alert>;
-  if (box.status === "purging") return note("error", "This mailbox is being destroyed with all its mail. This cannot be undone.");
+  if (box.status === "purging") return note("error", "This mailbox is being destroyed with all its mail. This cannot be undone. Its address is usually free after about 15 minutes.");
   if (box.status === "deleting") {
     return note(
       "error",
@@ -215,7 +215,7 @@ function Situation({ box, free }: { box: Mailbox; /** Makes its address free for
         of the subscription.
         {box.address_released && ` The address ${box.address} is free, or somebody else has it already.`}
         {box.address_releasing &&
-          ` The address ${box.address} is not free yet. Usually it takes seconds, but up to a few hours if mail for it still waits: that goes back to its senders first.`}
+          ` The address ${box.address} is not free yet. Usually it takes about 15 minutes, and longer if mail for it still waits: that goes back to its senders first.`}
       </>,
       free && !box.address_released && !box.address_releasing && <Button variant="outline" size="sm" onClick={free}>Use the address again</Button>,
     );

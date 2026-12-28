@@ -772,6 +772,32 @@ impl World {
         self.provision().await;
     }
 
+    /// As if the names of mailboxes that were given away or destroyed had rested for their time.
+    /// Only those that the mail server refuses: before that the rest does not begin.
+    pub async fn names_have_rested(&self) {
+        self.sql(
+            "UPDATE mail.mailboxes
+             SET rested = mail.name_rest(), next_run_at = now(), leased_until = NULL
+             WHERE refused_since IS NOT NULL AND (status = 'purging'
+                 OR release_requested_at IS NOT NULL AND address_free_at IS NULL)",
+        )
+        .await;
+    }
+
+    /// The worker does what is due, and once more when the names have rested. The rest begins
+    /// with the first visit after which no list leads to the mailbox.
+    pub async fn provision_and_rest(&self) {
+        self.provision().await;
+        self.sql(
+            "UPDATE mail.mailboxes SET next_run_at = now()
+             WHERE status = 'purging' OR release_requested_at IS NOT NULL AND address_free_at IS NULL",
+        )
+        .await;
+        self.provision().await;
+        self.names_have_rested().await;
+        self.provision().await;
+    }
+
     pub async fn reseller(&self, parent: Option<Uuid>) -> Uuid {
         let id = Uuid::now_v7();
         sqlx::query(

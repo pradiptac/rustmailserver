@@ -462,6 +462,8 @@ impl Lab {
                  UPDATE mail.domains SET next_run_at = now(), leased_until = NULL",
             )
             .await;
+        // So does the time in which a name rests.
+        self.w.names_have_rested().await;
         for (node, engine) in &self.servers.engines {
             self.w.provision_on(node, engine).await;
         }
@@ -1128,7 +1130,10 @@ impl Lab {
                 assert!(gone.status.is_success(), "{}", gone.body);
             }
         }
-        self.provision().await;
+        // Until the addresses are free: the lists go first, and then the names rest.
+        for _ in 0..3 {
+            self.provision().await;
+        }
         let path = format!("/domains/{}", self.domain);
         let gone = self.send("DELETE", &path, Value::Null).await;
         assert!(gone.status.is_success(), "{}", gone.body);

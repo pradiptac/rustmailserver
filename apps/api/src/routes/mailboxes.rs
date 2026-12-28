@@ -213,10 +213,11 @@ pub async fn change(
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct DeleteParams {
-    /// Destroy it now. This cannot be undone.
+    /// Destroy it now. This cannot be undone. Its address is free after about 15 minutes.
     #[serde(default)]
     permanent: bool,
-    /// Give its address and aliases away, so that others can have them. Not with `permanent`.
+    /// Give its address and aliases away, so that others can have them. That usually takes about
+    /// 15 minutes, and longer while mail still waits for them. Not with `permanent`.
     /// Also for a mailbox that is deleted already.
     #[serde(default)]
     release_address: bool,

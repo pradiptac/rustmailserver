@@ -230,7 +230,8 @@ world() {
   mkdir -p "$W/site"
   cp -a "$HERE/scripts" "$W/site/"
   # The mail server is asked for its keys here.
-  printf '%s\n' 'import os' 'print(open(os.environ["W"] + "/site/keys").read(), end="")' >"$W/site/scripts/stalwart_bootstrap.py"
+  printf '%s\n' 'import os, sys' 'name = "limit" if sys.argv[1] == "session-limit" else "keys"' \
+    'print(open(os.environ["W"] + "/site/" + name).read(), end="")' >"$W/site/scripts/stalwart_bootstrap.py"
   cd "$W/site"
   echo "node01 http://$AT:8081 mail.good.test $AT" >.mail-nodes
   (umask 077; cat >.env) <<EOF
@@ -246,6 +247,7 @@ ALERT_WATCHDOG_URL=https://watch.elsewhere.test/secret-of-the-test
 EOF
   echo "node01-rsa-1._domainkey.good.test=$key" >keys
   printf 'postgres\napi\nprometheus\nalertmanager\n' | tee services >running
+  echo 600 >limit
   # A job at the start that has done its work.
   echo job >>services
   echo 'job no 0' >ended
@@ -345,6 +347,9 @@ entry() { printf '%s\t%s\t%s\n' "$@" >>"$W/zone"; }
 broken "no mail server" names "no mail server in .mail-nodes" rm .mail-nodes
 broken "Exchange is on" mail "Exchange is on at node01 (HTTP 401)" faults exchange
 broken "nobody knows about Exchange" mail "LOOK so nobody knows whether Exchange is off" faults closed-8081
+broken "connections last too long" mail "node01 may take longer than 10 minutes" replace limit '.*' 3600
+broken "connections without a known end" mail "node01 may take longer than 10 minutes" replace limit '.*' unknown
+broken "nobody knows how long connections last" mail "LOOK node01 does not say after how long" rm limit
 broken "portal without address" names "app.good.test has no address" zone '/^app/d'
 broken "portal elsewhere" names "LOOK app.good.test leads to 192.0.2.7" zone 's/^(app.*)127.*/\1192.0.2.7/'
 broken "no zone for customers" names "LOOK MAIL_NAMES_ZONE is empty" replace .env '^MAIL_NAMES_ZONE.*' ''

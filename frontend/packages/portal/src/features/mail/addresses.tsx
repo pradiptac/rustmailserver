@@ -70,7 +70,7 @@ function Consequences({ address }: { address: string }) {
         the address only to somebody who may see that.
       </p>
       <p>
-        The address is usually free within seconds. If other servers still have mail for it, it takes longer, in rare cases days: that mail
+        The address is usually free after about 15 minutes. If other servers still have mail for it, it takes longer, in rare cases days: that mail
         goes back to its senders first, so that nobody else gets it.
       </p>
     </Alert>
@@ -84,8 +84,8 @@ export function ReleaseChoice({ box }: { box: Mailbox }) {
     <div className="space-y-3">
       <Checkbox
         name="release_address"
-        label="Let me use the address again at once"
-        hint={`For a new mailbox, an alias, a list or a forwarding address. Otherwise ${box.address} is free only when the mailbox is destroyed, after 30 days.`}
+        label="Let me use the address again soon"
+        hint={`For a new mailbox, an alias, a list or a forwarding address. That takes about 15 minutes. Otherwise ${box.address} is free only when the mailbox is destroyed, after 30 days.`}
         checked={release}
         onChange={(event) => setRelease(event.target.checked)}
       />
