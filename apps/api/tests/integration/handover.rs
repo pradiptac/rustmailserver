@@ -680,7 +680,7 @@ async fn somebody_new_has_the_address_and_the_old_mail_is_still_reached() {
 
     let shared = c.shared().await;
     o.delete(&shared, "?permanent=true").await.expect(202);
-    w.provision().await;
+    w.provision_and_rest().await;
     create(w, &o.token, ANNA).await.expect(202);
     w.provision().await;
     c.undo("team@example.com")
@@ -722,7 +722,7 @@ async fn somebody_new_has_the_address_that_the_shared_mailbox_gave_away() {
     w.provision().await;
     let shared = c.shared().await;
     o.delete(&shared, "?release_address=true").await.expect(202);
-    w.provision().await;
+    w.provision_and_rest().await;
     create(w, &o.token, ANNA).await.expect(202);
     c.undo("team@example.com")
         .await
@@ -769,7 +769,7 @@ async fn the_names_are_found_whatever_the_clock_did() {
     o.set_aliases(&o.anna, &["sales"]).await.expect(200);
     w.provision().await;
     o.delete(&o.anna, "?release_address=true").await.expect(202);
-    w.provision().await;
+    w.provision_and_rest().await;
     w.sql("UPDATE mail.former_names SET until = now() - interval '1 hour' * random()")
         .await;
     let back = o.post(&o.anna, "restore", json!({})).await.expect(200);
@@ -778,7 +778,7 @@ async fn the_names_are_found_whatever_the_clock_did() {
     w.provision().await;
     o.set_aliases(&o.anna, &[]).await.expect(200);
     o.delete(&shared, "?release_address=true").await.expect(202);
-    w.provision().await;
+    w.provision_and_rest().await;
     let back = o.post(&shared, "restore", json!({})).await.expect(200);
     assert_eq!(back.data()["aliases"], json!([]));
 }
@@ -922,7 +922,7 @@ async fn mail_in_between_never_goes_to_the_mailbox_for_unknown_names() {
             c.undo("team@example.com").await.expect(202);
             died |= c.nothing_unknown_dies(polls).await;
             o.delete(&shared, "?permanent=true").await.expect(202);
-            w.provision().await;
+            w.provision_and_rest().await;
             w.sql("DELETE FROM mail.former_names; DELETE FROM mail.mailboxes WHERE status = 'deleted'")
                 .await;
             if !died {
@@ -949,7 +949,7 @@ async fn unknown_names_have_their_mailbox_during_all_other_work() {
     o.rename(&o.anna, "anna.b@example.com").await.expect(202);
     w.provision().await;
     o.delete(&o.anna, "?release_address=true").await.expect(202);
-    w.provision().await;
+    w.provision_and_rest().await;
     o.post(&o.anna, "restore", json!({})).await.expect(200);
     w.provision().await;
     assert_eq!(o.count(settings).await, before);
