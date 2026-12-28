@@ -24165,6 +24165,7 @@
           "MFA_REQUIRED",
           "FORBIDDEN",
           "NOT_FOUND",
+          "ADDRESS_TAKEN",
           "METHOD_NOT_ALLOWED",
           "CONFLICT",
           "RATE_LIMITED",

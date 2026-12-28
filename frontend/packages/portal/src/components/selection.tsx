@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { allShown } from "../lib/choose";
 import { number } from "../lib/format";
 import { CheckboxInput } from "../ui/input";
 
@@ -23,15 +24,6 @@ export function useSelection<R extends { id: string }>(rows: readonly R[]) {
     chosen: new Map([...chosen].map(([id, row]) => [id, latest.get(id) ?? row])) as ReadonlyMap<string, R>,
     choose: (wanted: Iterable<R>) => setChosen(new Map([...wanted].map((row) => [row.id, row]))),
   };
-}
-
-/** Takes in what is shown as far as the limit allows it, or takes all of it out again. */
-export function allShown<R extends { id: string }>(chosen: ReadonlyMap<string, R>, rows: readonly R[], most: number): R[] {
-  const shown = new Set(rows.map(({ id }) => id));
-  const others = [...chosen.values()].filter(({ id }) => !shown.has(id));
-  if (rows.every(({ id }) => chosen.has(id))) return others;
-  const more = rows.filter(({ id }) => !chosen.has(id));
-  return [...chosen.values(), ...more.slice(0, Math.max(0, most - chosen.size))];
 }
 
 /** Above the rows, and in sight while people go down the list. */
