@@ -16118,7 +16118,7 @@
     "/api/v1/mailbox-password/open": {
       "post": {
         "tags": [
-          "owners"
+          "mailbox owners"
         ],
         "summary": "mailbox-password/open",
         "operationId": "post_mailbox_password_open",
@@ -16185,7 +16185,7 @@
     "/api/v1/mailbox-password/set": {
       "post": {
         "tags": [
-          "owners"
+          "mailbox owners"
         ],
         "summary": "mailbox-password/set",
         "operationId": "post_mailbox_password_set",
@@ -16246,7 +16246,7 @@
     "/api/v1/mailbox-password/forgot": {
       "post": {
         "tags": [
-          "owners"
+          "mailbox owners"
         ],
         "summary": "mailbox-password/forgot",
         "operationId": "post_mailbox_password_forgot",
@@ -16307,7 +16307,7 @@
     "/api/v1/mailbox-password/code": {
       "post": {
         "tags": [
-          "owners"
+          "mailbox owners"
         ],
         "summary": "mailbox-password/code",
         "operationId": "post_mailbox_password_code",
@@ -16374,7 +16374,7 @@
     "/api/v1/mailbox-recovery/request": {
       "post": {
         "tags": [
-          "owners"
+          "mailbox owners"
         ],
         "summary": "mailbox-recovery/request",
         "operationId": "post_mailbox_recovery_request",
@@ -16435,7 +16435,7 @@
     "/api/v1/mailbox-recovery/open": {
       "post": {
         "tags": [
-          "owners"
+          "mailbox owners"
         ],
         "summary": "mailbox-recovery/open",
         "operationId": "post_mailbox_recovery_open",
@@ -16502,7 +16502,7 @@
     "/api/v1/mailbox-recovery/change": {
       "post": {
         "tags": [
-          "owners"
+          "mailbox owners"
         ],
         "summary": "mailbox-recovery/change",
         "operationId": "post_mailbox_recovery_change",
@@ -16563,7 +16563,7 @@
     "/api/v1/mailbox-recovery/confirm": {
       "post": {
         "tags": [
-          "owners"
+          "mailbox owners"
         ],
         "summary": "mailbox-recovery/confirm",
         "operationId": "post_mailbox_recovery_confirm",
@@ -16624,7 +16624,7 @@
     "/api/v1/mailbox-recovery/undo": {
       "post": {
         "tags": [
-          "owners"
+          "mailbox owners"
         ],
         "summary": "mailbox-recovery/undo",
         "operationId": "post_mailbox_recovery_undo",
