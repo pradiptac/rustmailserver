@@ -311,18 +311,21 @@ What limits the risk: the key works only from our network, and only the provisio
 
 | Risk | Answer |
 |---|---|
-| A stranger tries codes | 5 tries for a code, counted under a lock also when all come at once, 30 in five minutes for one address of the internet. 10 codes a day at most from foreign networks: at best 50 tries for 100 million codes a day |
-| Somebody talks a code out of the owner, or reads it on a locked phone | It works only in the browser that asked |
+| A stranger tries codes | 5 tries for a code, counted under a lock also when all come at once, 30 in five minutes for one address of the internet. 15 codes a day at most for a mailbox, 10 of them for networks from which its owner never signed in: at best 75 tries a day for 100 million codes |
+| Somebody sees a code that the owner has asked for | It works only in the browser that asked |
+| Somebody asks for a code himself, and talks the owner out of it or reads it on a locked phone | **Not prevented:** it works in his browser. The email says never to tell it to anybody, and owner and administrators hear of the new password |
 | Somebody finds out which mailboxes exist | Same answer, headers and least time for all addresses (tested) |
 | A thief in a mailbox names an address of his own, to come back | 7 days until it works, three emails about it, a link that undoes it, and a new password from an administrator removes it (tested) |
 | A thief ends the help of the owner by naming another address twice | The link to undo goes to the last address that worked, not to his first one (tested) |
-| A weak address outside opens a portal | No code for a mailbox that gets mail of a portal user, on any way (tested for ten of them) |
+| A weak address outside opens a portal | No code for a mailbox that gets mail of a portal user, on any way that the platform knows: by addresses, lists, forwarding, a catch-all, also one after the other and in other alphabets (tested) |
 | An invitation from before a block for abuse opens the mailbox again | Refused; only one that is newer than the block works (tested) |
 | Somebody reads mail with a link after a restore of the database | A restore ends all links. Addresses outside that did not work yet go |
 | Our emails become spam for somebody | Limits per customer, and 20 invitations a day to one address |
 | Links in logs | They are in the fragment, and all calls are `POST` |
 
-**What stays:** whoever can read the address outside can take over the mailbox, as with every provider; a company can switch this off. Whoever has the password of a mailbox can ask for the link inside it. If the mailbox of a portal user passes its mail on to another mailbox by a filter that its owner made in the webmail, the platform does not know that, and the other mailbox gets codes.
+**What stays:** whoever can read the address outside can take over the mailbox, as with every provider; a company can switch this off. Whoever has the password of a mailbox can ask for the link inside it. If the mailbox of a portal user passes its mail on to another mailbox by a filter that its owner made in the webmail, the platform does not know that, and the other mailbox gets codes. Only the key for automatic replies could read such filters, and they can be written in too many ways to be understood reliably. What limits it: everybody with a permission in a portal needs two-step sign-in, which a new password does not remove. An invitation that nobody has accepted yet has none.
+
+**An address outside that is older than 30 days stays when an administrator sets a new password or locks the mailbox with an invitation.** That is right for an owner who has forgotten the password, and wrong for a person who has left: that one gets a code and is in again. The dialog says so. Whoever takes a mailbox away from somebody also has to remove the address outside, or suspend the mailbox.
 
 ## How long records are kept
 

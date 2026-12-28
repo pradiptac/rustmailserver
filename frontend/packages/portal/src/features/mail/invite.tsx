@@ -163,6 +163,12 @@ function InviteOwner({ box, changed, close, show }: Part & { close: () => void; 
               hint="For a password that somebody else may know. Nobody can sign in until a new one is chosen, and app passwords stop working too."
             />
           )}
+          {!waiting && box.recovery && (
+            <p>
+              A code to the address for a forgotten password, {box.recovery.email_hint}, can still open this mailbox. If the person has left,
+              remove that address as well.
+            </p>
+          )}
           {!waiting && (
             <p className="text-muted-foreground">
               A new password signs all mail programs out, and app passwords have to be made again. Two-step sign-in stays. Your name appears in
