@@ -8,6 +8,8 @@ import { wrongAnswer, wrongRequest } from "./shape.mjs";
 const GIB = 1024 ** 3;
 const DAY = 86_400_000;
 export const DOMAIN = "northwind-demo.example";
+/** Addresses that belong to no mailbox. */
+const LISTS = [`team@${DOMAIN}`];
 const at = (offset = 0) => new Date(Date.now() + offset).toISOString();
 const CUSTOMER = "01900000-0000-7000-8000-000000000001";
 const RESELLER = "01900000-0000-7000-8000-000000000002";
@@ -48,17 +50,37 @@ export async function mockApi(port, portals, problems) {
       display_name: null, aliases: [], status: "active", access: "full", allowed: { imap: true, pop3: false, manage_sieve: true, sending: true },
       domain_suspended: false, moving: false, quota_bytes: GIB, used_bytes: null, checked_at: null, created_at: at(), two_step: false, purge_at: null,
       suspension_reason: null, awaiting_password: false, address_released: false, address_releasing: false, invitation: null, recovery: null,
-      handed_over: null, absence: null, busy: 0, members: null, people: [], ...more,
+      handed_over: null, absence: null, address_with: null, address_taken: false, came_from: null, busy: 0, members: null, people: [], ...more,
     };
     boxes.unshift(box);
     return box;
   }
-  const shown = ({ busy, people, reply, outside, password, ...box }) => ({ ...box, pending: Date.now() < busy });
-  const later = (box) => Object.assign(box, { busy: Date.now() + 1200 });
   const holder = (address) => boxes.find((box) => !box.address_released && [box.address, ...box.aliases].includes(address));
-  const free = (address, but) => {
+  /** Who has the address of a mailbox that gave it away, and from whom a shared one has its own. */
+  const now = (box) => {
+    const has = box.address_released ? holder(box.address) : undefined;
+    const old = boxes.find((one) => one.handed_over?.to === box.id && one.status !== "deleting");
+    return {
+      address_with: has ? { mailbox: has.id, address: has.address, display_name: has.display_name, kind: has.kind } : null,
+      address_taken: Boolean(has) || (box.address_released && LISTS.includes(box.address)),
+      came_from: old ? { mailbox: old.id, address: old.address, display_name: old.display_name, at: old.handed_over.at } : null,
+    };
+  };
+  const shown = ({ busy, people, reply, outside, password, ...box }) => ({ ...box, ...now(box), pending: Date.now() < busy });
+  const later = (box) => Object.assign(box, { busy: Date.now() + 1200 });
+  /** The words of the API for an address that somebody has. */
+  const taken = (address) => {
     const has = holder(address);
-    if (has && has !== but) throw conflict("This address is in use already.", "ADDRESS_TAKEN");
+    if (!has) return LISTS.includes(address) ? `${address} is a list.` : null;
+    if (has.address_releasing) return `${address} is being freed. This usually takes 15 to 30 minutes.`;
+    if (has.status === "deleting") return `${address} belongs to a deleted mailbox. To give it to somebody new, open that mailbox and choose “Use the address again”.`;
+    if (has.address !== address) return `${address} is an alias of ${has.address}.`;
+    if (has.kind === "shared") return `${address} is a shared mailbox.`;
+    return has.display_name ? `${address} is the address of ${has.display_name}.` : `${address} belongs to another mailbox.`;
+  };
+  const free = (address, but, code = "CONFLICT", field = "address") => {
+    const text = holder(address) === but && but ? null : taken(address);
+    if (text) throw new Refused(409, code, text, { [field]: text });
   };
   const usable = (address, field = "address") => {
     const wanted = String(address ?? "").toLowerCase();
@@ -113,9 +135,9 @@ export async function mockApi(port, portals, problems) {
       Object.assign(box, { status: "suspended", suspension_reason: reason, access: reason === "abuse" ? "refused" : "blocked" });
     },
     restore(box, address) {
-      if (box.address_released) {
+      if (box.address_released && !box.handed_over) {
         const wanted = address ? usable(address) : box.address;
-        free(wanted, box);
+        free(wanted, box, "ADDRESS_TAKEN");
         Object.assign(box, { address: wanted, address_released: false });
       }
       Object.assign(box, { status: "active", suspension_reason: null, access: "full", purge_at: null });
@@ -130,13 +152,22 @@ export async function mockApi(port, portals, problems) {
     return { absence: { ...reply, pending: Date.now() < box.busy, state: Date.now() < box.busy && reply.enabled ? "waiting" : reply.state } };
   };
 
+  const membersOf = (box) => ({
+    most: 20,
+    members: box.people.map((who) => {
+      const { address, display_name, status } = one(who);
+      return { id: who, address, display_name, status, active: status === "active" };
+    }),
+  });
+
   const M = "/api/v1/mailboxes";
   /** The body, the parts of the path and who asks. Answers [status, data, more]. */
   const routes = {
     [`GET ${M}`](_, __, query) {
       const wanted = (box) =>
         (!query.kind || box.kind === query.kind) && (!query.status || box.status === query.status) && (!query.search || box.address.includes(query.search.toLowerCase()))
-        && (query.awaiting_password !== "true" || box.awaiting_password) && (query.absence !== "true" || box.absence?.enabled) && (!query.import || box.import === query.import);
+        && (query.awaiting_password !== "true" || box.awaiting_password) && (query.absence !== "true" || box.absence?.enabled) && (!query.import || box.import === query.import)
+        && (query.nearly_full !== "true" || (box.used_bytes ?? 0) >= 0.8 * box.quota_bytes);
       const all = boxes.filter(wanted);
       const from = query.cursor ? all.findIndex(({ id }) => id === query.cursor) + 1 : 0;
       const rows = all.slice(from, from + Number(query.limit ?? 50));
@@ -145,6 +176,7 @@ export async function mockApi(port, portals, problems) {
     [`POST ${M}`](body) {
       const address = usable(body.address);
       free(address);
+      for (const alias of body.aliases ?? []) free(alias.includes("@") ? alias : `${alias}@${DOMAIN}`, undefined, "CONFLICT", "aliases");
       if (body.kind !== "shared" && Boolean(body.password) === Boolean(body.invite)) throw invalid({ password: "Choose either a password or an invitation." });
       if (body.password) strong(body.password);
       const box = add(address.split("@")[0], { kind: body.kind ?? "person", display_name: body.display_name ?? null, status: "provisioning", quota_bytes: body.quota_bytes ?? GIB });
@@ -197,7 +229,7 @@ export async function mockApi(port, portals, problems) {
     },
     [`GET ${M}/imports/{id}`]: (_, [id]) => [200, imports.get(id)],
     [`GET ${M}/{id}`]: (_, [id]) => [200, shown(one(id))],
-    [`PATCH ${M}/{id}`]: (body, [id]) => (change(one(id), body), [202, shown(one(id))]),
+    [`PATCH ${M}/{id}`]: (body, [id]) => (change(one(id), body), [200, shown(one(id))]),
     [`DELETE ${M}/{id}`](_, [id], query) {
       const box = one(id);
       if (query.permanent === "true") {
@@ -215,7 +247,11 @@ export async function mockApi(port, portals, problems) {
     [`POST ${M}/{id}/restore`]: (body, [id]) => (act.restore(one(id), body?.address), [200, shown(later(one(id)))]),
     [`POST ${M}/{id}/suspend`]: ({ reason }, [id]) => (act.suspend(one(id), reason), [202, shown(later(one(id)))]),
     [`POST ${M}/{id}/password`]: ({ password, keep_recovery }, [id]) => (strong(password), setPassword(person(id)), keep_recovery || Object.assign(one(id), { recovery: null, outside: null }), [202, shown(one(id))]),
-    [`PUT ${M}/{id}/aliases`]: ({ aliases }, [id]) => (Object.assign(later(one(id)), { aliases: aliases.map((name) => (name.includes("@") ? name : `${name}@${DOMAIN}`)) }), [202, shown(one(id))]),
+    [`PUT ${M}/{id}/aliases`]({ aliases }, [id]) {
+      const wanted = aliases.map((name) => (name.includes("@") ? name : `${name}@${DOMAIN}`));
+      for (const alias of wanted) free(alias, one(id), "CONFLICT", "aliases");
+      return [202, shown(later(Object.assign(one(id), { aliases: wanted })))];
+    },
     [`POST ${M}/{id}/address`]({ address }, [id]) {
       const box = one(id);
       const wanted = usable(address);
@@ -268,8 +304,10 @@ export async function mockApi(port, portals, problems) {
       const shared = add(box.address.split("@")[0], { kind: "shared", display_name: display_name ?? null, members: members.length, people: members });
       box.handed_over = { to: shared.id, address: shared.address, at: at(), old_mail: old_mail ? "waiting" : "none", copied: old_mail ? 0 : null, total: null };
       if (old_mail) {
-        setTimeout(() => Object.assign(box.handed_over ?? {}, { old_mail: "copying", copied: 1200, total: 3480 }), 1500);
-        setTimeout(() => Object.assign(box.handed_over ?? {}, { old_mail: "done", copied: 3480 }), 6000);
+        // Whoever has "empty" in the address never got any mail.
+        const total = box.address.includes("empty") ? 0 : 3480;
+        setTimeout(() => Object.assign(box.handed_over ?? {}, { old_mail: "copying", copied: Math.min(total, 1200), total }), 1500);
+        setTimeout(() => Object.assign(box.handed_over ?? {}, { old_mail: "done", copied: total }), 6000);
       }
       return [202, shown(later(box))];
     },
@@ -282,9 +320,10 @@ export async function mockApi(port, portals, problems) {
       Object.assign(box, { awaiting_password: box.handed_over.old_mail !== "none", handed_over: null, address_released: false });
       return [202, shown(later(box))];
     },
-    [`GET ${M}/{id}/members`]: (_, [id]) => [200, { most: 20, members: one(id).people.map((who) => { const { address, display_name, status } = one(who); return { id: who, address, display_name, status, active: status === "active" }; }) }],
+    [`GET ${M}/{id}/members`]: (_, [id]) => [200, membersOf(one(id))],
+    [`PUT ${M}/{id}/members`]: ({ members }, [id]) => (Object.assign(later(one(id)), { people: members, members: members.length }), [200, membersOf(one(id))]),
     [`GET ${M}/{id}/memberships`]: (_, [id]) => [200, { shared: boxes.filter((box) => box.people.includes(id)).map((box) => ({ id: box.id, address: box.address })), lists: [], catch_all: null }],
-    [`GET ${M}/{id}/connection`]: (_, [id]) => [200, { username: one(id).address, webmail_url: "http://mail.bluewave.localhost:8090", servers: [] }],
+    [`GET ${M}/{id}/connection`]: (_, [id]) => [200, { username: one(id).address, webmail_url: "http://mail.bluewave.localhost:8090", servers: [["imap", 993], ["smtp", 465]].map(([protocol, port]) => ({ protocol, host: "mail.bluewave.localhost", port, encryption: "tls" })) }],
     [`GET ${M}/{id}/app-passwords`]: () => [200, { items: [], checking: false, revoking: false, checked_at: at(), two_step: false }],
     [`GET ${M}/{id}/sending`]: () => [200, { hours: [], days: [] }],
 
@@ -354,7 +393,7 @@ export async function mockApi(port, portals, problems) {
     },
     "POST /api/v1/mailbox-recovery/request"({ address }) {
       const box = holder(address.toLowerCase());
-      if (box) mail(box.address, "Address for a forgotten password", `Open this link:\n\n${link(box, "address", "recovery", 3_600_000)}\n`);
+      if (box) mail(box.address, "Add a private address for a forgotten password", `Open this link:\n\n${link(box, "address", "recovery", 3_600_000)}\n`);
       return [202];
     },
     "POST /api/v1/mailbox-recovery/open"({ token }) {
@@ -371,9 +410,10 @@ export async function mockApi(port, portals, problems) {
     "POST /api/v1/mailbox-recovery/confirm"({ token }) {
       const { box, email } = opened(token, "confirm");
       if (box.outside) mail(box.outside, "Your private address was changed", `Not you? Open this link:\n\n${link(box, "undo", "recovery/undo", 7 * DAY, { email: box.outside })}\n`);
-      Object.assign(box, { outside: email, recovery: { email_hint: hint(email), usable_from: at(7 * DAY) } });
+      // At once if nobody used the mailbox before.
+      Object.assign(box, { outside: email, recovery: { email_hint: hint(email), usable_from: at(box.address.startsWith("unused") ? 0 : 7 * DAY) } });
       links.delete(token);
-      return [204];
+      return [200, box.recovery];
     },
     "POST /api/v1/mailbox-recovery/undo"({ token }) {
       const { box, email } = opened(token, "undo");
@@ -396,6 +436,11 @@ export async function mockApi(port, portals, problems) {
   const { sent_to } = Object.assign(add("invited", { display_name: "Imran Sheikh", awaiting_password: true }), { invitation: { sent_to: "imran@home.example", expires_at: at(2 * DAY), expired: false } }).invitation;
   Object.assign(add("late", { display_name: "Lata Iyer", awaiting_password: true }), { invitation: { sent_to, expires_at: at(-DAY), expired: true } });
   add("nolink", { awaiting_password: true });
+  add("unused", { display_name: "Uma Rao" });
+  add("office", { kind: "shared", display_name: "Office", members: 1, people: [boxes.at(-1).id], aliases: [`info@${DOMAIN}`] });
+  add("soon", { display_name: "Sonal Shah", absence: { enabled: true, state: "waiting", paused: false, starts_at: at(3 * DAY), ends_at: at(9 * DAY) } });
+  // Its address is a list now.
+  add("team", { display_name: "Tara Bose", status: "deleting", access: "blocked", purge_at: at(20 * DAY), address_released: true });
   add("away", { display_name: "Anil Das", recovery: { email_hint: "a•••@gmail.com", usable_from: at(5 * DAY) }, absence: { enabled: true, state: "on", paused: false, starts_at: null, ends_at: at(9 * DAY) }, reply: {
     enabled: true, state: "on", paused: false, subject: "Away until 5 January", text: "I am away until 5 January.\nIf it is urgent, please write to office@northwind-demo.example.", starts_at: null, ends_at: at(9 * DAY),
     replace_filters: true, filters_resting: true, set_at: at(), ended_at: null, ended_by: null,

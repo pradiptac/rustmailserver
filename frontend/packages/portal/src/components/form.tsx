@@ -142,7 +142,17 @@ export function useSubmit(action: (data: FormData) => Promise<unknown>) {
       if (!(failure instanceof ApiFailure)) return;
       const missing = Object.values(failure.fields).filter((text) => !form.textContent.includes(text));
       setHomeless(missing.join(" ") || null);
-      form.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
+      const wrong = form.querySelector<HTMLElement>("[aria-invalid=true]");
+      // Behind "More settings" nobody would see it, and it could not take the focus.
+      const closed = wrong?.closest("details");
+      const opens = closed && !closed.open;
+      if (opens) closed.open = true;
+      // What is just unfolding takes the focus a moment later.
+      const focus = (tries: number) => {
+        wrong?.focus();
+        if (tries && document.activeElement !== wrong) requestAnimationFrame(() => focus(tries - 1));
+      };
+      focus(opens ? 10 : 0);
       listening.current = new AbortController();
       // At the window, after React: drawn again before React knows what was typed, a field with a
       // value of its own would get the old one back, and the first key would be lost.

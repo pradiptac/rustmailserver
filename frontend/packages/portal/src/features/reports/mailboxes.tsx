@@ -61,10 +61,10 @@ export function NearlyFull() {
   const list = useList("/api/v1/mailboxes", query);
   return (
     <>
-      <PageHeader title="Nearly full" hint="Mailboxes that use 80 % of their storage or more. A full mailbox receives nothing.">
+      <PageHeader title="Nearly full" hint="Mailboxes that use 80 % of their storage or more. A full mailbox receives nothing. Storage is measured at least once a day.">
         <ExportButton path="/api/v1/mailboxes/export" query={query} />
       </PageHeader>
-      <Table list={list} empty="No mailbox is nearly full. The storage is measured once a day at the latest." />
+      <Table list={list} empty="No mailbox is nearly full." />
       {list.rows.length > 0 && (
         <p className="max-w-prose text-sm text-muted-foreground">
           Open a mailbox and choose “Edit” to make it larger, or ask its owner to delete large emails and to empty the trash.

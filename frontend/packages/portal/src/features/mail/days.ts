@@ -14,6 +14,14 @@ export const firstMoment = (typed: string) => day(typed)?.toISOString() ?? null;
 /** When the day is over. */
 export const endOfDay = (typed: string) => day(typed, 1)?.toISOString() ?? null;
 
+const short = (moment: number) => new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" }).format(moment);
+/** For a list: "Away from 4 Jan" before the first day, then "Away until 5 Jan" with the last one. */
+export function away({ starts_at: from, ends_at: end }: { starts_at?: string | null; ends_at?: string | null }, now = Date.now()) {
+  if (from && new Date(from).getTime() > now) return `Away from ${short(new Date(from).getTime())}`;
+  // The reply ends when the last day is over.
+  return end ? `Away until ${short(new Date(end).getTime() - 1)}` : "Away";
+}
+
 /** What a date field shows for a moment. `end`: the moment is the end of the day that is meant. */
 export function inputDay(moment: string | null | undefined, end = false) {
   if (!moment) return undefined;

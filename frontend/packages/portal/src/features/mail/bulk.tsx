@@ -15,7 +15,7 @@ import { Button } from "../../ui/button";
 import { USES } from "./allowed";
 import { TABLE } from "./import-mailboxes";
 import { fromGigabytes, useIsCustomer } from "./parts";
-import { SuspendDialog } from "./suspend-dialog";
+import { STOP, SuspendDialog } from "./suspend-dialog";
 import { REASONS } from "./states";
 
 /** As many as the API takes at once. */
@@ -99,6 +99,7 @@ function SuspendMany({ boxes, close, run }: Many) {
     <SuspendDialog
       title={`Suspend ${mailboxes(boxes.length)}?`}
       submit={`Suspend ${mailboxes(boxes.length)}`}
+      question={own ? STOP : undefined}
       choices={
         own
           ? [["admin", "Pause them", kept], ["abuse", "Stop everything", `${refused} For mailboxes that somebody else has taken over.`]]

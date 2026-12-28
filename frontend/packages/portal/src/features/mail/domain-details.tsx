@@ -429,7 +429,7 @@ function DeleteDomain({ domain, close }: { domain: DomainDetail; close: () => vo
       {domain.mailboxes > 0 ? (
         <p>
           This is only possible without mailboxes, and this domain has {number(domain.mailboxes)}. Delete them first, and its lists and
-          forwarding addresses too. Deleted mailboxes count until they are destroyed. If you do not need their mail, choose “Destroy now”. That takes about 15 minutes.
+          forwarding addresses too. Deleted mailboxes count until they are destroyed. If you do not need their mail, choose “Destroy now”. That takes 15 to 30 minutes.
         </p>
       ) : (
         <p>Mail to it is no longer accepted here. You can add it again later, with a new proof of ownership.</p>

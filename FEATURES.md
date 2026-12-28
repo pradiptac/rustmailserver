@@ -55,7 +55,7 @@ Three more kinds of people:
 - A dashboard that shows first what needs attention, and leads new resellers and customers through the first steps.
 - Usable with the keyboard and with screen readers. Every page is tested against WCAG 2.2 AA.
 - Mailboxes can be ticked in the list, also over several searches, and changed together.
-- Owners of mailboxes have pages of their own, without an account in the portal: choose a password, replace a forgotten one, set an address for that.
+- Owners of mailboxes have pages of their own, without an account in the portal: choose a password, replace a forgotten one, set a private address for that.
 - Version, copyright and developer at the foot of each page, and a page with all licences. The admin portal also has "What is new".
 - Details: [14 Portals](docs/14-portals.md).
 
@@ -118,7 +118,7 @@ Three more kinds of people:
 - Set a new password. This also ends all app passwords. If somebody outside the company does it, the company's administrators get an email.
 - See and remove the app passwords of a mailbox, and remove its two-step sign-in after a lost phone.
 - Set an automatic reply for a mailbox, with a first and a last day if wanted. The owner sees it in the webmail and can turn it off. Filters of the owner that have to rest for it come back at its end. If a reseller or the platform sets it, the customer gets an email.
-- A list of the mailboxes with an automatic reply, also as a CSV file.
+- A list of the mailboxes with an automatic reply, also as a CSV file. The list of all mailboxes says who is away, and until when.
 - Allow or forbid for each mailbox: IMAP, POP3, filters from mail programs, and sending. POP3 is off at first.
 - Before a mailbox is full, its owner gets an email at 80% and at 95%, with advice on how to make room; for a shared mailbox its members. The company's administrators get one email a day about full mailboxes.
 - Up to 100 aliases for each mailbox, as many as the plan allows. An alias that is taken away can go to somebody else at once; an old address of the mailbox after 15 to 30 minutes. One with which somebody signs in to a portal cannot be taken away.

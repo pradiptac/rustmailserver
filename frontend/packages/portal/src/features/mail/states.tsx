@@ -1,6 +1,7 @@
 import { Badge, type Tone } from "../../components/ui";
 import type { Domain, Mailbox, SuspensionReason } from "../../lib/api-types";
 import { Alert } from "../../ui/alert";
+import { away } from "./days";
 
 type Look = readonly [tone: Tone, text: string];
 
@@ -44,6 +45,16 @@ function mailboxState(box: Mailbox): Look {
 export function MailboxBadge({ box }: { box: Mailbox }) {
   const [tone, text] = mailboxState(box);
   return <Badge tone={tone}>{text}</Badge>;
+}
+
+/** That the person is away, next to the state of the mailbox. Nothing without an automatic reply. */
+export function ReplyBadge({ box }: { box: Mailbox }) {
+  const { absence } = box;
+  if (!absence?.enabled || absence.state === "ended") return null;
+  // Nobody gets an answer then, so "Away" alone would be wrong.
+  if (absence.state === "own_filters") return <Badge tone="warning">Reply needs a decision</Badge>;
+  if (absence.paused) return <Badge tone="neutral">Reply paused</Badge>;
+  return <Badge tone="info">{away(absence)}</Badge>;
 }
 
 /** Why nothing can be changed for a while. What the API then refuses is switched off next to it. */

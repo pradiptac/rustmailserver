@@ -150,11 +150,13 @@ export type ActiveDomains = ReturnType<typeof useActiveDomains>;
  * The part before @, and one of the domains. People who may not see domains, or
  * have too many for a list, type the whole address.
  */
-export function AddressField({ label, domains, fixed, error, onDomain }: {
+export function AddressField({ label, domains, fixed, start, error, onDomain }: {
   label: string;
   domains: ActiveDomains;
   /** ID of the only possible domain. */
   fixed?: string;
+  /** The whole address that stands there at first. */
+  start?: string;
   error?: string;
   /** Tells the name of the domain that was chosen or typed. */
   onDomain?: (name: string) => void;
@@ -170,7 +172,7 @@ export function AddressField({ label, domains, fixed, error, onDomain }: {
     <fieldset className="space-y-1.5">
       <legend className="mb-1.5 text-sm font-medium">{label}</legend>
       {whole ? (
-        <Input {...wrong} name="address" type="email" aria-label={label} placeholder="name@example.com" onChange={(event) => onDomain?.(event.target.value.split("@")[1] ?? "")} required />
+        <Input {...wrong} name="address" type="email" aria-label={label} placeholder="name@example.com" defaultValue={start} onChange={(event) => onDomain?.(event.target.value.split("@")[1] ?? "")} required />
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <Input
@@ -178,6 +180,7 @@ export function AddressField({ label, domains, fixed, error, onDomain }: {
             name="local"
             aria-label="Name before the @"
             placeholder="name"
+            defaultValue={start?.split("@")[0]}
             autoCapitalize="none"
             autoComplete="off"
             spellCheck={false}
@@ -240,6 +243,10 @@ export function fromGigabytes(typed: string) {
   }
   return Math.round(size * GIB);
 }
+/** What the name of a mailbox does, next to its field. */
+export const NAME_OF_PERSON = "Receivers see it next to the address.";
+/** The mail server writes the name of the member next to the address, and mail programs do too. */
+export const NAME_OF_SHARED = "Only for you, in the portal. Receivers usually see the name of the member who writes, next to this address.";
 export const inGigabytes = (size: number) => String(Math.round((size / GIB) * 100) / 100);
 
 /** One address in each line, or separated by commas or spaces. */
