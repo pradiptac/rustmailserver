@@ -6,6 +6,7 @@ use std::sync::atomic::AtomicUsize;
 use resellermail_mail_engine::{AccountAccess, MailError, closed_name};
 use resellermail_mailboxes::Lane;
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
@@ -648,16 +649,20 @@ async fn an_old_address_rests_when_it_is_taken_away() {
         .unwrap()
         .insert(2, "joanna@example.com".into());
     o.passes("1 minute").await;
+    let before: OffsetDateTime = sqlx::query_scalar("SELECT now()")
+        .fetch_one(&w.root)
+        .await
+        .unwrap();
     create(w, &o.token, ANNA).await.expect(202);
     w.provision().await;
     o.nobody_has_the_mail_of_others().await;
     // The mail server could still have reported something of before.
-    let holder: Uuid = sqlx::query_scalar(
-        "SELECT mail.holder_before(id, 'anna', now() - interval '1 second') FROM mail.domains",
-    )
-    .fetch_one(&w.root)
-    .await
-    .unwrap();
+    let holder: Uuid =
+        sqlx::query_scalar("SELECT mail.holder_before(id, 'anna', $1) FROM mail.domains")
+            .bind(before)
+            .fetch_one(&w.root)
+            .await
+            .unwrap();
     assert_eq!(holder.to_string(), o.anna);
 }
 

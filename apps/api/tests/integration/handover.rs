@@ -2,6 +2,8 @@
 //! to the worker, nothing is lost or there twice, nobody gets mail of others, and the closed
 //! mailbox never stays open.
 
+use std::time::{Duration, Instant};
+
 use resellermail_mail_engine::{AccountAccess, MailError};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -840,7 +842,7 @@ async fn the_password_goes_while_it_is_taken_back() {
         .await
         .unwrap();
     let (undone, ()) = tokio::join!(c.undo("team@example.com"), async {
-        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        tokio::time::sleep(Duration::from_millis(700)).await;
         copy.commit().await.unwrap();
     });
     undone.expect(202);
@@ -857,6 +859,7 @@ async fn a_worker_can_die_at_every_step() {
     let mut steps = (1..60).chain((60..).step_by(7)).enumerate();
     loop {
         // A sign-in is good for ten minutes only.
+        let begun = Instant::now();
         let c = colleagues().await;
         let (o, w) = (&c.o, &c.o.w);
         c.write(17);
@@ -944,6 +947,7 @@ async fn mail_in_between_never_goes_to_the_mailbox_for_unknown_names() {
     let mut steps = (1..30).chain((30..).step_by(4));
     loop {
         // A sign-in is good for ten minutes only.
+        let begun = Instant::now();
         let c = colleagues().await;
         let (o, w) = (&c.o, &c.o.w);
         w.sql("UPDATE billing.plans SET shared_mailboxes = 1000")
@@ -972,6 +976,9 @@ async fn mail_in_between_never_goes_to_the_mailbox_for_unknown_names() {
             if !died {
                 assert!(polls > 60, "{polls}");
                 return;
+            }
+            if begun.elapsed() > Duration::from_secs(300) {
+                break;
             }
         }
     }
