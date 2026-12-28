@@ -524,9 +524,251 @@ async fn an_address_is_not_free_while_mail_waits_for_it() {
     w.engine.waiting_to.lock().unwrap().remove(&1);
     o.due().await;
     w.provision().await;
-    // That of longer addresses is somebody else's.
+    // The queue also finds longer addresses, and a message can be for both. So what waited when
+    // the name had rested has to go, whoever it is for.
+    create(w, &o.token, ANNA).await.expect(409);
+    // What came later cannot be for a name that the server refuses. Joanna gets mail all day.
+    {
+        let mut queue = w.engine.waiting_to.lock().unwrap();
+        queue.clear();
+        queue.insert(4, "joanna@example.com".into());
+    }
+    o.due().await;
+    w.provision().await;
     assert_eq!(o.show(&o.anna).await["address_released"], true);
     create(w, &o.token, ANNA).await.expect(202);
+}
+
+/// The queue says which messages have such an address, not which of its people still wait.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_message_to_two_similar_addresses_still_waits() {
+    let o = office().await;
+    let w = &o.w;
+    let both = "joanna@example.com anna@example.com";
+    w.engine.waiting_to.lock().unwrap().insert(1, both.into());
+    o.release(&o.anna).await.expect(202);
+    w.provision_and_rest().await;
+    let shown = o.show(&o.anna).await;
+    assert_eq!(
+        shown["address_releasing"], true,
+        "mail for anna@ still waits"
+    );
+    create(w, &o.token, ANNA).await.expect(409);
+
+    // A restore can bring back a queue that nobody has looked at.
+    w.sql(FINISHED_RESTORE).await;
+    let another = (2, ANNA.to_owned());
+    *w.engine.waiting_to.lock().unwrap() = [another].into();
+    w.provision_and_rest().await;
+    create(w, &o.token, ANNA).await.expect(409);
+    w.engine.waiting_to.lock().unwrap().clear();
+    o.due().await;
+    w.provision().await;
+    create(w, &o.token, ANNA).await.expect(202);
+}
+
+const FINISHED_RESTORE: &str =
+    "INSERT INTO infrastructure.recoveries (servers) VALUES ('[{\"server\": \"platform\"}]');
+     UPDATE infrastructure.recoveries SET finished_at = now() WHERE finished_at IS NULL";
+
+// One name of a mailbox that goes on ------------------------------------------------------
+
+/// The old address stays as an alias. Whoever takes that away gives an address away on which
+/// this person got mail.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_old_address_rests_when_it_is_taken_away() {
+    let o = office().await;
+    let w = &o.w;
+    let ben = id_of(
+        create(w, &o.token, "ben@example.com")
+            .await
+            .expect(202)
+            .data(),
+    );
+    o.rename(&o.anna, BERG).await.expect(202);
+    w.provision().await;
+    let free = async || {
+        let first = create(w, &o.token, ANNA).await.status;
+        let alias = o.set_aliases(&ben, &["anna"]).await.status;
+        let list = forward(w, &o.token, ANNA, &["x@example.org"]).await.status;
+        [first, alias, list].map(|status| status != 409)
+    };
+    let nobody = [false; 3];
+    o.set_aliases(&o.anna, &[]).await.expect(200);
+    assert_eq!(o.show(&o.anna).await["aliases"], json!([]));
+    assert_eq!(free().await, nobody);
+    w.provision().await;
+    assert!(w.engine.account(BERG).unwrap().settings.aliases.is_empty());
+    assert_eq!(free().await, nobody);
+
+    // The same mailbox can have it back at any time, and then nothing rests.
+    o.set_aliases(&o.anna, &["anna"]).await.expect(200);
+    w.provision_and_rest().await;
+    assert_eq!(w.engine.account(BERG).unwrap().settings.aliases, ["anna"]);
+    assert_eq!(free().await, nobody);
+
+    // Mail waits for it, and it can be for more people.
+    o.set_aliases(&o.anna, &[]).await.expect(200);
+    let both = "joanna@example.com anna@example.com";
+    w.engine.waiting_to.lock().unwrap().insert(1, both.into());
+    w.provision().await;
+    for _ in 1..15 {
+        o.passes("1 minute").await;
+    }
+    assert_eq!(free().await, nobody);
+    for _ in 0..3 {
+        o.passes("1 minute").await;
+        assert_eq!(free().await, nobody);
+    }
+    w.engine.waiting_to.lock().unwrap().clear();
+    w.engine
+        .waiting_to
+        .lock()
+        .unwrap()
+        .insert(2, "joanna@example.com".into());
+    o.passes("1 minute").await;
+    create(w, &o.token, ANNA).await.expect(202);
+    w.provision().await;
+    o.nobody_has_the_mail_of_others().await;
+    // The mail server could still have reported something of before.
+    let holder: Uuid = sqlx::query_scalar(
+        "SELECT mail.holder_before(id, 'anna', now() - interval '1 second') FROM mail.domains",
+    )
+    .fetch_one(&w.root)
+    .await
+    .unwrap();
+    assert_eq!(holder.to_string(), o.anna);
+}
+
+/// An alias that was never anybody's address goes from one colleague to another every day.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_ordinary_alias_is_free_at_once() {
+    let o = office().await;
+    let w = &o.w;
+    let ben = id_of(
+        create(w, &o.token, "ben@example.com")
+            .await
+            .expect(202)
+            .data(),
+    );
+    o.set_aliases(&o.anna, &["sales"]).await.expect(200);
+    w.provision().await;
+    o.set_aliases(&o.anna, &[]).await.expect(200);
+    o.set_aliases(&ben, &["sales"]).await.expect(200);
+    w.provision().await;
+    // What is reported late still counts for the one who had it.
+    let holder: Uuid = sqlx::query_scalar(
+        "SELECT mail.holder_before(id, 'sales', now() - interval '1 minute') FROM mail.domains",
+    )
+    .fetch_one(&w.root)
+    .await
+    .unwrap();
+    assert_eq!(holder.to_string(), o.anna);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_name_that_signs_in_to_a_portal_cannot_be_taken_away() {
+    let o = office().await;
+    let w = &o.w;
+    o.rename(&o.anna, BERG).await.expect(202);
+    o.set_aliases(&o.anna, &["anna", "sales"]).await.expect(200);
+    w.provision().await;
+    for name in ["anna", "sales"] {
+        let user = Uuid::now_v7();
+        let made = "INSERT INTO identity.users (id, tenant_kind, email, display_name, status)
+                    VALUES ($1, 'platform', $2, 'Somebody', 'invited')";
+        sqlx::query(made)
+            .bind(user)
+            .bind(format!("{name}@example.com"))
+            .execute(&w.root)
+            .await
+            .unwrap();
+        o.set_aliases(&o.anna, &[])
+            .await
+            .expect_error(409, "CONFLICT");
+        assert_eq!(
+            o.show(&o.anna).await["aliases"],
+            json!(["anna@example.com", "sales@example.com"])
+        );
+        // Another one can go.
+        let left: Vec<&str> = [name].into();
+        o.set_aliases(&o.anna, &left).await.expect(200);
+        w.sql("UPDATE identity.users SET status = 'blocked' WHERE email LIKE '%@example.com'")
+            .await;
+        o.set_aliases(&o.anna, &["anna", "sales"]).await.expect(200);
+    }
+}
+
+/// Whatever becomes of the mailbox meanwhile, the name rests to its end and is free then.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_old_address_rests_also_when_the_mailbox_goes() {
+    for (way, worked_before) in [
+        ("?permanent=true", true),
+        ("?permanent=true", false),
+        ("?release_address=true", true),
+    ] {
+        let o = office().await;
+        let w = &o.w;
+        o.rename(&o.anna, BERG).await.expect(202);
+        w.provision().await;
+        o.set_aliases(&o.anna, &[]).await.expect(200);
+        if worked_before {
+            w.provision().await;
+        }
+        o.delete(&o.anna, way).await.expect(202);
+        w.provision().await;
+        for _ in 0..3 {
+            o.passes("2 minutes").await;
+        }
+        for name in [ANNA, BERG] {
+            o.is_taken(name).await;
+        }
+        // Nor does a restore free it.
+        w.sql(FINISHED_RESTORE).await;
+        o.passes("2 minutes").await;
+        for _ in 0..14 {
+            o.is_taken(ANNA).await;
+            o.is_taken(BERG).await;
+            o.passes("1 minute").await;
+        }
+        o.passes("2 minutes").await;
+        for name in [ANNA, BERG] {
+            create(w, &o.token, name).await.expect(202);
+        }
+        w.provision().await;
+        o.nobody_has_the_mail_of_others().await;
+    }
+}
+
+/// The automatic postmaster@ leads to another mailbox.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn no_contact_address_is_made_from_a_name_that_rests() {
+    let o = office().await;
+    let w = &o.w;
+    let contacts = async || {
+        while resellermail_mailboxes::provide_contacts(w.auth.db())
+            .await
+            .unwrap()
+        {}
+        o.count("SELECT count(*) FROM mail.addresses WHERE local_part = 'postmaster'")
+            .await
+    };
+    o.rename(&o.anna, "postmaster@example.com")
+        .await
+        .expect(202);
+    o.rename(&o.anna, BERG).await.expect(202);
+    w.provision().await;
+    o.set_aliases(&o.anna, &[]).await.expect(200);
+    w.provision().await;
+    assert_eq!(contacts().await, 0);
+    w.provision_and_rest().await;
+    assert_eq!(contacts().await, 1);
 }
 
 // How long a name rests --------------------------------------------------------------------
@@ -538,7 +780,8 @@ impl Office {
         self.w
             .sql_with(format!(
                 "UPDATE mail.mailboxes SET rest_seen_at = rest_seen_at - interval '{time}',
-                     refused_since = refused_since - interval '{time}'"
+                     refused_since = refused_since - interval '{time}';
+                 UPDATE mail.resting_names SET rest_seen_at = rest_seen_at - interval '{time}'"
             ))
             .await;
         self.due().await;
@@ -657,11 +900,7 @@ async fn whatever_opens_a_mailbox_begins_the_rest_again() {
 
     // After a restore nobody knows what was open meanwhile.
     w.sql(nearly).await;
-    w.sql(
-        "INSERT INTO infrastructure.recoveries (servers) VALUES ('[{\"server\": \"platform\"}]');
-         UPDATE infrastructure.recoveries SET finished_at = now() WHERE finished_at IS NULL",
-    )
-    .await;
+    w.sql(FINISHED_RESTORE).await;
     o.passes("2 minutes").await;
     assert_eq!(o.rested_minutes().await, 0);
     o.passes("2 minutes").await;

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mail.resting_names WHERE domain_id = $1 AND local_part = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bcf27a1c11a4a3ce63a5561ff6ea74adfea5d3b330320bd8084c36735962320a"
+}

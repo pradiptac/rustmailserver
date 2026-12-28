@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes m\n               SET refused_since = CASE WHEN p.passed_on THEN NULL\n                                        ELSE coalesce(m.refused_since, now()) END,\n                   rest_seen_at = CASE WHEN p.passed_on THEN NULL ELSE now() END,\n                   rested = CASE WHEN p.passed_on THEN interval '0'\n                                 ELSE m.rested + least(interval '2 minutes',\n                                     greatest(interval '0', now() - coalesce(m.rest_seen_at, now())))\n                                 END,\n                   waited_for = CASE WHEN NOT p.passed_on THEN m.waited_for END\n               FROM (SELECT mail.still_passed_on($1) AS passed_on) p\n               WHERE m.id = $1 AND m.leased_until = $2\n               RETURNING NOT p.passed_on AND (m.rested >= mail.name_rest()\n                   OR (m.refused_since < now() - interval '1 day' - mail.name_rest()\n                       AND infrastructure.time_is_sure())) AS \"rested!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rested!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "93a1f7091f886debf8ec4be6583709e0887fe13e9dc5433006246cae7328ab4f"
+}

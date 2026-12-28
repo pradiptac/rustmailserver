@@ -16,7 +16,8 @@ impl Lab {
         let body = json!({"aliases": aliases});
         self.send("PUT", &format!("/mailboxes/{id}/aliases"), body)
             .await;
-        self.w.provision().await;
+        // An old address of the mailbox is free after that.
+        self.w.provision_and_rest().await;
     }
     async fn release(&self, id: &str) {
         let path = format!("/mailboxes/{id}?release_address=true");

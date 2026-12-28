@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.resting_names n SET waited_for = coalesce(n.waited_for, $4)\n               FROM mail.mailboxes m\n               WHERE m.id = $1 AND m.leased_until = $2 AND n.mailbox_id = m.id AND n.local_part = $3\n                 AND n.rested >= mail.name_rest()\n               RETURNING NOT n.waited_for && $4 AS \"gone!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "gone!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d1239a99e8d1d949524eead7cc42c39e1b9c48a99b43f0d5392a074884eaca38"
+}

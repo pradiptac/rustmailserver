@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.resting_names\n                 SET rest_seen_at = NULL, rested = '0', waited_for = NULL WHERE mailbox_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "15e79d36c326faad24c729e5152c3fa9046c4b1881b8b62cf4c9be9df037fe05"
+}

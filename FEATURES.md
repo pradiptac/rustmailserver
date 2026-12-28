@@ -120,7 +120,7 @@ Three more kinds of people:
 - A list of the mailboxes with an automatic reply, also as a CSV file.
 - Allow or forbid for each mailbox: IMAP, POP3, filters from mail programs, and sending. POP3 is off at first.
 - Before a mailbox is full, its owner gets an email at 80% and at 95%, with advice on how to make room; for a shared mailbox its members. The company's administrators get one email a day about full mailboxes.
-- Up to 100 aliases for each mailbox, as many as the plan allows.
+- Up to 100 aliases for each mailbox, as many as the plan allows. An alias that is taken away can go to somebody else at once; an old address of the mailbox after about 15 minutes. One with which somebody signs in to a portal cannot be taken away.
 - Forwarding addresses without a mailbox, to 1 to 5 addresses here or elsewhere. The plan says how many for each domain.
 - The settings for mail programs are shown for each mailbox.
 - A daily comparison with the mail server. A mailbox that is missing there is reported and never replaced by an empty one.

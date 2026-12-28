@@ -487,6 +487,7 @@ async fn old_mail_is_looked_for_under_the_address_of_that_time() {
     let path = format!("{anna}/address");
     call("POST", &path, json!({"address": "berg@example.com"})).await;
     call("PUT", &format!("{anna}/aliases"), json!({"aliases": []})).await;
+    case.w.provision_and_rest().await;
     let new = create(&case.w, &case.token, ANNA).await;
     case.w
         .sql("UPDATE mail.former_names SET until = now() - interval '30 minutes'")

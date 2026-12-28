@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.resting_names n\n               SET rest_seen_at = CASE WHEN p.takes THEN NULL ELSE now() END,\n                   rested = CASE WHEN p.takes THEN interval '0'\n                                 ELSE n.rested + least(interval '2 minutes',\n                                     greatest(interval '0', now() - coalesce(n.rest_seen_at, now())))\n                                 END,\n                   waited_for = CASE WHEN NOT p.takes THEN n.waited_for END\n               FROM (SELECT r.domain_id, r.local_part,\n                            mail.still_passed_on(m.id, r.local_part) OR m.status <> 'purging'\n                                AND m.applied_revision IS DISTINCT FROM greatest(m.applied_revision, r.revision)\n                                AS takes\n                     FROM mail.resting_names r JOIN mail.mailboxes m ON m.id = r.mailbox_id\n                     WHERE m.id = $1 AND m.leased_until = $2) p\n               WHERE n.domain_id = p.domain_id AND n.local_part = p.local_part\n               RETURNING n.local_part, NOT p.takes AND n.rested >= mail.name_rest() AS \"rested!\",\n                   ARRAY(SELECT n.local_part || '@' || d.name FROM mail.domains d\n                         WHERE n.domain_id IN (d.id, d.main_domain_id) AND d.status <> 'deleted')\n                       AS \"addresses!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "local_part",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.resting_names",
+            "name": "local_part"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "rested!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "addresses!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "0065c0add84e446b98f07b6680aa7965fa1c7b49bd84dc8c41792d338eeed8f5"
+}

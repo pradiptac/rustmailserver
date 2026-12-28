@@ -69,18 +69,35 @@ pub(crate) async fn refuse_portal_address(
     tx: &mut SystemTx,
     mailbox: Uuid,
 ) -> Result<(), MailboxError> {
+    let names = sqlx::query_scalar!(
+        "SELECT DISTINCT local_part FROM mail.addresses WHERE mailbox_id = $1",
+        mailbox
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    refuse_portal_names(tx, mailbox, &names).await
+}
+
+/// The same for names that this mailbox had until this transaction, also in second domains.
+pub(crate) async fn refuse_portal_names(
+    tx: &mut SystemTx,
+    mailbox: Uuid,
+    names: &[String],
+) -> Result<(), MailboxError> {
     let signs_in = sqlx::query_scalar!(
         r#"SELECT EXISTS (
-               SELECT 1 FROM mail.addresses a
-               JOIN mail.domains d ON d.id = a.domain_id
+               SELECT 1 FROM mail.mailboxes m
+               JOIN mail.domains d
+                   ON m.domain_id IN (d.id, d.main_domain_id) AND d.status <> 'deleted'
                JOIN identity.users u
-                   ON split_part(split_part(u.email, '@', 1), '+', 1) = a.local_part
+                   ON split_part(split_part(u.email, '@', 1), '+', 1) = ANY ($2)
                    AND (split_part(u.email, '@', 2) = d.name
                         OR d.name LIKE '%xn--%'
                            AND octet_length(split_part(u.email, '@', 2))
                                <> char_length(split_part(u.email, '@', 2)))
-               WHERE a.mailbox_id = $1 AND u.status <> 'blocked') AS "signs_in!""#,
-        mailbox
+               WHERE m.id = $1 AND u.status <> 'blocked') AS "signs_in!""#,
+        mailbox,
+        names
     )
     .fetch_one(tx.conn())
     .await?;
@@ -91,6 +108,40 @@ pub(crate) async fn refuse_portal_address(
              let them change their sign-in address.",
         ));
     }
+    Ok(())
+}
+
+/// Notes who had these aliases, for what is reported late. One that was once the address of this
+/// mailbox, or of the person who handed it over, rests before others can have it
+/// (`mail.resting_names`). Every other one is free at once: it goes from one colleague to another,
+/// and the mail that waits for it goes with it.
+///
+/// They are gone from `mail.addresses`, and the mailbox has its new revision.
+pub(crate) async fn aliases_go(
+    tx: &mut ScopedTx,
+    mailbox: Uuid,
+    names: &[String],
+) -> Result<(), MailboxError> {
+    sqlx::query!(
+        "WITH had AS (
+             INSERT INTO mail.former_names
+                 (mailbox_id, domain_id, customer_id, local_part, alias, reason)
+             SELECT m.id, m.domain_id, m.customer_id, name, true, 'released'
+             FROM mail.mailboxes m, unnest($2::text[]) name WHERE m.id = $1)
+         INSERT INTO mail.resting_names
+             (domain_id, local_part, mailbox_id, customer_id, revision)
+         SELECT m.domain_id, name, m.id, m.customer_id, m.revision
+         FROM mail.mailboxes m, unnest($2::text[]) name
+         WHERE m.id = $1 AND EXISTS (
+             SELECT 1 FROM mail.former_names n
+             WHERE n.domain_id = m.domain_id AND n.local_part = name AND NOT n.alias
+               AND (n.mailbox_id = m.id OR n.mailbox_id IN (
+                   SELECT h.mailbox_id FROM mail.handovers h WHERE h.shared_id = m.id)))",
+        mailbox,
+        names
+    )
+    .execute(tx.conn())
+    .await?;
     Ok(())
 }
 

@@ -584,13 +584,13 @@ async fn taken_back_after_the_shared_mailbox_changed() {
     w.provision().await;
     let shared = c.shared().await;
     o.delete(&shared, "?permanent=true").await.expect(202);
-    w.provision().await;
+    w.provision_and_rest().await;
     let new = create(w, &o.token, ANNA).await.expect(202);
     c.undo("other@example.com").await.expect(409);
     o.delete(&id_of(new.data()), "?permanent=true")
         .await
         .expect(202);
-    w.provision().await;
+    w.provision_and_rest().await;
     let back = c.undo("other@example.com").await.expect(202);
     assert_eq!(back.data()["address"], ANNA);
     for _ in 0..2 {
@@ -684,7 +684,7 @@ async fn a_worker_can_die_at_every_step() {
                 0
             );
             o.delete(&shared, "?permanent=true").await.expect(202);
-            w.provision().await;
+            w.provision_and_rest().await;
             w.sql("DELETE FROM mail.former_names; DELETE FROM mail.mailboxes WHERE status = 'deleted'")
                 .await;
             if !died {

@@ -23,8 +23,8 @@ use crate::{
     limits::{Limits, wrong_aliases, wrong_quota},
     links::{self, Invitation, Invited, SendTo, check_budget, end_links, note_invitation},
     names::{
-        WaitingMail, lock_domain, not_blocked_for_abuse, refuse_portal_address, release_address,
-        take_address_back,
+        WaitingMail, aliases_go, lock_domain, not_blocked_for_abuse, refuse_portal_address,
+        refuse_portal_names, release_address, take_address_back,
     },
     password_told,
     recovery::{Stays, drop_address, tell_removed},
@@ -1175,22 +1175,40 @@ impl Mailboxes {
         if after.aliases == before.aliases {
             return Ok(before);
         }
-        if before
+        let gone: Vec<String> = before
             .aliases
             .iter()
-            .any(|old| !after.aliases.contains(old))
-        {
+            .filter(|old| !after.aliases.contains(old))
+            .cloned()
+            .collect();
+        if !gone.is_empty() {
             // A new mailbox could take the name, without the suspension.
             may_remove(&mut tx, actor, &before, rank).await?;
         }
         touch(&mut tx, id, false).await?;
+        let names: Vec<String> = gone
+            .iter()
+            .filter_map(|address| Some(address.rsplit_once('@')?.0.to_owned()))
+            .collect();
+        aliases_go(&mut tx, id.as_uuid(), &names).await?;
         let detail = json!({
             "address": before.address,
             "from": {"aliases": before.aliases},
             "to": {"aliases": after.aliases},
         });
-        self.finish(tx, actor, &before, client, Action::MailboxChanged, detail)
-            .await
+        let action = Action::MailboxChanged;
+        if gone.is_empty() {
+            return self
+                .finish(tx, actor, &before, client, action, detail)
+                .await;
+        }
+        self.note(&mut tx, actor, &before, client, action, detail)
+            .await?;
+        let mailbox = find(&mut tx, before.id).await?;
+        let mut tx = tx.into_system().await?;
+        refuse_portal_names(&mut tx, before.id, &names).await?;
+        tx.commit().await?;
+        Ok(mailbox)
     }
 
     /// Sets a new password. Links and codes for one end. All mail programs have to sign in

@@ -787,13 +787,14 @@ impl Worker {
                 }
                 let next = mailbox.next_visit(&state);
                 self.applied(mailbox, state).await?;
+                let some_rest = self.old_names_rest(mailbox).await?;
                 if mailbox.closed_name.is_some()
                     && !mailbox.address_free
                     && !self.free_address(mailbox).await?
                 {
                     return Ok(MINUTE);
                 }
-                Ok(next)
+                Ok(if some_rest { next.min(MINUTE) } else { next })
             }
             Err(MailError::NotFound) => {
                 self.missing(mailbox).await?;
@@ -861,12 +862,118 @@ impl Worker {
         if !self.names_rested(mailbox).await? {
             return Ok(false);
         }
+        let mut waiting = Vec::new();
         for address in self.addresses_of(mailbox).await? {
-            if !self.nothing_waits_for(&address).await? {
-                return Ok(false);
-            }
+            waiting.extend(self.waiting_for(&address).await?);
         }
-        Ok(true)
+        let mut tx = self.result_of(mailbox).await?;
+        let gone = sqlx::query_scalar!(
+            r#"UPDATE mail.mailboxes SET waited_for = coalesce(waited_for, $3)
+               WHERE id = $1 AND leased_until = $2
+               RETURNING NOT waited_for && $3 AS "gone!""#,
+            mailbox.id,
+            mailbox.leased_until,
+            &waiting
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(gone.unwrap_or(false))
+    }
+
+    /// Messages in the queue that may be for this address. The server also finds longer ones that
+    /// contain it, and does not say which of its people a message still waits for. So nothing is
+    /// taken off here, and the caller counts only what was there when the name had rested. A
+    /// message keeps its number until it leaves the queue, also when the server starts again.
+    async fn waiting_for(&self, address: &str) -> Result<Vec<String>, StepError> {
+        let found = self.engine.waiting_to(address).await?;
+        Ok(found.iter().map(|id| id.as_str().to_owned()).collect())
+    }
+
+    /// The same as [`Self::nobody_gets_its_mail`] for old addresses that were taken away from a
+    /// mailbox, one by one. Those that nobody waits for are free. `true`: some still rest.
+    async fn old_names_rest(&self, mailbox: &Claimed) -> Result<bool, StepError> {
+        let mut tx = self.result_of(mailbox).await?;
+        let names = sqlx::query!(
+            r#"UPDATE mail.resting_names n
+               SET rest_seen_at = CASE WHEN p.takes THEN NULL ELSE now() END,
+                   rested = CASE WHEN p.takes THEN interval '0'
+                                 ELSE n.rested + least(interval '2 minutes',
+                                     greatest(interval '0', now() - coalesce(n.rest_seen_at, now())))
+                                 END,
+                   waited_for = CASE WHEN NOT p.takes THEN n.waited_for END
+               FROM (SELECT r.domain_id, r.local_part,
+                            mail.still_passed_on(m.id, r.local_part) OR m.status <> 'purging'
+                                AND m.applied_revision IS DISTINCT FROM greatest(m.applied_revision, r.revision)
+                                AS takes
+                     FROM mail.resting_names r JOIN mail.mailboxes m ON m.id = r.mailbox_id
+                     WHERE m.id = $1 AND m.leased_until = $2) p
+               WHERE n.domain_id = p.domain_id AND n.local_part = p.local_part
+               RETURNING n.local_part, NOT p.takes AND n.rested >= mail.name_rest() AS "rested!",
+                   ARRAY(SELECT n.local_part || '@' || d.name FROM mail.domains d
+                         WHERE n.domain_id IN (d.id, d.main_domain_id) AND d.status <> 'deleted')
+                       AS "addresses!""#,
+            mailbox.id,
+            mailbox.leased_until
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        tx.commit().await?;
+        let mut left = false;
+        for name in names {
+            if !name.rested {
+                left = true;
+                continue;
+            }
+            let mut waiting = Vec::new();
+            for address in &name.addresses {
+                waiting.extend(self.waiting_for(address).await?);
+            }
+            left |= !self
+                .free_old_name(mailbox, &name.local_part, &waiting)
+                .await?;
+        }
+        Ok(left)
+    }
+
+    /// `false`: something still waits for it, or somebody else does this work.
+    async fn free_old_name(
+        &self,
+        mailbox: &Claimed,
+        name: &str,
+        waiting: &[String],
+    ) -> Result<bool, StepError> {
+        let mut tx = self.result_of(mailbox).await?;
+        let gone = sqlx::query_scalar!(
+            r#"UPDATE mail.resting_names n SET waited_for = coalesce(n.waited_for, $4)
+               FROM mail.mailboxes m
+               WHERE m.id = $1 AND m.leased_until = $2 AND n.mailbox_id = m.id AND n.local_part = $3
+                 AND n.rested >= mail.name_rest()
+               RETURNING NOT n.waited_for && $4 AS "gone!""#,
+            mailbox.id,
+            mailbox.leased_until,
+            name,
+            waiting
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        let free = gone == Some(true);
+        if free {
+            sqlx::query!(
+                "WITH freed AS (
+                     DELETE FROM mail.resting_names WHERE mailbox_id = $1 AND local_part = $2)
+                 UPDATE mail.former_names SET until = now()
+                 WHERE id = (SELECT id FROM mail.former_names
+                             WHERE mailbox_id = $1 AND local_part = $2 AND reason = 'released'
+                             ORDER BY until DESC, id DESC LIMIT 1)",
+                mailbox.id,
+                name
+            )
+            .execute(tx.conn())
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(free)
     }
 
     /// Counts the time since the last visit, but at most two minutes of it, because the clock
@@ -882,7 +989,8 @@ impl Worker {
                    rested = CASE WHEN p.passed_on THEN interval '0'
                                  ELSE m.rested + least(interval '2 minutes',
                                      greatest(interval '0', now() - coalesce(m.rest_seen_at, now())))
-                                 END
+                                 END,
+                   waited_for = CASE WHEN NOT p.passed_on THEN m.waited_for END
                FROM (SELECT mail.still_passed_on($1) AS passed_on) p
                WHERE m.id = $1 AND m.leased_until = $2
                RETURNING NOT p.passed_on AND (m.rested >= mail.name_rest()
@@ -896,23 +1004,6 @@ impl Worker {
         tx.commit().await?;
         // Without a row the work took too long, and somebody else does it.
         Ok(rested.unwrap_or(false))
-    }
-
-    async fn nothing_waits_for(&self, address: &str) -> Result<bool, StepError> {
-        let found = self.engine.waiting_to(address).await?;
-        let mut found: BTreeSet<&str> = found.iter().map(QueuedMessageId::as_str).collect();
-        for letter in (b'!'..=b'~').map(char::from) {
-            if found.is_empty() {
-                break;
-            }
-            // As in `cancel_mail_of`: these are the addresses of others.
-            for longer in [format!("{letter}{address}"), format!("{address}{letter}")] {
-                for message in self.engine.waiting_to(&longer).await? {
-                    found.remove(message.as_str());
-                }
-            }
-        }
-        Ok(found.is_empty())
     }
 
     /// All that the database knows, also those in second domains.
@@ -988,6 +1079,7 @@ impl Worker {
                                       WHEN r.refuses THEN now() END,
                  rest_seen_at = CASE WHEN r.refuses AND NOT $11 THEN rest_seen_at END,
                  rested = CASE WHEN r.refuses AND NOT $11 THEN rested ELSE interval '0' END,
+                 waited_for = CASE WHEN r.refuses AND NOT $11 THEN waited_for END,
                  urgent = urgent AND (revision <> $2
                      OR (password_hash IS NOT NULL AND password_hash IS DISTINCT FROM $4))
              FROM (SELECT $10 AND NOT mail.still_passed_on($1) AS refuses) r
@@ -1010,6 +1102,16 @@ impl Worker {
         if stored == 0 {
             tracing::warn!(mailbox_id = %mailbox.id, "the work took too long; its result is not used");
             return Ok(());
+        }
+        if changed {
+            // It perhaps still had the name until now.
+            sqlx::query!(
+                "UPDATE mail.resting_names
+                 SET rest_seen_at = NULL, rested = '0', waited_for = NULL WHERE mailbox_id = $1",
+                mailbox.id
+            )
+            .execute(tx.conn())
+            .await?;
         }
         sqlx::query!(
             "INSERT INTO mail.mailbox_usage_snapshots
@@ -1097,7 +1199,8 @@ impl Worker {
         }
         mailbox.unconfirmed.settle(self.engine.refresh()).await?;
         // The mail is gone. The names stay taken for a while, unless they were given away before.
-        if !mailbox.address_free && !self.nobody_gets_its_mail(mailbox).await? {
+        let some_rest = self.old_names_rest(mailbox).await?;
+        if !mailbox.address_free && !self.nobody_gets_its_mail(mailbox).await? || some_rest {
             return Ok(MINUTE);
         }
         let mut tx = self.result_of(mailbox).await?;

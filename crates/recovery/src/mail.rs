@@ -1657,6 +1657,14 @@ pub(crate) async fn make_room(
     )
     .execute(step.conn())
     .await?;
+    // Nor does an old address rest that the mail server gives to somebody already.
+    sqlx::query!(
+        "DELETE FROM mail.resting_names WHERE domain_id = $1 AND local_part = $2",
+        domain,
+        name
+    )
+    .execute(step.conn())
+    .await?;
     Ok(())
 }
 

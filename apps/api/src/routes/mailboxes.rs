@@ -379,6 +379,10 @@ pub struct SetAliases {
 }
 
 /// Replace the aliases of a mailbox.
+///
+/// An alias that is taken away is free for others at once. One that was once the address of the
+/// mailbox is free usually after about 15 minutes, so that nobody gets mail that was on its way to
+/// its owner. `409` while somebody signs in to a portal with a name that would go.
 #[utoipa::path(put, path = "/api/v1/mailboxes/{id}/aliases", tag = "mailboxes",
     params(("id" = Uuid, Path)), request_body = SetAliases, security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),

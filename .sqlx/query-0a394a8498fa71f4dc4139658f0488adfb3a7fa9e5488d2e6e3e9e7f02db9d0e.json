@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n               SELECT 1 FROM mail.mailboxes m\n               JOIN mail.domains d\n                   ON m.domain_id IN (d.id, d.main_domain_id) AND d.status <> 'deleted'\n               JOIN identity.users u\n                   ON split_part(split_part(u.email, '@', 1), '+', 1) = ANY ($2)\n                   AND (split_part(u.email, '@', 2) = d.name\n                        OR d.name LIKE '%xn--%'\n                           AND octet_length(split_part(u.email, '@', 2))\n                               <> char_length(split_part(u.email, '@', 2)))\n               WHERE m.id = $1 AND u.status <> 'blocked') AS \"signs_in!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "signs_in!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0a394a8498fa71f4dc4139658f0488adfb3a7fa9e5488d2e6e3e9e7f02db9d0e"
+}

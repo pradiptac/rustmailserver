@@ -167,6 +167,11 @@ const AHEAD: &[(&str, &str)] = &[
         "bool_and(until <= now()) FROM mail.former_names",
     ),
     (
+        "INSERT INTO mail.resting_names (mailbox_id, domain_id, customer_id, local_part, revision, rest_seen_at)
+             SELECT id, domain_id, customer_id, 'rests', 1, {t} FROM mail.mailboxes",
+        "bool_and(rest_seen_at <= now()) FROM mail.resting_names",
+    ),
+    (
         "INSERT INTO mail.handovers (mailbox_id, shared_id, domain_id, customer_id, folder, old_mail,
              open_there, finished_at, next_run_at, leased_until)
          SELECT id, uuidv7(), domain_id, customer_id, 'Anna', 'copying', true, {t}, {t}, {t}

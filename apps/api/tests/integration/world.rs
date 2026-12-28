@@ -786,7 +786,11 @@ impl World {
             "UPDATE mail.mailboxes
              SET rested = mail.name_rest(), next_run_at = now(), leased_until = NULL
              WHERE refused_since IS NOT NULL AND (status = 'purging'
-                 OR release_requested_at IS NOT NULL AND address_free_at IS NULL)",
+                 OR release_requested_at IS NOT NULL AND address_free_at IS NULL);
+             WITH n AS (UPDATE mail.resting_names SET rested = mail.name_rest()
+                        WHERE rest_seen_at IS NOT NULL RETURNING mailbox_id)
+             UPDATE mail.mailboxes SET next_run_at = now(), leased_until = NULL
+             WHERE id IN (SELECT mailbox_id FROM n)",
         )
         .await;
     }
@@ -797,7 +801,8 @@ impl World {
         self.provision().await;
         self.sql(
             "UPDATE mail.mailboxes SET next_run_at = now()
-             WHERE status = 'purging' OR release_requested_at IS NOT NULL AND address_free_at IS NULL",
+             WHERE status = 'purging' OR release_requested_at IS NOT NULL AND address_free_at IS NULL
+                 OR id IN (SELECT mailbox_id FROM mail.resting_names)",
         )
         .await;
         self.provision().await;
