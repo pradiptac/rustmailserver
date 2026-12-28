@@ -87,7 +87,7 @@ const ACTIONS = {
     "mailbox.absence_set": "Set an automatic reply",
     "mailbox.absence_ended": "Ended an automatic reply",
     "mailbox.handed_over": "Handed a mailbox over to colleagues",
-    "mailbox.handover_undone": "Gave a mailbox back to its owner",
+    "mailbox.handover_undone": "Took the hand-over of a mailbox back",
     "mailbox.app_passwords_revoked": "Removed the app passwords of a mailbox",
     "mailbox.suspended": "Suspended a mailbox",
     "mailbox.restored": "Restored a mailbox",

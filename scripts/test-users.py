@@ -414,7 +414,7 @@ def hand_over():
     # Each time a little later after the moment when the mailbox opens.
     while copied()[1] != "done" and kills < 12:
         until("it opens or is done", lambda: is_open() or copied()[1] == "done", 60)
-        time.sleep(kills * 0.05)
+        time.sleep(kills * 0.02)
         kill_worker()
         kills += 1
         open_after += is_open()
