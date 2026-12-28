@@ -26,6 +26,7 @@ import { BulkActions, BulkResults, MOST_AT_ONCE, type Outcome } from "./bulk";
 import { InviteChoice, LinkShown, chosenInvite, type LinkToShow } from "./invite";
 import {
   AddressField,
+  NAME_OF_PERSON,
   addressesIn,
   chosenPassword,
   fromGigabytes,
@@ -33,11 +34,10 @@ import {
   typedAddress,
   useActiveDomains,
   useIsCustomer,
-  type ActiveDomains,
   type Within,
 } from "./parts";
 import { PasswordShown, type Shown } from "./password-shown";
-import { MailboxBadge } from "./states";
+import { MailboxBadge, ReplyBadge } from "./states";
 
 export const MAILBOX_STATUS = [
   ["active", "Active"],
@@ -60,8 +60,6 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
   const filters = useFilters();
   const domains = useActiveDomains(customer);
   const [creating, setCreating] = useState(false);
-  const [shown, setShown] = useState<Shown | null>(null);
-  const [link, setLink] = useState<LinkToShow | null>(null);
   const [name, state, special] = section ? ["mailbox-search", "mailbox-status", "mailbox-only"] : ["search", "status", "only"];
   const only = filters.choice(special, ONLY.map(([value]) => value));
   const importOf = section ? undefined : filters.get("import");
@@ -136,7 +134,7 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
           { header: "Name", cell: (row) => row.display_name || "–" },
           !own && !customer && { header: "Customer", cell: (row) => <LinkTo to="customer" id={row.customer}>{row.customer_name}</LinkTo> },
           { header: "Storage", cell: (row) => <Storage box={row} /> },
-          { header: "Status", cell: (row) => <MailboxBadge box={row} /> },
+          { header: "Status", cell: (row) => <span className="flex flex-wrap gap-1.5"><MailboxBadge box={row} /><ReplyBadge box={row} /></span> },
         ]}
         empty={
           filtered ? (
@@ -153,21 +151,39 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
         }
       />
       {outcome && <BulkResults {...outcome} close={() => setOutcome(null)} />}
-      {creating && (
+      <NewMailbox open={creating} customer={customer} domain={domain} close={() => setCreating(false)} created={list.reload} />
+    </Screen>
+  );
+}
+
+type New = {
+  customer?: string;
+  /** ID of the only possible domain. */
+  domain?: string;
+  /** What stands there at first. */
+  address?: string;
+  close: () => void;
+};
+
+/** The window for a new mailbox, and afterwards what somebody has to be told. It stays on the page, `open` or not. */
+export function NewMailbox({ open, created, ...given }: New & { open: boolean; created: () => unknown }) {
+  const [shown, setShown] = useState<Shown | null>(null);
+  const [link, setLink] = useState<LinkToShow | null>(null);
+  return (
+    <>
+      {open && (
         <CreateMailbox
-          domains={domains}
-          domain={domain}
-          close={() => setCreating(false)}
+          {...given}
           created={(secret) => {
             if (secret && "link" in secret) setLink(secret);
             else setShown(secret);
-            void list.reload();
+            void created();
           }}
         />
       )}
       {link && <LinkShown {...link} close={() => setLink(null)} />}
       {shown && <PasswordShown {...shown} close={() => setShown(null)} />}
-    </Screen>
+    </>
   );
 }
 
@@ -182,14 +198,12 @@ export function Storage({ box }: { box: Mailbox }) {
   );
 }
 
-function CreateMailbox({ domains, domain, close, created }: {
-  domains: ActiveDomains;
-  domain?: string;
-  close: () => void;
+function CreateMailbox({ customer, domain, address: start, close, created }: New & {
   /** With the password or the link if somebody has to be told. */
   created: (secret: Shown | LinkToShow | null) => void;
 }) {
   const notify = useNotice();
+  const domains = useActiveDomains(customer);
   const attempt = useAttempt();
   const [made] = useState(newPassword);
   return (
@@ -226,8 +240,8 @@ function CreateMailbox({ domains, domain, close, created }: {
           <NoDomain />
         ) : (
           <>
-            <AddressField label="Email address" domains={domains} fixed={domain} error={fields.address} />
-            <Field label="Name" name="display_name" placeholder="Asha Sen" hint="Receivers see it next to the address." error={fields.display_name} maxLength={200} />
+            <AddressField label="Email address" domains={domains} fixed={domain} start={start} error={fields.address} />
+            <Field label="Name" name="display_name" placeholder="Asha Sen" hint={NAME_OF_PERSON} error={fields.display_name} maxLength={200} />
             <InviteChoice password fields={fields} />
             <Field
               label="Size in GB"

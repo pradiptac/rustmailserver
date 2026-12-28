@@ -50,7 +50,7 @@ const OPENERS = new RegExp(`^(${[
   "Create (shared mailbox|list)", "(Choose|Change) members", "Change (addresses outside|who may write)", "Make it a second name",
   "Collect it in a mailbox", "Refuse it", "End", "Change time", "Cancel move", "Block sending", "Allow sending", "Close case", "Only the platform decides", "Open customer", "End now",
   "Add mailboxes", "Change the server", "Finish now", "Stop", "Enter again", "Stop all imports", "Let imports go on",
-  "Change (address|reply)", "Hand over", "Invite the owner", "Send a link for a new password", "Remove address", "Set automatic reply",
+  "Change (address|reply)", "Hand over", "Invite the owner", "Send a link for a new password", "Remove private address", "Set automatic reply",
   "Use (it|the address) again", "End it now", "Turn it (on|off)",
 ].join("|")})$`);
 

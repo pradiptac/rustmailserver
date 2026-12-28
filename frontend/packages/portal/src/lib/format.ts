@@ -23,6 +23,8 @@ export const date = (value: string) =>
   /^\d{4}-\d{2}-\d{2}$/.test(value)
     ? day.format(new Date(`${value}T00:00:00Z`))
     : new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(new Date(value));
+/** For sentences: 23 December 2026. */
+export const longDate = (value: string) => new Intl.DateTimeFormat("en-IN", { dateStyle: "long" }).format(new Date(value));
 export const dateTime = (value: string) => moment.format(new Date(value));
 
 const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });

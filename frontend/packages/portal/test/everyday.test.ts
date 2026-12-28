@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { endOfDay, firstMoment, inputDay } from "../src/features/mail/days.ts";
+import { folderOf } from "../src/features/mail/choosing.ts";
+import { away, endOfDay, firstMoment, inputDay } from "../src/features/mail/days.ts";
 import { allShown } from "../src/lib/choose.ts";
 
 const rows = (...ids: string[]) => ids.map((id) => ({ id }));
@@ -36,4 +37,23 @@ test("the last day of an automatic reply counts as a whole, also when the clocks
   }
   assert.equal(firstMoment(""), null);
   assert.equal(inputDay(null), undefined);
+});
+
+test("a list says from when or until when somebody is away", () => {
+  const day = (typed: string) => new Date(firstMoment(typed) ?? "").getTime();
+  const now = day("2026-12-28");
+  assert.equal(away({ starts_at: null, ends_at: null }, now), "Away");
+  // The reply ends with the last day, not with the day after it.
+  assert.equal(away({ ends_at: endOfDay("2027-01-05") }, now), "Away until 5 Jan");
+  assert.equal(away({ starts_at: firstMoment("2027-01-04"), ends_at: endOfDay("2027-01-09") }, now), "Away from 4 Jan");
+  assert.equal(away({ starts_at: firstMoment("2027-01-04"), ends_at: endOfDay("2027-01-09") }, day("2027-01-04")), "Away until 9 Jan");
+});
+
+test("the folder with copied mail is named as the API names it", () => {
+  const address = "kiran@example.com";
+  assert.equal(folderOf({ address, display_name: "Kiran Bose" }), "Kiran Bose");
+  assert.equal(folderOf({ address, display_name: null }), address);
+  assert.equal(folderOf({ address, display_name: " Sales / Kiran\\\t\"K\" " }), "Sales Kiran K");
+  assert.equal(folderOf({ address, display_name: "../.." }), address);
+  assert.equal(folderOf({ address, display_name: "***" }), address);
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import { Users } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { FormDialog } from "../../components/dialog";
 import { Checkbox, ErrorAlert, useSubmit } from "../../components/form";
@@ -8,11 +9,12 @@ import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
 import { Card, CopyButton, Loaded } from "../../components/ui";
 import { api } from "../../lib/api";
-import { LinkTo } from "../../lib/links";
+import { date } from "../../lib/format";
+import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { useApi } from "../../lib/use-api";
 import { Alert } from "../../ui/alert";
-import { Button } from "../../ui/button";
+import { Button, buttonLook } from "../../ui/button";
 import type { Person } from "./choosing";
 import { Webmail, useIsCustomer } from "./parts";
 import { PeopleList } from "./people-list";
@@ -37,7 +39,7 @@ export function Members({ box, readOnly, changed }: Part & { changed: () => Prom
           <div className="space-y-4 text-sm">
             {people.length === 0 ? <p>Nobody can open this mailbox yet. Mail arrives and is kept.</p> : <PeopleList people={people} label="Members" />}
             <EverythingShared />
-            {people.length > 0 && <TellThem address={box.address} />}
+            {people.length > 0 && <TellThem address={box.address} people={people} />}
             {choosing && (
               <ChooseMembers
                 box={box}
@@ -58,16 +60,42 @@ export function Members({ box, readOnly, changed }: Part & { changed: () => Prom
 }
 
 /** Nobody tells members that they are in. In the webmail "Shared" is closed at first. */
-function TellThem({ address }: { address: string }) {
-  const sentence = `You can now open ${address} with your own sign-in: in the webmail, click “Shared” below your own folders; in a mail program with IMAP, look in “Shared Folders”.`;
+function TellThem({ address, people }: { address: string; people: { address: string; display_name?: string | null }[] }) {
+  const sentence = `You can now open ${address} with your own sign-in: in the webmail, click “Shared” below your own folders, and then click the address there. In a mail program with IMAP, look in “Shared Folders”.`;
+  const names = people.map(({ address: own, display_name: name }) => name || own);
+  const who = names.length > 3 ? `the ${names.length} members` : [names.slice(0, -1).join(", "), names.at(-1)].filter(Boolean).join(" and ");
   return (
     <div>
-      <p className="font-medium">Nobody tells the members yet. Pass this on to them:</p>
+      <p className="font-medium">Tell {who}: they get no message by themselves.</p>
       <div className="flex items-start gap-2">
         <p className="min-w-0 flex-1 break-words text-muted-foreground">{sentence}</p>
         <CopyButton value={sentence} label="the sentence for members" />
       </div>
     </div>
+  );
+}
+
+/** The same on the page of a mailbox that was handed over. Nothing if the shared one is gone or has no members. */
+export function TellMembers({ box, address }: { box: string; address: string }) {
+  const { data } = useApi("/api/v1/mailboxes/{id}/members", { path: { id: box } });
+  if (!data?.members.length) return null;
+  return <div className="mt-3 border-t pt-3"><TellThem address={address} people={data.members} /></div>;
+}
+
+/** On the page of a shared mailbox that took over from somebody. The way back begins at the old mailbox. */
+export function CameFrom({ from, manage }: { from: NonNullable<Mailbox["came_from"]>; manage: boolean }) {
+  const links = useLinks();
+  return (
+    <Alert
+      tone="info"
+      action={links.mailbox && <Link href={links.mailbox(from.mailbox)} className={buttonLook({ variant: "outline", size: "sm" })}>Open the old mailbox</Link>}
+    >
+      <p>
+        This shared mailbox took over the address {from.address}{from.display_name && ` of ${from.display_name}`} on {date(from.at)}. The old mailbox
+        is closed and still has its mail.
+        {manage && " To give the address back to the person, open the old mailbox and choose “Take back”."}
+      </p>
+    </Alert>
   );
 }
 
@@ -143,7 +171,7 @@ export function WhereToFind({ box }: { box: Mailbox }) {
         <dl className="space-y-3">
           <div>
             <dt className="font-medium">In <Webmail /></dt>
-            <dd className="text-muted-foreground">Below their own folders. “Shared” is closed at first: click it. If it is not there yet, reload the page.</dd>
+            <dd className="text-muted-foreground">Below their own folders. “Shared” is closed at first: click it, and then click {box.address}. If it is not there yet, reload the page.</dd>
           </div>
           <div>
             <dt className="font-medium">In Outlook, Thunderbird, Apple Mail or on a phone</dt>

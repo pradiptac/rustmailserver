@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Dialog, DialogActions } from "../../components/dialog";
-import { Checkbox, ErrorAlert, Field, SubmitButton, text, useSubmit } from "../../components/form";
+import { Checkbox, Field, SubmitButton, text, useSubmit } from "../../components/form";
 import { useNotice } from "../../components/notice";
 import { Badge, type Tone } from "../../components/ui";
 import { api, type Data } from "../../lib/api";
@@ -52,7 +52,6 @@ function Token({ domain, close, next }: {
   });
   return (
     <form method="post" onSubmit={onSubmit} className="space-y-4">
-      <ErrorAlert>{message}</ErrorAlert>
       <ol className="list-decimal space-y-2 pl-5">
         <li>
           Sign in at Cloudflare and open{" "}
@@ -76,7 +75,7 @@ function Token({ domain, close, next }: {
         required
       />
       <p className="text-muted-foreground">Next you see what would change. Nothing is written yet.</p>
-      <DialogActions>
+      <DialogActions error={message}>
         <Button variant="outline" onClick={() => !pending && close()}>Cancel</Button>
         <SubmitButton pending={pending} small>Show changes</SubmitButton>
       </DialogActions>
@@ -106,7 +105,6 @@ function Confirm({ domain, token, plan, close, done }: {
   const something = replace.length > 0 || plan.changes.some((change) => change.action === "add");
   return (
     <form method="post" onSubmit={onSubmit} className="space-y-4">
-      <ErrorAlert>{message}</ErrorAlert>
       <ul className="divide-y rounded-lg border">
         {plan.changes.map((change) => (
           <li key={`${change.name} ${change.value}`} className="space-y-1.5 px-4 py-3">
@@ -134,7 +132,7 @@ function Confirm({ domain, token, plan, close, done }: {
         />
       ))}
       {!something && conflicts.length === 0 && <p>There is nothing that we could add.</p>}
-      <DialogActions>
+      <DialogActions error={message}>
         <Button variant="outline" onClick={() => !pending && close()}>
           {something || conflicts.length > 0 ? "Cancel" : "Close"}
         </Button>

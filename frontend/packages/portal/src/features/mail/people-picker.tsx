@@ -18,10 +18,12 @@ const AT_ONCE = 1000;
  * Chooses many mailboxes of one domain. The list is one stop for the Tab key: arrows
  * move in it, Space chooses. So it can be used with 500 of them as well.
  */
-export function PeoplePicker({ domain, peopleOnly, most, chosen, choose, error: given }: {
+export function PeoplePicker({ domain, peopleOnly, without, most, chosen, choose, error: given }: {
   domain: { id: string; name: string };
   /** Leaves out shared mailboxes. */
   peopleOnly?: boolean;
+  /** ID of a mailbox that makes no sense here. */
+  without?: string;
   most: number;
   chosen: Person[];
   choose: (chosen: Person[]) => void;
@@ -53,7 +55,7 @@ export function PeoplePicker({ domain, peopleOnly, most, chosen, choose, error: 
   const rows: (Person & { note?: string })[] = onlyChosen
     ? byAddress(matching(chosen, typed))
     : byAddress(boxes)
-        .filter((box) => box.status !== "deleting" && box.status !== "purging")
+        .filter((box) => box.status !== "deleting" && box.status !== "purging" && box.id !== without)
         .map((box) => ({
           id: box.id,
           address: box.address,

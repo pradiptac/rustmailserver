@@ -5,6 +5,7 @@ import { useState } from "react";
 import { FormDialog, SecretDialog } from "../../components/dialog";
 import { Checkbox, Field, text } from "../../components/form";
 import { useNotice } from "../../components/notice";
+import { useHome } from "../../components/shell";
 import { Card, Facts } from "../../components/ui";
 import { api } from "../../lib/api";
 import type { Mailbox } from "../../lib/api-types";
@@ -77,6 +78,7 @@ type Part = { box: Mailbox; changed: (box: Mailbox) => void };
 /** Whether the owner can get in, and what helps if not. */
 export function OwnerAccess({ box, changed, readOnly }: Part & { readOnly: boolean }) {
   const own = useIsCustomer();
+  const { portal_url } = useHome();
   const [open, setOpen] = useState<"invite" | "cancel" | "recovery" | null>(null);
   const [shown, setShown] = useState<LinkToShow | null>(null);
   const { invitation, recovery, awaiting_password: waiting } = box;
@@ -114,15 +116,17 @@ export function OwnerAccess({ box, changed, readOnly }: Part & { readOnly: boole
           </div>
         )}
         <div className="border-t pt-5">
-          <Facts items={[["Address for a forgotten password", recovery?.email_hint ?? "None"]]} />
+          <Facts items={[["Private address for a forgotten password", recovery?.email_hint ?? "None"]]} />
           <p className="mt-2 text-muted-foreground">
             {!recovery
-              ? "The owner can add a private address in the webmail, under “Forgot your password?”. A code goes there if the password is forgotten."
+              ? "The owner can add one on the sign-in page of the webmail, under “Forgot your password?”. A code goes there if the password is forgotten."
               : new Date(recovery.usable_from) > new Date()
                 ? `It was changed. For safety, codes go there only from ${dateTime(recovery.usable_from)}.`
                 : `If the password is forgotten, a code goes there, and ${own ? "you are" : "nobody is"} not needed for it.`}
           </p>
-          {recovery && !readOnly && <Button variant="outline" size="sm" className="mt-3" onClick={() => setOpen("recovery")}>Remove address</Button>}
+          {/* Of the brand, which only its own customers have in their address bar. */}
+          {!recovery && own && <div className="mt-3"><CopyValue label="Page for the owner to add it" value={new URL("/mailbox/recovery", portal_url).href} /></div>}
+          {recovery && !readOnly && <Button variant="outline" size="sm" className="mt-3" onClick={() => setOpen("recovery")}>Remove private address</Button>}
         </div>
       </div>
       {open === "invite" && <InviteOwner box={box} changed={changed} close={close} show={setShown} />}
@@ -165,7 +169,7 @@ function InviteOwner({ box, changed, close, show }: Part & { close: () => void; 
           )}
           {!waiting && box.recovery && (
             <p>
-              The address for a forgotten password, {box.recovery.email_hint}, is removed: at once if you stop the present password, otherwise when
+              The private address for a forgotten password, {box.recovery.email_hint}, is removed: at once if you stop the present password, otherwise when
               a new one is chosen. It stays only if you send the link to that address and it is older than 30 days.
             </p>
           )}
@@ -206,13 +210,13 @@ function RemoveRecovery({ box, changed, close }: Part & { close: () => void }) {
   const notify = useNotice();
   return (
     <FormDialog
-      title={`Remove the address ${box.recovery?.email_hint}?`}
-      submit="Remove address"
+      title={`Remove the private address ${box.recovery?.email_hint}?`}
+      submit="Remove private address"
       danger
       close={close}
       action={async () => {
         changed(await api("delete", "/api/v1/mailboxes/{id}/recovery", { path: { id: box.id } }));
-        notify("The address was removed. The owner was told.");
+        notify("The private address was removed. The owner was told.");
       }}
     >
       <p>

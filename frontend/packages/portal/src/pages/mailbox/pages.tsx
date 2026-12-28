@@ -14,7 +14,7 @@ export const PasswordPage = () => <ChooseMailboxPassword />;
 export const forgotMetadata: Metadata = { title: "Forgot the password of your mailbox" };
 export const ForgotPage = () => <ForgotMailboxPassword />;
 
-export const recoveryMetadata: Metadata = { title: "Address for a forgotten password" };
+export const recoveryMetadata: Metadata = { title: "Private address for a forgotten password" };
 export const RecoveryPage = () => <RecoveryAddress />;
 
 export const confirmMetadata: Metadata = { title: "Confirm your private address" };

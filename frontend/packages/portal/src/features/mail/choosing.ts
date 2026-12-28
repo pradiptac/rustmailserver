@@ -46,3 +46,9 @@ export function sharedPrice(usage?: { shared_mailboxes?: number; shared_mailboxe
 /** How many shared mailboxes count as mailboxes, because the plan does not include them. */
 export const beyond = (usage?: { shared_mailboxes?: number; shared_mailboxes_included?: number } | null) =>
   usage?.shared_mailboxes_included === undefined ? 0 : Math.max(0, (usage.shared_mailboxes ?? 0) - usage.shared_mailboxes_included);
+
+/** Where the copy of the old mail is. The mail server names the folder like this too (`folder()` of the API). */
+export function folderOf({ display_name: name, address }: Pick<Person, "display_name" | "address">) {
+  const plain = Array.from((name ?? address).replace(/[/\\%*"\u0000-\u001f\u007f-\u009f]/g, " ")).slice(0, 100).join("").split(/\s+/).filter(Boolean).join(" ");
+  return !plain || plain.startsWith(".") ? address : plain;
+}

@@ -4234,11 +4234,30 @@ export interface components {
                  *     hours while mail for one of them still waits: it goes back to its senders first.
                  */
                 address_releasing: boolean;
+                /** @description Somebody of the same customer has the address in any form. */
+                address_taken: boolean;
+                /** @description Who of the same customer has the address of a released or handed-over mailbox now. */
+                address_with?: null | {
+                    address: string;
+                    display_name?: string | null;
+                    kind: components["schemas"]["MailboxKind"];
+                    /** Format: uuid */
+                    mailbox: string;
+                };
                 /** @description Further addresses that deliver to this mailbox and can send from it. */
                 aliases: string[];
                 allowed: components["schemas"]["MailboxUses"];
                 /** @description The owner has not chosen a password yet, and nobody knows the present one. */
                 awaiting_password: boolean;
+                /** @description The closed mailbox of the person, as long as the hand-over can be taken back. */
+                came_from?: null | {
+                    address: string;
+                    /** Format: date-time */
+                    at: string;
+                    display_name?: string | null;
+                    /** Format: uuid */
+                    mailbox: string;
+                };
                 /** Format: date-time */
                 checked_at?: string | null;
                 /** Format: date-time */
@@ -7155,11 +7174,30 @@ export interface components {
                  *     hours while mail for one of them still waits: it goes back to its senders first.
                  */
                 address_releasing: boolean;
+                /** @description Somebody of the same customer has the address in any form. */
+                address_taken: boolean;
+                /** @description Who of the same customer has the address of a released or handed-over mailbox now. */
+                address_with?: null | {
+                    address: string;
+                    display_name?: string | null;
+                    kind: components["schemas"]["MailboxKind"];
+                    /** Format: uuid */
+                    mailbox: string;
+                };
                 /** @description Further addresses that deliver to this mailbox and can send from it. */
                 aliases: string[];
                 allowed: components["schemas"]["MailboxUses"];
                 /** @description The owner has not chosen a password yet, and nobody knows the present one. */
                 awaiting_password: boolean;
+                /** @description The closed mailbox of the person, as long as the hand-over can be taken back. */
+                came_from?: null | {
+                    address: string;
+                    /** Format: date-time */
+                    at: string;
+                    display_name?: string | null;
+                    /** Format: uuid */
+                    mailbox: string;
+                };
                 /** Format: date-time */
                 checked_at?: string | null;
                 /** Format: date-time */
@@ -7976,11 +8014,30 @@ export interface components {
              *     hours while mail for one of them still waits: it goes back to its senders first.
              */
             address_releasing: boolean;
+            /** @description Somebody of the same customer has the address in any form. */
+            address_taken: boolean;
+            /** @description Who of the same customer has the address of a released or handed-over mailbox now. */
+            address_with?: null | {
+                address: string;
+                display_name?: string | null;
+                kind: components["schemas"]["MailboxKind"];
+                /** Format: uuid */
+                mailbox: string;
+            };
             /** @description Further addresses that deliver to this mailbox and can send from it. */
             aliases: string[];
             allowed: components["schemas"]["MailboxUses"];
             /** @description The owner has not chosen a password yet, and nobody knows the present one. */
             awaiting_password: boolean;
+            /** @description The closed mailbox of the person, as long as the hand-over can be taken back. */
+            came_from?: null | {
+                address: string;
+                /** Format: date-time */
+                at: string;
+                display_name?: string | null;
+                /** Format: uuid */
+                mailbox: string;
+            };
             /** Format: date-time */
             checked_at?: string | null;
             /** Format: date-time */
@@ -16289,11 +16346,19 @@ export interface operations {
             };
         };
         responses: {
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: {
+                            email_hint: string;
+                            /** Format: date-time */
+                            usable_from: string;
+                        };
+                    };
+                };
             };
             409: {
                 headers: {

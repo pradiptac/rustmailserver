@@ -12,9 +12,10 @@ import { LinkTo, useLinks } from "../../lib/links";
 import { ApiFailure } from "../../lib/session";
 import { Alert } from "../../ui/alert";
 import { Progress } from "../../ui/progress";
-import type { Person } from "./choosing";
-import { Choice, useIsCustomer } from "./parts";
+import { folderOf, type Person } from "./choosing";
+import { Choice, NAME_OF_SHARED, useIsCustomer } from "./parts";
 import { PeoplePicker } from "./people-picker";
+import { TellMembers } from "./shared-details";
 import { MOST_MEMBERS } from "./shared-mailboxes";
 
 type Part = { box: Mailbox; changed: (box: Mailbox) => void; close: () => void };
@@ -38,7 +39,6 @@ export function HandOver({ box, changed, close }: Part) {
       action={async (data) => {
         const problems: Record<string, string> = {};
         if (people.length === 0) problems.members = "Choose at least one person.";
-        if (people.some(({ id }) => id === box.id)) problems.members = "This is the mailbox itself. Choose others.";
         const reason = optional(data, "reason");
         if (old && (reason ?? "").length < SHORTEST_REASON) problems.reason = "Say in a few words why the old mail is needed.";
         if (Object.keys(problems).length > 0) throw new ApiFailure(0, "INVALID", "", problems);
@@ -59,7 +59,7 @@ export function HandOver({ box, changed, close }: Part) {
             <li>{box.address} becomes a shared mailbox. New mail arrives there for the people you choose.</li>
             <li>They can also write as {box.address}. Receivers may think that it is still the same person.</li>
           </ul>
-          <PeoplePicker domain={{ id: box.domain, name: domainOf(box.address) }} peopleOnly most={MOST_MEMBERS} chosen={people} choose={setPeople} error={fields.members} />
+          <PeoplePicker domain={{ id: box.domain, name: domainOf(box.address) }} peopleOnly without={box.id} most={MOST_MEMBERS} chosen={people} choose={setPeople} error={fields.members} />
           <fieldset className="space-y-2">
             <legend className="mb-1.5 text-sm font-medium">What do they see?</legend>
             <Choice name="mail" label="Only new mail" hint="The old mail stays closed. Nobody can read it." checked={!old} onChange={() => setOld(false)} />
@@ -74,7 +74,7 @@ export function HandOver({ box, changed, close }: Part) {
               </Alert>
             </>
           )}
-          <Field label="Name of the shared mailbox (optional)" name="display_name" defaultValue={box.display_name ?? ""} hint="Only for you, in the portal." error={fields.display_name} maxLength={200} />
+          <Field label="Name of the shared mailbox (optional)" name="display_name" defaultValue={box.display_name ?? ""} hint={NAME_OF_SHARED} error={fields.display_name} maxLength={200} />
           <p className="text-muted-foreground">
             The old mailbox is kept and counts in the subscription until you delete it. You can take the hand-over back{old && "; the person then needs an invitation to get in again"}.
             {!own && " The administrators of the customer get an email that you did this."}
@@ -95,8 +95,15 @@ const PROBLEMS: Record<NonNullable<HandedOver["old_mail_problem"]>, string> = {
   other: "The copy has stopped because of an error of the mail server.",
 };
 
+function copied(box: Mailbox, count: number | null | undefined) {
+  if (count === 0) return "There was no old mail to copy.";
+  const place = `in the folder “${folderOf(box)}” of the shared mailbox.`;
+  if (typeof count !== "number") return `The old mail was copied. It is ${place}`;
+  return count === 1 ? `1 message was copied. It is ${place}` : `${number(count)} messages were copied. They are ${place}`;
+}
+
 /** At the top of the page of the closed mailbox. */
-export function HandedOverNote({ to }: { to: HandedOver }) {
+export function HandedOverNote({ box, to }: { box: Mailbox; to: HandedOver }) {
   const own = useIsCustomer();
   return (
     <Alert tone={to.old_mail === "failed" ? "error" : "info"}>
@@ -117,7 +124,7 @@ export function HandedOverNote({ to }: { to: HandedOver }) {
           {to.old_mail === "copying" && typeof to.total === "number" && to.total > 0 && <Progress value={to.copied ?? 0} max={to.total} aria-label="Copied messages" />}
         </div>
       )}
-      {to.old_mail === "done" && <p>The old mail was copied{typeof to.copied === "number" ? `: ${number(to.copied)} messages` : ""}. It is in a folder with the name of the person.</p>}
+      {to.old_mail === "done" && <p>{copied(box, to.copied)}</p>}
       {to.old_mail === "failed" && (
         <>
           <p>{PROBLEMS[to.old_mail_problem ?? "other"]}</p>
@@ -132,6 +139,7 @@ export function HandedOverNote({ to }: { to: HandedOver }) {
           {to.unreadable === 1 ? "1 message is" : `${number(to.unreadable)} messages are`} encrypted for the person. Colleagues cannot read {to.unreadable === 1 ? "its copy" : "their copies"}.
         </p>
       )}
+      <TellMembers box={to.to} address={to.address} />
     </Alert>
   );
 }
@@ -160,8 +168,13 @@ export function TakeBack({ box, to, changed, close }: Part & { to: HandedOver })
             }),
           );
         } catch (failure) {
-          if (!(failure instanceof ApiFailure) || failure.code !== "ADDRESS_TAKEN") throw failure;
-          if (own) throw new ApiFailure(failure.status, failure.code, "", { address: "Somebody has this address already. Choose another one." });
+          if (!(failure instanceof ApiFailure)) throw failure;
+          const { status, code, fields } = failure;
+          if (code !== "ADDRESS_TAKEN") {
+            // Without this code it is about the only other address of this form.
+            throw fields.address && !own ? new ApiFailure(status, code, "", { address_for_shared: fields.address }) : failure;
+          }
+          if (own) throw new ApiFailure(status, code, "", { address: fields.address ?? "Somebody has this address already. Choose another one." });
           setTaken(true);
           return false;
         }
@@ -179,7 +192,7 @@ export function TakeBack({ box, to, changed, close }: Part & { to: HandedOver })
             <>
               <Alert tone="warning" role="alert">Somebody else has {box.address} by now. The person needs another address, and finds all old mail there.</Alert>
               <Field
-                label={`New name of the person, before @${at}`}
+                label={`New address of the person, before @${at}`}
                 name="own"
                 error={fields.address}
                 autoCapitalize="none"
@@ -191,7 +204,7 @@ export function TakeBack({ box, to, changed, close }: Part & { to: HandedOver })
             </>
           )}
           <Field
-            label={`New name of the shared mailbox, before @${at}`}
+            label={`New address of the shared mailbox, before @${at}`}
             name="local"
             defaultValue={`${to.address.slice(0, to.address.indexOf("@"))}-team`}
             error={fields.address_for_shared}

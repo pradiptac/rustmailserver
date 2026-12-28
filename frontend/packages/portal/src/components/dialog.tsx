@@ -11,9 +11,37 @@ import { Checkbox, ErrorAlert, SubmitButton, useSubmit } from "./form";
  */
 const onPhone = () => matchMedia("(pointer: coarse)").matches;
 
-/** The buttons at the end of a window. The one that does something stands last. */
-export function DialogActions({ children }: { children: ReactNode }) {
-  return <div data-slot="dialog-actions" className="flex flex-wrap justify-end gap-2 pt-2">{children}</div>;
+/**
+ * While the buttons stand still, what has the focus must not go behind them (WCAG 2.4.11): the
+ * browser then scrolls it above their height, which an error or a second row changes.
+ */
+function keepsRoom(end: HTMLDivElement | null) {
+  const popup = end?.closest<HTMLElement>("[data-slot=dialog]");
+  if (!end || !popup) return;
+  const watch = new ResizeObserver(() => {
+    popup.style.scrollPaddingBottom = getComputedStyle(end).position === "sticky" ? `${end.offsetHeight + 8}px` : "";
+  });
+  watch.observe(end);
+  watch.observe(popup);
+  return () => watch.disconnect();
+}
+
+/**
+ * The buttons at the end of a window. The one that does something stands last. In a long window
+ * they stay in sight, and so does an error next to them. On a low screen, such as a phone on its
+ * side or a page at 200 %, they would take the room of what people read, so they scroll with it.
+ */
+export function DialogActions({ error, children }: { error?: ReactNode; children: ReactNode }) {
+  return (
+    <div
+      ref={keepsRoom}
+      data-slot="dialog-actions"
+      className="sticky -bottom-5 z-10 -mx-5 -mb-5 border-t bg-popover px-5 py-4 sm:-bottom-6 sm:-mx-6 sm:-mb-6 sm:px-6 [@media(max-height:30rem)]:static"
+    >
+      <ErrorAlert>{error}</ErrorAlert>
+      <div className={`flex flex-wrap justify-end gap-2 ${error ? "mt-3" : ""}`}>{children}</div>
+    </div>
+  );
 }
 
 /**
@@ -82,9 +110,7 @@ export function FormDialog({ title, submit, cancel = "Cancel", danger, close, ac
     <Dialog title={title} close={close} locked={pending}>
       <form method="post" ref={firstField} onSubmit={onSubmit} className="space-y-4">
         {typeof children === "function" ? children(fields) : children}
-        {/* Next to the button: in a long dialog nobody would see it at the top. */}
-        <ErrorAlert>{message}</ErrorAlert>
-        <DialogActions>
+        <DialogActions error={message}>
           <Button variant="outline" onClick={() => !pending && close()}>
             {cancel}
           </Button>
@@ -106,8 +132,9 @@ export function SecretDialog({ title, close, children }: {
   const { onSubmit, pending } = useSubmit(async () => close());
   return (
     <Dialog title={title} close={close} locked>
-      {children}
+      {/* Around all of it, so that the button stays in sight. */}
       <form method="post" onSubmit={onSubmit} className="space-y-4">
+        {children}
         <Checkbox label="I have saved it. It will not be shown again." required />
         <DialogActions>
           <SubmitButton pending={pending} small>

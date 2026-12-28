@@ -23,7 +23,7 @@ import { Disclosure } from "../../ui/disclosure";
 import { BulkActions, BulkResults, MOST_AT_ONCE, type Outcome } from "./bulk";
 import { sharedPrice, type Person } from "./choosing";
 import { MAILBOX_STATUS, NoDomain, Storage } from "./mailbox-list";
-import { AddressField, addressesIn, fromGigabytes, typedAddress, useActiveDomains, useDomainOf, useIsCustomer, type Within } from "./parts";
+import { AddressField, NAME_OF_SHARED, addressesIn, fromGigabytes, typedAddress, useActiveDomains, useDomainOf, useIsCustomer, type Within } from "./parts";
 import { PeoplePicker } from "./people-picker";
 import { MailboxBadge } from "./states";
 import { type CreateMailbox, type Mailbox, type Usage } from "../../lib/api-types";
@@ -193,9 +193,6 @@ function CreateShared({ customer, domain: fixed, close, created }: Pick<Within, 
     </FormDialog>
   );
 }
-
-/** The mail server writes the name of the member next to the address, and mail programs do too. */
-export const NAME_OF_SHARED = "Only for you, in the portal. Receivers usually see the name of the member who writes, next to this address.";
 
 /** What everybody should know before somebody is let in. */
 export function EverythingShared() {
