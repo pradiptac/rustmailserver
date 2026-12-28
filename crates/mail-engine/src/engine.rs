@@ -242,6 +242,10 @@ const MARK: &str = "resellermail-id-";
 /// What an account is called whose address is free for others.
 const CLOSED: &str = "resellermail-closed-";
 
+pub(crate) fn mark(mailbox: Uuid) -> String {
+    format!("{MARK}{mailbox}")
+}
+
 /// Whose account it is, by a name on the server.
 pub(crate) fn read_mark(local_part: &str) -> Option<Uuid> {
     Uuid::try_parse(local_part.strip_prefix(MARK)?).ok()
@@ -487,6 +491,9 @@ pub trait MailEngine: Send + Sync {
     /// ones included. `anna@example.com` also finds mail of `joanna@example.com`: the
     /// server compares nothing else, and showing senders takes the right to read mail.
     async fn waiting_from(&self, sender: &str) -> Result<Vec<QueuedMessageId>, MailError>;
+    /// The same for messages to this address, also to `name+anything@`. Whoever has the address
+    /// at the next attempt gets them.
+    async fn waiting_to(&self, recipient: &str) -> Result<Vec<QueuedMessageId>, MailError>;
     /// Removes them from the queue without telling the senders. One that is just being
     /// delivered stays, and the others are removed.
     async fn cancel_waiting(&self, messages: &[QueuedMessageId]) -> Result<TakenOut, MailError>;

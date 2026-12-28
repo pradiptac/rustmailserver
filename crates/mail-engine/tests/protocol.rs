@@ -345,6 +345,176 @@ async fn deleting_never_takes_the_mailbox_of_whoever_has_the_address_now() {
     assert_eq!(result, Ok(()));
 }
 
+fn plain(access: AccountAccess, aliases: &[&str]) -> AccountSettings {
+    AccountSettings {
+        display_name: None,
+        quota_bytes: 7,
+        aliases: aliases.iter().map(|&name| name.into()).collect(),
+        mirrored: Vec::new(),
+        access,
+        allowed: AccountUses::ALL,
+    }
+}
+
+fn with_quota(mut account: Value) -> Value {
+    account["quotas"] = json!({"maxDiskQuota": 7});
+    account
+}
+
+fn caches() -> (&'static str, ResponseTemplate) {
+    let done = json!({"created": {"new": {"id": "a"}}});
+    ("x:Action/set", reply("x:Action/set", done))
+}
+
+fn mark_of(mailbox: uuid::Uuid) -> Value {
+    json!({"name": format!("resellermail-id-{mailbox}"), "domainId": "c", "enable": false})
+}
+
+/// An account from before gets its mark, and that is no sign that somebody has changed it.
+#[tokio::test]
+async fn an_account_gets_its_mark_with_the_settings() {
+    let mailbox = uuid::Uuid::new_v4();
+    let bob = AccountRef {
+        mailbox: Some(mailbox),
+        ..bob()
+    };
+    let there = with_quota(person("b", "bob"));
+    let server_of_bob = server(vec![
+        ("x:Account/get", accounts(json!([there]))),
+        ("x:Account/set", updated(&["b"])),
+    ])
+    .await;
+    let settings = plain(AccountAccess::Full, &[]);
+    let state = engine(&server_of_bob)
+        .configure_account(&bob, &settings)
+        .await;
+    assert!(!state.unwrap().changed);
+    assert_eq!(
+        changes(&server_of_bob).await,
+        [json!({"update": {"b": {"aliases": {"0": mark_of(mailbox)}}}})]
+    );
+
+    // With it nothing is written, and nobody sees it.
+    let there = with_quota(marked("b", "bob", mailbox));
+    let owner = uuid::Uuid::new_v4();
+    let server = server(vec![
+        ("x:Account/get", accounts(json!([there.clone()]))),
+        ("x:Domain/get", found(owner)),
+        ("x:Account/query", ids(json!(["b"]))),
+        ("x:Account/query", ids(json!([]))),
+        ("x:Account/get", accounts(json!([there]))),
+    ])
+    .await;
+    let engine = engine(&server);
+    let state = engine.configure_account(&bob, &settings).await;
+    assert!(!state.unwrap().changed);
+    let described = engine.describe_accounts(&domain_of(owner)).await.unwrap();
+    assert_eq!(described[0].settings, settings);
+    assert_eq!(described[0].account.mailbox, Some(mailbox));
+}
+
+/// Name, further names and access in one step: an address that is free for others never opens
+/// this mailbox. And the server forgets who signed in with the old name.
+#[tokio::test]
+async fn an_address_is_given_away_in_one_step() {
+    let mailbox = uuid::Uuid::new_v4();
+    let mut there = with_quota(marked("b", "bob", mailbox));
+    there["aliases"]["1"] = json!({"name": "robert", "domainId": "c", "enable": true});
+    let server = server(vec![
+        ("x:Account/get", accounts(json!([there]))),
+        ("x:Account/set", updated(&["b"])),
+        caches(),
+    ])
+    .await;
+    let closed = AccountRef {
+        address: format!("{}@example.test", closed_name(mailbox)),
+        mailbox: Some(mailbox),
+        ..bob()
+    };
+    let settings = plain(AccountAccess::Refused, &[]);
+    let state = engine(&server).configure_account(&closed, &settings).await;
+    assert!(state.unwrap().changed);
+    let changes = changes(&server).await;
+    assert_eq!(changes.len(), 1);
+    let patch = &changes[0]["update"]["b"];
+    assert_eq!(patch["name"], closed_name(mailbox));
+    assert_eq!(patch["aliases"], json!({"0": mark_of(mailbox)}));
+    let off = &patch["permissions"]["disabledPermissions"];
+    for name in ["authenticate", "emailSend", "emailReceive"] {
+        assert_eq!(off[name], true, "{name}");
+    }
+}
+
+/// Somebody else has the address: the mailbox stays closed under its closed name.
+#[tokio::test]
+async fn a_mailbox_does_not_open_without_its_address() {
+    let mailbox = uuid::Uuid::new_v4();
+    let taken = || {
+        let error = json!({"type": "primaryKeyViolation", "properties": ["email"],
+            "objectId": {"object": "Account", "id": "z"}});
+        reply("x:Account/set", json!({"notUpdated": {"b": error}}))
+    };
+    let mut there = with_quota(marked("b", &closed_name(mailbox), mailbox));
+    there["permissions"] = json!({"@type": "Merge", "disabledPermissions": {"authenticate": true}});
+    let script = || {
+        vec![
+            ("x:Account/get", accounts(json!([there.clone()]))),
+            ("x:Account/set", taken()),
+        ]
+    };
+    let bob = AccountRef {
+        mailbox: Some(mailbox),
+        ..bob()
+    };
+    let server_of_open = server(script()).await;
+    let result = engine(&server_of_open)
+        .configure_account(&bob, &plain(AccountAccess::Full, &[]))
+        .await;
+    assert!(matches!(result, Err(MailError::Conflict(_))), "{result:?}");
+    assert_eq!(changes(&server_of_open).await.len(), 1);
+
+    // A suspension does not wait for the address.
+    let mut script = script();
+    script.push(("x:Account/set", updated(&["b"])));
+    let server = server(script).await;
+    let result = engine(&server)
+        .configure_account(&bob, &plain(AccountAccess::Refused, &[]))
+        .await;
+    assert!(matches!(result, Err(MailError::Conflict(_))), "{result:?}");
+    let last = changes(&server).await.pop().unwrap()["update"]["b"].clone();
+    let last = last.as_object().unwrap();
+    assert_eq!(last.keys().collect::<Vec<_>>(), ["permissions"]);
+}
+
+#[tokio::test]
+async fn mail_to_an_address_is_found_with_its_extensions() {
+    let queue = |ids: Value| reply("x:QueuedMessage/query", json!({"ids": ids}));
+    let call = "x:QueuedMessage/query";
+    let server = server(vec![
+        (call, queue(json!(["b"]))),
+        (call, queue(json!([]))),
+        (call, queue(json!(["c", "d"]))),
+        (call, queue(json!([]))),
+        (call, queue(json!(["b", "d"]))),
+        (call, queue(json!([]))),
+    ])
+    .await;
+    let found = engine(&server)
+        .waiting_to("bob@example.test")
+        .await
+        .unwrap();
+    let found: Vec<&str> = found.iter().map(QueuedMessageId::as_str).collect();
+    assert_eq!(found, ["b", "d"]);
+    let requests = server.received_requests().await.unwrap();
+    let filters: Vec<Value> = requests
+        .iter()
+        .step_by(2)
+        .map(|r| r.body_json::<Value>().unwrap()["methodCalls"][0][1]["filter"].clone())
+        .collect();
+    let asked = ["bob@example.test", "bob+", "@example.test"];
+    assert_eq!(filters, asked.map(|to| json!({"to": to})));
+}
+
 fn accounts(list: Value) -> ResponseTemplate {
     reply("x:Account/get", json!({"list": list}))
 }

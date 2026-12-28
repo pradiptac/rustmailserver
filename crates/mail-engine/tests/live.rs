@@ -509,9 +509,10 @@ async fn domain_and_mailbox_lifecycle() {
         .configure_account(&bob_account, &settings)
         .await
         .unwrap();
-    // An ID that now belongs to another address changes nothing.
+    // An ID that now belongs to another mailbox changes nothing.
     let reused = AccountRef {
         address: format!("carol@{domain_name}"),
+        mailbox: Some(Uuid::new_v4()),
         ..bob_account.clone()
     };
     let password = SecretString::from(NEW_PASSWORD);
@@ -526,6 +527,7 @@ async fn domain_and_mailbox_lifecycle() {
     // Nor does an ID that belongs to somebody else delete anything.
     let anothers = AccountRef {
         address: alice.clone(),
+        mailbox: alice_account.mailbox,
         ..bob_account.clone()
     };
     let refused = engine.delete_account(&own, &anothers).await;
@@ -904,6 +906,7 @@ async fn shared_mailbox_lifecycle() {
     // One who is not there does not keep the others out.
     let nobody = AccountRef {
         address: format!("carol@{name}"),
+        mailbox: Some(Uuid::new_v4()),
         ..eve.clone()
     };
     let result = engine.set_members(&support, &[nobody, ben.clone()]).await;
@@ -1751,4 +1754,140 @@ async fn second_domain_catch_all_and_lists_of_the_rules() {
     assert_eq!(of_anna().await.1, []);
     second.remove().await;
     main.remove().await;
+}
+
+/// Another address, and one that somebody else gets. Nobody gets the mail of the other, also not
+/// what waited in the queue.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a running Stalwart"]
+async fn an_address_changes_and_goes_to_somebody_else() {
+    let mut world = Fixture::new(&["alice", "ben"]).await;
+    let own = domain_ref(&world.domain);
+    let (alice, ben) = (world.address("alice"), world.address("ben"));
+    let mut account = world.accounts[1].clone();
+    let id = account.mailbox.expect("a mark");
+    let mut settings = AccountSettings {
+        display_name: None,
+        quota_bytes: 10 * MIB,
+        aliases: vec!["b".into()],
+        mirrored: Vec::new(),
+        access: AccountAccess::Full,
+        allowed: AccountUses::ALL,
+    };
+    let engine = &world.engine;
+    engine.configure_account(&account, &settings).await.unwrap();
+    send(&alice, PASSWORD, &ben, "before".into()).unwrap();
+    wait_for_inbox(&ben, PASSWORD, 1);
+
+    // The alias and the address change places, and a new one comes.
+    for (new, aliases) in [
+        ("b", vec!["ben".to_owned()]),
+        ("benjamin", vec!["b".to_owned(), "ben".to_owned()]),
+    ] {
+        account.former.push(account.address.clone());
+        account.address = world.address(new);
+        settings.aliases = aliases;
+        engine.configure_account(&account, &settings).await.unwrap();
+        // The same once more, as after a lost answer.
+        engine.configure_account(&account, &settings).await.unwrap();
+        let found = engine.describe_accounts(&own).await.unwrap();
+        let found = found.iter().find(|one| one.account.id == account.id);
+        let found = found.expect("the mailbox");
+        assert_eq!(found.account.address, account.address);
+        assert_eq!(found.account.mailbox, Some(id));
+        assert_eq!(found.settings.aliases, settings.aliases, "without the mark");
+    }
+    let benjamin = world.address("benjamin");
+    // Both names sign in, and get mail, also the one before.
+    send(&alice, PASSWORD, &ben, "to the old name".into()).unwrap();
+    send(&alice, PASSWORD, &benjamin, "to the new name".into()).unwrap();
+    wait_for_inbox(&benjamin, PASSWORD, 3);
+    wait_for_inbox(&ben, PASSWORD, 3);
+    // Nobody gets mail under the mark.
+    let mark = world.address(&format!("resellermail-id-{id}"));
+    assert!(send(&alice, PASSWORD, &mark, "to the mark".into()).is_err());
+
+    // Mail waits for the address, because the mailbox is full.
+    settings.quota_bytes = 1;
+    engine.configure_account(&account, &settings).await.unwrap();
+    settle();
+    send(&alice, PASSWORD, &ben, "waits".into()).unwrap();
+    let waits = eventually(
+        "a message waits",
+        || async { engine.waiting_to(&ben).await.unwrap() },
+        |found| found.len() == 1,
+    )
+    .await;
+
+    // Given away.
+    account.former.push(account.address.clone());
+    account.address = world.address(&closed_name(id));
+    settings.aliases.clear();
+    settings.access = AccountAccess::Refused;
+    engine.configure_account(&account, &settings).await.unwrap();
+    engine.refresh().await.unwrap();
+    for name in [&ben, &benjamin, &account.address] {
+        assert!(inbox(name, PASSWORD).is_err(), "{name} signs in");
+        assert!(
+            send(&alice, PASSWORD, name, "too late".into()).is_err(),
+            "{name} gets mail"
+        );
+    }
+    assert_eq!(engine.waiting_to(&ben).await.unwrap(), waits);
+    let queue = StalwartQueue::new(
+        &env("LIVE_MAIL_URL"),
+        env("LIVE_MAIL_QUEUE_KEY").into(),
+        None,
+    )
+    .unwrap();
+    queue.retry_message(&waits[0]).await.unwrap();
+    eventually(
+        "the message is given up",
+        || async { engine.waiting_to(&ben).await.unwrap() },
+        Vec::is_empty,
+    )
+    .await;
+
+    // Somebody else has it now, and none of the mail.
+    let request = CreateAccountRequest {
+        domain: own.clone(),
+        local_part: "ben".into(),
+        password: SecretString::from(NEW_PASSWORD),
+        owner_ref: Uuid::new_v4(),
+        quota_bytes: 10 * MIB,
+    };
+    let new = engine.create_account(request).await.unwrap().value;
+    let open = AccountSettings {
+        quota_bytes: 10 * MIB,
+        access: AccountAccess::Full,
+        ..settings.clone()
+    };
+    engine.configure_account(&new, &open).await.unwrap();
+    assert_ne!(new.id, account.id);
+    send(&alice, PASSWORD, &ben, "to the new one".into()).unwrap();
+    wait_for_inbox(&ben, NEW_PASSWORD, 1);
+    assert!(inbox(&ben, PASSWORD).is_err());
+
+    // Taking it back fails as a whole while somebody has the address, and works under another.
+    let closed = account.clone();
+    account.former.push(account.address.clone());
+    account.address.clone_from(&ben);
+    let taken = engine.configure_account(&account, &open).await;
+    assert!(matches!(taken, Err(MailError::Conflict(_))), "{taken:?}");
+    assert!(inbox(&closed.address, PASSWORD).is_err());
+    account.address = world.address("ben2");
+    engine.configure_account(&account, &open).await.unwrap();
+    wait_for_inbox(&account.address, PASSWORD, 3);
+    assert_eq!(inbox(&ben, NEW_PASSWORD), Ok(1));
+
+    // Destroyed by its mark, though the caller knows only an old name.
+    let old = AccountRef {
+        address: ben.clone(),
+        ..account.clone()
+    };
+    world.engine.delete_account(&own, &old).await.unwrap();
+    assert!(inbox(&account.address, PASSWORD).is_err());
+    assert_eq!(inbox(&ben, NEW_PASSWORD), Ok(1), "the other one stays");
+    world.accounts[1] = new;
+    world.remove().await;
 }

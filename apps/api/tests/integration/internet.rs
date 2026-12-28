@@ -313,6 +313,8 @@ pub struct Account {
     pub two_step: bool,
     /// Addresses of those who can open it, if it is a shared mailbox.
     pub members: Option<Vec<String>>,
+    /// The permanent mark. `None`: an account from before 0.13.
+    pub mark: Option<Uuid>,
 }
 
 #[derive(Default)]
@@ -347,6 +349,8 @@ pub struct FakeEngine {
     pub keys: Mutex<Option<usize>>,
     /// Senders of the messages in the queue.
     pub waiting: Mutex<BTreeMap<u64, String>>,
+    /// Recipients of others.
+    pub waiting_to: Mutex<BTreeMap<u64, String>>,
     pub cannot_cancel: Mutex<Option<MailError>>,
     pub calls: Mutex<Vec<String>>,
 }
@@ -401,9 +405,58 @@ impl FakeEngine {
         change: impl FnOnce(&mut Account) -> T,
     ) -> Result<T, MailError> {
         let mut accounts = self.accounts.lock().unwrap();
-        let found = accounts.get_mut(&account.address);
-        let found = found.filter(|found| found.id == account.id);
+        let found = accounts.iter_mut().find(|(address, found)| {
+            found.id == account.id
+                && match (found.mark, account.mailbox) {
+                    (Some(mark), Some(mailbox)) => mark == mailbox,
+                    _ => **address == account.address || account.former.contains(address),
+                }
+        });
+        let found = found.map(|(_, found)| found);
         found.map(change).ok_or(MailError::NotFound)
+    }
+
+    /// The real one has every name once, whether it is the first or a further one.
+    fn rename(&self, account: &AccountRef, settings: &AccountSettings) -> Result<(), MailError> {
+        self.with_account(account, |_| ())?;
+        let mut accounts = self.accounts.lock().unwrap();
+        let domain = account.address.rsplit_once('@').unwrap().1;
+        let aliases = settings.aliases.iter();
+        let mut names: Vec<String> = aliases.map(|name| format!("{name}@{domain}")).collect();
+        names.push(account.address.clone());
+        let forwarders = self.forwarders.lock().unwrap();
+        let taken = names.iter().any(|name| {
+            forwarders.contains_key(name)
+                || accounts.iter().any(|(address, other)| {
+                    let at = address.rsplit_once('@').unwrap().1;
+                    let mut aliases = other.settings.aliases.iter();
+                    other.id != account.id
+                        && (address == name || aliases.any(|a| format!("{a}@{at}") == *name))
+                })
+        });
+        let before = accounts.iter().find(|(_, found)| found.id == account.id);
+        let before = before.map(|(address, _)| address.clone()).unwrap();
+        if taken {
+            let found = accounts.get_mut(&before).unwrap();
+            if matches!(
+                settings.access,
+                AccountAccess::Refused | AccountAccess::Blocked
+            ) {
+                found.settings.access = settings.access;
+            }
+            return Err(MailError::Conflict("somebody else has this name".into()));
+        }
+        if before != account.address {
+            let found = accounts.remove(&before).unwrap();
+            accounts.insert(account.address.clone(), found);
+            for members in accounts.values_mut().filter_map(|a| a.members.as_mut()) {
+                for member in members.iter_mut().filter(|member| **member == before) {
+                    member.clone_from(&account.address);
+                }
+                members.sort();
+            }
+        }
+        Ok(())
     }
 
     pub fn access(&self, address: &str) -> Option<AccountAccess> {
@@ -655,6 +708,7 @@ impl MailEngine for FakeEngine {
                 credentials: Vec::new(),
                 two_step: false,
                 members: None,
+                mark: Some(request.owner_ref),
             });
             if account.new_for == Some(request.owner_ref) {
                 let id = account.id.clone();
@@ -662,6 +716,7 @@ impl MailEngine for FakeEngine {
                     value: AccountRef {
                         id,
                         address,
+                        mailbox: Some(request.owner_ref),
                         ..Default::default()
                     },
                     created,
@@ -697,10 +752,12 @@ impl MailEngine for FakeEngine {
         settings: &AccountSettings,
     ) -> Result<AccountState, MailError> {
         self.called(format!("configure {}", account.address))?;
+        self.rename(account, settings)?;
         let state = self.with_account(account, |found| {
             let changed = found.settings != *settings;
             found.settings = settings.clone();
             found.new_for = None;
+            found.mark = account.mailbox.or(found.mark);
             AccountState {
                 used_bytes: found.used_bytes,
                 changed,
@@ -740,6 +797,14 @@ impl MailEngine for FakeEngine {
             .map(|(id, _)| QueuedMessageId::from_number(*id))
             .collect())
     }
+    async fn waiting_to(&self, recipient: &str) -> Result<Vec<QueuedMessageId>, MailError> {
+        self.called(format!("waiting to {recipient}"))?;
+        let waiting = self.waiting_to.lock().unwrap();
+        let to = waiting.iter().filter(|(_, to)| to.contains(recipient));
+        Ok(to
+            .map(|(id, _)| QueuedMessageId::from_number(*id))
+            .collect())
+    }
     async fn cancel_waiting(&self, messages: &[QueuedMessageId]) -> Result<TakenOut, MailError> {
         self.called(format!("cancel {}", messages.len()))?;
         if let Some(error) = self.cannot_cancel.lock().unwrap().clone() {
@@ -767,7 +832,10 @@ impl MailEngine for FakeEngine {
         self.called(format!("delete {}", account.address))?;
         if self.with_account(account, |_| ()).is_err() {
             self.address(domain, "")?;
-            if self.account(&account.address).is_some() {
+            let holder = self.account(&account.address);
+            // Of somebody else, who has the address now.
+            if holder.is_some_and(|holder| holder.mark.is_none() || holder.mark == account.mailbox)
+            {
                 return Err(MailError::Conflict("has another ID".into()));
             }
         }
@@ -806,6 +874,7 @@ impl MailEngine for FakeEngine {
                     account: AccountRef {
                         id: found.id.clone(),
                         address: address.clone(),
+                        mailbox: found.mark,
                         ..Default::default()
                     },
                     owner_ref: found.new_for,
@@ -849,6 +918,7 @@ impl MailEngine for FakeEngine {
                 credentials: Vec::new(),
                 two_step: false,
                 members: Some(Vec::new()),
+                mark: Some(request.owner_ref),
             });
             if account.new_for != Some(request.owner_ref) || account.members.is_none() {
                 return Err(MailError::Conflict("belongs to another owner".into()));

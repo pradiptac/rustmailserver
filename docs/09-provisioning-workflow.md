@@ -154,6 +154,26 @@ Deleting is always a person's request. The mailbox gets `refused` at once and `p
 
 Not done: mail that waits in the queue for a deleted mailbox is not cancelled, see [08](08-stalwart-integration.md#queue).
 
+## Another address
+
+A mailbox is known by its ID, on the mail server by the [permanent mark](08-stalwart-integration.md#behaviour-that-shapes-the-design). So its address can change (`crates/mailboxes/src/names.rs`).
+
+- **A new address:** the names change places in `mail.addresses` in one transaction, and the worker brings the mail server to that state in one patch. The old address stays as an alias. It always has room, also in a plan without aliases, but only one.
+- **Lists, shared mailboxes, catch-all and second domains** follow by triggers. An import goes on: it knows the mailbox by its ID.
+- **From the planning of a move until the domain is open again** no address changes. The move finds a mailbox by its address.
+
+**An address is given away in two steps,** so that nobody ever gets the mail of somebody else:
+
+1. `release_requested_at`. Every row in `mail.addresses` stays, so the address is still taken. The worker closes the account and gives it its closed name in one patch, and repeats that until the server has confirmed it.
+2. The worker asks the queue. Mail that waits for the address goes back to its senders, because the server refuses it at its next attempt. Only when nothing waits, one transaction sets `address_free_at`, takes the rows away and writes them to `mail.former_names`. From here on others can have the address.
+
+`mail.former_names` says which mailbox had a name until when. The mail log, the signs of abuse, a restore and bringing mail back ask it, because their events and copies can be older than the present holder. A row goes when the mailbox is erased or forgotten.
+
+- **Taken back** before the second step, the mailbox just opens again. Afterwards it gets the names that are still free.
+- **A block for abuse** cannot be shaken off: no address is given away before it ends, and a mailbox that is created again under any address that the blocked one had is blocked too.
+- **Limits:** the search in the queue finds a message to several people until all of them have it, so a release can wait for days. If the mail server has lost the account, the address stays taken. A transfer from another server that began before the release and ends after it can reach the next holder.
+- **`?permanent=true` does not wait for the queue.** Its address is free as soon as the mailbox is destroyed, as before.
+
 ## Shared mailboxes
 
 Same steps as for a mailbox, without a password, and then the members (`step_shared` in `crates/mailboxes/src/work.rs`): create, store the ID, settings, members. Each can be repeated, so a worker that dies in between is followed by another that finishes. A change of a member raises the revision of the shared mailbox; if somebody leaves, it goes to the urgent loop.

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.addresses SET alias = false\n                 WHERE domain_id = $1 AND local_part = $2 AND mailbox_id = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4406a24721217339ac490d36b39385735f700a076ea751dc61a0053356dd56fa"
+}

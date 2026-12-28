@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes\n         SET local_part = coalesce($2, local_part), release_requested_at = NULL,\n             address_free_at = NULL, release_waits_for_mail = false,\n             cancel_mail_requested_at = nullif(cancel_mail_requested_at, release_requested_at)\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "787a0baa38a07142c261b4eb4c4da53bd46b86cf4821cf67a8a5f98d4ff82d6e"
+}

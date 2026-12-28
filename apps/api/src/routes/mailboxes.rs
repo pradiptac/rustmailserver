@@ -15,7 +15,9 @@ use super::resellers::Suspend;
 use crate::{
     app::AppState,
     error::Result,
-    extract::{Body, Caller, ClientInfo, Id, IdempotencyKey, Params, SignedIn, page_request},
+    extract::{
+        Body, Caller, ClientInfo, Id, IdempotencyKey, MaybeBody, Params, SignedIn, page_request,
+    },
     limits,
 };
 
@@ -201,16 +203,22 @@ pub struct DeleteParams {
     /// Destroy it now. This cannot be undone.
     #[serde(default)]
     permanent: bool,
+    /// Give its address and aliases away, so that others can have them. Not with `permanent`.
+    /// Also for a mailbox that is deleted already.
+    #[serde(default)]
+    release_address: bool,
 }
 
 /// Delete a mailbox.
 ///
 /// It is closed at once: nobody can sign in, and mail to it is refused. It can
-/// be restored for 30 days and is then destroyed with all mail.
+/// be restored for 30 days and is then destroyed with all mail. Its address stays taken for that
+/// time, unless it is given away with `release_address`.
 #[utoipa::path(delete, path = "/api/v1/mailboxes/{id}", tag = "mailboxes",
     params(("id" = Uuid, Path), DeleteParams), security(("access_token" = []), ("api_key" = [])),
     responses((status = 202, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
-              (status = 404, body = ApiError)))]
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError)))]
 pub async fn delete(
     State(state): State<AppState>,
     Caller(actor): Caller,
@@ -221,9 +229,50 @@ pub async fn delete(
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let id = MailboxId::from_uuid(id);
+    let mailboxes = &state.mailboxes;
+    let data = match (params.permanent, params.release_address) {
+        (true, true) => {
+            return Err(ApiError::invalid(
+                "release_address",
+                "A mailbox that is destroyed now has no address to give away. Choose one of both.",
+            )
+            .into());
+        }
+        (permanent, false) => mailboxes.delete(&actor, id, permanent, &client).await?,
+        (false, true) => mailboxes.delete_and_release(&actor, id, &client).await?,
+    };
+    Ok((StatusCode::ACCEPTED, ApiResponse { data }))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[schema(as = NewMailboxAddress)]
+pub struct NewAddress {
+    /// In the domain of the mailbox.
+    address: String,
+}
+
+/// Give a mailbox another address.
+///
+/// The old address stays as an alias: mail to it arrives, and mail programs can go on signing in
+/// with it. Mail, password, members and lists stay. A mailbox can have 3 new addresses in 30 days.
+#[utoipa::path(post, path = "/api/v1/mailboxes/{id}/address", tag = "mailboxes",
+    params(("id" = Uuid, Path)), request_body = NewAddress, security(("access_token" = []), ("api_key" = [])),
+    responses((status = 202, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError)))]
+pub async fn rename(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<NewAddress>,
+) -> Result<(StatusCode, ApiResponse<Mailbox>)> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
+    let id = MailboxId::from_uuid(id);
     let data = state
         .mailboxes
-        .delete(&actor, id, params.permanent, &client)
+        .rename(&actor, id, &body.address, &client)
         .await?;
     Ok((StatusCode::ACCEPTED, ApiResponse { data }))
 }
@@ -531,24 +580,39 @@ pub async fn suspend(
     Ok(ApiResponse { data })
 }
 
+#[derive(Default, Deserialize, ToSchema)]
+pub struct RestoreMailbox {
+    /// Another address in the same domain, if somebody else has the old one by now.
+    address: Option<String>,
+}
+
 /// Take a deletion back, or lift a suspension.
 ///
 /// A deleted mailbox returns to the state it had: if it was suspended, it is
-/// suspended again.
+/// suspended again. If its address was given away, it comes back with it as long as nobody else
+/// has it. Otherwise the answer is 409 with the code `ADDRESS_TAKEN`, and another address in the
+/// same domain is needed. The body can be left out.
 #[utoipa::path(post, path = "/api/v1/mailboxes/{id}/restore", tag = "mailboxes",
-    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
+    params(("id" = Uuid, Path)), request_body = Option<RestoreMailbox>,
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
-              (status = 404, body = ApiError), (status = 409, body = ApiError)))]
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError)))]
 pub async fn restore(
     State(state): State<AppState>,
     Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
+    MaybeBody(body): MaybeBody<RestoreMailbox>,
 ) -> Result<ApiResponse<Mailbox>> {
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let id = MailboxId::from_uuid(id);
-    let data = state.mailboxes.restore(&actor, id, &client).await?;
+    let address = body.and_then(|body| body.address);
+    let data = state
+        .mailboxes
+        .restore(&actor, id, address.as_deref(), &client)
+        .await?;
     Ok(ApiResponse { data })
 }
 

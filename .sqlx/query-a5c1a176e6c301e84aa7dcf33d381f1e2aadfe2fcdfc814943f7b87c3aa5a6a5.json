@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET address_free_at = now()\n             WHERE id = $1 AND release_requested_at IS NOT NULL AND address_free_at IS NULL\n               AND revision = $2 AND leased_until = $3 AND status = 'active'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a5c1a176e6c301e84aa7dcf33d381f1e2aadfe2fcdfc814943f7b87c3aa5a6a5"
+}

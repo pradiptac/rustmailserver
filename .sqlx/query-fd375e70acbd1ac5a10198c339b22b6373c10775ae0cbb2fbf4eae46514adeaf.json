@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT engine_id IS NOT NULL AS \"on_server!\",\n                      (SELECT count(*) FROM mail.former_names n\n                       WHERE n.mailbox_id = m.id AND n.reason = 'renamed'\n                         AND n.until > now() - interval '30 days') AS \"renamed!\"\n               FROM mail.mailboxes m WHERE m.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "on_server!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "renamed!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "fd375e70acbd1ac5a10198c339b22b6373c10775ae0cbb2fbf4eae46514adeaf"
+}

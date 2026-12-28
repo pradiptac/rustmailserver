@@ -17,7 +17,7 @@ use crate::{
     MirroredName, Provisioned, QueuedMessageId, RULES, TakenOut, TwoStep,
     client::{JmapClient, SetResponse, ignore_missing},
     dns,
-    engine::{HIDDEN, read_mark},
+    engine::{HIDDEN, mark, read_mark},
     queue::BATCH,
 };
 
@@ -416,7 +416,10 @@ impl EngineAccount {
             settings: AccountSettings {
                 display_name: raw.description.clone().filter(|_| owner_ref.is_none()),
                 quota_bytes: raw.quotas.get("maxDiskQuota").copied().unwrap_or_default(),
-                aliases: names.into_iter().filter(|name| !is_masked(name)).collect(),
+                aliases: names
+                    .into_iter()
+                    .filter(|name| !is_masked(name) && read_mark(name).is_none())
+                    .collect(),
                 mirrored,
                 access,
                 allowed,
@@ -476,9 +479,19 @@ pub(crate) fn normalize_local_part(name: &str) -> Result<String, MailError> {
     Ok(name)
 }
 
-/// Stalwart encodes lists as objects keyed by position. Names, each with its domain.
-pub(crate) fn alias_list(names: &BTreeSet<(String, String)>) -> Value {
-    aliases(names, true)
+/// Stalwart encodes lists as objects keyed by position. Names, each with its domain, and the
+/// mark of the mailbox in this domain, which is switched off.
+pub(crate) fn alias_list(
+    names: &BTreeSet<(String, String)>,
+    mailbox: Option<Uuid>,
+    domain_id: &str,
+) -> Value {
+    let mut list = aliases(names, true);
+    if let (Some(mailbox), Value::Object(list)) = (mailbox, &mut list) {
+        let mark = json!({"name": mark(mailbox), "domainId": domain_id, "enable": false});
+        list.insert(names.len().to_string(), mark);
+    }
+    list
 }
 
 fn aliases(names: &BTreeSet<(String, String)>, enable: bool) -> Value {
@@ -608,6 +621,21 @@ impl StalwartEngine {
             Some(id) => self.raw_account(id).await.map(Some),
             None => Ok(None),
         }
+    }
+
+    /// Messages in the queue. They are not shown, only counted and compared.
+    async fn waiting(&self, filter: Value) -> Result<Vec<QueuedMessageId>, MailError> {
+        let found = self
+            .client
+            .query_all("QueuedMessage", filter, BATCH)
+            .await?;
+        found
+            .iter()
+            .map(|id| {
+                QueuedMessageId::parse(id)
+                    .ok_or_else(|| MailError::Protocol("unknown form of a queue ID".into()))
+            })
+            .collect()
     }
 
     /// Whose the domains of these names are, except the own one of each object.
@@ -1232,6 +1260,7 @@ impl MailEngine for StalwartEngine {
             "permissions": Permissions::Inherit
                 .with_access(AccountAccess::Refused, AccountUses::ALL),
             "quotas": {"maxDiskQuota": quota},
+            "aliases": alias_list(&BTreeSet::new(), Some(request.owner_ref), domain_id),
             "credentials": {
                 "0": {"@type": "Password", "secret": request.password.expose_secret()}
             },
@@ -1290,12 +1319,24 @@ impl MailEngine for StalwartEngine {
                 .values()
                 .any(|credential| credential.otp_url.is_some()),
         };
+        let name = account
+            .address
+            .rsplit_once('@')
+            .map_or("", |(name, _)| name);
+        let name = normalize_local_part(name)?;
+        let renamed = current.email_address.rsplit_once('@').map(|(name, _)| name) != Some(&*name);
         let permissions = current
             .permissions
             .clone()
             .with_access(settings.access, settings.allowed);
-        if permissions != current.permissions {
-            let patch = json!({"permissions": permissions});
+        let access = (permissions != current.permissions)
+            .then(|| ("permissions".to_owned(), json!(permissions)));
+        // Together with a new name: nobody opens it with one that is not its own any more, and it
+        // does not open under the name of a closed one.
+        if let Some(access) = access.clone()
+            && !renamed
+        {
+            let patch = Value::Object([access].into_iter().collect());
             self.client.update("Account", &account.id, patch).await?;
             state.changed = true;
         }
@@ -1307,31 +1348,63 @@ impl MailEngine for StalwartEngine {
         if current.quotas.get("maxDiskQuota") != Some(&quota) {
             patch.insert("quotas/maxDiskQuota".into(), quota.into());
         }
+        let home = &current.domain_id;
+        let mailbox = account.mailbox.or(current.mark());
+        let is_mark = |alias: &RawAlias| read_mark(&alias.name).is_some();
         // Name and domain.
-        let names = current.aliases.values();
+        let names = current.aliases.values().filter(|alias| !is_mark(alias));
         let existing: BTreeSet<(String, String)> = names
             .map(|alias| (alias.name.clone(), alias.domain_id.clone()))
             .collect();
         let mut wanted = self.checked_names(&settings.mirrored, &existing).await?;
         for name in &settings.aliases {
-            wanted.insert((normalize_local_part(name)?, current.domain_id.clone()));
+            wanted.insert((normalize_local_part(name)?, home.clone()));
         }
         wanted.extend(existing.iter().filter(|(name, _)| is_masked(name)).cloned());
-        if existing != wanted || !current.aliases.values().all(|alias| alias.enable) {
-            patch.insert("aliases".into(), alias_list(&wanted));
+        let gone = renamed || !existing.is_subset(&wanted);
+        let mut aliases = current.aliases.values();
+        let switched = aliases.any(|alias| alias.enable == is_mark(alias));
+        if existing != wanted || switched {
+            patch.insert("aliases".into(), alias_list(&wanted, mailbox, home));
+        }
+        if renamed {
+            patch.insert("name".into(), name.into());
+            patch.extend(access.clone());
+        }
+        state.changed |= !patch.is_empty();
+        if current.mark() != mailbox {
+            // Nobody has changed anything there: the account is from before there were marks.
+            patch.insert("aliases".into(), alias_list(&wanted, mailbox, home));
         }
         if !patch.is_empty() {
             let patch = Value::Object(patch);
             let result = self.client.update("Account", &account.id, patch).await;
-            if matches!(result, Err(MailError::Conflict(_))) && !existing.is_subset(&wanted) {
-                // Another account still has a new alias, and perhaps waits for
-                // one of the old ones here.
-                let kept = existing.intersection(&wanted).cloned().collect();
-                let patch = json!({"aliases": alias_list(&kept)});
-                self.client.update("Account", &account.id, patch).await?;
+            if matches!(result, Err(MailError::Conflict(_))) {
+                let mut patch = serde_json::Map::new();
+                if !existing.is_subset(&wanted) {
+                    // Another account still has a new name, and perhaps waits for
+                    // one of the old ones here.
+                    let kept = existing.intersection(&wanted).cloned().collect();
+                    patch.insert("aliases".into(), alias_list(&kept, mailbox, home));
+                }
+                // Without its name it does not open, but nothing holds up that it closes.
+                let closes = matches!(
+                    settings.access,
+                    AccountAccess::Blocked | AccountAccess::Refused
+                );
+                patch.extend(access.filter(|_| renamed && closes));
+                if !patch.is_empty() {
+                    let patch = Value::Object(patch);
+                    self.client.update("Account", &account.id, patch).await?;
+                }
             }
             result?;
-            state.changed = true;
+            if gone {
+                // The server remembers for up to an hour who signed in with JMAP under which
+                // name. The next owner of the name would get into this mailbox with the same
+                // password.
+                self.refresh().await?;
+            }
         }
         Ok(state)
     }
@@ -1391,18 +1464,21 @@ impl MailEngine for StalwartEngine {
         if !sender.contains('@') {
             return Err(MailError::Protocol("not the address of a sender".into()));
         }
-        let filter = json!({"returnPath": sender});
-        let found = self
-            .client
-            .query_all("QueuedMessage", filter, BATCH)
-            .await?;
-        found
-            .iter()
-            .map(|id| {
-                QueuedMessageId::parse(id)
-                    .ok_or_else(|| MailError::Protocol("unknown form of a queue ID".into()))
-            })
-            .collect()
+        self.waiting(json!({"returnPath": sender})).await
+    }
+
+    async fn waiting_to(&self, recipient: &str) -> Result<Vec<QueuedMessageId>, MailError> {
+        let Some((name, domain)) = recipient.rsplit_once('@') else {
+            return Err(MailError::Protocol("not the address of a recipient".into()));
+        };
+        let mut found = self.waiting(json!({"to": recipient})).await?;
+        // The server delivers name+x@ like name@, and compares only one part of an address.
+        let extended = self.waiting(json!({"to": format!("{name}+")})).await?;
+        if !extended.is_empty() {
+            let there = self.waiting(json!({"to": format!("@{domain}")})).await?;
+            found.extend(extended.into_iter().filter(|id| there.contains(id)));
+        }
+        Ok(found)
     }
 
     async fn cancel_waiting(&self, messages: &[QueuedMessageId]) -> Result<TakenOut, MailError> {
