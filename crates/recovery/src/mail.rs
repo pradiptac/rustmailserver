@@ -1180,6 +1180,14 @@ pub(crate) async fn accounts(
     }
     let mut replaced = BTreeSet::new();
     let mut left = mailboxes(step, domain.id).await?;
+    // What an earlier comparison said does not count for this server.
+    sqlx::query!(
+        "UPDATE mail.mailboxes SET gone_from_server = false
+         WHERE domain_id = $1 AND gone_from_server",
+        domain.id
+    )
+    .execute(step.conn())
+    .await?;
     // Those that the platform knows come first: a new mailbox can have the address of one that
     // is gone.
     let mut unknown = Vec::new();
@@ -1725,8 +1733,8 @@ async fn not_there(
     if mailbox.purge_at.is_some() {
         // Nobody knows since when, so its worker lets the address rest before it is free.
         sqlx::query!(
-            "UPDATE mail.mailboxes SET status = 'purging', urgent = true, next_run_at = now(),
-                 leased_until = NULL
+            "UPDATE mail.mailboxes SET status = 'purging', gone_from_server = true, urgent = true,
+                 next_run_at = now(), leased_until = NULL, failures = 0, last_error = NULL
              WHERE id = $1",
             mailbox.id
         )

@@ -16,7 +16,11 @@ ALTER TABLE mail.mailboxes
     -- visit. Two times of the clock would not do: a clock that jumps ahead by an hour is not
     -- noticed (0037 notices a day), and would end the rest at once.
     ADD COLUMN rested interval NOT NULL DEFAULT '0',
-    ADD COLUMN rest_seen_at timestamptz;
+    ADD COLUMN rest_seen_at timestamptz,
+    -- The comparison after a restore looked at the whole mail server and it is not there. Only
+    -- then is a server that does not even have the domain no reason to wait: otherwise it could
+    -- be the wrong one, with the mail still somewhere.
+    ADD COLUMN gone_from_server boolean NOT NULL DEFAULT false;
 
 -- Whether the mail server may still write the address of this mailbox on mail to another one:
 -- to a list, to postmaster@ or abuse@, or to a name that nobody has.

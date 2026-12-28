@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM mail.mailboxes\n                              WHERE domain_id = $1 AND status = 'purging') AS \"resting!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "resting!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0d3311c1d4bc8e52113d4391ebbb9712296fbc6a794dcb076af7cc59a7da1a10"
+}

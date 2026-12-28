@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET status = 'purging', gone_from_server = true, urgent = true,\n                 next_run_at = now(), leased_until = NULL, failures = 0, last_error = NULL\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1561ead31c4f8252d9723d9e0e804bbe6026e22efe2653b161e461becb2f3ec5"
+}

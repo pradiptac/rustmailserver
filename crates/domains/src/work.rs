@@ -864,10 +864,22 @@ impl Worker {
         )
         .fetch_one(tx.conn())
         .await?;
+        let resting = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM mail.mailboxes
+                              WHERE domain_id = $1 AND status = 'purging') AS "resting!""#,
+            domain.id
+        )
+        .fetch_one(tx.conn())
+        .await?;
         tx.commit().await?;
         if addresses {
             // `postmaster@` and `abuse@` leave the mail server first.
             return Ok(Duration::from_secs(2));
+        }
+        if resting {
+            // Mailboxes that are destroyed, but whose addresses are not free yet. Whoever has
+            // the domain next could make the same ones.
+            return Ok(Duration::from_secs(60));
         }
         // By name and owner, not by the stored ID: that may be missing after a
         // crash, or belong to something else after a repeated deletion.

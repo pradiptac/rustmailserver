@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET gone_from_server = false\n         WHERE domain_id = $1 AND gone_from_server",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b38984de576f34a61a75c001ee86d36060a0676f016372b4413c41b01445a216"
+}

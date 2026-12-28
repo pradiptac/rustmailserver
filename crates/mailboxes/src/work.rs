@@ -159,6 +159,8 @@ struct Claimed {
     server_work: bool,
     urgent: bool,
     purging: bool,
+    /// The comparison after a restore has not found it.
+    gone_from_server: bool,
     /// Until a deleted mailbox is destroyed.
     seconds_left: Option<f64>,
     failures: i16,
@@ -555,7 +557,7 @@ impl Worker {
                         m.cancel_mail_requested_at, m.revision, m.server_work, m.urgent, m.failures,
                         $3::boolean AS "unconfirmed!",
                         m.next_run_at, m.leased_until AS "leased_until!",
-                        m.status = 'purging' AS "purging!",
+                        m.status = 'purging' AS "purging!", m.gone_from_server,
                         -- While the clock may be wrong, only what a person wants gone at once
                         -- is destroyed. The rest is looked at again in an hour.
                         CASE WHEN d.moving_since IS NULL THEN greatest(
@@ -1032,6 +1034,24 @@ impl Worker {
         Ok(())
     }
 
+    async fn destroy(&self, mailbox: &Claimed) -> Result<(), StepError> {
+        let domain = mailbox.domain()?;
+        let account = match &mailbox.engine_id {
+            Some(id) => Some(mailbox.account(id)),
+            // Perhaps created by an attempt that was interrupted.
+            None => {
+                let name = mailbox.new_name();
+                self.engine
+                    .find_new_account(&domain, &name, mailbox.id)
+                    .await?
+            }
+        };
+        if let Some(account) = account {
+            self.engine.delete_account(&domain, &account).await?;
+        }
+        Ok(())
+    }
+
     async fn purge(&self, mailbox: &Claimed) -> Result<f64, StepError> {
         if !mailbox.purging {
             // From here on nobody can take the deletion back.
@@ -1052,20 +1072,10 @@ impl Worker {
                 return Ok(0.0);
             }
         }
-        let account = match &mailbox.engine_id {
-            Some(id) => Some(mailbox.account(id)),
-            // Perhaps created by an attempt that was interrupted.
-            None => {
-                let (domain, name) = (mailbox.domain()?, mailbox.new_name());
-                self.engine
-                    .find_new_account(&domain, &name, mailbox.id)
-                    .await?
-            }
-        };
-        if let Some(account) = account {
-            self.engine
-                .delete_account(&mailbox.domain()?, &account)
-                .await?;
+        match self.destroy(mailbox).await {
+            // Nor is its domain there, which is nothing new.
+            Err(StepError::Mail(MailError::NotFound)) if mailbox.gone_from_server => {}
+            result => result?,
         }
         mailbox.unconfirmed.settle(self.engine.refresh()).await?;
         // The mail is gone. The names stay taken for a while, unless they were given away before.

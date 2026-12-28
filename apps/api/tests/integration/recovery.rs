@@ -615,7 +615,12 @@ async fn the_platform_went_back() {
     lab.forgets();
     let mut server = ServerThen::of(&w.engine);
     lab.work().await;
-    assert_eq!(lab.calls("delete"), Vec::<String>::new());
+    // Only the one that is not there any more, asked about until its address is free.
+    let deleted = lab.calls("delete");
+    assert!(!deleted.is_empty());
+    for call in deleted {
+        assert_eq!(call, "delete hans@example.com");
+    }
     assert_eq!(lab.calls("password"), Vec::<String>::new());
     // Finds the one that is there.
     assert_eq!(lab.calls("create"), ["create second.com"]);
@@ -659,7 +664,15 @@ async fn the_platform_went_back() {
     lab.forgets();
     lab.work().await;
     assert_eq!(lab.calls("create"), ["create third.com"]);
-    assert_eq!(lab.calls("delete"), Vec::<String>::new());
+    let others = |call: &String| call != "delete hans@example.com";
+    assert!(!lab.calls("delete").iter().any(others));
+    assert_eq!(lab.on_server(), server);
+    // The address of the one that is gone is still taken, and free when it has rested.
+    let taken = "SELECT count(*) FROM mail.addresses WHERE local_part = 'hans'";
+    assert_eq!(lab.one::<i64>(taken).await, 1);
+    w.provision_and_rest().await;
+    assert_eq!(lab.one::<i64>(taken).await, 0);
+    assert_eq!(lab.row("hans").await, "deleted");
     assert_eq!(lab.on_server(), server);
     let entries: i64 = lab
         .one("SELECT count(*) FROM audit.audit_logs WHERE action LIKE 'recovery.%'")

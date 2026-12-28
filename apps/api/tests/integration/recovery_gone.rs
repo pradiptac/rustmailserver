@@ -66,7 +66,12 @@ impl Lab {
             self.send("DELETE", &format!("/{path}/{id}"), Value::Null)
                 .await;
         }
-        self.w.provision().await;
+        // The contact addresses go when nobody is left to read them, and then the names rest.
+        while resellermail_mailboxes::provide_contacts(self.w.auth.db())
+            .await
+            .unwrap()
+        {}
+        self.w.provision_and_rest().await;
         for id in ids("domains").await {
             self.send("DELETE", &format!("/domains/{id}"), Value::Null)
                 .await;
@@ -221,6 +226,7 @@ async fn a_customer_who_was_erased_is_erased_again() {
             )
             .await;
         assert!(waits < 60.0, "{waits}");
+        w.provision_and_rest().await;
         w.provision_later().await;
         lab.is_erased().await;
     }

@@ -541,6 +541,16 @@ async fn an_erased_customer_leaves_nothing_of_all_this() {
     }
     assert_eq!(lab.opens("desk"), names(&[]));
     assert_eq!(lab.gets("team"), None);
+    // The domains have a time of their own. They wait for the addresses, however late those are.
+    w.sql(
+        "UPDATE mail.mailboxes SET purge_at = now();
+         UPDATE mail.domains SET next_run_at = now() WHERE status = 'deleting'",
+    )
+    .await;
+    w.provision_later().await;
+    w.provision_later().await;
+    assert_eq!(lab.access("anna"), None);
+    assert!(engine.has("example.com").is_some());
     lab.a_week_later().await;
     w.sql("UPDATE mail.domains SET next_run_at = now() WHERE status = 'deleting'")
         .await;
