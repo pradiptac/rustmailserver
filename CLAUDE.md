@@ -12,12 +12,13 @@ node scripts/portal-tests/behaviour.mjs # what people rely on without seeing it:
 node scripts/portal-tests/order.mjs # ordering with the amount that appears at once
 node scripts/portal-tests/accessibility.mjs # WCAG 2.2 AA of all screens, ONLY=customer,guest limits it
 node scripts/test-webmail.mjs # webmail, proxy and brands (Playwright)
-node scripts/portal-tests/admin.mjs # each portal in a browser; also customer.mjs, reseller-portal.mjs, groups.mjs, imports.mjs, reports.mjs, one after another
+node scripts/portal-tests/admin.mjs # each portal in a browser; also customer.mjs, reseller-portal.mjs, groups.mjs, imports.mjs, reports.mjs, users.mjs, one after another
 python3 scripts/demo-data.py # demo resellers, customers and mailboxes for development
 scripts/api-types.sh         # after every change of the API: contract, API.md and types of the portals
 scripts/test-live.sh         # mail engine against the running Stalwart
 scripts/test-imports.sh      # old mail from another server, worker killed at every step
 python3 scripts/test-mailboxes.py # mailbox lifecycle through the API, worker killed
+python3 scripts/test-users.py     # hand-over and new addresses on a real mail server of its own, worker killed
 python3 scripts/test-billing.py   # unpaid, blocked and paid again, with real mail
 scripts/dev-up.sh --nodes 2  # with a second mail server and a DNS server
 python3 scripts/test-nodes.py # two mail servers: mail between them, passing on, bans

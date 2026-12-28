@@ -15,11 +15,11 @@
 | 10 | Hardening | No open critical issue |
 | 11 | The new look of the portals | Every page has it, nothing that worked is lost |
 | 12 | Moving in: packages 1, 2, 3 and 5 of the [gap audit](17-gap-audit-zoho-mail.md) | Old mail arrives without loss or duplicates; people find out what happened to a message |
-| 13 | Everyday work with users: package 4 | Needs a plan of its own |
+| 13 | Everyday work with users: package 4. Invitations, forgotten passwords, many mailboxes at once, automatic replies by administrators, new names, hand-over | Nobody ever gets the mail of somebody else by it, also not after a restore |
 
 Each phase starts with a plan and ends with a report of changes, test results and open issues.
 
-**Status:** Phases 0 to 12 are approved. Phase 13 is being planned.
+**Status:** Phases 0 to 12 are approved. Phase 13 is built and waits for approval.
 
 **The acceptance test of Phase 4 is still open:** no real domain has been verified yet, because that needs a Cloudflare token. Shown for real so far: lookups at both DNS services, and Cloudflare refusing an invalid token. Everything else at Cloudflare is tested against a simulated server only.
 
@@ -38,6 +38,8 @@ Each phase starts with a plan and ends with a report of changes, test results an
 **Phase 11:** `behaviour.mjs` was written against the old portals and passes with the new ones; every page was compared with version 0.10.0. **Still unproven:** real phones and other browsers than Chromium.
 
 **Phase 12:** `scripts/test-imports.sh` brings mail from a second mail server while the import worker is killed at every step, and compares every message. `scripts/test-mail-log.py` follows messages to a foreign server that delays and refuses. **Still unproven:** every real provider, Microsoft 365 above all, which is tested against a simulation only; an import that runs for weeks; mail programs other than those of the tests with shared mailboxes.
+
+**Phase 13:** `python3 scripts/test-users.py` hands mailboxes over on a real mail server while the worker is killed, compares every message, and holds transfers open across the change of an address. `node scripts/portal-tests/users.mjs` walks through all screens. Two reviewers that built none of it looked for ways to somebody else's mailbox or mail; what they found is repaired ([11](11-security-assessment.md)). **Still unproven:** the platform's emails about passwords through a real email provider, and what employment law says about old mail and replies for employees.
 
 ## Checks on GitHub
 

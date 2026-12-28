@@ -40,6 +40,10 @@
 | Unit of price | A package with included mailboxes, and a price for each further one |
 | Unpaid renewal | 7 days in which everything works, then blocked for billing; mail is still stored |
 | Mailbox missing on the mail server | Reported, never created anew: an empty one would hide the loss |
+| Forgotten password of a mailbox | The owner gets help at a confirmed address outside. On at first, a company can turn it off. Not where the mailbox opens a portal |
+| New password from an administrator | The address outside goes, unless the administrator says that the person is the same |
+| Somebody leaves | The administrator chooses each time whether colleagues get the old mail too, and says why |
+| Address that is given away | Free for others after about 15 minutes. An ordinary alias at once |
 
 ## Decisions needed from the business
 
@@ -49,3 +53,4 @@
 | Domain and hosting provider for the first real mail server, port 25 open | the open tests of Phases 4 and 5 |
 | Service that sends the platform's own emails | before the first external user |
 | Legal review of AGPL obligations | before launch |
+| A lawyer's word on handing over old mail and on replies in the name of employees | before the first customer uses it |
