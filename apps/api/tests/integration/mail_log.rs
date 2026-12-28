@@ -1384,7 +1384,7 @@ async fn sign_ins_in_lists_need_the_right_to_the_log() {
             lines[0],
             "Address,Name,Kind,Customer,State,Aliases,Used (MB),Allowed (MB),Used (%),Created (IST),Automatic reply"
         );
-        assert!(lines.iter().all(|line| line.split(',').count() == 10));
+        assert!(lines.iter().all(|line| line.split(',').count() == 11));
     }
     let looks = "SELECT count(*) FROM audit.audit_logs WHERE action LIKE 'mail_log.%'";
     assert_eq!(s.number(looks).await, 0);
