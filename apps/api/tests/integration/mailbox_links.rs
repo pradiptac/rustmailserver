@@ -1418,6 +1418,27 @@ async fn an_address_outside_is_confirmed_on_both_sides_and_waits() {
     assert_eq!(ask().await, 0);
 }
 
+/// With a clock that is ahead, an address from yesterday looks as if it had been there for years.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn while_the_clock_may_be_wrong_no_address_counts_as_old() {
+    let o = Office::new().await;
+    let path = format!("/mailboxes/{}/password", o.anna);
+    let anew = async || {
+        let reply = o.call("POST", &path, json!({"password": NEW})).await;
+        reply.expect(202).data()["recovery"].is_null()
+    };
+    o.sql(
+        "UPDATE mail.mailbox_recovery SET confirmed_at = now() - interval '60 days',
+             usable_from = now() - interval '53 days'",
+    )
+    .await;
+    assert!(!anew().await, "an old address stays");
+    o.w.clock_jumps().await;
+    o.w.look_at_clock().await;
+    assert!(anew().await, "nobody knows how old it is");
+}
+
 /// Somebody has the password of the mailbox, and wants to come back after it is changed.
 #[tokio::test]
 #[ignore = "needs services"]
@@ -1806,4 +1827,12 @@ async fn after_a_hand_over_only_an_address_that_was_safe_before_helps_again() {
                          AND detail->>'by_handover' = 'true'";
         assert_eq!(o.one(removed).await, "2", "the copy and the young one");
     }
+
+    // While the clock may be wrong, nobody knows how old it is.
+    o.hand_over(&ben, false).await;
+    o.settle().await;
+    o.w.clock_jumps().await;
+    o.w.look_at_clock().await;
+    o.take_back("later@example.com").await;
+    assert_eq!(o.anna().await["recovery"], Value::Null);
 }

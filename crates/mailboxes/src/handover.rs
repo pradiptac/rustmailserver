@@ -557,7 +557,7 @@ impl Mailboxes {
 
 /// Removes the address outside, unless it was good before the hand-over: 30 days old, as for a
 /// new password from an administrator. Also when the password is gone, because then only an
-/// administrator lets the person in again.
+/// administrator lets the person in again. While the clock may be wrong, none counts as old.
 async fn drop_unsafe(
     tx: &mut ScopedTx,
     person: &Mailbox,
@@ -567,7 +567,8 @@ async fn drop_unsafe(
         "DELETE FROM mail.mailbox_recovery r USING mail.handovers h
          WHERE r.mailbox_id = $1 AND h.mailbox_id = r.mailbox_id
            AND ($2 OR r.confirmed_at > h.requested_at - interval '30 days'
-                OR r.usable_from > h.requested_at)",
+                OR r.usable_from > h.requested_at
+                OR NOT (SELECT infrastructure.time_is_sure()))",
         person.id,
         handover.password_gone
     )

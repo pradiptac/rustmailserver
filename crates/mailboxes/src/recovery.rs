@@ -184,13 +184,15 @@ pub(crate) async fn could_keep(
 
 /// Removes an address that is younger than 30 days, because an administrator sets a new
 /// password. Perhaps that is because somebody else was in the mailbox, who named it.
+/// While the clock may be wrong, nobody knows how old one is, and every address goes.
 pub(crate) async fn drop_young(
     conn: &mut PgConnection,
     mailbox: Uuid,
 ) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar!(
         "DELETE FROM mail.mailbox_recovery WHERE mailbox_id = $1
-             AND (confirmed_at > now() - interval '30 days' OR usable_from > now())
+             AND (confirmed_at > now() - interval '30 days' OR usable_from > now()
+                  OR NOT (SELECT infrastructure.time_is_sure()))
          RETURNING email",
         mailbox
     )
