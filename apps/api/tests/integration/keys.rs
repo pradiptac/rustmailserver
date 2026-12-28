@@ -186,6 +186,7 @@ async fn a_key_of_emails_can_be_replaced_while_they_wait() {
         match claimed.job.unwrap() {
             Job::Message(message) => sent.push(message.subject),
             Job::ResetRequest { email } => sent.push(email),
+            _ => panic!("another job"),
         }
     }
     sent.sort();

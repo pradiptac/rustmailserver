@@ -35,6 +35,11 @@ impl Limits {
         .ok_or(MailboxError::NotFound)
     }
 
+    /// Emails with invitations in a day. They go to anybody, so they are limited.
+    pub const fn invitations(&self) -> i64 {
+        200 + self.mailboxes
+    }
+
     /// Whether anything at all can be added.
     pub fn may_add(&self) -> Result<(), MailboxError> {
         match self.state.as_str() {

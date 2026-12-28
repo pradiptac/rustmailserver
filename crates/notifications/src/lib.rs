@@ -12,6 +12,8 @@ mod mailer;
 pub use envelope::{Envelope, PRODUCT};
 pub use mailer::{Mailer, Unsent, WrongSettings};
 
+use std::net::IpAddr;
+
 use resellermail_core::{CustomerId, UserId};
 use resellermail_crypto::{CryptoError, Sealer, key_id};
 use resellermail_rbac::{Db, SystemTx};
@@ -53,6 +55,18 @@ pub enum Job {
     /// Someone asked for a password reset for this address, which may not exist.
     ResetRequest {
         email: String,
+    },
+    /// Someone wants to replace the forgotten password of this mailbox, which may not exist.
+    MailboxCode {
+        address: String,
+        /// The random value in the cookie of the browser that asked. The code works only there.
+        browser: String,
+        ip: IpAddr,
+    },
+    /// Someone wants to name an address outside for this mailbox, which may not exist.
+    MailboxAddress {
+        address: String,
+        ip: IpAddr,
     },
 }
 
@@ -121,6 +135,7 @@ async fn insert(
     let kind = match job {
         Job::Message(_) => "message",
         Job::ResetRequest { .. } => "reset_request",
+        Job::MailboxCode { .. } | Job::MailboxAddress { .. } => "mailbox_request",
     };
     let link = validity.and_then(|validity| validity.link);
     sqlx::query!(

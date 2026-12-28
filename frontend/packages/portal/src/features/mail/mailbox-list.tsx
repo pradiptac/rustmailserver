@@ -8,6 +8,7 @@ import { ExportButton } from "../../components/export";
 import { Field, optional, text } from "../../components/form";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
+import { useSelection } from "../../components/selection";
 import { DataTable, FilterBar, SearchFilter, SelectFilter } from "../../components/table";
 import { Loading, Screen } from "../../components/ui";
 import { api } from "../../lib/api";
@@ -21,9 +22,10 @@ import { Button, buttonLook } from "../../ui/button";
 import { Disclosure } from "../../ui/disclosure";
 import { Progress } from "../../ui/progress";
 import { AllowedFields, chosenUses } from "./allowed";
+import { BulkActions, BulkResults, MOST_AT_ONCE, type Outcome } from "./bulk";
+import { InviteChoice, LinkShown, chosenInvite, type LinkToShow } from "./invite";
 import {
   AddressField,
-  PasswordChoice,
   addressesIn,
   chosenPassword,
   fromGigabytes,
@@ -45,6 +47,12 @@ export const MAILBOX_STATUS = [
   ["purging", "Being destroyed"],
 ] as const;
 
+/** Further filters, of which one is on. The names are those of the API. */
+const ONLY = [
+  ["awaiting_password", "Waiting for the owner"],
+  ["absence", "With an automatic reply"],
+] as const;
+
 export function MailboxList({ customer, reseller, domain, section }: Within) {
   const own = useIsCustomer();
   const manage = may(useMe(), "mailboxes:manage");
@@ -53,7 +61,9 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
   const domains = useActiveDomains(customer);
   const [creating, setCreating] = useState(false);
   const [shown, setShown] = useState<Shown | null>(null);
-  const [name, state] = section ? ["mailbox-search", "mailbox-status"] : ["search", "status"];
+  const [link, setLink] = useState<LinkToShow | null>(null);
+  const [name, state, special] = section ? ["mailbox-search", "mailbox-status", "mailbox-only"] : ["search", "status", "only"];
+  const only = filters.choice(special, ONLY.map(([value]) => value));
   const importOf = section ? undefined : filters.get("import");
   const chosenDomain = domain ?? (section ? undefined : filters.get("domain"));
   const query = {
@@ -65,13 +75,17 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
     import: importOf,
     search: filters.get(name),
     status: filters.choice(state, MAILBOX_STATUS.map(([value]) => value)),
+    awaiting_password: only === "awaiting_password" || undefined,
+    absence: only === "absence" || undefined,
   };
   const list = useList(
     "/api/v1/mailboxes",
     query,
     { refresh: (rows) => (rows.some((row) => row.pending && !row.moving) ? 3000 : rows.some((row) => row.moving) ? 15_000 : null) },
   );
-  const filtered = Boolean(filters.get(name) || filters.get(state) || importOf || (chosenDomain && !domain));
+  const { chosen, choose } = useSelection<Mailbox>(list.rows);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const filtered = Boolean(filters.get(name) || filters.get(state) || only || importOf || (chosenDomain && !domain));
 
   return (
     <Screen
@@ -99,6 +113,7 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
       <FilterBar>
         <SearchFilter filters={filters} name={name} label="Search addresses" />
         <SelectFilter filters={filters} name={state} label="Status" options={MAILBOX_STATUS} />
+        <SelectFilter filters={filters} name={special} label="Only" options={ONLY} />
         {!section && own && domains.all.length > 1 && (
           <SelectFilter filters={filters} name="domain" label="Domain" options={domains.all.map((row) => [row.id, row.name] as const)} />
         )}
@@ -109,6 +124,13 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
       <DataTable<Mailbox>
         list={list}
         label="Mailboxes"
+        selection={manage && {
+          chosen,
+          choose,
+          most: MOST_AT_ONCE,
+          name: (row) => row.address,
+          actions: <BulkActions chosen={chosen} choose={choose} changed={list.reload} show={setOutcome} />,
+        }}
         columns={[
           { header: "Address", cell: (row) => <LinkTo to="mailbox" id={row.id}>{row.address}</LinkTo> },
           { header: "Name", cell: (row) => row.display_name || "–" },
@@ -130,17 +152,20 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
           )
         }
       />
+      {outcome && <BulkResults {...outcome} close={() => setOutcome(null)} />}
       {creating && (
         <CreateMailbox
           domains={domains}
           domain={domain}
           close={() => setCreating(false)}
-          created={(result) => {
-            setShown(result);
+          created={(secret) => {
+            if (secret && "link" in secret) setLink(secret);
+            else setShown(secret);
             void list.reload();
           }}
         />
       )}
+      {link && <LinkShown {...link} close={() => setLink(null)} />}
       {shown && <PasswordShown {...shown} close={() => setShown(null)} />}
     </Screen>
   );
@@ -161,8 +186,8 @@ function CreateMailbox({ domains, domain, close, created }: {
   domains: ActiveDomains;
   domain?: string;
   close: () => void;
-  /** With the password if somebody has to be told. */
-  created: (shown: Shown | null) => void;
+  /** With the password or the link if somebody has to be told. */
+  created: (secret: Shown | LinkToShow | null) => void;
 }) {
   const notify = useNotice();
   const attempt = useAttempt();
@@ -173,22 +198,25 @@ function CreateMailbox({ domains, domain, close, created }: {
       submit="Create mailbox"
       close={close}
       action={async (data) => {
-        const { password, generated } = chosenPassword(data, made);
+        const invite = chosenInvite(data);
+        const { password, generated } = invite ? { password: undefined, generated: false } : chosenPassword(data, made);
         const size = optional(data, "size");
         const address = typedAddress(data);
         const box = await api("post", "/api/v1/mailboxes", {
           body: {
             address,
             password,
+            invite,
             display_name: optional(data, "display_name"),
             quota_bytes: size ? fromGigabytes(size) : undefined,
             aliases: addressesIn(text(data, "aliases")),
             allowed: chosenUses(data),
           },
-          idempotencyKey: attempt.keyFor({ address, password }),
+          idempotencyKey: attempt.keyFor({ address, password, invite }),
         });
-        notify(`${box.address} was created. It works in a few seconds.`);
-        created(generated ? { address: box.address, password } : null);
+        const { invitation_link: link } = box;
+        notify(`${box.address} was created. ${invite?.email ? `The invitation is on its way to ${invite.email}.` : "It works in a few seconds."}`);
+        created(link ? { address: box.address, link } : generated && password ? { address: box.address, password } : null);
       }}
     >
       {(fields) =>
@@ -200,7 +228,7 @@ function CreateMailbox({ domains, domain, close, created }: {
           <>
             <AddressField label="Email address" domains={domains} fixed={domain} error={fields.address} />
             <Field label="Name" name="display_name" placeholder="Asha Sen" hint="Receivers see it next to the address." error={fields.display_name} maxLength={200} />
-            <PasswordChoice error={fields.password} />
+            <InviteChoice password fields={fields} />
             <Field
               label="Size in GB"
               name="size"

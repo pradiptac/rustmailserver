@@ -60,6 +60,18 @@ Each job by itself, with a month of data and a day of work waiting. The target i
 
 Load average 6 to 7 before, 5 to 6 after. All jobs but the invoice files need less than 4 MB of memory for themselves. **What failed before:** the messages of a day were never filled in once a month of mail had come together. The new way gives the same numbers, compared for all 135,317 rows of 28 days.
 
+**Warnings before a mailbox is full** (0.13, on the test database of 100,000 mailboxes without a mail server, on a busy machine with a load average of 32 to 41, so slower than the others):
+
+| | Longest run, s |
+|---|---:|
+| Nothing due, as nearly always | 0.14 |
+| 7,200 due at once: 20 are warned, the rest later | 1.93 |
+| 7,200 due whose customers are all closed | 1.03 |
+| Email to the administrators of 20 customers | 0.32 |
+| Upgrade: noting what is full already (`0050_bulk_and_warnings.sql`) | 2.4, once |
+
+9,068 of them were 75% full or more and are measured each hour. That makes about 3.6 visits a second instead of 1.2. How full a mailbox is was drawn by chance here, so a real platform can differ. What these visits cost a real mail server was not measured.
+
 **Suspension while others import:** a customer was blocked 0.8 s after the click (1.3 s before, target 10 s), while 500 mailboxes of another customer were being made. Those took 49 s, about 10 a second, load average 4.
 
 ## Mail

@@ -43,7 +43,7 @@ The shared parts do this; a new screen gets it by using them.
 
 - **Focus is always visible,** in the menu too, where the current entry has a colour of its own (`styles.css`).
 - **Focus is never lost.** If the focused element disappears, `useKeptFocus()` moves the focus to the heading of the section or page. "Show more" moves it to the first new row.
-- **Errors of forms:** `useSubmit()` moves the focus to the first wrong field, in dialogs and on pages. An error that no field shows becomes the message of the form.
+- **Errors of forms:** `useSubmit()` moves the focus to the first wrong field, in dialogs and on pages. An error that no field shows becomes the message of the form. An error goes as soon as its field changes. Fields that are compared with each other, such as two days, stand in one element with `data-together`.
 - **Notices** wait until the dialog is closed, because screen readers hear nothing behind an open one.
 - **Loading** is announced after a second, and then its end.
 - **Pages of one thing** use `DetailPage` and `DetailHeader`: heading, way back and the name in the window title, also while loading and after an error.
@@ -52,7 +52,7 @@ The shared parts do this; a new screen gets it by using them.
 - **Windows** keep the focus and give it back. One with something typed in it closes with Escape or "Cancel", not by a click beside it. One with a new secret closes only after its checkbox. While it saves, it stays.
 - **Search:** Ctrl K, or ⌘ K, in every portal. It finds customers, domains and mailboxes as far as the person may see them, and the pages of the menu.
 - **Long lists** keep their rows in memory for the way back and for a refresh, until the sign-out or a reload of the page.
-- **Test:** `node scripts/portal-tests/accessibility.mjs` checks WCAG 2.2 A and AA with axe-core on every page, tab and kind of dialog, for every kind of person, light and dark, at 1280 and 390 pixels, and the points above that axe cannot see. It takes about four minutes; `ONLY=customer,guest` limits it. It keeps to 100 page loads a minute, so run no other portal test at the same time. axe finds only part of all problems: it does not replace a person with a keyboard and a screen reader.
+- **Test:** `node scripts/portal-tests/accessibility.mjs` checks WCAG 2.2 A and AA with axe-core on every page, tab and kind of dialog, for every kind of person, light and dark, at 1280 and 390 pixels, and the points above that axe cannot see. It takes about four minutes; `ONLY=customer,guest` limits it. It keeps to 100 page loads a minute, so run no other portal test at the same time. Text on the pages before the sign-in must stand on a surface that lets nothing of the moving light through; the test checks that, and then looks at the contrast without the light. axe finds only part of all problems: it does not replace a person with a keyboard and a screen reader.
 
 ## Frame
 
@@ -119,8 +119,28 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 - **Optional DNS records** stand below the required ones, with their state. A missing one is never a warning, and no list or dashboard counts it.
 - **`postmaster@` and `abuse@`** are in the list of forwarding addresses as "made automatically". They can be changed, not deleted.
 - **Sending is blocked:** customers never see cases. The page of the mailbox says that sending is off and names three steps: new password, check the devices, ask the provider.
-- **Private to the owner of a mailbox:** automatic replies, filters and forwarding with a copy are set in webmail. The portal says so and links there.
+- **Private to the owner of a mailbox:** filters and forwarding with a copy are set in webmail. The portal says so and links there. An automatic reply can be set in both.
 - **Test:** `node scripts/portal-tests/customer.mjs`. It checks passwords and suspensions at the mail server as well, not only in the portal. Run the tests of the three portals one after another: each page load renews the session, and the API limits that per address.
+
+## Everyday work with users
+
+These screens are the same in all three portals.
+
+- **Several at once:** `DataTable` takes a `selection`. The bar above the rows (`components/selection.tsx`) stays in sight, says how many are chosen, and how many of them the present search hides. What is chosen stays while people search. Every dialog lists the addresses, also the hidden ones. Deleting asks for the number of mailboxes. If a row fails, a table shows the result of each with the failed ones first, and only those stay chosen. The API takes 100 at once, so more cannot be chosen.
+- **A way in for a new person** (`mail/invite.tsx`): an invitation by email is the first choice, then a link to pass on, and a password only as the last one. The link is a secret like a password: shown once, in a `SecretDialog`.
+- **Card "Password of the owner":** has the owner chosen a password, where did the invitation go, and which address helps with a forgotten one. States in lists: "Waiting for the owner", "Invitation expired", "No password yet".
+- **Automatic reply** (`mail/absence.tsx`): people choose days, the API has moments. Days begin where the person sits who chooses, and the last one counts as a whole (`mail/days.ts`). If the owner has filters of their own, nothing is sent until somebody decides that they rest meanwhile. The question is asked only then.
+- **Another address, the address used again, hand-over** (`mail/addresses.tsx`, `mail/handover.tsx`): the dialogs say first what happens to mail, sign-in and sender. Whoever frees an address reads that the next owner also gets private mail and links for new passwords of other websites. Old mail is handed over only with a reason.
+- **Test:** `node scripts/portal-tests/users.mjs` against the development system. With `MOCK=yes` it needs only `pnpm build`: it starts the portals on ports of its own (`PORTS`, 3310 at first) in front of a made-up API (`users/mock.mjs`), shows states that are hard to reach, and checks each screen with axe at 390, 768 and 1440 pixels, light and dark. Every request and answer of the made-up API is compared with `openapi.json`. That it behaves like the real one is not shown by that. `ONLY=invite,bulk` runs some parts, a folder as argument takes pictures.
+
+## Pages for owners of mailboxes
+
+Owners have no account in the portal. The webmail and our emails lead them to `/mailbox/password`, `/mailbox/forgot`, `/mailbox/recovery`, `/mailbox/recovery/confirm` and `/mailbox/recovery/undo` of the customer portal, in the look of the brand (`pages/mailbox`).
+
+- **The token** is in the fragment, which browsers send to nobody. `useLinkToken()` takes it out of the address at once and keeps it only in memory, so after a reload people open the email again. Only the calls about this link contain it. `/mailbox/*` has `Referrer-Policy: no-referrer`.
+- **Opening a page changes nothing.** Confirming and taking back need a button, because programs that check emails open links.
+- **The same words for every address:** whether a mailbox exists, or has an address for a forgotten password, is never said.
+- **Nothing leads to the sign-in** of the portal, which is not theirs. A link that does not work says what to do instead.
 
 ## Bring old mail
 

@@ -26,7 +26,7 @@ use resellermail_mail_engine::{
     MailEngine, MailError, MailQueue, QueuePage, QueuedMessage, QueuedMessageId,
 };
 use resellermail_mail_imports::Setup;
-use resellermail_mailboxes::Lane;
+use resellermail_mailboxes::{Lane, address_requested, code_requested};
 use resellermail_monitoring::Monitoring;
 use resellermail_nodes::{Node, Nodes, check};
 use resellermail_notifications::{Job, Message, claim, finish};
@@ -1006,6 +1006,22 @@ impl World {
                     self.auth
                         .emails()
                         .handle_reset_request(&mut tx, &email)
+                        .await
+                        .unwrap();
+                }
+                Job::MailboxCode {
+                    address,
+                    browser,
+                    ip,
+                } => {
+                    let emails = self.auth.emails();
+                    code_requested(emails, &mut tx, &address, &browser, ip)
+                        .await
+                        .unwrap();
+                }
+                Job::MailboxAddress { address, ip } => {
+                    let emails = self.auth.emails();
+                    address_requested(emails, &mut tx, &address, ip)
                         .await
                         .unwrap();
                 }

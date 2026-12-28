@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT mail.is_outside($1) AS \"outside!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "outside!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1aca9e2a55066e85932d4597c053f2c7b6fbd17c7e748f86c5d6ee482a91983b"
+}

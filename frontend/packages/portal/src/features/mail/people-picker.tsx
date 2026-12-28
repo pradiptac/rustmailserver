@@ -6,7 +6,7 @@ import { errorText } from "../../lib/session";
 import { useList } from "../../lib/use-api";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
-import { addable, byAddress, matching, toggled, type Person } from "./choosing";
+import { addable, byAddress, matching, sameChoice, toggled, type Person } from "./choosing";
 import { type Mailbox } from "../../lib/api-types";
 
 /** As many rows as the API gives at once. */
@@ -18,7 +18,7 @@ const AT_ONCE = 1000;
  * Chooses many mailboxes of one domain. The list is one stop for the Tab key: arrows
  * move in it, Space chooses. So it can be used with 500 of them as well.
  */
-export function PeoplePicker({ domain, peopleOnly, most, chosen, choose, error }: {
+export function PeoplePicker({ domain, peopleOnly, most, chosen, choose, error: given }: {
   domain: { id: string; name: string };
   /** Leaves out shared mailboxes. */
   peopleOnly?: boolean;
@@ -32,6 +32,10 @@ export function PeoplePicker({ domain, peopleOnly, most, chosen, choose, error }
   const [wanted, setWanted] = useState("");
   const [onlyChosen, setOnlyChosen] = useState(false);
   const [active, setActive] = useState(0);
+  // An error belongs to the people it was given for.
+  const [refused, setRefused] = useState({ given, chosen });
+  if (refused.given !== given) setRefused({ given, chosen });
+  const error = sameChoice(refused.chosen, chosen) ? given : undefined;
   useEffect(() => {
     // Waits until people stop typing: searching has a small limit.
     const timer = setTimeout(() => setWanted(typed.trim()), 300);
@@ -150,7 +154,7 @@ export function PeoplePicker({ domain, peopleOnly, most, chosen, choose, error }
                 {selected && <Check className="size-3.5" strokeWidth={3} />}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block break-all">{row.address}</span>
+                <span className="block wrap-anywhere">{row.address}</span>
                 {row.display_name && <span className="block break-words text-muted-foreground">{row.display_name}</span>}
               </span>
               {row.note && <span className="shrink-0 text-muted-foreground">{row.note}</span>}

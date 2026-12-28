@@ -86,6 +86,19 @@ CREATE FUNCTION mail.copy_of_old_mail(mailbox uuid) RETURNS text LANGUAGE sql ST
     WHERE h.mailbox_id = mailbox
 $$;
 
+-- Whether the mail to the address of a mailbox arrives in it. For a moment after a hand-over is
+-- taken back, the mail server still has the address at the shared mailbox.
+CREATE FUNCTION mail.gets_own_mail(mailbox uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+    SELECT m.release_requested_at IS NULL AND NOT EXISTS (
+        SELECT 1 FROM mail.addresses a
+        JOIN mail.former_names n ON n.domain_id = a.domain_id AND n.local_part = a.local_part
+        JOIN mail.mailboxes s ON s.id = n.mailbox_id
+        WHERE a.mailbox_id = m.id AND n.mailbox_id <> m.id AND n.reason = 'released'
+          AND s.release_requested_at IS NULL AND s.server_work AND s.status <> 'deleted')
+    FROM mail.mailboxes m WHERE m.id = mailbox
+$$;
+
 -- Nothing is left to take back or to copy once the mailbox of the person is destroyed.
 CREATE FUNCTION mail.forget_handover() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -117,6 +130,11 @@ BEGIN
         ('customer.erase_step', 'people := ARRAY(SELECT id FROM identity.users WHERE customer_id = of.id);',
             $$DELETE FROM mail.handovers WHERE customer_id = of.id;
     people := ARRAY(SELECT id FROM identity.users WHERE customer_id = of.id);$$),
+        -- A link into the mailbox would arrive at the colleagues, who could name an address of
+        -- their own with it. An invitation goes to the address that an administrator chose.
+        ('mail.password_refused', $$WHEN invited_at IS NULL AND NOT c.mailbox_password_help THEN 'off'$$,
+            $$WHEN invited_at IS NULL AND NOT mail.gets_own_mail(m.id) THEN 'closed'
+            WHEN invited_at IS NULL AND NOT c.mailbox_password_help THEN 'off'$$),
         -- The version before 0.13 would close the mailbox in the middle of the copy, and could
         -- not give the address to the shared mailbox.
         ('infrastructure.unknown_before', ') x (what, how_many)',

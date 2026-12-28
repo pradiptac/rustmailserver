@@ -25,6 +25,7 @@ GROUPS = {
     "customers": "Customers",
     "domains": "Domains",
     "mailboxes": "Mailboxes",
+    "mailbox owners": "Owners of mailboxes, without a sign-in",
     "forwarders": "Forwarders",
     "lists": "Lists",
     "imports": "Old mail from another provider",

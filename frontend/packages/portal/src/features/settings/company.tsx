@@ -8,6 +8,7 @@ import { api } from "../../lib/api";
 import type { OwnTenant } from "../../lib/api-types";
 import { may } from "../../lib/roles";
 import { useApi } from "../../lib/use-api";
+import { PasswordHelp } from "../mail/password-help";
 import { BillingProfile } from "../billing/billing-profile";
 
 function ContactForm({ tenant, saved }: { tenant: OwnTenant; saved: (tenant: OwnTenant) => void }) {
@@ -53,6 +54,7 @@ export function CompanyData() {
                 }}
               />
             </Card>
+            {tenant.kind === "customer" && <PasswordHelp customer={tenant.id} />}
             {/* Only whoever buys from the platform gets invoices from it. */}
             {tenant.direct && may(me, "billing:read") && <BillingProfile id={tenant.id} />}
           </>

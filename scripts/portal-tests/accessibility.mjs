@@ -35,6 +35,8 @@ const CONTRAST = { runOnly: { type: "rule", values: ["color-contrast"] } };
 // Everything once wide and once on a phone. Only contrast depends on the theme too.
 const LOOKS = [["light", 1280, ALL], ["dark", 1280, CONTRAST], ["dark", 390, ALL], ["light", 390, CONTRAST]];
 const ACCOUNT = ["/account", "/account/security", "/account/sessions"];
+/** For owners of mailboxes, who have no account. Only the customer portal has them; users.mjs looks at what comes after. */
+const OF_OWNERS = ["/mailbox/password", "/mailbox/password#token=x", "/mailbox/forgot", "/mailbox/recovery", "/mailbox/recovery/confirm#token=x", "/mailbox/recovery/undo#token=x"];
 const NOBODY = "00000000-0000-7000-8000-000000000000";
 /** Buttons that open a dialog. Others may act at once, so they are never pressed. */
 const OPENERS = new RegExp(`^(${[
@@ -48,6 +50,8 @@ const OPENERS = new RegExp(`^(${[
   "Create (shared mailbox|list)", "(Choose|Change) members", "Change (addresses outside|who may write)", "Make it a second name",
   "Collect it in a mailbox", "Refuse it", "End", "Change time", "Cancel move", "Block sending", "Allow sending", "Close case", "Only the platform decides", "Open customer", "End now",
   "Add mailboxes", "Change the server", "Finish now", "Stop", "Enter again", "Stop all imports", "Let imports go on",
+  "Change (address|reply)", "Hand over", "Invite the owner", "Send a link for a new password", "Remove address", "Set automatic reply",
+  "Use (it|the address) again", "End it now", "Turn it (on|off)",
 ].join("|")})$`);
 
 /** One entry for each rule and element: { rule, impact, help, target, html, why, places }. */
@@ -350,17 +354,52 @@ async function oneCustomer(page) {
   }
 }
 
+/**
+ * axe cannot say which colour is behind a text if a picture is there, so it only said that it was
+ * unsure. The light behind these pages has every colour and moves: all text has to stand on a
+ * surface that lets nothing through. Once that is sure, the light can go for the check.
+ */
+async function calm(page, place) {
+  for (const scheme of ["light", "dark"]) {
+    await look(page, scheme, 1280);
+    const through = await page.locator("main").evaluate((main) => {
+      const brush = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      const solid = (one) => {
+        const { backgroundColor, opacity } = getComputedStyle(one);
+        brush.clearRect(0, 0, 1, 1);
+        brush.fillStyle = backgroundColor;
+        brush.fillRect(0, 0, 1, 1);
+        return opacity === "1" && brush.getImageData(0, 0, 1, 1).data[3] === 255;
+      };
+      const bare = [];
+      const texts = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode()) {
+        const text = texts.currentNode;
+        let one = text.parentElement;
+        if (!text.data.trim() || one.closest("[data-slot=backdrop]")) continue;
+        while (one !== main && !solid(one)) one = one.parentElement;
+        if (one === main) bare.push(text.data);
+      }
+      return main.querySelector("[data-slot=backdrop]") ? bare : [];
+    });
+    assert.deepEqual(through, [], `${place}: text that the light shines through (${scheme})`);
+  }
+  await page.evaluate(() => document.querySelector("[data-slot=backdrop]")?.setAttribute("hidden", ""));
+}
+
 async function guest() {
   for (const portal of [ADMIN, RESELLER, SHARED, BRANDED]) {
     const browser = await open(portal);
     const page = browser.watch(await browser.browser.newPage());
     await still(page);
-    for (const address of ["/sign-in", "/forgot-password", "/reset-password#token=x", "/accept-invitation#token=x", "/confirm-email#token=x", "/licences", "/no/such/page"]) {
+    for (const address of ["/sign-in", "/forgot-password", "/reset-password#token=x", "/accept-invitation#token=x", "/confirm-email#token=x", "/licences",
+      ...(portal === SHARED || portal === BRANDED ? OF_OWNERS : []), "/no/such/page"]) {
       // Only the fragment differs for some, and that alone loads nothing.
       await page.goto("about:blank");
       await go(page, portal + address);
       await page.locator("h1").waitFor();
       await page.locator("footer").getByText("Altis Infonet Private Limited").waitFor();
+      await calm(page, portal + address);
       await check(page, portal + address);
     }
     await page.getByRole("link", { name: "Go to the start page" }).click();

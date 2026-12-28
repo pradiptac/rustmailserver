@@ -118,7 +118,8 @@ function Typed({ boxes, more, microsoft, sent, fields }: {
   fields: Record<string, string>;
 }) {
   const errors = sent.length === 0 ? [] : rowErrors(fields);
-  const errorOf = (id: string, column: string) => errors.find((one) => sent[one.row - 1] === id && one.column === column)?.text;
+  const errorOf = (id: string, ...columns: string[]) =>
+    columns.map((column) => errors.find((one) => sent[one.row - 1] === id && one.column === column)).find(Boolean);
   return (
     <div className="space-y-3">
       <p className="max-w-prose text-sm text-muted-foreground">
@@ -141,7 +142,7 @@ function Typed({ boxes, more, microsoft, sent, fields }: {
             ) : (
               <span className="min-w-0 font-medium break-all @2xl:pt-7">{box.address}</span>
             )}
-            <Cell id={`user-${box.id}`} label="Address at the old provider" of={box.address} error={errorOf(box.id, "source_user") ?? errorOf(box.id, "address")}>
+            <Cell id={`user-${box.id}`} label="Address at the old provider" of={box.address} error={errorOf(box.id, "source_user", "address")}>
               {(props) => <Input {...props} defaultValue={box.address} autoCapitalize="none" autoComplete="off" spellCheck={false} maxLength={320} />}
             </Cell>
             {!microsoft && (
@@ -161,14 +162,14 @@ function Cell({ id, label, of, error, children }: {
   id: string;
   label: string;
   of: string;
-  error?: string;
+  error?: { row: number; column: string; text: string };
   children: (props: { id: string; name: string; "aria-invalid": true | undefined; "aria-describedby": string | undefined }) => ReactNode;
 }) {
   return (
-    <div className="min-w-0 space-y-1">
+    <div data-about={error && `${error.row}.${error.column}`} className="min-w-0 space-y-1">
       <label htmlFor={id} className="block text-muted-foreground">{label}<span className="sr-only"> of {of}</span></label>
       {children({ id, name: id, "aria-invalid": error ? true : undefined, "aria-describedby": error ? `${id}-note` : undefined })}
-      {error && <p id={`${id}-note`} className="text-destructive">{error}</p>}
+      {error && <p id={`${id}-note`} className="text-destructive">{error.text}</p>}
     </div>
   );
 }

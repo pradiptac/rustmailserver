@@ -59,6 +59,13 @@ pub const LOGIN: Limit = limit("login", 30, 300);
 pub const CODE: Limit = limit("code", 30, 300);
 pub const LINK: Limit = limit("link", 20, 600);
 pub const FORGOT: Limit = limit("forgot", 10, 3600);
+/// Codes and links for forgotten mailbox passwords, per address of the network and per browser.
+/// How many emails a mailbox gets is counted in the database.
+pub const MAILBOX_FORGOT: Limit = limit("mailbox-forgot", 20, 3600);
+pub const MAILBOX_BROWSER: Limit = limit("mailbox-browser", 5, 3600);
+/// Codes that somebody tries, and links to mailboxes, per address of the network.
+pub const MAILBOX_CODE: Limit = limit("mailbox-code", 30, 300);
+pub const MAILBOX_LINK: Limit = limit("mailbox-link", 30, 600);
 pub const INVITE: Limit = limit("invite", 100, 3600);
 /// New resellers and customers per user.
 pub const CREATE: Limit = limit("create", 200, 3600);

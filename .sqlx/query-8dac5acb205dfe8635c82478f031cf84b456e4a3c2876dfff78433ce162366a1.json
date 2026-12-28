@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mail.mailbox_recovery WHERE usable_from > $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8dac5acb205dfe8635c82478f031cf84b456e4a3c2876dfff78433ce162366a1"
+}

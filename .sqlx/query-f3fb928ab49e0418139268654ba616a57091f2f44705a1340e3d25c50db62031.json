@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(max(n), 0) AS \"n!\" FROM (\n               SELECT count(*) AS n FROM (\n                   SELECT email FROM unnest($1::text[]) email\n                   UNION ALL\n                   SELECT email FROM mail.mailbox_links\n                   WHERE purpose = 'invite' AND email = ANY ($1)\n                     AND created_at BETWEEN now() - interval '1 day' AND now() + interval '10 minutes'\n               ) one GROUP BY email) counted",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f3fb928ab49e0418139268654ba616a57091f2f44705a1340e3d25c50db62031"
+}

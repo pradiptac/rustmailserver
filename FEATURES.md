@@ -54,6 +54,8 @@ Three more kinds of people:
 - Search with Ctrl K or ⌘ K for resellers, customers, domains, mailboxes and pages, as far as the person may see them.
 - A dashboard that shows first what needs attention, and leads new resellers and customers through the first steps.
 - Usable with the keyboard and with screen readers. Every page is tested against WCAG 2.2 AA.
+- Mailboxes can be ticked in the list, also over several searches, and changed together.
+- Owners of mailboxes have pages of their own, without an account in the portal: choose a password, replace a forgotten one, set an address for that.
 - Version, copyright and developer at the foot of each page, and a page with all licences. The admin portal also has "What is new".
 - Details: [14 Portals](docs/14-portals.md).
 
@@ -103,15 +105,20 @@ Three more kinds of people:
 
 - Create, change, suspend, restore and delete mailboxes. Size: 10 MB to 1 TB, at most what the plan allows.
 - Create up to 200 mailboxes at once from a CSV file. Missing passwords are made and shown once.
+- Suspend, restore, delete, or change the size and the allowed programs of up to 100 mailboxes at once, with a result for each. New passwords and deleting for good stay one by one.
 - Give a mailbox another address in its domain, up to 3 times in 30 days. Mail, password and folders stay, and the old address goes on as an alias. For shared mailboxes too.
 - Give the address of a deleted mailbox to somebody else at once: a new mailbox, an alias, a list or a forwarding address. The deleted mailbox can still be restored, with another address if needed.
-- **Somebody leaves:** close the mailbox and give its address and aliases to a new shared mailbox for up to 20 colleagues, in one step. If wanted with a copy of the old mail, in a folder with the name of the person, without junk and trash. That needs a reason, which stays in the audit log. It can be taken back: the person gets the address again, and the colleagues keep their mailbox under another one.
+- **Somebody leaves:** close the mailbox and give its address and aliases to a new shared mailbox for up to 20 colleagues, in one step. If wanted with a copy of the old mail, in a folder with the name of the person, without junk and trash. That needs a reason, which stays in the audit log. It can be taken back: the person gets the address again, and the colleagues keep their mailbox under another one. The person is told at the address outside, if there is one. An automatic reply ends.
 - A deleted mailbox can be restored for 30 days. "Delete for good" does not wait. Only a person deletes a mailbox, never an unpaid bill.
+- Invite the owner of a mailbox to choose the password, by an email to another address or with a link to pass on. The link works once, for 3 days. Nobody else knows the password then. Also as a column in the CSV file.
+- See who has not chosen a password yet, send the invitation again, or cancel it.
+- Remove the address outside that an owner set for a forgotten password, or switch this help off for the whole company.
 - Set a new password. This also ends all app passwords. If somebody outside the company does it, the company's administrators get an email.
 - See and remove the app passwords of a mailbox, and remove its two-step sign-in after a lost phone.
 - Set an automatic reply for a mailbox, with a first and a last day if wanted. The owner sees it in the webmail and can turn it off. Filters of the owner that have to rest for it come back at its end. If a reseller or the platform sets it, the customer gets an email.
 - A list of the mailboxes with an automatic reply, also as a CSV file.
 - Allow or forbid for each mailbox: IMAP, POP3, filters from mail programs, and sending. POP3 is off at first.
+- Before a mailbox is full, its owner gets an email at 80% and at 95%, with advice on how to make room; for a shared mailbox its members. The company's administrators get one email a day about full mailboxes.
 - Up to 100 aliases for each mailbox, as many as the plan allows.
 - Forwarding addresses without a mailbox, to 1 to 5 addresses here or elsewhere. The plan says how many for each domain.
 - The settings for mail programs are shown for each mailbox.
@@ -160,6 +167,8 @@ Three more kinds of people:
 
 - Webmail (Bulwark 1.25.1, unchanged) at one address for the customers of all mail servers, and at an address of its own for each brand.
 - Owners set there: automatic replies, filters, forwarding, their password, app passwords and two-step sign-in.
+- Replace a forgotten password without an administrator, with a code to a confirmed address outside. The link is on the sign-in page of the webmail. The administrators get one email a day about it. Not for mailboxes that also open a portal.
+- Set or change that address with a link that is sent into the mailbox. A changed one works after 7 days, and until then the old one can take the change back.
 - The webmail also gives access to contacts, calendars and files of the mailbox. Our tests cover mail, automatic replies and sign-in, not these three.
 - An attachment of 20 MB is tested.
 - Mail programs: IMAP on port 993, POP3 on 995, sending on 465 and 587, filters on 4190. All encrypted.
@@ -211,7 +220,7 @@ Three more kinds of people:
 |---|---|---|
 | Find an email | What became of each message: arrived, delayed, refused | Kept for 30 days; 7 to 180 can be set. Never subject or content. Without an address, 7 days at a time |
 | Sign-ins | Last sign-in of a mailbox, and sign-ins by day, way and address | As long as the mail log |
-| Nearly full | Mailboxes that are 90% full or more | |
+| Nearly full | Mailboxes that are 80% full or more | |
 | Unused mailboxes | Mailboxes that nobody has opened since a chosen day | Only as far back as sign-ins are known |
 | Unknown addresses | Mail that was refused because nobody has the address | 200 addresses |
 | Usage | Domains, mailboxes and storage by day or month | For resellers and the platform. At most 400 days at a time |
@@ -309,7 +318,7 @@ An accountant has to confirm the tax documents, and a lawyer the licences and ho
 
 **Missing**
 
-- **Everyday work:** one action for several users at once, a new password at the next sign-in, a warning email before a mailbox is full. Administrators cannot set forwarding inside a mailbox.
+- **Everyday work:** administrators cannot set forwarding inside a mailbox.
 - **Sign-in:** two-step sign-in cannot be required for all users of a company. No limit to certain networks, no warning about a new country, no sign-in with a company account (SAML, Active Directory).
 - **Phones:** no ActiveSync and no app of our own. Phones use IMAP or the webmail.
 - **Rules for a whole company:** no disclaimers, copies of all mail, blocked senders or attachments, and no virus scanner.

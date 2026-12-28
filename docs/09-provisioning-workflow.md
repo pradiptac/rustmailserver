@@ -121,7 +121,7 @@ A suspension is stored beside the status and survives a deletion that is taken b
 
 - **No job table.** Each change raises `revision`; the worker brings the mail server to the latest state and stores it as `applied_revision`. A job per change would need an order, and old jobs could undo newer decisions. PostgreSQL is the only record; the worker asks it for due rows.
 - **Lease, repetition and failures** are as for domains. After a failed call the worker waits 10 seconds, then ever longer, at most an hour, and never gives up. While the mail server is down, whoever has to be blocked is tried at least once a minute, so that nobody can send for an hour after an outage.
-- **Four loops:** one only for blocking, deleting and new passwords, two for all mailboxes, one for forwarding addresses and the comparison. So a suspension never waits behind an import. The other loops take rows in turn and do not prefer urgent ones: a customer that keeps asking for urgent work must not hold up everybody. The rows of an import start 0.2 seconds apart, so that single mailboxes of others get their turn.
+- **Four loops:** one only for blocking, deleting and new passwords, two for all mailboxes, one for forwarding addresses and the comparison. So a suspension never waits behind an import. The other loops take rows in turn and do not prefer urgent ones: a customer that keeps asking for urgent work must not hold up everybody. The rows of an import start 0.2 seconds apart, so that single mailboxes of others get their turn. So do those of one action for many mailboxes, unless they are urgent. **In the urgent loop such an action comes last:** a block for abuse, a new password or a single suspension goes before a hundred bulk suspensions (`bulk` in `mail.mailboxes`; any later change of the mailbox ends it).
 - **`password_missing`** in `last_error`: the mailbox is not on the mail server and there is no hash to create it with. That happens only after a repair by hand; a new password helps.
 - **Exchanging aliases:** if a new alias still belongs to another mailbox on the mail server, the worker first removes the ones that are no longer wanted. Two mailboxes that swap names thus do not wait for each other.
 - **A lost answer to a creation:** the account carries our marker until its first settings, so the next attempt finds it. If the mailbox was deleted meanwhile, the worker looks for such an account too and removes it.
@@ -183,6 +183,8 @@ One request (`crates/mailboxes/src/handover.rs`) closes the mailbox, gives its a
 3. **The copy** (`crates/mailboxes/src/old_mail.rs`), if wanted, into a folder with the name of the person. It is a lane of its own, so that it never keeps other work waiting.
 
 **An automatic reply** ends with the hand-over, and it stays off when that is taken back. The worker takes it off the server and gives the filters back once the mailbox is closed; until then nothing can come in that it could answer. While the mailbox is handed over, no new one can be set.
+
+**Links and the address outside:** all links and codes of the person end, because colleagues read the mail that brings them. The address outside stays, only to tell the person what happened; nothing opens with it. See [06](06-authentication.md#owners-of-mailboxes) for what becomes of it afterwards.
 
 **The copy opens the closed mailbox,** for nobody but this worker, see [08](08-stalwart-integration.md):
 
@@ -253,7 +255,7 @@ Strangers write to `postmaster@` and `abuse@` when something is wrong with the m
 
 ## Comparison
 
-The worker visits every mailbox and forwarding address at least once a day, and compares the mailboxes of every active domain once a day.
+The worker visits every mailbox and forwarding address at least once a day, mailboxes that are 75% full each hour (see [08](08-stalwart-integration.md#full-mailboxes)), and compares the mailboxes of every active domain once a day.
 
 | Finding | Action |
 |---|---|

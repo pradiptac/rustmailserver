@@ -15,14 +15,18 @@ use uuid::Uuid;
 
 use crate::{
     ChangeUses, Entry, HandedOver, KEEP_DAYS, MAX_QUOTA, MIN_QUOTA, Mailbox, MailboxAccess,
-    MailboxError, MailboxKind, MailboxStatus, MailboxUses, Mailboxes, SendingBlock,
+    MailboxError, MailboxKind, MailboxStatus, MailboxUses, Mailboxes, Recovery, SendingBlock,
     absence::{add_absences, states},
     address::{Address, Owner, Place, lock_customer, parse_aliases, place, reserve},
+    import::generate_password,
     invalid,
     limits::{Limits, wrong_aliases, wrong_quota},
+    links::{self, Invitation, Invited, SendTo, check_budget, end_links, note_invitation},
     names::{WaitingMail, lock_domain, not_blocked_for_abuse, release_address, take_address_back},
     password_told,
+    recovery::{drop_young, tell_removed},
     shared::{add_members, people},
+    told::Post,
 };
 
 pub struct NewMailbox {
@@ -31,6 +35,8 @@ pub struct NewMailbox {
     pub kind: MailboxKind,
     /// Of a person, and only there.
     pub password: Option<SecretString>,
+    /// Instead of a password: the owner chooses it.
+    pub invite: Option<SendTo>,
     /// 1 GiB if absent, or less if the subscription allows only that.
     pub quota_bytes: Option<i64>,
     pub aliases: Vec<String>,
@@ -58,12 +64,14 @@ pub struct MailboxFilter {
     pub import: Option<Uuid>,
     /// Part of the address.
     pub search: Option<String>,
-    /// 90 percent of the storage is used, or more.
+    /// 80 percent of the storage is used, or more: from there on people are warned.
     pub nearly_full: bool,
     /// Active, of a person, there before this day in India, and nobody signed in since.
     pub unused_since: Option<Date>,
     /// With an automatic reply that has not ended.
     pub absence: bool,
+    /// The owner has not chosen a password yet.
+    pub awaiting_password: bool,
 }
 
 struct Row {
@@ -152,6 +160,9 @@ impl Row {
             last_error: self.last_error.filter(|_| platform),
             last_sign_in_at: None,
             absence: None,
+            awaiting_password: false,
+            invitation: None,
+            recovery: None,
         })
     }
 }
@@ -190,7 +201,45 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, Mailbox
     .ok_or(MailboxError::NotFound)?
     .into_mailbox(scope.all)?;
     add_absences(tx, std::slice::from_mut(&mut mailbox)).await?;
+    add_links(tx, std::slice::from_mut(&mut mailbox)).await?;
     Ok(mailbox)
+}
+
+/// Fills in what concerns the choice of a password. The mailboxes come from the scope.
+async fn add_links(tx: &mut ScopedTx, mailboxes: &mut [Mailbox]) -> Result<(), sqlx::Error> {
+    let ids: Vec<Uuid> = mailboxes.iter().map(|mailbox| mailbox.id).collect();
+    let rows = sqlx::query!(
+        r#"SELECT m.id AS "id!", m.awaiting_password AS "awaiting_password!", m.invited_to,
+                  m.invitation_expires_at,
+                  m.invitation_expires_at <= now() AS "expired?",
+                  r.email AS "email?", r.usable_from AS "usable_from?"
+           FROM mail.mailboxes m LEFT JOIN mail.mailbox_recovery r ON r.mailbox_id = m.id
+           WHERE m.id = ANY ($1)
+             AND (m.awaiting_password OR m.invitation_expires_at IS NOT NULL OR r.email IS NOT NULL)"#,
+        &ids
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    let mut rows: HashMap<Uuid, _> = rows.into_iter().map(|row| (row.id, row)).collect();
+    for mailbox in mailboxes {
+        let Some(row) = rows.remove(&mailbox.id) else {
+            continue;
+        };
+        mailbox.awaiting_password = row.awaiting_password;
+        mailbox.invitation = row.invitation_expires_at.map(|expires_at| Invitation {
+            sent_to: row.invited_to,
+            expires_at,
+            expired: row.expired.unwrap_or_default(),
+        });
+        mailbox.recovery = row
+            .email
+            .zip(row.usable_from)
+            .map(|(email, usable_from)| Recovery {
+                email_hint: links::hint(&email),
+                usable_from,
+            });
+    }
+    Ok(())
 }
 
 /// `ids` come from the scope.
@@ -267,13 +316,15 @@ async fn select(
                  AND ($4::text IS NULL OR strpos(address, lower($4)) > 0)
                  AND ($5::uuid IS NULL OR id < $5)
                  AND ($7::text IS NULL OR kind = $7)
-                 AND (NOT $8 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 9)
+                 AND (NOT $8 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 8)
                  AND ($9::date IS NULL OR state = 'active' AND kind = 'person'
                       AND created_at < $9::timestamp AT TIME ZONE 'Asia/Kolkata'
                       AND NOT EXISTS (SELECT 1 FROM trace.last_sign_ins l
                                       WHERE l.mailbox_id = mailbox_details.id
                                         AND l.at >= $9::timestamp AT TIME ZONE 'Asia/Kolkata'))
                  AND (NOT $10 OR id IN (SELECT mailbox_id FROM mail.mailbox_absences WHERE enabled))
+                 AND (NOT $11 OR EXISTS (SELECT 1 FROM mail.mailboxes w
+                                        WHERE w.id = mailbox_details.id AND w.awaiting_password))
                ORDER BY id DESC LIMIT $6"#,
             status,
             filter.domain,
@@ -285,6 +336,7 @@ async fn select(
             filter.nearly_full,
             filter.unused_since,
             filter.absence,
+            filter.awaiting_password,
         )
         .fetch_all(tx.conn())
         .await;
@@ -325,7 +377,7 @@ async fn select(
                     AND ($8::text IS NULL OR strpos(address, lower($8)) > 0)
                     AND ($9::uuid IS NULL OR id < $9)
                     AND ($12::text IS NULL OR kind = $12)
-                    AND (NOT $13 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 9)
+                    AND (NOT $13 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 8)
                     AND ($14::date IS NULL OR state = 'active' AND kind = 'person'
                          AND created_at < $14::timestamp AT TIME ZONE 'Asia/Kolkata'
                          AND NOT EXISTS (SELECT 1 FROM trace.last_sign_ins l
@@ -333,6 +385,8 @@ async fn select(
                                            AND l.at >= $14::timestamp AT TIME ZONE 'Asia/Kolkata'))
                     AND (NOT $15 OR id IN (SELECT mailbox_id FROM mail.mailbox_absences
                                            WHERE enabled AND customer_id = t.id))
+                 AND (NOT $16 OR EXISTS (SELECT 1 FROM mail.mailboxes w
+                                        WHERE w.id = mailbox_details.id AND w.awaiting_password))
                   ORDER BY id DESC LIMIT $10) m) found
         ORDER BY id DESC LIMIT $10
         "#,
@@ -351,6 +405,7 @@ async fn select(
         filter.nearly_full,
         filter.unused_since,
         filter.absence,
+        filter.awaiting_password,
     )
     .fetch_all(tx.conn())
     .await
@@ -378,6 +433,16 @@ fn may_lift(actor: &Identity, rank: Option<i16>) -> Result<(), MailboxError> {
     if rank.is_some_and(|rank| rank > actor.authority()) {
         return Err(MailboxError::Forbidden(
             "This mailbox was suspended by someone above you. Ask them to change it.",
+        ));
+    }
+    Ok(())
+}
+
+/// Nobody opens it, and the copy of the old mail replaces the password.
+fn not_handed_over(mailbox: &Mailbox) -> Result<(), MailboxError> {
+    if mailbox.handed_over.is_some() {
+        return Err(MailboxError::Conflict(
+            "This mailbox was handed over to colleagues. Take that back first.",
         ));
     }
     Ok(())
@@ -477,6 +542,14 @@ impl Spec {
         let mut words = vec![self.address.to_string()];
         words.extend(self.display_name.clone());
         words
+    }
+
+    /// Whether mail to this address arrives in the mailbox.
+    pub fn has(&self, email: &str) -> bool {
+        email.rsplit_once('@').is_some_and(|(name, domain)| {
+            domain == self.address.domain
+                && (name == self.address.local_part || self.aliases.iter().any(|a| a == name))
+        })
     }
 }
 
@@ -641,6 +714,7 @@ impl Mailboxes {
             })
             .collect::<Result<Vec<_>, MailboxError>>()?;
         add_absences(&mut tx, &mut items).await?;
+        add_links(&mut tx, &mut items).await?;
         tx.commit().await?;
         Ok(Page {
             items,
@@ -768,6 +842,7 @@ impl Mailboxes {
                 "import": filter.import, "search": filter.search,
                 "nearly_full": filter.nearly_full,
                 "last_sign_ins": sign_ins, "absence": filter.absence,
+                "awaiting_password": filter.awaiting_password,
                 "unused_since": filter.unused_since.map(|day| day.to_string())}),
         };
         record(tx.conn(), event).await?;
@@ -798,9 +873,13 @@ impl Mailboxes {
         new: NewMailbox,
         key: Option<&str>,
         client: &Client,
-    ) -> Result<Mailbox, MailboxError> {
+    ) -> Result<Invited, MailboxError> {
         actor.require(Permission::MailboxesManage)?;
         valid_key(key)?;
+        let done = |mailbox| Invited {
+            mailbox,
+            link: None,
+        };
         let mut spec = Spec::new(
             &new.address,
             new.display_name.as_deref(),
@@ -808,7 +887,25 @@ impl Mailboxes {
             &new.aliases,
         )?;
         spec.kind = new.kind;
-        let password = match (new.kind, new.password) {
+        let invite = new.invite.map(SendTo::parse).transpose()?;
+        if invite.is_some() && new.password.is_some() {
+            return Err(invalid(
+                "password",
+                "Choose either a password or an invitation.",
+            ));
+        }
+        if invite.is_some() && new.kind == MailboxKind::Shared {
+            return Err(invalid(
+                "invite",
+                "A shared mailbox has no password. Its members open it with their own.",
+            ));
+        }
+        // Until the owner has chosen, the mailbox has one that nobody ever sees.
+        let password = match &invite {
+            Some(_) => Some(generate_password()?),
+            None => new.password,
+        };
+        let password = match (new.kind, password) {
             (MailboxKind::Person, None) => {
                 return Err(invalid("password", "Enter a password."));
             }
@@ -833,7 +930,7 @@ impl Mailboxes {
         spec.allowed = spec.allowed.with(new.allowed);
         // Everything once before the expensive hash, and again afterwards.
         if let Some(mailbox) = self.admit(actor, &spec, key).await?.2 {
-            return Ok(mailbox);
+            return Ok(done(mailbox));
         }
         let hash = match &password {
             Some(password) => {
@@ -844,17 +941,15 @@ impl Mailboxes {
         };
         let (mut tx, place, existing) = self.admit(actor, &spec, key).await?;
         if let Some(mailbox) = existing {
-            return Ok(mailbox);
+            return Ok(done(mailbox));
         }
         let source = Source {
             import: None,
             request_key: key,
             position: 0,
         };
-        let quota = Limits::of(&mut tx, place.customer)
-            .await?
-            .quota(spec.quota_bytes)
-            .map_err(wrong_quota)?;
+        let limits = Limits::of(&mut tx, place.customer).await?;
+        let quota = limits.quota(spec.quota_bytes).map_err(wrong_quota)?;
         let members = people(&mut tx, place, &new.members).await?;
         let id = insert(&mut tx, place, &spec, quota, hash.as_deref(), &source)
             .await?
@@ -871,8 +966,42 @@ impl Mailboxes {
             detail["kind"] = json!(mailbox.kind);
             detail["members"] = json!(members);
         }
-        self.finish(tx, actor, &mailbox, client, Action::MailboxCreated, detail)
-            .await
+        let Some(to) = invite else {
+            return self
+                .finish(tx, actor, &mailbox, client, Action::MailboxCreated, detail)
+                .await
+                .map(done);
+        };
+        self.note(
+            &mut tx,
+            actor,
+            &mailbox,
+            client,
+            Action::MailboxCreated,
+            detail,
+        )
+        .await?;
+        note_invitation(&mut tx, mailbox.id, &to, true).await?;
+        let mut detail = to.detail();
+        detail["address"] = json!(mailbox.address);
+        self.note(
+            &mut tx,
+            actor,
+            &mailbox,
+            client,
+            Action::MailboxInvited,
+            detail,
+        )
+        .await?;
+        let mailbox = find(&mut tx, mailbox.id).await?;
+        let mut tx = tx.into_system().await?;
+        let addresses: Vec<&str> = to.email().into_iter().collect();
+        check_budget(&mut tx, place.customer, limits.invitations(), &addresses).await?;
+        let post = Post::of(tx.conn(), self.auth.emails(), place.customer).await?;
+        let link =
+            links::send_invitation(&mut tx, &post, mailbox.id, &mailbox.address, &to).await?;
+        tx.commit().await?;
+        Ok(Invited { mailbox, link })
     }
 
     /// Where the mailbox goes, or the one that this request already created.
@@ -984,7 +1113,8 @@ impl Mailboxes {
         .execute(tx.conn())
         .await?;
         // Closing a door goes before other work, as blocking does.
-        touch(&mut tx, id, allowed.forbids_more_than(before.allowed)).await?;
+        self.touch(&mut tx, id, allowed.forbids_more_than(before.allowed))
+            .await?;
         let detail = json!({
             "address": before.address,
             "from": {"display_name": before.display_name, "quota_bytes": before.quota_bytes,
@@ -1051,7 +1181,8 @@ impl Mailboxes {
             .await
     }
 
-    /// Sets a new password. All mail programs have to sign in again, and app
+    /// Sets a new password. Links and codes for one end, and an address outside that is younger
+    /// than 30 days goes. All mail programs have to sign in again, and app
     /// passwords end. The two-step sign-in of the owner stays unless
     /// `remove_two_step`, which is the way back in after losing the phone.
     pub async fn reset_password(
@@ -1068,6 +1199,7 @@ impl Mailboxes {
         refuse_while_moving(tx.conn(), mailbox.domain).await?;
         tx.commit().await?;
         not_deleted(&mailbox)?;
+        not_handed_over(&mailbox)?;
         let mut context = vec![mailbox.address.clone()];
         context.extend(mailbox.display_name);
         self.auth.check_password(password, context).await?;
@@ -1076,11 +1208,13 @@ impl Mailboxes {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
         let (before, _) = target(&mut tx, id).await?;
         not_deleted(&before)?;
+        not_handed_over(&before)?;
         refuse_while_moving(tx.conn(), before.domain).await?;
         sqlx::query!(
             "UPDATE mail.mailboxes SET password_hash = $2, password_changed_at = now(),
                  urgent = true, next_run_at = now(),
-                 remove_two_step = remove_two_step OR $3
+                 remove_two_step = remove_two_step OR $3, awaiting_password = false,
+                 invited_to = NULL, invitation_expires_at = NULL
              WHERE id = $1",
             id.as_uuid(),
             hash,
@@ -1092,8 +1226,34 @@ impl Mailboxes {
         let auth = &self.auth;
         password_told::tell_customer(tx.conn(), auth, actor, &before, remove_two_step).await?;
         let action = Action::MailboxPasswordReset;
-        self.finish(tx, actor, &before, client, action, detail)
-            .await
+        self.note(&mut tx, actor, &before, client, action, detail)
+            .await?;
+        let removed = drop_young(tx.conn(), before.id).await?;
+        if removed.is_some() {
+            self.note_removed(&mut tx, actor, &before, client).await?;
+        }
+        let mailbox = find(&mut tx, before.id).await?;
+        let mut tx = tx.into_system().await?;
+        end_links(tx.conn(), before.id, &links::ALL).await?;
+        if let Some(removed) = removed {
+            let post = Post::of(tx.conn(), self.auth.emails(), before.customer).await?;
+            tell_removed(&mut tx, &post, before.id, &before.address, &removed).await?;
+        }
+        tx.commit().await?;
+        Ok(mailbox)
+    }
+
+    /// The address outside went because of a new password.
+    pub(crate) async fn note_removed(
+        &self,
+        tx: &mut ScopedTx,
+        actor: &Identity,
+        mailbox: &Mailbox,
+        client: &Client,
+    ) -> Result<(), sqlx::Error> {
+        let detail = json!({"address": mailbox.address, "by_password": true});
+        let action = Action::MailboxRecoveryRemoved;
+        self.note(tx, actor, mailbox, client, action, detail).await
     }
 
     /// Suspending again replaces the reason and, if the caller stands higher,
@@ -1120,7 +1280,7 @@ impl Mailboxes {
         )
         .execute(tx.conn())
         .await?;
-        touch(&mut tx, id, true).await?;
+        self.touch(&mut tx, id, true).await?;
         let detail = json!({"address": before.address, "reason": reason});
         self.finish(tx, actor, &before, client, Action::MailboxSuspended, detail)
             .await
@@ -1187,7 +1347,7 @@ impl Mailboxes {
                 Action::MailboxRestored
             }
         };
-        touch(&mut tx, id, false).await?;
+        self.touch(&mut tx, id, false).await?;
         let after = find(&mut tx, id.as_uuid()).await?;
         let mut detail = json!({"address": after.address});
         if after.address != before.address {
@@ -1263,7 +1423,7 @@ impl Mailboxes {
         if release {
             release_address(&mut tx, id, WaitingMail::RunsOut).await?;
         } else {
-            touch(&mut tx, id, true).await?;
+            self.touch(&mut tx, id, true).await?;
         }
         let mut detail = json!({"address": before.address, "permanent": permanent});
         if release {
@@ -1272,6 +1432,24 @@ impl Mailboxes {
         let action = Action::MailboxDeletionRequested;
         self.finish(tx, actor, &before, client, action, detail)
             .await
+    }
+
+    pub(crate) async fn note(
+        &self,
+        tx: &mut ScopedTx,
+        actor: &Identity,
+        mailbox: &Mailbox,
+        client: &Client,
+        action: Action,
+        detail: serde_json::Value,
+    ) -> Result<(), sqlx::Error> {
+        let entry = Entry {
+            actor,
+            resource: ("mailbox", mailbox.id),
+            customer: mailbox.customer,
+            client,
+        };
+        entry.record(tx, action, detail).await
     }
 
     pub(crate) async fn finish(
@@ -1283,13 +1461,12 @@ impl Mailboxes {
         action: Action,
         detail: serde_json::Value,
     ) -> Result<Mailbox, MailboxError> {
-        let entry = Entry {
-            actor,
-            resource: ("mailbox", mailbox.id),
-            customer: mailbox.customer,
-            client,
-        };
-        entry.record(&mut tx, action, detail).await?;
+        self.note(&mut tx, actor, mailbox, client, action, detail)
+            .await?;
+        if let Some(row) = &self.bulk {
+            row.tell(&mut tx, &self.auth, actor, mailbox, action)
+                .await?;
+        }
         let mailbox = find(&mut tx, mailbox.id).await?;
         tx.commit().await?;
         Ok(mailbox)

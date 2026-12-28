@@ -6,6 +6,7 @@ import type { useFilters } from "../lib/use-filters";
 import { Button } from "../ui/button";
 import { Input, NativeSelect } from "../ui/input";
 import { Spinner } from "../ui/spinner";
+import { SelectionBar, SelectionBox, type Selection } from "./selection";
 import { LoadError, Loading } from "./ui";
 
 export type Column<R> = {
@@ -21,7 +22,7 @@ export type Column<R> = {
  * A list from `useList`. On phones each row becomes a card with the headers in
  * front of the values. The roles keep it a table for screen readers there.
  */
-export function DataTable<R extends { id: string }>({ list, columns: wanted, label, empty }: {
+export function DataTable<R extends { id: string }>({ list, columns: wanted, label, empty, selection }: {
   list: {
     rows: R[];
     error: unknown;
@@ -36,6 +37,8 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
   label: string;
   /** Shown if there are no rows: what this is and how to get the first one. */
   empty: ReactNode;
+  /** Rows can be ticked, to do something with several at once. See `useSelection`. */
+  selection?: Selection<R> | false;
 }) {
   const columns = wanted.filter((column) => column !== false);
   const body = useRef<HTMLTableSectionElement>(null);
@@ -65,44 +68,54 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
   return (
     <div className="space-y-4">
       {list.error ? <LoadError error={list.error} retry={list.reload} /> : null}
-      <div
-        // Relative, so that what is only read aloud scrolls with it and does not widen the page.
-        className="relative overflow-x-auto rounded-xl border bg-card"
-        role="region"
-        aria-label={label}
-        tabIndex={0}
-      >
-        <table role="table" className="w-full text-sm max-sm:block">
-          <thead role="rowgroup" className="bg-muted/60 max-sm:sr-only">
-            <tr role="row">
-              {columns.map((column) => (
-                <th key={column.header} role="columnheader" scope="col" className={`h-10 border-b px-4 font-medium whitespace-nowrap text-muted-foreground ${column.right ? "text-right" : "text-left"}`}>
-                  {column.actions ? <span className="sr-only">{column.header}</span> : column.header}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody ref={body} role="rowgroup" className="max-sm:block">
-            {list.rows.map((row) => (
-              <tr key={row.id} role="row" className="border-b transition-colors last:border-0 hover:bg-muted/40 max-sm:block max-sm:px-4 max-sm:py-3">
-                {columns.map((column, index) => (
-                  <td
-                    key={column.header}
-                    role="cell"
-                    className={`px-4 py-3 align-middle max-sm:flex max-sm:items-start max-sm:justify-between max-sm:gap-4 max-sm:px-0 max-sm:py-1 max-sm:text-right ${
-                      column.right || column.actions ? "text-right tabular-nums" : ""
-                    } ${index === 0 ? "font-medium" : ""}`}
-                  >
-                    <span aria-hidden className="shrink-0 font-normal text-muted-foreground sm:hidden">
-                      {column.actions ? "" : column.header}
-                    </span>
-                    <span className="min-w-0 break-words">{column.cell(row) ?? "–"}</span>
-                  </td>
+      <div className="rounded-xl border bg-card">
+        {selection && <SelectionBar rows={list.rows} of={selection} />}
+        <div
+          // Relative, so that what is only read aloud scrolls with it and does not widen the page.
+          className={`relative overflow-x-auto ${selection ? "rounded-b-xl" : "rounded-xl"}`}
+          role="region"
+          aria-label={label}
+          tabIndex={0}
+        >
+          <table role="table" className="w-full text-sm max-sm:block">
+            <thead role="rowgroup" className="bg-muted/60 max-sm:sr-only">
+              <tr role="row">
+                {selection && <th role="columnheader" scope="col" className="w-0 border-b ps-4"><span className="sr-only">Choose</span></th>}
+                {columns.map((column) => (
+                  <th key={column.header} role="columnheader" scope="col" className={`h-10 border-b px-4 font-medium whitespace-nowrap text-muted-foreground ${column.right ? "text-right" : "text-left"}`}>
+                    {column.actions ? <span className="sr-only">{column.header}</span> : column.header}
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody
+              ref={body}
+              role="rowgroup"
+              // What the bar with the actions would cover when it gets the focus.
+              className={selection ? "max-sm:block [&_:is(a,input,button)]:scroll-mt-20 max-sm:[&_:is(a,input,button)]:scroll-mt-44" : "max-sm:block"}
+            >
+              {list.rows.map((row) => (
+                <tr key={row.id} role="row" className="border-b transition-colors last:border-0 hover:bg-muted/40 max-sm:block max-sm:px-4 max-sm:py-3">
+                  {selection && <td role="cell" className="w-0 py-3 ps-4 align-middle max-sm:block max-sm:w-auto max-sm:p-0"><SelectionBox row={row} of={selection} /></td>}
+                  {columns.map((column, index) => (
+                    <td
+                      key={column.header}
+                      role="cell"
+                      className={`px-4 py-3 align-middle max-sm:flex max-sm:items-start max-sm:justify-between max-sm:gap-4 max-sm:px-0 max-sm:py-1 max-sm:text-right ${
+                        column.right || column.actions ? "text-right tabular-nums" : ""
+                      } ${index === 0 ? "font-medium" : ""}`}
+                    >
+                      <span aria-hidden className="shrink-0 font-normal text-muted-foreground sm:hidden">
+                        {column.actions ? "" : column.header}
+                      </span>
+                      <span className="min-w-0 break-words">{column.cell(row) ?? "–"}</span>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
       {list.more && (
         <p className="text-center">

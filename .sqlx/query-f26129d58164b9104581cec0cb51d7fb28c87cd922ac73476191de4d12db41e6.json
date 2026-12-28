@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.mailbox_password_help AND mail.is_outside($2) AND NOT mail.opens_a_portal(m.id)\n                  AND NOT EXISTS (SELECT 1 FROM mail.mailbox_recovery r\n                                  WHERE r.mailbox_id = m.id AND r.email = $2) AS \"could!\"\n           FROM mail.mailboxes m JOIN customer.customers c ON c.id = m.customer_id\n           WHERE m.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "could!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f26129d58164b9104581cec0cb51d7fb28c87cd922ac73476191de4d12db41e6"
+}

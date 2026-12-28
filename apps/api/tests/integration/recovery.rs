@@ -1479,6 +1479,97 @@ async fn numbers_sessions_and_emails_after_a_restore() {
     books_are_right(w).await;
 }
 
+/// Links to mailboxes that were used or replaced after the backup would open them again.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn links_to_mailboxes_end_with_a_restore_of_the_platform() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    let anna = lab.create("anna").await;
+    let ben = lab.create("ben").await;
+    w.provision().await;
+    let path = format!("/mailboxes/{anna}/invitation");
+    let made = lab.send("POST", &path, json!({"link": true})).await;
+    let link = made.data()["invitation_link"].as_str().unwrap();
+    let token = link.split_once("#token=").unwrap().1.to_owned();
+    // The address of Anna works for long, that of Ben is new.
+    for (mailbox, days) in [(&anna, -100), (&ben, 6)] {
+        w.sql_with(format!(
+            "INSERT INTO mail.mailbox_recovery (mailbox_id, customer_id, email, confirmed_at, usable_from)
+             VALUES ('{mailbox}', '{}', 'x@other.test', now() - interval '101 days', now() + interval '{days} days')",
+            lab.customer
+        ))
+        .await;
+    }
+    let since = now(w).await;
+    platform_was_restored(w).await;
+    let told = Went::back(w, since).finish(w).await;
+    told.about("1 of their invitations", "sent again");
+    told.about("1 outside addresses", "removed");
+    told.about("1 mailboxes have an outside address", "remove it again");
+    let body = json!({"token": token, "password": "harbor-copper-meadow-19"});
+    w.post("/api/v1/mailbox-password/set", body)
+        .send()
+        .await
+        .expect_error(422, "INVALID_LINK");
+    let left: String = lab
+        .one("SELECT string_agg(mailbox_id::text, ' ') FROM mail.mailbox_recovery")
+        .await;
+    assert_eq!(left, anna);
+    let expired: bool = lab
+        .one("SELECT bool_and(invitation_expires_at <= now()) FROM mail.mailboxes WHERE invitation_expires_at IS NOT NULL")
+        .await;
+    assert!(expired);
+}
+
+/// After a restore of the mail server, a password from before must not come back.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_password_that_its_owner_chose_counts_after_a_restore() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    let mut ids = Vec::new();
+    for name in ["anna", "ben", "cara", "dora"] {
+        ids.push(lab.create(name).await);
+    }
+    w.provision().await;
+    let since = now(w).await;
+    // With a link, and with an invitation that closed the mailbox, and with one that did not.
+    for (id, body) in ids.iter().zip([
+        json!({"link": true}),
+        json!({"link": true, "lock": true}),
+        json!({"link": true}),
+    ]) {
+        let path = format!("/mailboxes/{id}/invitation");
+        let made = lab.send("POST", &path, body).await;
+        if id == &ids[0] {
+            let link = made.data()["invitation_link"].as_str().unwrap();
+            let token = link.split_once("#token=").unwrap().1;
+            let body = json!({"token": token, "password": "harbor-copper-meadow-19"});
+            w.post("/api/v1/mailbox-password/set", body)
+                .send()
+                .await
+                .expect(204);
+        }
+    }
+    w.provision().await;
+    node_reports(w, NODE, Some(since)).await;
+    let told = Went::back(w, since).finish(w).await;
+    let about: Vec<&str> = told
+        .0
+        .iter()
+        .map(|note| note.text.as_str())
+        .filter(|text| text.contains("password"))
+        .collect();
+    let named = |name: &str| {
+        about
+            .iter()
+            .any(|text| text.contains(&format!("{name}@example.com")))
+    };
+    assert!(named("anna") && named("ben"), "{about:#?}");
+    assert!(!named("cara") && !named("dora"), "{about:#?}");
+}
+
 /// The end of an alarm from before is told to nobody: the Alertmanager is a new one, or has
 /// said it while the platform was away.
 #[tokio::test]

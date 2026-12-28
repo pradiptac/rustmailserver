@@ -1471,12 +1471,17 @@ async fn older_secrets(
     // The worker of the server needs a moment for each of them.
     let from = until - time::Duration::minutes(10);
     let changes = sqlx::query!(
-        r#"SELECT coalesce(bool_or(action = 'mailbox.password_reset'), false) AS "password!",
+        r#"SELECT coalesce(bool_or(action IN ('mailbox.password_reset', 'mailbox.password_chosen',
+                                              'mailbox.password_recovered', 'mailbox.invited')),
+                        false) AS "password!",
                coalesce(bool_or(action = 'mailbox.sending_blocked'), false) AS "stolen!",
                count(*) > 0 AS "any!"
            FROM audit.audit_logs WHERE resource_id = $1 AND created_at > $2
-             AND action IN ('mailbox.password_reset', 'mailbox.app_passwords_revoked',
-                            'mailbox.sending_blocked')"#,
+             AND (action IN ('mailbox.password_reset', 'mailbox.password_chosen',
+                             'mailbox.password_recovered', 'mailbox.app_passwords_revoked',
+                             'mailbox.sending_blocked')
+                  -- Such an invitation ended the password at once.
+                  OR action = 'mailbox.invited' AND detail ->> 'lock' = 'true')"#,
         mailbox.id,
         from
     )

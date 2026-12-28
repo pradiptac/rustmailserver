@@ -17,6 +17,7 @@ use crate::{
     address::{Address, Owner, Place, lock_customer, place, reserve},
     invalid,
     limits::Limits,
+    links::{self, end_links},
     manage::{
         Source, Spec, find, insert_nameless, may_remove, not_deleted, target, touch, valid_name,
     },
@@ -24,8 +25,9 @@ use crate::{
         WaitingMail, in_domain, lock_domain, not_blocked_for_abuse, release_address,
         take_address_back,
     },
+    recovery::owner_addresses,
     shared::{add_members, people},
-    told::outsider,
+    told::{Post, outsider},
 };
 
 const REASON: std::ops::RangeInclusive<usize> = 5..=500;
@@ -280,8 +282,6 @@ impl Mailboxes {
         release_address(&mut tx, id, WaitingMail::GoesToNewHolder).await?;
         // Nobody writes to the person here any more. It also stays off after taking this back.
         self.absence_ends(&mut tx, actor, &before, client).await?;
-        // The person has no portal account. Here is the place to tell the confirmed address
-        // outside, once a mailbox can have one: the mailbox itself is closed from now on.
         if let Some(who) = outsider(actor) {
             let text = format!(
                 "{} was closed and handed over to colleagues by {who}.\n\n\
@@ -305,15 +305,55 @@ impl Mailboxes {
         if let Some(reason) = reason {
             detail["reason"] = json!(reason);
         }
-        self.finish(
-            tx,
-            actor,
-            &before,
-            client,
-            Action::MailboxHandedOver,
-            detail,
+        sqlx::query!(
+            "UPDATE mail.mailboxes SET invited_to = NULL, invitation_expires_at = NULL WHERE id = $1",
+            before.id
         )
-        .await
+        .execute(tx.conn())
+        .await?;
+        let action = Action::MailboxHandedOver;
+        self.note(&mut tx, actor, &before, client, action, detail)
+            .await?;
+        let mailbox = find(&mut tx, before.id).await?;
+        let mut tx = tx.into_system().await?;
+        // Colleagues read what is sent to the address, and perhaps the old mail. None of these
+        // links works again after taking this back.
+        end_links(tx.conn(), before.id, &links::ALL).await?;
+        let address = &before.address;
+        let text = format!(
+            "Your mailbox {address} was closed by an administrator, and nobody signs in to it any \
+             more. Mail to {address} now goes to colleagues.{}\n\n\
+             If you have a question about this, ask your administrator.\n",
+            if new.old_mail {
+                " They also get a copy of the mail that is in it, without junk and trash."
+            } else {
+                " They do not see the mail that is in it."
+            }
+        );
+        let subject = format!("Your mailbox {address} was handed over");
+        // The own address is not among them, because it is given away.
+        let outside = owner_addresses(tx.conn(), before.id, address).await?;
+        self.tell_person(&mut tx, &before, &outside, &subject, &text)
+            .await?;
+        tx.commit().await?;
+        Ok(mailbox)
+    }
+
+    /// Outside, because the person cannot read the mailbox itself.
+    async fn tell_person(
+        &self,
+        tx: &mut SystemTx,
+        mailbox: &Mailbox,
+        outside: &[String],
+        subject: &str,
+        text: &str,
+    ) -> Result<(), MailboxError> {
+        let post = Post::of(tx.conn(), self.auth.emails(), mailbox.customer).await?;
+        for to in outside {
+            post.send(tx.conn(), to, subject, text.to_owned(), None)
+                .await?;
+        }
+        Ok(())
     }
 
     async fn may_hand_over(
@@ -399,6 +439,9 @@ impl Mailboxes {
                 ));
             }
         }
+        let outside = owner_addresses(tx.conn(), before.id, &before.address).await?;
+        let removed = drop_unsafe(&mut tx, &before, &handover).await?;
+        let no_password = handover.password_gone || before.awaiting_password;
         let shared = shared.map(|(shared, _)| shared);
         let holder = shared.as_ref().filter(|shared| !shared.address_released);
         if let Some(shared) = holder {
@@ -426,10 +469,16 @@ impl Mailboxes {
             .await?;
         }
         if handover.password_gone {
-            // Nobody knows the password that the copy has left. Here is the place to say that the
-            // person needs an invitation, once a mailbox can wait for one. Until then only a new
-            // password opens it.
-            tracing::info!(mailbox_id = %before.id, "taken back, needs a new password");
+            // Nobody knows the password that the copy has left. With the time, it does not count as
+            // a new mailbox, whose owner can name an address outside that works at once.
+            sqlx::query!(
+                "UPDATE mail.mailboxes SET awaiting_password = true,
+                     password_changed_at = coalesce(password_changed_at, now())
+                 WHERE id = $1",
+                before.id
+            )
+            .execute(tx.conn())
+            .await?;
         }
         sqlx::query!(
             "UPDATE mail.mailboxes
@@ -451,11 +500,16 @@ impl Mailboxes {
         if let Some(who) = outsider(actor) {
             let text = format!(
                 "{} belongs to its person again. {who} took the hand-over to colleagues back.\n\n\
-                 {}The person gets in again with a new password from you.",
+                 {}{}\n\nThe mailbox:",
                 before.address,
                 after.as_ref().map_or_else(String::new, |address| format!(
                     "The shared mailbox stays with all its mail, as {address}. "
-                ))
+                )),
+                if no_password {
+                    "The person needs an invitation, or a new password from you."
+                } else {
+                    "The person gets in with the password from before."
+                }
             );
             let subject = format!("{}: given back", before.address);
             self.tell(&mut tx, &before, &subject, &text).await?;
@@ -466,9 +520,60 @@ impl Mailboxes {
                        "from": shared.map(|shared| shared.address)},
         });
         let action = Action::MailboxHandoverUndone;
-        self.finish(tx, actor, &before, client, action, detail)
-            .await
+        self.note(&mut tx, actor, &before, client, action, detail)
+            .await?;
+        if removed {
+            let detail = json!({"address": before.address, "by_handover": true});
+            let action = Action::MailboxRecoveryRemoved;
+            self.note(&mut tx, actor, &before, client, action, detail)
+                .await?;
+        }
+        let mailbox = find(&mut tx, before.id).await?;
+        let mut tx = tx.into_system().await?;
+        let address = &before.address;
+        let text = format!(
+            "The mailbox {address} is yours again, with the mail that was in it. Mail that arrived \
+             meanwhile stays with the colleagues who got it.\n\n{}{}\n",
+            if no_password {
+                "The old password does not work any more. You get a new one, or a link to choose \
+                 one, from your administrator."
+            } else {
+                "You sign in with your password from before."
+            },
+            if removed {
+                "\n\nThis address no longer helps when you forget the password. You can name it \
+                 again once you are in the mailbox."
+            } else {
+                ""
+            }
+        );
+        let subject = format!("Your mailbox {address} is open again");
+        self.tell_person(&mut tx, &before, &outside, &subject, &text)
+            .await?;
+        tx.commit().await?;
+        Ok(mailbox)
     }
+}
+
+/// Removes the address outside, unless it was good before the hand-over: 30 days old, as for a
+/// new password from an administrator. Also when the password is gone, because then only an
+/// administrator lets the person in again.
+async fn drop_unsafe(
+    tx: &mut ScopedTx,
+    person: &Mailbox,
+    handover: &Known,
+) -> Result<bool, sqlx::Error> {
+    let removed = sqlx::query!(
+        "DELETE FROM mail.mailbox_recovery r USING mail.handovers h
+         WHERE r.mailbox_id = $1 AND h.mailbox_id = r.mailbox_id
+           AND ($2 OR r.confirmed_at > h.requested_at - interval '30 days'
+                OR r.usable_from > h.requested_at)",
+        person.id,
+        handover.password_gone
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(removed.rows_affected() > 0)
 }
 
 /// The shared mailbox no longer has any name that was the person's.

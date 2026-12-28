@@ -16,7 +16,8 @@ export function AuthLayout({ badge, children }: { badge?: string; children: Reac
           <BrandMark badge={badge} />
           <div className="space-y-5">{children}</div>
         </div>
-        <Link href="/licences" className="rounded-md bg-background/80 px-2 py-1 text-sm text-foreground underline-offset-4 hover:underline">Licences</Link>
+        {/* Nothing shines through: the light behind it has every colour. */}
+        <Link href="/licences" className="rounded-md bg-background px-2 py-1 text-sm text-foreground underline-offset-4 hover:underline">Licences</Link>
       </main>
       <Footer />
     </div>

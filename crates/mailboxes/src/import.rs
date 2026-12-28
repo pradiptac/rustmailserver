@@ -16,12 +16,19 @@ use crate::{
     address::{Place, customers_of, place},
     invalid,
     limits::{Limits, wrong_quota},
+    links::{
+        OWN_ADDRESS, SendTo, check_budget, note_invitation, outside_address, send_invitation,
+        without_extension,
+    },
     manage::{KEY_USED, Source, Spec, insert, valid_key},
+    told::Post,
 };
 
 /// Each password is hashed, which takes time.
 const MAX_ROWS: usize = 200;
-const COLUMNS: [&str; 5] = ["address", "name", "password", "quota_mb", "aliases"];
+const COLUMNS: [&str; 6] = [
+    "address", "name", "password", "quota_mb", "aliases", "invite",
+];
 
 /// How far an import is.
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
@@ -41,6 +48,8 @@ pub struct ImportedMailbox {
     pub address: String,
     /// Generated, because the row had none. Shown only in this answer.
     pub password: Option<String>,
+    /// The owner got an email to choose the password.
+    pub invited: bool,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -57,6 +66,8 @@ struct Line {
     spec: Spec,
     password: SecretString,
     generated: bool,
+    /// Where the owner is invited to choose one. Then nobody sees the generated password.
+    invite: Option<String>,
 }
 
 /// Errors by `row.column`, so that everything can be corrected at once.
@@ -77,7 +88,7 @@ impl Problems {
 }
 
 /// Around 100 random bits, without characters that look alike.
-fn generate_password() -> Result<SecretString, MailboxError> {
+pub(crate) fn generate_password() -> Result<SecretString, MailboxError> {
     const LETTERS: &[u8; 32] = b"abcdefghijkmnpqrstuvwxyz23456789";
     let mut text = String::new();
     for (index, byte) in random_bytes::<20>()?.into_iter().enumerate() {
@@ -112,8 +123,8 @@ fn parse(text: &str) -> Result<(Vec<Line>, Problems), MailboxError> {
     if !known || !once || !headers.iter().any(|name| name == "address") {
         return Err(invalid(
             "csv",
-            "The first row must name the columns: address, and if needed name, password, quota_mb \
-             and aliases.",
+            "The first row must name the columns: address, and if needed name, password, quota_mb, \
+             aliases and invite.",
         ));
     }
     let mut lines = Vec::new();
@@ -164,9 +175,31 @@ fn parse(text: &str) -> Result<(Vec<Line>, Problems), MailboxError> {
             }
         }
         let given = cell("password");
+        let invite = match cell("invite").map(|text| outside_address(text, "invite")) {
+            None => None,
+            Some(Ok(_)) if given.is_some() => {
+                problems.add(
+                    number,
+                    "invite",
+                    "Choose either a password or an invitation.",
+                );
+                None
+            }
+            Some(Ok(email)) if spec.has(&without_extension(&email)) => {
+                problems.add(number, "invite", OWN_ADDRESS);
+                None
+            }
+            Some(Ok(email)) => Some(email),
+            Some(Err(MailboxError::Invalid { message, .. })) => {
+                problems.add(number, "invite", message);
+                None
+            }
+            Some(Err(error)) => return Err(error),
+        };
         lines.push(Line {
             number,
             spec,
+            invite,
             password: match given {
                 Some(text) => text.into(),
                 None => generate_password()?,
@@ -304,6 +337,7 @@ impl Mailboxes {
         .await?;
         let limits = Limits::of(&mut tx, customer).await?;
         let mut mailboxes = Vec::with_capacity(lines.len());
+        let mut invited = Vec::new();
         for (position, (line, hash)) in lines.iter().zip(&hashes).enumerate() {
             let place = places
                 .get(&line.spec.address.domain)
@@ -318,12 +352,24 @@ impl Mailboxes {
             let mailbox = insert(&mut tx, *place, &line.spec, quota, Some(hash), &source)
                 .await?
                 .ok_or(MailboxError::Data("address of an import"))?;
+            if let Some(email) = &line.invite {
+                let to = SendTo::Email(email.clone());
+                match note_invitation(&mut tx, mailbox.as_uuid(), &to, true).await {
+                    Err(MailboxError::Invalid { message, .. }) => {
+                        let mut problems = Problems::default();
+                        problems.add(line.number, "invite", message);
+                        problems.check()?;
+                    }
+                    result => result?,
+                }
+                invited.push((mailbox.as_uuid(), line.spec.address.to_string(), to));
+            }
             mailboxes.push(ImportedMailbox {
                 id: mailbox.as_uuid(),
                 address: line.spec.address.to_string(),
-                password: line
-                    .generated
+                password: (line.generated && line.invite.is_none())
                     .then(|| line.password.expose_secret().to_owned()),
+                invited: line.invite.is_some(),
             });
         }
         let addresses: Vec<&str> = mailboxes.iter().map(|m| m.address.as_str()).collect();
@@ -333,11 +379,31 @@ impl Mailboxes {
             customer,
             client,
         };
-        let detail = json!({"addresses": addresses});
+        let detail = json!({"addresses": addresses, "invited": invited.len()});
         entry
             .record(&mut tx, Action::MailboxesImported, detail)
             .await?;
+        for (mailbox, address, to) in &invited {
+            let entry = Entry {
+                actor,
+                resource: ("mailbox", *mailbox),
+                customer,
+                client,
+            };
+            let mut detail = to.detail();
+            detail["address"] = json!(address);
+            entry
+                .record(&mut tx, Action::MailboxInvited, detail)
+                .await?;
+        }
         let import = find(&mut tx, id).await?;
+        let mut tx = tx.into_system().await?;
+        let addresses: Vec<&str> = invited.iter().filter_map(|(_, _, to)| to.email()).collect();
+        check_budget(&mut tx, customer, limits.invitations(), &addresses).await?;
+        let post = Post::of(tx.conn(), self.auth.emails(), customer).await?;
+        for (mailbox, address, to) in &invited {
+            send_invitation(&mut tx, &post, *mailbox, address, to).await?;
+        }
         tx.commit().await?;
         Ok(ImportResult { import, mailboxes })
     }

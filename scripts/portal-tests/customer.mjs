@@ -169,6 +169,8 @@ await button("Create mailbox").click();
 await dialog.getByLabel("Name before the @").fill(name);
 await dialog.getByLabel("Name", { exact: true }).fill("Portal Test");
 await dialog.getByLabel("Size in GB").fill("0.5");
+// Invitations are in users.mjs.
+await dialog.getByRole("radio", { name: /^Set a password for the person/ }).check();
 await button("Create mailbox", dialog).click();
 await page.getByRole("heading", { name: "Password of the mailbox" }).waitFor();
 let password = await savePassword();

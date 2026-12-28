@@ -447,6 +447,7 @@ fn routes() -> BTreeMap<&'static str, Access> {
         ("GET /api/v1/mailboxes", Permission),
         ("POST /api/v1/mailboxes", Permission),
         ("POST /api/v1/mailboxes/import", Permission),
+        ("POST /api/v1/mailboxes/bulk", Permission),
         ("GET /api/v1/lists", Permission),
         ("POST /api/v1/lists", Permission),
         (
@@ -551,6 +552,36 @@ fn routes() -> BTreeMap<&'static str, Access> {
             "POST /api/v1/mailboxes/{id}/password",
             On(Mailbox, "mailboxes:manage", json!({"password": PASSWORD})),
         ),
+        (
+            "POST /api/v1/mailboxes/{id}/invitation",
+            On(Mailbox, "mailboxes:manage", json!({"link": true})),
+        ),
+        (
+            "DELETE /api/v1/mailboxes/{id}/invitation",
+            On(Mailbox, "mailboxes:manage", none.clone()),
+        ),
+        (
+            "DELETE /api/v1/mailboxes/{id}/recovery",
+            On(Mailbox, "mailboxes:manage", none.clone()),
+        ),
+        (
+            "GET /api/v1/customers/{id}/password-help",
+            On(Customer, "mailboxes:manage", none.clone()),
+        ),
+        (
+            "PUT /api/v1/customers/{id}/password-help",
+            On(Customer, "mailboxes:manage", json!({"enabled": false})),
+        ),
+        // The link or the code is the proof.
+        ("POST /api/v1/mailbox-password/open", Public),
+        ("POST /api/v1/mailbox-password/set", Public),
+        ("POST /api/v1/mailbox-password/forgot", Public),
+        ("POST /api/v1/mailbox-password/code", Public),
+        ("POST /api/v1/mailbox-recovery/request", Public),
+        ("POST /api/v1/mailbox-recovery/open", Public),
+        ("POST /api/v1/mailbox-recovery/change", Public),
+        ("POST /api/v1/mailbox-recovery/confirm", Public),
+        ("POST /api/v1/mailbox-recovery/undo", Public),
         (
             "GET /api/v1/mailboxes/{id}/connection",
             On(Mailbox, "mailboxes:read", none.clone()),
@@ -1086,6 +1117,10 @@ fn any_body(route: &str) -> Value {
     if route.ends_with("/absence") {
         return json!({"subject": "Away", "text": "Back soon"});
     }
+    // Refuses what it does not know: a `lock` with a typing mistake would keep a password.
+    if route == "POST /api/v1/mailboxes/{id}/invitation" {
+        return json!({"link": true});
+    }
     let mut body = json!({"email": "a@example.com", "password": PASSWORD, "current_password": PASSWORD,
            "code": "000000", "token": "x", "display_name": "A", "role": "CUSTOMER_STAFF",
            "permissions": [], "kind": "reseller", "name": "A", "color": "#123456", "reason": "admin", "reseller": null,
@@ -1099,9 +1134,13 @@ fn any_body(route: &str) -> Value {
     if route == "POST /api/v1/mailboxes" {
         body["kind"] = json!("person");
     }
+    if route.ends_with("/mailboxes/bulk") {
+        return json!({"mailboxes": [Uuid::nil()], "action": "restore"});
+    }
     // On its own, because one macro does not take more names.
     body["members"] = json!([]);
     body["old_mail"] = json!(false);
+    body["enabled"] = json!(true);
     if route.contains("/domains/") {
         body["main"] = json!(Uuid::nil());
         body["mailbox"] = json!(Uuid::nil());
@@ -1217,6 +1256,7 @@ const FOR_API_KEYS: &[&str] = &[
     "POST /api/v1/customers",
     "GET /api/v1/customers/{id}",
     "GET /api/v1/customers/{id}/usage",
+    "GET /api/v1/customers/{id}/password-help",
     "GET /api/v1/usage",
     "GET /api/v1/usage/export",
     "GET /api/v1/mailboxes/export",
@@ -1254,6 +1294,7 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/mailboxes",
     "POST /api/v1/mailboxes",
     "POST /api/v1/mailboxes/import",
+    "POST /api/v1/mailboxes/bulk",
     "GET /api/v1/mailboxes/imports/{id}",
     "GET /api/v1/mailboxes/{id}",
     "PATCH /api/v1/mailboxes/{id}",
@@ -1510,6 +1551,8 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'domain ' || t::text FROM mail.domains t
          UNION ALL SELECT 'record ' || t::text FROM mail.domain_dns_records t
          UNION ALL SELECT 'mailbox ' || t::text FROM mail.mailboxes t
+         UNION ALL SELECT 'outside ' || t::text FROM mail.mailbox_recovery t
+         UNION ALL SELECT 'link ' || t::text FROM mail.mailbox_links t
          UNION ALL SELECT 'case ' || t::text FROM abuse.cases t
          UNION ALL SELECT 'case event ' || t::text FROM abuse.case_events t
          UNION ALL SELECT 'forwarder ' || t::text FROM mail.mail_forwarders t
@@ -2991,6 +3034,13 @@ async fn the_same_requests_work_inside_the_scope() {
                      INSERT INTO mail.handovers (mailbox_id, shared_id, domain_id, customer_id,
                          folder, old_mail, address_moved_at)
                      SELECT $1, id, domain_id, customer_id, 'Anna', 'none', now() FROM shared",
+                ),
+                (Kind::Mailbox, "invitation") if route.starts_with("DELETE") => Some(
+                    "UPDATE mail.mailboxes SET invitation_expires_at = now() WHERE id = $1",
+                ),
+                (Kind::Mailbox, "recovery") => Some(
+                    "INSERT INTO mail.mailbox_recovery (mailbox_id, customer_id, email, usable_from)
+                     SELECT id, customer_id, 'x@other.test', now() FROM mail.mailboxes WHERE id = $1",
                 ),
                 (Kind::Mailbox, "restore") => Some(
                     "UPDATE mail.mailboxes SET suspension_reason = 'abuse', suspension_rank = 0

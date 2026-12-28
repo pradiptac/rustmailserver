@@ -169,6 +169,7 @@ async fn people(step: &mut Step, since: OffsetDateTime) -> Result<(), RecoveryEr
              after the last backup."
         ));
     }
+    mailbox_owners(step, since).await?;
     let keys = sqlx::query!(
         "SELECT k.name, u.email FROM identity.api_keys k JOIN identity.users u ON u.id = k.user_id
          WHERE k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now())
@@ -181,6 +182,55 @@ async fn people(step: &mut Step, since: OffsetDateTime) -> Result<(), RecoveryEr
             "API key {} of {} works. If it was revoked after the last backup, revoke it once more. \
              Keys made after it no longer work.",
             key.name, key.email
+        ));
+    }
+    Ok(())
+}
+
+/// A link that was used, cancelled or replaced after the backup would open a mailbox again.
+async fn mailbox_owners(step: &mut Step, since: OffsetDateTime) -> Result<(), RecoveryError> {
+    let links = sqlx::query!("UPDATE mail.mailbox_links SET used_at = now() WHERE used_at IS NULL")
+        .execute(step.conn())
+        .await?
+        .rows_affected();
+    // Then the portals say that they have expired, and offer to send them again.
+    let invited = sqlx::query!(
+        "UPDATE mail.mailboxes SET invitation_expires_at = now() WHERE invitation_expires_at > now()"
+    )
+    .execute(step.conn())
+    .await?
+    .rows_affected();
+    // Its owner may have undone the change since.
+    let waiting = sqlx::query!(
+        "DELETE FROM mail.mailbox_recovery WHERE usable_from > $1",
+        since
+    )
+    .execute(step.conn())
+    .await?
+    .rows_affected();
+    if links + invited + waiting > 0 {
+        let text = format!(
+            "{links} links and codes for owners of mailboxes have ended. {invited} of their \
+             invitations have to be sent again, unless the owner has chosen a password since. \
+             {waiting} outside addresses that did not work yet were removed."
+        );
+        step.changed(
+            "mailbox_links_ended",
+            ("platform", Uuid::nil()),
+            "all",
+            text,
+        )
+        .await?;
+    }
+    let addresses =
+        sqlx::query_scalar!(r#"SELECT count(*) AS "count!" FROM mail.mailbox_recovery"#)
+            .fetch_one(step.conn())
+            .await?;
+    if addresses > 0 {
+        step.check(format!(
+            "{addresses} mailboxes have an outside address for a forgotten password. One that was \
+             changed or removed after {since} is as before. If somebody removed one because the \
+             mailbox was stolen, remove it again."
         ));
     }
     Ok(())

@@ -1274,7 +1274,7 @@ async fn mailboxes_that_are_nearly_full_or_unused() {
         found
     };
     s.w.sql(
-        "UPDATE mail.mailboxes SET used_bytes = CASE local_part WHEN 'full' THEN 900 ELSE 899 END",
+        "UPDATE mail.mailboxes SET used_bytes = CASE local_part WHEN 'full' THEN 800 ELSE 799 END",
     )
     .await;
     for token in [&s.platform, &s.seller, &s.owner] {

@@ -61,7 +61,7 @@ export function NearlyFull() {
   const list = useList("/api/v1/mailboxes", query);
   return (
     <>
-      <PageHeader title="Nearly full" hint="Mailboxes that use 90 % of their storage or more. A full mailbox receives nothing.">
+      <PageHeader title="Nearly full" hint="Mailboxes that use 80 % of their storage or more. A full mailbox receives nothing.">
         <ExportButton path="/api/v1/mailboxes/export" query={query} />
       </PageHeader>
       <Table list={list} empty="No mailbox is nearly full. The storage is measured once a day at the latest." />

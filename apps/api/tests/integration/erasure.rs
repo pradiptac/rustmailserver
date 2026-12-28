@@ -230,6 +230,12 @@ impl Scene {
     }
 }
 
+/// The address outside of one of its mailboxes.
+const OUTSIDE: &str =
+    "INSERT INTO mail.mailbox_recovery (mailbox_id, customer_id, email, usable_from)
+     SELECT id, customer_id, 'private@quillon.example', now()
+     FROM mail.mailboxes WHERE customer_id = $1 LIMIT 1";
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn a_closed_customer_is_erased_everywhere() {
@@ -264,6 +270,9 @@ async fn a_closed_customer_is_erased_everywhere() {
          FROM mail.mailboxes WHERE customer_id = $1 LIMIT 1",
         "INSERT INTO identity.outgoing_emails (id, kind, customer_id, status, finished_at)
          VALUES (gen_random_uuid(), 'message', $1, 'done', now())",
+        OUTSIDE,
+        "UPDATE mail.mailboxes SET invited_to = 'private@quillon.example' WHERE id =
+             (SELECT id FROM mail.mailboxes WHERE customer_id = $1 LIMIT 1)",
     ] {
         let done = sqlx::query(row).bind(s.customer).execute(&s.w.root).await;
         assert_eq!(done.unwrap().rows_affected(), 1);
@@ -290,7 +299,12 @@ async fn a_closed_customer_is_erased_everywhere() {
     everything.retain(|(table, row)| {
         (table.starts_with("imports.")
             || table.starts_with("trace.")
-            || ["mail.mailbox_links", "identity.outgoing_emails"].contains(&table.as_str()))
+            || [
+                "mail.mailbox_links",
+                "mail.mailbox_recovery",
+                "identity.outgoing_emails",
+            ]
+            .contains(&table.as_str()))
             && row.contains(&of_customer)
     });
     assert!(everything.is_empty(), "{everything:#?}");
@@ -439,6 +453,8 @@ async fn invoices_and_their_address_stay() {
 #[ignore = "needs services"]
 async fn data_is_handed_out_without_secrets() {
     let s = Scene::new().await;
+    let done = sqlx::query(OUTSIDE).bind(s.customer).execute(&s.w.root);
+    assert_eq!(done.await.unwrap().rows_affected(), 1);
     let mut out = Vec::new();
     export_customer(&s.db, s.customer, &mut out).await.unwrap();
     let text = String::from_utf8(out).unwrap();
@@ -459,6 +475,7 @@ async fn data_is_handed_out_without_secrets() {
         "audit_log",
         "domains",
         "visits_of_support",
+        "outside_addresses_of_mailboxes",
     ] {
         assert!(!all[part].as_array().unwrap().is_empty(), "{part}");
     }

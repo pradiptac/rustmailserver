@@ -15,14 +15,14 @@ use resellermail_mail_engine::{MOST_SUBJECT, MOST_TEXT};
 use resellermail_rbac::{Identity, Permission, ScopedTx};
 use resellermail_tenants::refuse_while_moving;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::json;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 pub use work::AbsenceWorker;
 
 use crate::{
-    Entry, Mailbox, MailboxAccess, MailboxError, MailboxKind, MailboxStatus, Mailboxes, invalid,
+    Mailbox, MailboxAccess, MailboxError, MailboxKind, MailboxStatus, Mailboxes, invalid,
     manage::{find, not_deleted, target},
     told::{outsider, tell_administrators},
 };
@@ -393,6 +393,7 @@ impl Mailboxes {
         )
         .execute(tx.conn())
         .await?;
+        // Never the subject or the text: they say where somebody is.
         let day = |time: Option<OffsetDateTime>| time.map(iso);
         let detail = json!({"address": mailbox.address, "starts_at": day(new.starts_at),
             "ends_at": day(new.ends_at), "replace_filters": new.replace_filters});
@@ -481,25 +482,6 @@ impl Mailboxes {
         let absence = read(&mut tx, &mailbox).await?;
         tx.commit().await?;
         Ok(AbsenceOf { absence })
-    }
-
-    /// Never the subject or the text: they say where somebody is.
-    async fn note(
-        &self,
-        tx: &mut ScopedTx,
-        actor: &Identity,
-        mailbox: &Mailbox,
-        client: &Client,
-        action: Action,
-        detail: Value,
-    ) -> Result<(), MailboxError> {
-        let entry = Entry {
-            actor,
-            resource: ("mailbox", mailbox.id),
-            customer: mailbox.customer,
-            client,
-        };
-        Ok(entry.record(tx, action, detail).await?)
     }
 
     pub(crate) async fn tell(
