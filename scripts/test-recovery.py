@@ -668,7 +668,7 @@ def a_lock_is_not_opened_from_outside():
     expect("what waits", locked, "{platform,node01,node02}")
     was = sql("SELECT timeline FROM infrastructure.recovery_state WHERE server = 'node01'")
     says = json.dumps({"server": "node01", "timeline": was})
-    tell = """PGPASSFILE=/etc/pgbackrest/report.pgpass psql -XAtq -v ON_ERROR_STOP=1 -c "$2" \
+    tell = """PGPASSFILE=/etc/pgbackrest/report.pgpass psql -wXAtq -v ON_ERROR_STOP=1 -c "$2" \
         "host=platform-postgres dbname=resellermail_platform user=$1\""""
     for user, call in (("backup_of_node02", f"SELECT infrastructure.report_backup('node01', '{says}', NULL)"),
                        ("backup_of_node02", f"SELECT infrastructure.report_backup('{says}', NULL)"),
