@@ -37,18 +37,22 @@ pub struct StalwartLostMailbox {
     live: Arc<Node>,
     domain: DomainRef,
     mailbox: AccountRef,
+    /// What it was called in the copy.
+    then: AccountRef,
     keys: ShortKeys,
     brought: AtomicU64,
     stopped: AtomicBool,
 }
 
 impl StalwartLostMailbox {
-    /// `domain` and `mailbox` are those on the server that people use.
+    /// `domain` and `mailbox` are those on the server that people use. `then` has the address and
+    /// the mark at the time of the copy; its ID there is not known.
     pub async fn open(
         copy: MoveNode,
         live: MoveNode,
         domain: DomainRef,
         mailbox: AccountRef,
+        then: AccountRef,
     ) -> Result<Self, MailError> {
         let live = Node::new(live)?;
         live.destroy_lost_mail_keys().await?;
@@ -57,6 +61,7 @@ impl StalwartLostMailbox {
             live: Arc::new(live),
             domain,
             mailbox,
+            then,
             keys: ShortKeys::new(),
             brought: AtomicU64::new(0),
             stopped: AtomicBool::new(false),
@@ -65,7 +70,7 @@ impl StalwartLostMailbox {
 
     /// Domain and mailbox in the copy. IDs may differ from those of today.
     async fn then(&self) -> Result<Option<(Option<Uuid>, RawAccount)>, MailError> {
-        let address = &self.mailbox.address;
+        let address = &self.then.address;
         let (local_part, domain) = address.split_once('@').ok_or(MailError::NotFound)?;
         let engine = &self.copy.engine;
         let Some(domain) = engine.lookup_domain(domain).await? else {
@@ -75,6 +80,8 @@ impl StalwartLostMailbox {
         Ok(account
             // Never one that had the address only as an alias.
             .filter(|account| account.email_address == *address)
+            // Nor one of somebody else who had this address.
+            .filter(|account| account.is(&self.then))
             .map(|account| (read_marker(domain.description.as_deref()), account)))
     }
 

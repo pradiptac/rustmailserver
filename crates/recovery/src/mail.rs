@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use resellermail_mail_engine::{
     AccountAccess, AccountKind, AccountRef, DomainRef, EngineAccount, EngineDomain,
-    EngineForwarder, Lookups, MailEngine, TwoStep,
+    EngineForwarder, Lookups, MailEngine, TwoStep, closed_name,
 };
 use resellermail_mailboxes::{CancelError, cancel_mail_of};
 use time::OffsetDateTime;
@@ -17,6 +17,7 @@ use crate::{
     after::{NoteKind, Run, Server, Situation, Step, unhurried},
     gone::erase_again,
     groups::{self, ListSettings, Older},
+    pairing::{pair, split, stands_for, take_over_names},
     pass_on::Held,
 };
 
@@ -88,6 +89,8 @@ struct Mailbox {
     manage_sieve: bool,
     sending: bool,
     sending_blocked: bool,
+    /// Its address was given away.
+    released: bool,
 }
 
 struct Forwarder {
@@ -779,7 +782,7 @@ impl<'a> Work<'a> {
                      more.",
                     domain.name
                 ));
-                let _ = accounts(step, domain, node, Server::Newer, &[]).await?;
+                let _ = accounts(step, domain, node, Server::Newer, &mut []).await?;
                 forwarders(step, domain, node, Some(Server::Newer), &[], None).await
             }
             // Nothing is left to delete there.
@@ -790,7 +793,7 @@ impl<'a> Work<'a> {
                 )
                 .execute(step.conn())
                 .await?;
-                let _ = accounts(step, domain, node, server, &[]).await?;
+                let _ = accounts(step, domain, node, server, &mut []).await?;
                 forwarders(step, domain, node, Some(server), &[], None).await
             }
             _ => Ok(()),
@@ -855,7 +858,8 @@ impl<'a> Work<'a> {
         accounts: &[EngineAccount],
     ) -> Result<(), RecoveryError> {
         let wanted = sqlx::query!(
-            r#"SELECT m.id, m.local_part, v.access AS "access!", v.state AS "state!",
+            r#"SELECT m.id, CASE WHEN m.release_requested_at IS NULL THEN m.local_part END AS name,
+                   v.access AS "access!", v.state AS "state!",
                    (m.sending_blocked_at IS NOT NULL OR v.customer_sending_blocked_at IS NOT NULL)
                        AS "no_sending!",
                    m.revoke_requested_at IS NOT NULL AS "revoke!",
@@ -872,7 +876,8 @@ impl<'a> Work<'a> {
         let engine = self.all.engine(found.node)?;
         for account in accounts {
             let address = &account.account.address;
-            let Some(wanted) = wanted.iter().find(|m| m.local_part == local_part(address)) else {
+            let mut wanted = wanted.iter();
+            let Some(wanted) = wanted.find(|m| stands_for(account, m.id, m.name.as_deref())) else {
                 continue;
             };
             if step.apply && wanted.revoke {
@@ -905,6 +910,7 @@ impl<'a> Work<'a> {
                 let others = others.map(|name| format!("{name}@{end}"));
                 let mut from: Vec<String> = others.chain([address.clone()]).collect();
                 from.extend(wanted.aliases.iter().cloned());
+                from.extend(account.account.former.iter().cloned());
                 let at = (engine, found.node);
                 cancel_mail_of(&self.all.db, at, wanted.id, &from)
                     .await
@@ -1022,7 +1028,7 @@ impl<'a> Work<'a> {
         server: Server,
     ) -> Result<(), RecoveryError> {
         let mut on_server = self.accounts(domain.id, home).await?;
-        let replaced = accounts(step, domain, home.node, server, &on_server).await?;
+        let replaced = accounts(step, domain, home.node, server, &mut on_server).await?;
         let older = self.older(domain, home)?;
         let is_older = matches!(server, Server::Older(_));
         if is_older {
@@ -1033,7 +1039,7 @@ impl<'a> Work<'a> {
             let engine = self.all.engine(home.node)?;
             let old = on_server
                 .iter()
-                .filter(|one| replaced.contains(local_part(&one.account.address)));
+                .filter(|one| one.account.mailbox.is_some_and(|id| replaced.contains(&id)));
             for account in old {
                 shut_out(engine, home.node, &account.account).await?;
             }
@@ -1098,7 +1104,7 @@ impl<'a> Work<'a> {
             .situation
             .compare(node)
             .ok_or(RecoveryError::Data("mail server of a domain"))?;
-        let _ = accounts(step, domain, node, server, &[]).await?;
+        let _ = accounts(step, domain, node, server, &mut []).await?;
         forwarders(step, domain, node, Some(server), &[], None).await
     }
 }
@@ -1113,16 +1119,15 @@ async fn closed_there(
     let closed = on_server.iter().filter(|one| {
         one.owner_ref.is_none() && closedness(one.settings.access) > closedness(AccountAccess::Full)
     });
-    let closed: Vec<String> = closed
-        .map(|one| local_part(&one.account.address).to_owned())
-        .collect();
+    let (ids, names) = split(closed);
     let found = sqlx::query_scalar!(
         r#"SELECT v.address AS "address!" FROM mail.mailbox_details v
            JOIN mail.mailboxes m ON m.id = v.id
-           WHERE m.domain_id = $1 AND m.local_part = ANY($2)
+           WHERE m.domain_id = $1 AND (m.id = ANY($2) OR m.local_part = ANY($3))
              AND v.access IN ('full', 'no_sending') ORDER BY 1"#,
         domain.id,
-        &closed
+        &ids,
+        &names
     )
     .fetch_all(step.conn())
     .await?;
@@ -1150,7 +1155,8 @@ async fn mailboxes(step: &mut Step, domain: Uuid) -> Result<Vec<Mailbox>, sqlx::
                CASE WHEN m.password_changed_at > m.password_lost_at THEN NULL
                     ELSE m.password_lost_at END AS password_lost_at, m.allow_imap AS imap,
                m.allow_pop3 AS pop3, m.allow_manage_sieve AS manage_sieve,
-               m.allow_sending AS sending, m.sending_blocked_at IS NOT NULL AS "sending_blocked!"
+               m.allow_sending AS sending, m.sending_blocked_at IS NOT NULL AS "sending_blocked!",
+               m.release_requested_at IS NOT NULL AS "released!"
            FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id
            WHERE m.domain_id = $1 AND m.status <> 'deleted' ORDER BY m.id FOR UPDATE OF m"#,
         domain
@@ -1166,39 +1172,73 @@ pub(crate) async fn accounts(
     domain: &Domain,
     node: &str,
     server: Server,
-    on_server: &[EngineAccount],
-) -> Result<BTreeSet<String>, RecoveryError> {
+    on_server: &mut [EngineAccount],
+) -> Result<BTreeSet<Uuid>, RecoveryError> {
+    let certain = pair(step.conn(), domain.id, on_server).await?;
+    if server == Server::Newer {
+        take_over_names(step, domain, node, on_server, None).await?;
+    }
     let mut replaced = BTreeSet::new();
     let mut left = mailboxes(step, domain.id).await?;
-    for account in on_server {
-        let name = local_part(&account.account.address);
+    // Those that the platform knows come first: a new mailbox can have the address of one that
+    // is gone.
+    let mut unknown = Vec::new();
+    for account in on_server.iter_mut() {
+        let known = account.account.mailbox;
+        let known = known.and_then(|id| left.iter().position(|m| m.id == id));
+        let Some(known) = known.map(|index| left.swap_remove(index)) else {
+            unknown.push(account);
+            continue;
+        };
         let shared = account.kind == AccountKind::Shared;
-        let known = left.iter().position(|m| m.local_part == name);
-        let known = known.map(|index| left.swap_remove(index));
-        match (known, server) {
+        let certain = certain.contains(&account.account.id);
+        match (Some(known), server) {
             // The same number: a mailbox that was taken over after an earlier restore, so
             // its row is younger than it is.
             (Some(mailbox), Server::Older(until))
-                if (mailbox.created_at > until || mailbox.shared != shared)
+                if !certain
+                    && (mailbox.created_at > until || mailbox.shared != shared)
                     && mailbox.engine_id.as_ref() != Some(&account.account.id) =>
             {
                 in_the_way(step, &mailbox, node, account).await?;
+                // From here on nothing gives it the mark of the mailbox of today.
+                account.account.mailbox = None;
             }
             // The old one was destroyed on time, and somebody made a new one.
             (Some(mailbox), Server::Newer)
-                if (mailbox.purge_at.is_some() || mailbox.shared != shared)
+                if !certain
+                    && (mailbox.purge_at.is_some() || mailbox.shared != shared)
                     && mailbox.engine_id.as_ref() != Some(&account.account.id) =>
             {
                 forget(step, domain, &mailbox).await?;
-                adopt(step, domain, node, account).await?;
+                account.account.mailbox = None;
+                account.account.mailbox = adopt(step, domain, node, account).await?;
             }
             (Some(mailbox), _) => {
                 if matched(step, &mailbox, node, server, account).await? {
-                    replaced.insert(mailbox.local_part);
+                    replaced.insert(mailbox.id);
                 }
             }
-            (None, Server::Newer) => adopt(step, domain, node, account).await?,
-            (None, Server::Older(_)) => revive(step, domain, node, account).await?,
+            (None, _) => {}
+        }
+    }
+    for account in unknown {
+        let name = local_part(&account.account.address);
+        let place = left
+            .iter()
+            .position(|m| m.local_part == name && !m.released);
+        let Server::Older(_) = server else {
+            // The one that the platform knows is gone from the server that knows more, or another
+            // mailbox could not have its address.
+            if let Some(index) = place {
+                forget(step, domain, &left.swap_remove(index)).await?;
+            }
+            account.account.mailbox = adopt(step, domain, node, account).await?;
+            continue;
+        };
+        account.account.mailbox = revive(step, domain, node, account).await?;
+        if let Some(index) = place.filter(|_| account.account.mailbox.is_none()) {
+            in_the_way(step, &left.swap_remove(index), node, account).await?;
         }
     }
     if server == Server::Newer {
@@ -1235,20 +1275,19 @@ pub(crate) async fn keep_blocks_of_sending(
             && settings.access == AccountAccess::Full
             && !settings.allowed.sending
     });
-    let closed: Vec<String> = closed
-        .map(|one| local_part(&one.account.address).to_owned())
-        .collect();
+    let (ids, names) = split(closed);
     let found = sqlx::query!(
         r#"SELECT m.id, m.customer_id, m.local_part || '@' || d.name AS "address!",
                m.kind = 'shared' AS "shared!",
                d.sending_since IS NOT NULL AS "ready!"
            FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id
            JOIN customer.customers c ON c.id = m.customer_id AND c.sending_blocked_at IS NULL
-           WHERE m.domain_id = $1 AND m.status <> 'deleted' AND m.local_part = ANY($2)
-             AND m.allow_sending AND m.sending_blocked_at IS NULL
+           WHERE m.domain_id = $1 AND m.status <> 'deleted' AND m.release_requested_at IS NULL
+             AND (m.id = ANY($2) OR m.local_part = ANY($3)) AND m.allow_sending AND m.sending_blocked_at IS NULL
            ORDER BY m.id"#,
         domain,
-        &closed
+        &ids,
+        &names
     )
     .fetch_all(step.conn())
     .await?;
@@ -1586,7 +1625,11 @@ async fn take_over(
 }
 
 /// A name that a second domain has only from its main one gives way to one of its own.
-async fn make_room(step: &mut Step, domain: Uuid, name: &str) -> Result<(), sqlx::Error> {
+pub(crate) async fn make_room(
+    step: &mut Step,
+    domain: Uuid,
+    name: &str,
+) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "DELETE FROM mail.addresses WHERE domain_id = $1 AND local_part = $2 AND mirrored",
         domain,
@@ -1598,7 +1641,11 @@ async fn make_room(step: &mut Step, domain: Uuid, name: &str) -> Result<(), sqlx
 }
 
 /// `false`: something else has this address.
-async fn add_alias(step: &mut Step, mailbox: Uuid, name: &str) -> Result<bool, sqlx::Error> {
+pub(crate) async fn add_alias(
+    step: &mut Step,
+    mailbox: Uuid,
+    name: &str,
+) -> Result<bool, sqlx::Error> {
     let domain = sqlx::query_scalar!(
         "SELECT domain_id FROM mail.mailboxes WHERE id = $1",
         mailbox
@@ -1790,10 +1837,13 @@ pub(crate) async fn adopt(
     domain: &Domain,
     node: &str,
     account: &EngineAccount,
-) -> Result<(), RecoveryError> {
+) -> Result<Option<Uuid>, RecoveryError> {
     let settings = &account.settings;
     let address = &account.account.address;
     let name = local_part(address);
+    // The mark has the ID of the mailbox, and later nobody else gets the account with it.
+    let mark = account.account.mailbox;
+    let given_away = mark.is_some_and(|id| closed_name(id) == name);
     make_room(step, domain.id, name).await?;
     let taken = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM mail.addresses
@@ -1816,9 +1866,9 @@ pub(crate) async fn adopt(
                 }
             ),
         );
-        return Ok(());
+        return Ok(None);
     }
-    let id = match account.owner_ref {
+    let id = match mark.or(account.owner_ref) {
         Some(id) => {
             let used = sqlx::query_scalar!(
                 r#"SELECT EXISTS (SELECT 1 FROM mail.mailboxes WHERE id = $1) AS "used!""#,
@@ -1826,17 +1876,30 @@ pub(crate) async fn adopt(
             )
             .fetch_one(step.conn())
             .await?;
+            if used && mark.is_some() {
+                step.note(
+                    NoteKind::Decide,
+                    format!(
+                        "{address}: is on {node} and belongs to a mailbox that the platform has \
+                         deleted or has in another domain. It is left as it is."
+                    ),
+                );
+                return Ok(None);
+            }
             if used { Uuid::now_v7() } else { id }
         }
         None => Uuid::now_v7(),
     };
-    let suspend = account.owner_ref.is_none() && settings.access != AccountAccess::Full;
+    let suspend =
+        account.owner_ref.is_none() && settings.access != AccountAccess::Full && !given_away;
     sqlx::query!(
         "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, display_name,
              quota_bytes, status, engine_id, suspension_reason, suspension_rank,
-             allow_imap, allow_pop3, allow_manage_sieve, kind)
+             allow_imap, allow_pop3, allow_manage_sieve, kind, release_requested_at,
+             address_free_at, purge_at)
          VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, CASE WHEN $8 THEN 'admin' END,
-             CASE WHEN $8 THEN $9::smallint END, $10, $11, $12, $13)",
+             CASE WHEN $8 THEN $9::smallint END, $10, $11, $12, $13, CASE WHEN $14 THEN now() END,
+             CASE WHEN $14 THEN now() END, CASE WHEN $14 THEN now() + interval '30 days' END)",
         id,
         domain.customer,
         domain.id,
@@ -1853,10 +1916,21 @@ pub(crate) async fn adopt(
             "shared"
         } else {
             "person"
-        }
+        },
+        given_away
     )
     .execute(step.conn())
     .await?;
+    if given_away {
+        let text = format!(
+            "{address}: a mailbox on {node} that was created and closed after the platform's last \
+             backup, and whose address was given away. Which one that was is not known any more. \
+             It is destroyed in 30 days, unless somebody restores it with a new address."
+        );
+        step.changed("mailbox_taken_over", ("mailbox", id), address, text)
+            .await?;
+        return Ok(Some(id));
+    }
     sqlx::query!(
         "INSERT INTO mail.addresses (domain_id, local_part, customer_id, mailbox_id)
          VALUES ($1, $2, $3, $4)",
@@ -1887,7 +1961,7 @@ pub(crate) async fn adopt(
     );
     step.changed("mailbox_taken_over", ("mailbox", id), address, text)
         .await?;
-    Ok(())
+    Ok(Some(id))
 }
 
 /// Destroyed after the last backup of the server, and back with the restore. It has to go
@@ -1897,31 +1971,41 @@ async fn revive(
     domain: &Domain,
     node: &str,
     account: &EngineAccount,
-) -> Result<(), RecoveryError> {
+) -> Result<Option<Uuid>, RecoveryError> {
     let address = &account.account.address;
     let name = local_part(address);
-    // An erased one has its ID as its name.
-    let row = sqlx::query_scalar!(
-        "SELECT m.id FROM mail.mailboxes m
-         WHERE m.domain_id = $1 AND m.status = 'deleted' AND (m.kind = 'shared') = $4
-           AND (m.local_part = $2 OR m.local_part = m.id::text AND m.engine_id = $3)
-           AND NOT EXISTS (SELECT 1 FROM mail.addresses a
-                           WHERE a.domain_id = $1 AND a.local_part = $2 AND NOT a.mirrored)
-         ORDER BY m.local_part = $2 DESC, m.deleted_at DESC LIMIT 1 FOR UPDATE",
+    // By its mark, whatever it is called. One from before there were marks by its name; an
+    // erased one has its ID as its name.
+    let row = sqlx::query!(
+        r#"SELECT m.id, EXISTS (SELECT 1 FROM mail.addresses a
+                   WHERE a.domain_id = $1 AND a.local_part = $2 AND NOT a.mirrored) AS "taken!"
+           FROM mail.mailboxes m
+           WHERE m.domain_id = $1 AND m.status = 'deleted' AND (m.kind = 'shared') = $4
+             AND CASE WHEN $5::uuid IS NOT NULL THEN m.id = $5 ELSE
+                 (m.local_part = $2 OR m.local_part = m.id::text AND m.engine_id = $3)
+                 AND NOT EXISTS (SELECT 1 FROM mail.addresses a
+                                 WHERE a.domain_id = $1 AND a.local_part = $2 AND NOT a.mirrored)
+                 END
+           ORDER BY m.local_part = $2 DESC, m.deleted_at DESC LIMIT 1 FOR UPDATE"#,
         domain.id,
         name,
         account.account.id,
-        account.kind == AccountKind::Shared
+        account.kind == AccountKind::Shared,
+        account.account.mailbox
     )
     .fetch_optional(step.conn())
     .await?;
-    let Some(id) = row else {
+    let Some(row) = row else {
         step.note(
             NoteKind::Decide,
             format!("{address}: is on {node}, but not on the platform. It is left as it is."),
         );
-        return Ok(());
+        return Ok(None);
     };
+    let id = row.id;
+    // Then it gets no address back: the worker gives it its closed name, before the new holder
+    // of the address gets his mailbox.
+    let without = row.taken || closed_name(id) == name;
     sqlx::query!(
         "UPDATE mail.mailboxes SET status = 'active', deleted_at = NULL, engine_id = $2,
              local_part = $4, purge_at = now() + make_interval(days => $3), destroy_at_once = false,
@@ -1929,30 +2013,35 @@ async fn revive(
              revoke_requested_at = CASE WHEN sending_blocked_at IS NOT NULL THEN now() END,
              cancel_mail_requested_at = CASE WHEN sending_blocked_at IS NOT NULL THEN now() END,
              revision = revision + 1, urgent = true, next_run_at = now(), leased_until = NULL,
-             failures = 0, last_error = NULL
+             failures = 0, last_error = NULL,
+             release_requested_at = CASE WHEN $5 THEN now() END,
+             address_free_at = CASE WHEN $5 THEN now() END, release_waits_for_mail = false
          WHERE id = $1",
         id,
         account.account.id,
         KEEP_DAYS,
-        name
+        name,
+        without
     )
     .execute(step.conn())
     .await?;
-    make_room(step, domain.id, name).await?;
-    sqlx::query!(
-        "INSERT INTO mail.addresses (domain_id, local_part, customer_id, mailbox_id)
-         SELECT domain_id, local_part, customer_id, id FROM mail.mailboxes WHERE id = $1",
-        id
-    )
-    .execute(step.conn())
-    .await?;
+    if !without {
+        make_room(step, domain.id, name).await?;
+        sqlx::query!(
+            "INSERT INTO mail.addresses (domain_id, local_part, customer_id, mailbox_id)
+             SELECT domain_id, local_part, customer_id, id FROM mail.mailboxes WHERE id = $1",
+            id
+        )
+        .execute(step.conn())
+        .await?;
+    }
     let text = format!(
         "{address}: this destroyed mailbox came back with the restore of {node}. It is closed and \
          destroyed again in {KEEP_DAYS} days."
     );
     step.changed("mailbox_deleted_again", ("mailbox", id), address, text)
         .await?;
-    Ok(())
+    Ok(Some(id))
 }
 
 /// Addresses that pass mail on. They hold no mail. `None`: their domain is deleted.
