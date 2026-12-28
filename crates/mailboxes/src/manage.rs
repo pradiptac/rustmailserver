@@ -22,7 +22,10 @@ use crate::{
     invalid,
     limits::{Limits, wrong_aliases, wrong_quota},
     links::{self, Invitation, Invited, SendTo, check_budget, end_links, note_invitation},
-    names::{WaitingMail, lock_domain, not_blocked_for_abuse, release_address, take_address_back},
+    names::{
+        WaitingMail, lock_domain, not_blocked_for_abuse, refuse_portal_address, release_address,
+        take_address_back,
+    },
     password_told,
     recovery::{Stays, drop_address, tell_removed},
     shared::{add_members, people},
@@ -1446,8 +1449,17 @@ impl Mailboxes {
             detail["release_address"] = json!(true);
         }
         let action = Action::MailboxDeletionRequested;
-        self.finish(tx, actor, &before, client, action, detail)
-            .await
+        if !release {
+            let done = self.finish(tx, actor, &before, client, action, detail);
+            return done.await;
+        }
+        self.note(&mut tx, actor, &before, client, action, detail)
+            .await?;
+        let mailbox = find(&mut tx, before.id).await?;
+        let mut tx = tx.into_system().await?;
+        refuse_portal_address(&mut tx, before.id).await?;
+        tx.commit().await?;
+        Ok(mailbox)
     }
 
     pub(crate) async fn note(

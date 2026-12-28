@@ -778,3 +778,45 @@ async fn the_shared_mailbox_can_go_during_the_copy() {
     w.provision().await;
     assert_eq!(w.engine.access(&c.closed()), Some(AccountAccess::Refused));
 }
+
+/// Whoever gets the address could ask for a new password of the portal, and would get in as the
+/// person who has left.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn nobody_gets_an_address_that_signs_in_to_a_portal() {
+    let c = colleagues().await;
+    let (o, w) = (&c.o, &c.o.w);
+    let new_mail = json!({"members": [c.ben], "old_mail": false});
+    // Of the provider, so the customer does not see this person in the portal.
+    let user = w.user(Home::Platform, "SUPPORT_AGENT").await;
+    let is = async |email: &str, status: &str| {
+        sqlx::query("UPDATE identity.users SET email = $2, status = $3 WHERE id = $1")
+            .bind(user.id)
+            .bind(email)
+            .bind(status)
+            .execute(&w.root)
+            .await
+            .unwrap();
+    };
+    for email in [ANNA, "anna+portal@example.com", "sales@example.com"] {
+        is(email, "active").await;
+        for reply in [
+            c.hand_over(new_mail.clone()).await,
+            o.release(&o.anna).await,
+        ] {
+            let refused = reply.expect(409);
+            let message = refused.body["error"]["message"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            assert!(message.contains("portal"), "{email}: {message}");
+        }
+        let anna = c.anna().await;
+        assert_eq!(anna["status"], "active", "{email}");
+        assert_eq!(anna["handed_over"], Value::Null, "{email}");
+    }
+    // Other people, and whoever is blocked: that password cannot be replaced.
+    is("anna@example.org", "active").await;
+    is(ANNA, "blocked").await;
+    c.hand_over(new_mail).await.expect(202);
+}

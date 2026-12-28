@@ -86,6 +86,15 @@ export function HandOver({ box, changed, close }: Part) {
   );
 }
 
+/** Why not all old mail is there. */
+const PROBLEMS: Record<NonNullable<HandedOver["old_mail_problem"]>, string> = {
+  encrypted: "The old mail was not copied, because the person had it encrypted. Nobody else can read it.",
+  full: "The copy has stopped, because the shared mailbox would be too full for new mail.",
+  shared_deleted: "The copy has stopped, because the shared mailbox was deleted.",
+  messages_refused: "The mail server did not accept some of the messages. All others were copied.",
+  other: "The copy has stopped because of an error of the mail server.",
+};
+
 /** At the top of the page of the closed mailbox. */
 export function HandedOverNote({ to, box }: { to: HandedOver; box: Mailbox }) {
   const own = useIsCustomer();
@@ -110,9 +119,17 @@ export function HandedOverNote({ to, box }: { to: HandedOver; box: Mailbox }) {
       )}
       {to.old_mail === "done" && <p>The old mail was copied{typeof to.copied === "number" ? `: ${number(to.copied)} messages` : ""}. It is in a folder with the name of the person.</p>}
       {to.old_mail === "failed" && (
+        <>
+          <p>{PROBLEMS[to.old_mail_problem ?? "other"]}</p>
+          <p>
+            {typeof to.copied === "number" && typeof to.total === "number" && `${number(to.copied)} of ${number(to.total)} messages are in the shared mailbox. `}
+            Nothing is lost: all old mail is still in this closed mailbox.
+          </p>
+        </>
+      )}
+      {!!to.unreadable && (
         <p>
-          Not all old mail could be copied{typeof to.copied === "number" && typeof to.total === "number" ? `: ${number(to.copied)} of ${number(to.total)} messages are there` : ""}. Nothing
-          is lost, all of it is still in {box.address}. {own ? "Please ask your support." : "Look at the last error and at the size of the shared mailbox."}
+          {to.unreadable === 1 ? "1 message is" : `${number(to.unreadable)} messages are`} encrypted for the person. Colleagues cannot read {to.unreadable === 1 ? "its copy" : "their copies"}.
         </p>
       )}
     </Alert>

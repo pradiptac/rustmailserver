@@ -22,8 +22,8 @@ use crate::{
         Source, Spec, find, insert_nameless, may_remove, not_deleted, target, touch, valid_name,
     },
     names::{
-        WaitingMail, in_domain, lock_domain, not_blocked_for_abuse, release_address,
-        take_address_back,
+        WaitingMail, in_domain, lock_domain, not_blocked_for_abuse, refuse_portal_address,
+        release_address, take_address_back,
     },
     recovery::owner_addresses,
     shared::{add_members, people},
@@ -316,6 +316,7 @@ impl Mailboxes {
             .await?;
         let mailbox = find(&mut tx, before.id).await?;
         let mut tx = tx.into_system().await?;
+        refuse_portal_address(&mut tx, before.id).await?;
         // Colleagues read what is sent to the address, and perhaps the old mail. None of these
         // links works again after taking this back.
         end_links(tx.conn(), before.id, &links::ALL).await?;

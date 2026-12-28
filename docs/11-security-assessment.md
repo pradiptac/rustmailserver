@@ -316,7 +316,7 @@ What limits the risk: the key works only from our network, and only the provisio
 | Somebody outside takes the address between the two mailboxes | It is never free: the same transaction takes it from one and gives it to the other (tested) |
 | A blocked mailbox gets around its block | It cannot be handed over |
 | Colleagues use a link that was sent to the person, or ask for one | All links end with the hand-over. None is sent while it lasts, nor afterwards until the mail server has given the address back: a colleague could name an address of his own with it (tested) |
-| The person also signed in to a portal with this address | **Not prevented:** colleagues get the email for a forgotten portal password. Two-step sign-in, which everybody with a permission needs, still keeps them out. Remove the portal user first |
+| The person also signed in to a portal with this address or an alias, and colleagues get the email for a forgotten portal password | Refused, also for an address that is given away at a deletion, until that person is blocked in the portal or has another sign-in address (tested). A deletion without giving the address away is not refused: then the address is free after 30 days, or at once with a permanent deletion. Whoever unblocks somebody has to look at the address first |
 | The person, or a thief, comes back with the address outside | It opens neither mailbox. After taking back it works only if it was 30 days old before and the password was not replaced (tested) |
 | The key of the provisioning worker is stolen | No new right: it could set a password before as well |
 

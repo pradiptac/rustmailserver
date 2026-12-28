@@ -7,7 +7,7 @@
 
 use resellermail_audit::Action;
 use resellermail_core::{Client, MailboxId};
-use resellermail_rbac::{Identity, Permission, ScopedTx};
+use resellermail_rbac::{Identity, Permission, ScopedTx, SystemTx};
 use resellermail_tenants::{SuspensionReason, refuse_while_moving};
 use serde_json::json;
 use uuid::Uuid;
@@ -58,6 +58,39 @@ pub(crate) async fn release_address(
     .execute(tx.conn())
     .await?;
     touch(tx, mailbox, true).await?;
+    Ok(())
+}
+
+/// Whoever gets the address could ask for a new password of the portal, or gets the invitation to
+/// it. People of other tenants count as well, so this needs a connection that sees them. The
+/// portals have domains in another alphabet as they were typed, and we have them as "xn--...".
+/// The same name before the @ is enough then.
+pub(crate) async fn refuse_portal_address(
+    tx: &mut SystemTx,
+    mailbox: Uuid,
+) -> Result<(), MailboxError> {
+    let signs_in = sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM mail.addresses a
+               JOIN mail.domains d ON d.id = a.domain_id
+               JOIN identity.users u
+                   ON split_part(split_part(u.email, '@', 1), '+', 1) = a.local_part
+                   AND (split_part(u.email, '@', 2) = d.name
+                        OR d.name LIKE '%xn--%'
+                           AND octet_length(split_part(u.email, '@', 2))
+                               <> char_length(split_part(u.email, '@', 2)))
+               WHERE a.mailbox_id = $1 AND u.status <> 'blocked') AS "signs_in!""#,
+        mailbox
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    if signs_in {
+        return Err(MailboxError::Conflict(
+            "Somebody signs in to a portal with this address or one of its aliases. Whoever gets \
+             the address could take over that sign-in. Block that person in the portal first, or \
+             let them change their sign-in address.",
+        ));
+    }
     Ok(())
 }
 
