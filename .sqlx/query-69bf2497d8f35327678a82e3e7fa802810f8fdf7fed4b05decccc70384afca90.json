@@ -1,10 +1,6 @@
 {
   "db_name": "PostgreSQL",
-<<<<<<<< HEAD:.sqlx/query-27fd5a0a7c91883ebda24843a2082f2fb6af09a5a84a92be80ac656e35d760bd.json
-  "query": "SELECT id AS \"id!\", customer_id AS \"customer_id!\", domain_id AS \"domain_id!\",\n               address AS \"address!\", display_name, state AS \"state!\", suspension_reason, purge_at,\n               quota_bytes AS \"quota_bytes!\", used_bytes, checked_at, missing_since, import_id,\n               created_at AS \"created_at!\", server_work AS \"server_work!\", last_error,\n               domain_suspended AS \"domain_suspended!\", access AS \"access!\", aliases AS \"aliases!\",\n               allow_imap AS \"allow_imap!\", allow_pop3 AS \"allow_pop3!\",\n               allow_manage_sieve AS \"allow_manage_sieve!\", allow_sending AS \"allow_sending!\",\n               two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,\n               block_password_changed AS \"block_password_changed!\", kind AS \"kind!\", members,\n               (SELECT d.moving_since IS NOT NULL FROM mail.domains d\n                WHERE d.id = domain_id) AS \"moving!\",\n               (SELECT c.name FROM customer.customers c\n                WHERE c.id = customer_id) AS \"customer_name!\"\n               FROM mail.mailbox_details\n               WHERE ($1::text IS NULL OR state = $1)\n                 AND ($2::uuid IS NULL OR domain_id = $2)\n                 AND ($3::uuid IS NULL OR import_id = $3)\n                 AND ($4::text IS NULL OR strpos(address, lower($4)) > 0)\n                 AND ($5::uuid IS NULL OR id < $5)\n                 AND ($7::text IS NULL OR kind = $7)\n                 AND (NOT $8 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 9)\n                 AND ($9::date IS NULL OR state = 'active' AND kind = 'person'\n                      AND created_at < $9::timestamp AT TIME ZONE 'Asia/Kolkata'\n                      AND NOT EXISTS (SELECT 1 FROM trace.last_sign_ins l\n                                      WHERE l.mailbox_id = mailbox_details.id\n                                        AND l.at >= $9::timestamp AT TIME ZONE 'Asia/Kolkata'))\n                 AND (NOT $10 OR id IN (SELECT mailbox_id FROM mail.mailbox_absences WHERE enabled))\n               ORDER BY id DESC LIMIT $6",
-========
-  "query": "SELECT id AS \"id!\", customer_id AS \"customer_id!\", domain_id AS \"domain_id!\",\n               address AS \"address!\", display_name, state AS \"state!\", suspension_reason, purge_at,\n               quota_bytes AS \"quota_bytes!\", used_bytes, checked_at, missing_since, import_id,\n               created_at AS \"created_at!\", server_work AS \"server_work!\", last_error,\n               domain_suspended AS \"domain_suspended!\", access AS \"access!\", aliases AS \"aliases!\",\n               allow_imap AS \"allow_imap!\", allow_pop3 AS \"allow_pop3!\",\n               allow_manage_sieve AS \"allow_manage_sieve!\", allow_sending AS \"allow_sending!\",\n               two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,\n               block_password_changed AS \"block_password_changed!\", kind AS \"kind!\", members,\n               address_released AS \"address_released!\", address_releasing AS \"address_releasing!\",\n               (SELECT d.moving_since IS NOT NULL FROM mail.domains d\n                WHERE d.id = domain_id) AS \"moving!\",\n               (SELECT c.name FROM customer.customers c\n                WHERE c.id = customer_id) AS \"customer_name!\"\n           FROM mail.mailbox_details\n           WHERE id = $4 AND ($1 OR customer_id = $3 OR customer_id IN (\n               SELECT c.id FROM customer.customers c\n               JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n               WHERE h.ancestor_id = $2))",
->>>>>>>> p13/a:.sqlx/query-b05cb78877e3b336d6ec3f8bac8c879ca82a597e8863274529d8777476f04e3d.json
+  "query": "SELECT id AS \"id!\", customer_id AS \"customer_id!\", domain_id AS \"domain_id!\",\n               address AS \"address!\", display_name, state AS \"state!\", suspension_reason, purge_at,\n               quota_bytes AS \"quota_bytes!\", used_bytes, checked_at, missing_since, import_id,\n               created_at AS \"created_at!\", server_work AS \"server_work!\", last_error,\n               domain_suspended AS \"domain_suspended!\", access AS \"access!\", aliases AS \"aliases!\",\n               allow_imap AS \"allow_imap!\", allow_pop3 AS \"allow_pop3!\",\n               allow_manage_sieve AS \"allow_manage_sieve!\", allow_sending AS \"allow_sending!\",\n               two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,\n               block_password_changed AS \"block_password_changed!\", kind AS \"kind!\", members,\n               address_released AS \"address_released!\", address_releasing AS \"address_releasing!\",\n               (SELECT d.moving_since IS NOT NULL FROM mail.domains d\n                WHERE d.id = domain_id) AS \"moving!\",\n               (SELECT c.name FROM customer.customers c\n                WHERE c.id = customer_id) AS \"customer_name!\"\n               FROM mail.mailbox_details\n               WHERE ($1::text IS NULL OR state = $1)\n                 AND ($2::uuid IS NULL OR domain_id = $2)\n                 AND ($3::uuid IS NULL OR import_id = $3)\n                 AND ($4::text IS NULL OR strpos(address, lower($4)) > 0)\n                 AND ($5::uuid IS NULL OR id < $5)\n                 AND ($7::text IS NULL OR kind = $7)\n                 AND (NOT $8 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 9)\n                 AND ($9::date IS NULL OR state = 'active' AND kind = 'person'\n                      AND created_at < $9::timestamp AT TIME ZONE 'Asia/Kolkata'\n                      AND NOT EXISTS (SELECT 1 FROM trace.last_sign_ins l\n                                      WHERE l.mailbox_id = mailbox_details.id\n                                        AND l.at >= $9::timestamp AT TIME ZONE 'Asia/Kolkata'))\n                 AND (NOT $10 OR id IN (SELECT mailbox_id FROM mail.mailbox_absences WHERE enabled))\n               ORDER BY id DESC LIMIT $6",
   "describe": {
     "columns": [
       {
@@ -374,15 +370,16 @@
     ],
     "parameters": {
       "Left": [
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Int8",
+        "Text",
         "Bool",
-<<<<<<<< HEAD:.sqlx/query-27fd5a0a7c91883ebda24843a2082f2fb6af09a5a84a92be80ac656e35d760bd.json
         "Date",
         "Bool"
-========
-        "Uuid",
-        "Uuid",
-        "Uuid"
->>>>>>>> p13/a:.sqlx/query-b05cb78877e3b336d6ec3f8bac8c879ca82a597e8863274529d8777476f04e3d.json
       ]
     },
     "nullable": [
@@ -422,9 +419,5 @@
       null
     ]
   },
-<<<<<<<< HEAD:.sqlx/query-27fd5a0a7c91883ebda24843a2082f2fb6af09a5a84a92be80ac656e35d760bd.json
-  "hash": "27fd5a0a7c91883ebda24843a2082f2fb6af09a5a84a92be80ac656e35d760bd"
-========
-  "hash": "b05cb78877e3b336d6ec3f8bac8c879ca82a597e8863274529d8777476f04e3d"
->>>>>>>> p13/a:.sqlx/query-b05cb78877e3b336d6ec3f8bac8c879ca82a597e8863274529d8777476f04e3d.json
+  "hash": "69bf2497d8f35327678a82e3e7fa802810f8fdf7fed4b05decccc70384afca90"
 }

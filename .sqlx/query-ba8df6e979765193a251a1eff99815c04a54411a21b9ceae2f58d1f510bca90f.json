@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH due AS (\n                 SELECT a.mailbox_id FROM mail.mailbox_absences a\n                 JOIN mail.mailboxes m ON m.id = a.mailbox_id\n                 JOIN mail.domains d ON d.id = m.domain_id\n                 JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n                 WHERE n.name = $1 AND a.next_run_at <= now()\n                   AND (a.leased_until IS NULL OR a.leased_until <= now())\n                   AND m.status = 'active' AND m.engine_id IS NOT NULL AND NOT m.server_work\n                   AND (m.leased_until IS NULL OR m.leased_until <= now())\n                   AND d.status = 'active' AND d.moving_since IS NULL\n                 ORDER BY a.next_run_at LIMIT 1 FOR UPDATE OF a SKIP LOCKED\n             ), claimed AS (\n                 UPDATE mail.mailbox_absences a\n                 SET leased_until = now() + make_interval(secs => $2)\n                 FROM due WHERE a.mailbox_id = due.mailbox_id RETURNING a.*\n             )\n             SELECT a.mailbox_id AS \"mailbox_id!\", a.customer_id AS \"customer_id!\",\n                 a.enabled AS \"enabled!\", a.subject AS \"subject!\", a.body AS \"body!\", a.starts_at,\n                 a.ends_at, a.replace_filters AS \"replace_filters!\", a.state AS \"state!\",\n                 a.revision AS \"revision!\", a.applied_revision = a.revision AS \"applied!\",\n                 a.on_server AS \"on_server!\", a.careful AS \"careful!\", a.rested_filter,\n                 a.failures AS \"failures!\", a.next_run_at, a.leased_until AS \"leased_until!\",\n                 v.address AS \"address!\", m.engine_id AS \"engine_id!\",\n                 v.access = 'full' AND m.allow_sending AND m.state = 'active'\n                     AND NOT v.domain_suspended AS \"answers!\",\n                 now() AS \"now!\", infrastructure.time_is_sure() AS \"time_is_sure!\"\n             FROM claimed a JOIN mail.mailboxes m ON m.id = a.mailbox_id\n             JOIN mail.mailbox_details v ON v.id = m.id",
+  "query": "WITH due AS (\n                 SELECT a.mailbox_id FROM mail.mailbox_absences a\n                 JOIN mail.mailboxes m ON m.id = a.mailbox_id\n                 JOIN mail.domains d ON d.id = m.domain_id\n                 JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n                 WHERE n.name = $1 AND a.next_run_at <= now()\n                   AND (a.leased_until IS NULL OR a.leased_until <= now())\n                   AND m.status = 'active' AND m.engine_id IS NOT NULL AND NOT m.server_work\n                   AND (m.leased_until IS NULL OR m.leased_until <= now())\n                   AND d.status = 'active' AND d.moving_since IS NULL\n                 ORDER BY a.next_run_at LIMIT 1 FOR UPDATE OF a SKIP LOCKED\n             ), claimed AS (\n                 UPDATE mail.mailbox_absences a\n                 SET leased_until = now() + make_interval(secs => $2)\n                 FROM due WHERE a.mailbox_id = due.mailbox_id RETURNING a.*\n             )\n             SELECT a.mailbox_id AS \"mailbox_id!\", a.customer_id AS \"customer_id!\",\n                 a.enabled AS \"enabled!\", a.subject AS \"subject!\", a.body AS \"body!\", a.starts_at,\n                 a.ends_at, a.replace_filters AS \"replace_filters!\", a.state AS \"state!\",\n                 a.revision AS \"revision!\", a.applied_revision = a.revision AS \"applied!\",\n                 a.on_server AS \"on_server!\", a.careful AS \"careful!\", a.rested_filter,\n                 a.failures AS \"failures!\", a.next_run_at, a.leased_until AS \"leased_until!\",\n                 v.address AS \"address!\", m.engine_id AS \"engine_id!\",\n                 ARRAY(SELECT DISTINCT n.local_part || '@' || d.name FROM mail.former_names n\n                       JOIN mail.domains d ON d.id = m.domain_id\n                       WHERE n.mailbox_id = m.id AND NOT n.alias) AS \"former!\",\n                 v.access = 'full' AND m.allow_sending AND m.state = 'active'\n                     AND NOT v.domain_suspended AS \"answers!\",\n                 now() AS \"now!\", infrastructure.time_is_sure() AS \"time_is_sure!\"\n             FROM claimed a JOIN mail.mailboxes m ON m.id = a.mailbox_id\n             JOIN mail.mailbox_details v ON v.id = m.id",
   "describe": {
     "columns": [
       {
@@ -209,18 +209,24 @@
       },
       {
         "ordinal": 19,
+        "name": "former!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 20,
         "name": "answers!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 20,
+        "ordinal": 21,
         "name": "now!",
         "type_info": "Timestamptz",
         "origin": "Expression"
       },
       {
-        "ordinal": 21,
+        "ordinal": 22,
         "name": "time_is_sure!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -254,8 +260,9 @@
       true,
       null,
       null,
+      null,
       null
     ]
   },
-  "hash": "3d074d0ccaf15b174b8d18e742ff370f428f0fa5d165ace9f2ee064da157bc17"
+  "hash": "ba8df6e979765193a251a1eff99815c04a54411a21b9ceae2f58d1f510bca90f"
 }
