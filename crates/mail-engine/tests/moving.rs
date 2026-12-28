@@ -2553,6 +2553,7 @@ async fn what_belongs_to_others_is_never_touched() {
         .unwrap();
     // The source gives a number of a deleted mailbox to somebody else.
     let mut gone = item.clone();
+    gone.id = Uuid::new_v4();
     gone.address = format!("gone@{}", world.main().name);
     assert_eq!(
         mover.prepare_item(&gone).await.map(drop),
