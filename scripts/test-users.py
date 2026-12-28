@@ -408,20 +408,23 @@ def hand_over():
     key = Watch(lambda: [name for name in (address, f"info@{DOMAIN}", f"resellermail-closed-{anna}@{DOMAIN}") if signs_in(name)])
     start(WORKER, 8002, 9002)
     until("the address is given over", lambda: sql("SELECT address_moved_at FROM mail.handovers"))
-    until("the shared mailbox is there", lambda: not mailbox(handed["to"])["pending"], 60)
     copied = lambda: (mailbox(anna)["handed_over"]["copied"] or 0, mailbox(anna)["handed_over"]["old_mail"])
+    is_open = lambda: sql("SELECT count(*) FROM mail.handovers WHERE open_there") == "1"
     kills, open_after = 0, 0
+    # Each time a little later after the moment when the mailbox opens.
     while copied()[1] != "done" and kills < 12:
-        time.sleep(0.15 + kills * 0.12)
+        until("it opens or is done", lambda: is_open() or copied()[1] == "done", 60)
+        time.sleep(kills * 0.05)
         kill_worker()
         kills += 1
-        open_after += sql("SELECT count(*) FROM mail.handovers WHERE open_there") == "1"
+        open_after += is_open()
         rest()
         start(WORKER, 8002, 9002)
         time.sleep(6.2)
     until("the copy ends", lambda: copied()[1] == "done", 90)
+    until("the shared mailbox is there", lambda: not mailbox(handed["to"])["pending"], 60)
     print(f"      worker killed {kills} times, {open_after} times with the mailbox open")
-    check("the worker died while the mailbox was open", open_after > 0)
+    check("the worker died while the mailbox was open", open_after > 2)
     time.sleep(3)
     answers, entries, letters_in = door.end(), key.end(), letters_in.end()
     gap = [at for at, value in answers if value != 250]

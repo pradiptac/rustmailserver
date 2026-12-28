@@ -468,16 +468,15 @@ impl Mailboxes {
         of_one_person(&mailbox)?;
         not_deleted(&mailbox)?;
         refuse_while_moving(tx.conn(), mailbox.domain).await?;
-        if self.absence_ends(&mut tx, actor, &mailbox, client).await? {
-            if let Some(who) = outsider(actor) {
-                let address = &mailbox.address;
-                let text = format!(
-                    "Somebody at {who} ended the automatic reply of the mailbox {address}. If \
-                     filters of the owner were resting for it, they run again.\n\nThe mailbox:"
-                );
-                let subject = format!("Automatic reply of {address} ended");
-                self.tell(&mut tx, &mailbox, &subject, &text).await?;
-            }
+        let ended = self.absence_ends(&mut tx, actor, &mailbox, client).await?;
+        if let (true, Some(who)) = (ended, outsider(actor)) {
+            let address = &mailbox.address;
+            let text = format!(
+                "Somebody at {who} ended the automatic reply of the mailbox {address}. If \
+                 filters of the owner were resting for it, they run again.\n\nThe mailbox:"
+            );
+            let subject = format!("Automatic reply of {address} ended");
+            self.tell(&mut tx, &mailbox, &subject, &text).await?;
         }
         let absence = read(&mut tx, &mailbox).await?;
         tx.commit().await?;
