@@ -1088,6 +1088,9 @@ The person gets the address and the aliases back. The shared mailbox stays with 
 under another address. If old mail was copied, nobody knows the password of the person's mailbox
 any more, so it needs a new one.
 
+If the shared mailbox was destroyed or gave the address away, somebody else may have it. Then the
+answer is 409 with the code `ADDRESS_TAKEN`, and `address` names another one for the person.
+
 - **Access:** session or API key
 - **Body:** [TakeHandoverBack](#takehandoverback)
 - **Answer:** `202` [Mailbox](#mailbox)
@@ -5727,6 +5730,7 @@ Whom somebody can ask.
 
 | Field | Type | Notes |
 |---|---|---|
+| `address` | string or null | For the person, in the same domain. Only if somebody else has the old one by now, because the shared mailbox was destroyed or gave it away; optional |
 | `address_for_shared` | string | What the shared mailbox is called from now on, in the same domain |
 
 ### TaxSettings

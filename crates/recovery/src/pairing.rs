@@ -187,8 +187,8 @@ pub(crate) async fn take_over_names(
              DELETE FROM mail.addresses WHERE mailbox_id = ANY($1)
              RETURNING mailbox_id, domain_id, customer_id, local_part, alias, mirrored)
          INSERT INTO mail.former_names
-             (mailbox_id, domain_id, customer_id, local_part, alias, reason)
-         SELECT mailbox_id, domain_id, customer_id, local_part, alias, 'released' FROM gone
+             (mailbox_id, domain_id, customer_id, local_part, alias, reason, returns)
+         SELECT mailbox_id, domain_id, customer_id, local_part, alias, 'released', true FROM gone
          WHERE NOT mirrored AND mailbox_id = ANY($2)",
         &ids,
         &released

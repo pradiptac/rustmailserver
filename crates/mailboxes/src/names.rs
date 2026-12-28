@@ -133,9 +133,7 @@ pub(crate) async fn take_address_back(
     }
     let aliases = sqlx::query_scalar!(
         "SELECT n.local_part FROM mail.former_names n
-         JOIN mail.mailboxes m ON m.id = n.mailbox_id
-         WHERE n.mailbox_id = $1 AND n.alias AND n.reason = 'released'
-           AND n.until = m.address_free_at AND n.local_part <> $2
+         WHERE n.mailbox_id = $1 AND n.alias AND n.returns AND n.local_part <> $2
            AND NOT EXISTS (SELECT 1 FROM mail.addresses a
                            WHERE a.domain_id = n.domain_id AND a.local_part = n.local_part)
          ORDER BY 1",

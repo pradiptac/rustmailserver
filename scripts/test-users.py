@@ -16,7 +16,7 @@ import tempfile, threading, time, urllib.error, urllib.request, uuid
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 os.chdir(ROOT)
 P, NET = os.environ.get("USERS_PREFIX", "users-"), os.environ.get("USERS_SUBNET", "10.217.0")
-HOST, MAIL, DOMAIN = f"{NET}.1", f"{NET}.11", "one.test"
+HOST, MAIL, DOMAIN, SECOND = f"{NET}.1", f"{NET}.11", "one.test", "two.test"
 API = f"http://{HOST}:8000"
 WORKER = "resellermail-provisioning-worker"
 PASSWORD, ANOTHER = "orbit-lantern-violet-42", "harbor-copper-meadow-19"
@@ -147,7 +147,7 @@ def up():
     docker("restart", f"{P}mail")
     server_ready()
     # As scripts/add-node.sh does. Nothing leaves this machine: nobody listens at the relay.
-    for command in (["limits"], ["sending"], ["bans", HOST], ["webmail"], ["relay", f"{HOST}:2525"]):
+    for command in (["limits"], ["sending"], ["bans", HOST], ["webmail"], ["relay", f"{HOST}:2525"], ["peers"]):
         bootstrap(*command)
     soon = {"@type": "Custom", "intervals": {"0": {"duration": 2000}}}
     provide("MtaDeliverySchedule", "local", {"retry": soon, "expiry": {"@type": "Ttl", "expire": 3_600_000}})
@@ -201,11 +201,14 @@ def make_domain():
     """The proof of ownership and the DNS are not what this is about."""
     node = sql("INSERT INTO infrastructure.mail_nodes (id, name, hostname) VALUES (uuidv7(), 'node01', 'mail.platform.test') "
                "ON CONFLICT (name) DO UPDATE SET hostname = excluded.hostname RETURNING id").split("\n")[0]
-    ours = uuid.uuid4()
-    at = call("x:Domain/set", {"create": {"new": {"name": DOMAIN, "description": f"resellermail:{ours}"}}})["created"]["new"]["id"]
-    sql(f"""WITH c AS (INSERT INTO customer.customers (id, name, billing_exempt) VALUES (uuidv7(), 'One', true) RETURNING id)
-        INSERT INTO mail.domains (id, customer_id, name, status, verified_at, mail_node_id, engine_id, engine_enabled, next_run_at, sending_since)
-        SELECT '{ours}', id, '{DOMAIN}', 'active', now(), '{node}', '{at}', true, 'infinity', now() FROM c""")
+    customer = sql("INSERT INTO customer.customers (id, name, billing_exempt) VALUES (uuidv7(), 'One', true) RETURNING id").split("\n")[0]
+    made = {}
+    for name in (DOMAIN, SECOND):
+        made[name] = ours = str(uuid.uuid4())
+        at = call("x:Domain/set", {"create": {"new": {"name": name, "description": f"resellermail:{ours}"}}})["created"]["new"]["id"]
+        sql(f"""INSERT INTO mail.domains (id, customer_id, name, status, verified_at, mail_node_id, engine_id, engine_enabled, next_run_at, sending_since)
+            VALUES ('{ours}', '{customer}', '{name}', 'active', now(), '{node}', '{at}', true, 'infinity', now())""")
+    return made
 
 
 def mailbox(id):
@@ -352,10 +355,12 @@ def kill_worker():
     worker.wait()
 
 
-def rest():
+def rest(skip_locked=False):
     """A dead worker keeps its work for some minutes. That need not be waited for, but the few seconds in which the
     mail server ends its last request are part of the rule."""
-    sql("UPDATE mail.mailboxes SET leased_until = NULL WHERE leased_until IS NOT NULL;"
+    which = "id IN (SELECT id FROM mail.mailboxes WHERE leased_until IS NOT NULL FOR UPDATE SKIP LOCKED)"
+    sql(f"UPDATE mail.mailboxes SET leased_until = NULL WHERE {which if skip_locked else 'leased_until IS NOT NULL'};"
+        "UPDATE mail.domains SET leased_until = NULL WHERE leased_until IS NOT NULL;"
         "UPDATE mail.handovers SET leased_until = now() WHERE leased_until IS NOT NULL")
 
 
@@ -528,6 +533,99 @@ def replies():
     check("the reply is off", state()["state"], "ended")
 
 
+def letter(address, subject):
+    """A letter from a stranger. What the server says to its recipient."""
+    with smtplib.SMTP(MAIL, 25, timeout=15) as server:
+        server.ehlo("foreign.example")
+        server.mail("stranger@foreign.example")
+        code = server.rcpt(address)[0]
+        if code == 250:
+            code = server.data(f"From: stranger@foreign.example\r\nTo: {address}\r\nSubject: {subject}\r\n\r\n{subject}\r\n")[0]
+        return code
+
+
+def unknown_names():
+    print("\nSomebody gets the mail to names that nobody has, and somebody else leaves")
+    kurt, lena, all_else = make_mailbox("kurt", aliases=["orders"]), make_mailbox("lena"), make_mailbox("rest")
+    until("the worker knows the rules of the server", lambda: sql("SELECT rules_version FROM infrastructure.mail_nodes") == "3", 90)
+    ask("PUT", f"/domains/{domains[SECOND]}/main", {"main": domains[DOMAIN]}, token)
+    ask("PUT", f"/domains/{domains[DOMAIN]}/catch-all", {"mailbox": all_else}, token)
+    wanted = {name: f"rest@{name}" for name in domains}
+    unknown = lambda: {one["name"]: one["catchAllAddress"] for one in call("x:Domain/get", {"ids": None, "properties": ["name", "catchAllAddress"]})["list"]
+                       if one["name"] in domains}
+    until("the server has it for both domains", lambda: unknown() == wanted, 60)
+    settled(kurt)
+    names = [f"{name}@{domain}" for domain in domains for name in ("kurt", "orders")]
+    stray = lambda who, below="": [row[0] for rows in folders(f"{who}@{DOMAIN}", below=below).values() for row in rows]
+    check("letters to names that nobody has", [letter(f"nobody@{name}", f"unknown {name}") for name in domains], [250, 250])
+    until("come to that mailbox", lambda: {f"unknown {name}" for name in domains} <= set(stray("rest")))
+
+    counter = iter(range(10**6))
+
+    def post():
+        number = next(counter)
+        to = names[number % len(names)]
+        return to, letter(to, f"for {to} {number}")
+
+    def nobody_has(address):
+        """By the accounts: at the door the server would name the mailbox for unknown names."""
+        found = call("x:Account/get", {"ids": None, "properties": ["emailAddress"]})["list"]
+        return address not in {one["emailAddress"] for one in found}
+
+    def changes(what, act, ended):
+        """The worker dies in the moment when neither mailbox has the names, and later again."""
+        kill_worker()
+        said = Watch(post, 0.01)
+        # Whoever gets the names cannot be claimed for some seconds, which makes the moment longer.
+        held = subprocess.Popen(["docker", "exec", f"{P}pg", "psql", "-h", "127.0.0.1", "-U", "postgres", "resellermail_platform", "-c",
+                                 f"BEGIN; SELECT id FROM mail.mailboxes WHERE id = '{act()}' FOR UPDATE; SELECT pg_sleep(12); COMMIT"],
+                                stdout=subprocess.DEVNULL)
+        time.sleep(1)
+        rest(skip_locked=True)
+        start(WORKER, 8002, 9002)
+        until("neither has the address", lambda: nobody_has(names[0]), 10)
+        time.sleep(1)
+        kill_worker()
+        time.sleep(1)
+        gap, during = nobody_has(names[0]), unknown()
+        held.wait()
+        for pause in (0.1, 0.4, 0.8):
+            rest()
+            start(WORKER, 8002, 9002)
+            time.sleep(pause)
+            kill_worker()
+        rest()
+        start(WORKER, 8002, 9002)
+        until("the names have arrived", ended, 60)
+        until("names that nobody has go to their mailbox again", lambda: unknown() == wanted, 60)
+        answers = collections.Counter(value[1] if isinstance(value, tuple) else value for _, value in said.end())
+        print(f"      {what}: {dict(answers)}")
+        check("the worker died in between, and mail was refused meanwhile", (gap, answers[550] > 0), (True, True))
+        check("without a mailbox for unknown names in either domain", list(during.values()), [None, None])
+        check("the server never says anything but yes or no", set(answers) <= {250, 550})
+        return answers[250]
+
+    def hand():
+        body = {"members": [lena], "old_mail": False}
+        return ask("POST", f"/mailboxes/{kurt}/handover", body, token)["handed_over"]["to"]
+
+    def back():
+        ask("DELETE", f"/mailboxes/{kurt}/handover", {"address_for_shared": f"orders-team@{DOMAIN}"}, token)
+        return kurt
+
+    taken = changes("handed over", hand, lambda: not mailbox(mailbox(kurt)["handed_over"]["to"])["pending"])
+    shared = mailbox(kurt)["handed_over"]["to"]
+    taken += changes("taken back", back, lambda: not mailbox(kurt)["pending"] and not mailbox(shared)["pending"])
+    came = lambda: sum(one.startswith("for ") for one in stray("kurt") + stray("lena", "Shared Folders/"))
+    # One on its way in the moment when nobody has the address goes back to its sender.
+    until("the letters arrive", lambda: taken - came() <= 4, 30)
+    print(f"      {came()} of {taken} letters came to those who had the address")
+    check("nearly all of them", (taken > 20, 0 <= taken - came() <= 4), (True, True))
+    check("no letter to the names went to the mailbox for unknown names", [one for one in stray("rest") if one.startswith("for ")], [])
+    check("a name that nobody has, afterwards", [letter(f"nobody2@{name}", f"unknown again {name}") for name in domains], [250, 250])
+    until("comes to that mailbox", lambda: {f"unknown again {name}" for name in domains} <= set(stray("rest")))
+
+
 def private():
     print("\nWhat must not be there")
     said = "".join(open(f"{folder}/{name}").read() for name in os.listdir(folder) if name.endswith(".log"))
@@ -548,10 +646,10 @@ if __name__ == "__main__":
     try:
         up()
         token = administrator()
-        make_domain()
+        domains = make_domain()
         start(WORKER, 8002, 9002)
         chosen = os.environ.get("ONLY", "").split(",")
-        for part in (hand_over, encrypted, replies, private):
+        for part in (hand_over, encrypted, replies, unknown_names, private):
             if chosen == [""] or part.__name__ in chosen:
                 part()
     finally:

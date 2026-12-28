@@ -3029,8 +3029,8 @@ async fn the_same_requests_work_inside_the_scope() {
                          WHERE mailbox_id = $1),
                      had AS (
                          INSERT INTO mail.former_names
-                             (mailbox_id, domain_id, customer_id, local_part, reason)
-                         SELECT $1, domain_id, customer_id, local_part, 'released' FROM shared)
+                             (mailbox_id, domain_id, customer_id, local_part, reason, returns)
+                         SELECT $1, domain_id, customer_id, local_part, 'released', true FROM shared)
                      INSERT INTO mail.handovers (mailbox_id, shared_id, domain_id, customer_id,
                          folder, old_mail, address_moved_at)
                      SELECT $1, id, domain_id, customer_id, 'Anna', 'none', now() FROM shared",

@@ -340,6 +340,10 @@ pub async fn hand_over(
 pub struct UndoHandover {
     /// What the shared mailbox is called from now on, in the same domain.
     address_for_shared: String,
+    /// For the person, in the same domain. Only if somebody else has the old one by now, because
+    /// the shared mailbox was destroyed or gave it away.
+    #[serde(default)]
+    address: Option<String>,
 }
 
 /// Take the hand-over of a mailbox back.
@@ -347,6 +351,9 @@ pub struct UndoHandover {
 /// The person gets the address and the aliases back. The shared mailbox stays with all its mail,
 /// under another address. If old mail was copied, nobody knows the password of the person's mailbox
 /// any more, so it needs a new one.
+///
+/// If the shared mailbox was destroyed or gave the address away, somebody else may have it. Then the
+/// answer is 409 with the code `ADDRESS_TAKEN`, and `address` names another one for the person.
 #[utoipa::path(delete, path = "/api/v1/mailboxes/{id}/handover", tag = "mailboxes",
     params(("id" = Uuid, Path)), request_body = UndoHandover, security(("access_token" = []), ("api_key" = [])),
     responses((status = 202, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
@@ -362,10 +369,10 @@ pub async fn undo_hand_over(
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let id = MailboxId::from_uuid(id);
-    let address = &body.address_for_shared;
+    let (for_shared, address) = (&body.address_for_shared, body.address.as_deref());
     let mailboxes = &state.mailboxes;
     let data = mailboxes
-        .undo_hand_over(&actor, id, address, &client)
+        .undo_hand_over(&actor, id, for_shared, address, &client)
         .await?;
     Ok((StatusCode::ACCEPTED, ApiResponse { data }))
 }

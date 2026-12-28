@@ -182,6 +182,7 @@ impl Worker {
     /// server go before mere lookups. `false` if there is none.
     /// `Err` means that the result could not be stored; the domain comes back.
     pub async fn run_once(&self) -> Result<bool, sqlx::Error> {
+        self.names_arrive().await?;
         let Some(domain) = self.claim().await? else {
             return Ok(false);
         };
@@ -221,6 +222,20 @@ impl Worker {
             }
         }
         Ok(true)
+    }
+
+    /// While an address goes from one mailbox to another, mail to unknown names is refused in
+    /// its domain. Afterwards the mailbox for that gets it again.
+    async fn names_arrive(&self) -> Result<(), sqlx::Error> {
+        loop {
+            let mut tx = self.db.begin_system().await?;
+            let found = sqlx::query_scalar!(r#"SELECT mail.names_arrive() AS "found!""#);
+            let found = found.fetch_one(tx.conn()).await?;
+            tx.commit().await?;
+            if !found {
+                return Ok(());
+            }
+        }
     }
 
     /// Domains on their way to this mail server that get mail here already, and are

@@ -46,7 +46,7 @@ A domain can be a second name of another one of the same customer: every address
 
 ### Mail to unknown names
 
-One active mailbox of the domain can take it (`catch_all_mailbox_id`). While that mailbox is suspended or waits for its deletion, unknown names are refused as usual; when it is destroyed, the choice ends. Second domains follow the main domain.
+One active mailbox of the domain can take it (`catch_all_mailbox_id`). While that mailbox is suspended or waits for its deletion, unknown names are refused as usual; when it is destroyed, the choice ends. Second domains follow the main domain. While an address goes from one mailbox to another in a [hand-over](#somebody-leaves), unknown names are refused as well.
 
 **In a [move](#moving-a-domain-to-another-server)** all of this goes along, and it can still be changed until the domains are closed. A domain with an open move of its own cannot become a second one: it would go two ways.
 
@@ -178,9 +178,19 @@ A mailbox is known by its ID, on the mail server by the [permanent mark](08-stal
 
 One request (`crates/mailboxes/src/handover.rs`) closes the mailbox, gives its address away and creates the shared mailbox with its members, in one transaction. A row in `mail.handovers` says so. The rest is work that can be repeated:
 
-1. **The address** goes the way of [another address](#another-address), with one difference: the transaction that would make it free gives it, with the aliases, to the shared mailbox. So nobody else can take it in between. Mail that arrives while neither account has it is refused by the server with an error that the sender sees, usually for a few seconds.
+1. **The address** goes the way of [another address](#another-address), with one difference: the transaction that would make it free gives it, with the aliases, to the shared mailbox. So nobody else can take it in between. Mail that arrives while neither account has it is refused by the server with an error that the sender sees, usually for a few seconds. See below for a domain with a mailbox for unknown names.
 2. **The shared mailbox** is made like every other one, once it has the address.
 3. **The copy** (`crates/mailboxes/src/old_mail.rs`), if wanted, into a folder with the name of the person. It is a lane of its own, so that it never keeps other work waiting.
+
+**No mail to the mailbox for unknown names:** while neither account has the address, it is an unknown name for the server, and the mail would go to somebody who has nothing to do with it. So the server has no mailbox for unknown names during that time, in the domain and its second domains:
+
+1. The transaction of the hand-over writes `takes_over_from` at the mailbox that gets the address. From then on `mail.catch_all_address` says "nobody", and a trigger raises `settings_revision` of the domains.
+2. The mailbox that has the address keeps it on the server until the worker for domains has applied that (`mail.keeps_names`).
+3. Once the server has confirmed the address at its new mailbox, the worker for domains takes the mark away (`mail.names_arrive`), and the old choice comes back. All of it is in the database, so it goes on after a worker has died at any step.
+
+The same holds when a hand-over is taken back. The price: mail to names that nobody has is refused during these seconds too, instead of going to the mailbox for it. A new address, an address that is given away and a restore are different: the old name belongs to nobody then, and mail to it goes where unknown names go.
+
+**Which names come back** says `returns` in `mail.former_names`, not a time: after a wrong clock each table is corrected on its own.
 
 **An automatic reply** ends with the hand-over, and it stays off when that is taken back. The worker takes it off the server and gives the filters back once the mailbox is closed; until then nothing can come in that it could answer. While the mailbox is handed over, no new one can be set.
 
@@ -196,7 +206,7 @@ One request (`crates/mailboxes/src/handover.rs`) closes the mailbox, gives its a
 
 **Limits:** the person counts in the subscription until deleted. Memberships of the person in lists and other shared mailboxes do not go to the colleagues, and neither does the catch-all. Filters and automatic replies are not copied, nor contacts and calendars.
 
-**Taken back:** the shared mailbox gets another address first, then the person gets the old one with its aliases. Until the mail server has done that, usually for seconds, new mail still reaches the colleagues. A copy that is on ends, and what it has copied stays with the colleagues.
+**Taken back:** the shared mailbox gets another address first, then the person gets the old one with its aliases. Until the mail server has done that, usually for seconds, new mail still reaches the colleagues. A copy that is on ends, and what it has copied stays with the colleagues. If the shared mailbox was destroyed or gave the address away, and somebody new has it, the person gets another address, chosen in the request, and with it all the old mail.
 
 ## Shared mailboxes
 
