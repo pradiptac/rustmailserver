@@ -111,8 +111,10 @@ const linkIn = (text) => text.match(/https?:\/\/\S+#token=[\w-]+/)[0];
 const linksBefore = new Set();
 async function linkInside(address) {
   const link = await until(`an email with a new link for ${address}`, async () => {
-    const found = linkIn(await latestEmail(address));
-    return !linksBefore.has(found) && found;
+    // The newest one can be a word about a change, without a link.
+    const text = await latestEmail(address);
+    const found = text.includes("#token=") && linkIn(text);
+    return found && !linksBefore.has(found) && found;
   });
   linksBefore.add(link);
   return link;
