@@ -16,11 +16,13 @@ mod forwarders;
 mod full;
 mod import;
 mod limits;
+mod links;
 mod lists;
 mod lost_passwords;
 mod manage;
 mod names;
 mod password_told;
+mod recovery;
 mod shared;
 mod told;
 mod work;
@@ -35,9 +37,11 @@ pub use contacts::provide_contacts;
 pub use forwarders::{Forwarder, ForwarderFilter, ForwarderKind, ForwarderStatus, NewForwarder};
 pub use full::{tell_administrators_of_full, warn_full};
 pub use import::{Import, ImportResult, ImportedMailbox};
+pub use links::{Invitation, Invited, PasswordLink, SendTo};
 pub use lists::{ChangeList, List, ListMembers, NewList};
 pub use lost_passwords::tell_lost_passwords;
 pub use manage::{Changes, MailboxFilter, NewMailbox};
+pub use recovery::{RecoveryLink, address_requested, code_requested, tell_recovered_passwords};
 pub use shared::{Member, Members, Membership, Memberships};
 pub use work::{CancelError, Lane, Worker, cancel_mail_of};
 
@@ -436,6 +440,22 @@ pub struct Mailbox {
     /// The automatic reply, if there was one in the last 30 days. One that the owner has set
     /// in the webmail is not here.
     pub absence: Option<AbsenceSummary>,
+    /// The owner has not chosen a password yet, and nobody knows the present one.
+    pub awaiting_password: bool,
+    /// Until it is used, replaced or cancelled.
+    pub invitation: Option<Invitation>,
+    /// The address outside with which the owner can replace a forgotten password.
+    pub recovery: Option<Recovery>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[schema(as = MailboxRecovery)]
+pub struct Recovery {
+    /// Its first letter and domain.
+    pub email_hint: String,
+    /// In the future after a change, so that the owner can undo one that somebody else made.
+    #[serde(with = "time::serde::rfc3339")]
+    pub usable_from: OffsetDateTime,
 }
 
 /// What signed-in users can see and do.

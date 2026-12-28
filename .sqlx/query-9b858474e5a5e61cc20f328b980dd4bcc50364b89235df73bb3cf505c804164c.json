@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) FILTER (WHERE l.known) AS \"known!\",\n                  count(*) FILTER (WHERE NOT l.known) AS \"strangers!\",\n                  count(*) FILTER (WHERE NOT l.known AND $3 <<= l.network) AS \"network!\",\n                  EXISTS (SELECT 1 FROM abuse.sign_in_networks n\n                          WHERE n.mailbox_id = $1 AND $3 <<= n.network) AS \"is_known!\"\n           FROM mail.mailbox_links l\n           WHERE l.mailbox_id = $1 AND l.purpose = $2\n             AND l.created_at BETWEEN now() - interval '1 day' AND now() + interval '10 minutes'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "known!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "strangers!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "network!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "is_known!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Inet"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "9b858474e5a5e61cc20f328b980dd4bcc50364b89235df73bb3cf505c804164c"
+}

@@ -109,6 +109,9 @@ Three more kinds of people:
 - Give a mailbox another address in its domain, up to 3 times in 30 days. Mail, password and folders stay, and the old address goes on as an alias. For shared mailboxes too.
 - Give the address of a deleted mailbox to somebody else at once: a new mailbox, an alias, a list or a forwarding address. The deleted mailbox can still be restored, with another address if needed.
 - A deleted mailbox can be restored for 30 days. "Delete for good" does not wait. Only a person deletes a mailbox, never an unpaid bill.
+- Invite the owner of a mailbox to choose the password, by an email to another address or with a link to pass on. The link works once, for 3 days. Nobody else knows the password then. Also as a column in the CSV file.
+- See who has not chosen a password yet, send the invitation again, or cancel it.
+- Remove the address outside that an owner set for a forgotten password, or switch this help off for the whole company.
 - Set a new password. This also ends all app passwords. If somebody outside the company does it, the company's administrators get an email.
 - See and remove the app passwords of a mailbox, and remove its two-step sign-in after a lost phone.
 - Set an automatic reply for a mailbox, with a first and a last day if wanted. The owner sees it in the webmail and can turn it off. Filters of the owner that have to rest for it come back at its end. If a reseller or the platform sets it, the customer gets an email.
@@ -163,6 +166,8 @@ Three more kinds of people:
 
 - Webmail (Bulwark 1.25.1, unchanged) at one address for the customers of all mail servers, and at an address of its own for each brand.
 - Owners set there: automatic replies, filters, forwarding, their password, app passwords and two-step sign-in.
+- Replace a forgotten password without an administrator, with a code to a confirmed address outside. The link is on the sign-in page of the webmail. The administrators get one email a day about it. Not for mailboxes that also open a portal.
+- Set or change that address with a link that is sent into the mailbox. A changed one works after 7 days, and until then the old one can take the change back.
 - The webmail also gives access to contacts, calendars and files of the mailbox. Our tests cover mail, automatic replies and sign-in, not these three.
 - An attachment of 20 MB is tested.
 - Mail programs: IMAP on port 993, POP3 on 995, sending on 465 and 587, filters on 4190. All encrypted.
@@ -312,7 +317,7 @@ An accountant has to confirm the tax documents, and a lawyer the licences and ho
 
 **Missing**
 
-- **Everyday work:** a new password at the next sign-in. Administrators cannot set forwarding inside a mailbox.
+- **Everyday work:** administrators cannot set forwarding inside a mailbox.
 - **Sign-in:** two-step sign-in cannot be required for all users of a company. No limit to certain networks, no warning about a new country, no sign-in with a company account (SAML, Active Directory).
 - **Phones:** no ActiveSync and no app of our own. Phones use IMAP or the webmail.
 - **Rules for a whole company:** no disclaimers, copies of all mail, blocked senders or attachments, and no virus scanner.

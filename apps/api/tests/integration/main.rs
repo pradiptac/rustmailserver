@@ -30,6 +30,7 @@ mod lost_mail;
 mod mail_log;
 mod mail_names;
 mod mail_nodes;
+mod mailbox_links;
 mod mailboxes;
 mod mailboxes_bulk;
 mod matrix;

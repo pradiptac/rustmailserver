@@ -3878,9 +3878,11 @@ name = "resellermail-mailboxes"
 version = "0.12.0"
 dependencies = [
  "csv",
+ "ipnetwork",
  "proptest",
  "resellermail-audit",
  "resellermail-auth",
+ "resellermail-config",
  "resellermail-core",
  "resellermail-crypto",
  "resellermail-domains",

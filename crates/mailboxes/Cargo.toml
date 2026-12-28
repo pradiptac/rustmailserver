@@ -11,8 +11,10 @@ workspace = true
 
 [dependencies]
 csv.workspace = true
+ipnetwork.workspace = true
 resellermail-auth.workspace = true
 resellermail-audit.workspace = true
+resellermail-config.workspace = true
 resellermail-core.workspace = true
 resellermail-mail-engine.workspace = true
 resellermail-mail-log.workspace = true

@@ -585,6 +585,11 @@ const LEFT_ALONE: &[(&str, &str)] = &[
     ("identity.user_sessions", "expires_at"),
     ("identity.user_tokens", "expires_at"),
     ("mail.mailbox_links", "expires_at"),
+    // Only shown. The link has its own.
+    ("mail.mailboxes", "invitation_expires_at"),
+    // Seven days after a change, and only while the time is sure. If it was ahead, the owner
+    // confirms the address again.
+    ("mail.mailbox_recovery", "usable_from"),
     ("imports.microsoft_consents", "expires_at"),
     // Until when something is remembered. Longer does no harm.
     ("abuse.connections", "forget_at"),
@@ -636,7 +641,7 @@ const LEFT_ALONE: &[(&str, &str)] = &[
     ("billing.subscriptions", "created_at ended_at"),
     (
         "customer.customers",
-        "created_at updated_at billing_blocked_at sending_blocked_at erase_requested_at erased_at",
+        "created_at updated_at billing_blocked_at sending_blocked_at erase_requested_at erased_at recovered_told_at",
     ),
     ("identity.api_keys", "created_at last_used_at revoked_at"),
     ("identity.mfa_recovery_codes", "used_at"),
@@ -673,11 +678,13 @@ const LEFT_ALONE: &[(&str, &str)] = &[
     // A person says when, and the end asks whether the time is sure. The rest is only shown, or
     // the row stays for longer.
     ("mail.mailbox_absences", "starts_at ends_at set_at ended_at"),
+    // Later than now counts as young: such an address goes with the next new password.
+    ("mail.mailbox_recovery", "confirmed_at former_confirmed_at"),
     ("mail.list_members", "created_at"),
     ("mail.mailbox_imports", "created_at"),
     (
         "mail.mailboxes",
-        "created_at deleted_at missing_since revoke_requested_at cancel_mail_requested_at password_lost_at password_lost_told_at",
+        "created_at deleted_at missing_since revoke_requested_at cancel_mail_requested_at password_lost_at password_lost_told_at password_recovered_at",
     ),
     ("mail.program_dns_records", "checked_at"),
     ("reseller.brand_blocks", "blocked_at"),
@@ -765,6 +772,18 @@ const OLD: &[(&str, &str)] = &[
         "INSERT INTO identity.user_tokens (token_hash, user_id, purpose, expires_at)
          SELECT sha256('x'), id, 'invitation', now() - interval '8 days' FROM identity.users LIMIT 1",
         "identity.user_tokens WHERE token_hash = sha256('x')",
+    ),
+    (
+        "INSERT INTO mail.mailbox_links (token_hash, mailbox_id, customer_id, purpose, email, expires_at)
+         SELECT sha256('x'), id, customer_id, 'invite', 'a@b.test', now() - interval '8 days' FROM mail.mailboxes LIMIT 1",
+        "mail.mailbox_links",
+    ),
+    (
+        "INSERT INTO mail.mailbox_recovery (mailbox_id, customer_id, email, confirmed_at, usable_from,
+             former_email, former_confirmed_at)
+         SELECT id, customer_id, 'a@b.test', now() - interval '15 days', now() - interval '8 days',
+             'old@b.test', now() - interval '1 year' FROM mail.mailboxes LIMIT 1",
+        "mail.mailbox_recovery WHERE former_email IS NOT NULL",
     ),
     (
         "INSERT INTO identity.api_keys (id, user_id, name, prefix, secret_hash, permissions, expires_at, created_at)

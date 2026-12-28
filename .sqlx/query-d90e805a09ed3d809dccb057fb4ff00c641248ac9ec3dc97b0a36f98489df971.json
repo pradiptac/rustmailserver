@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailbox_links SET known = $3,\n             network = network(set_masklen($2::inet, CASE family($2::inet) WHEN 4 THEN 24 ELSE 48 END))\n         WHERE token_hash = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Inet",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d90e805a09ed3d809dccb057fb4ff00c641248ac9ec3dc97b0a36f98489df971"
+}

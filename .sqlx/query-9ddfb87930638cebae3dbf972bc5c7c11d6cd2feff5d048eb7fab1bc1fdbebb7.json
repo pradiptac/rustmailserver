@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\" FROM mail.mailbox_links\n           WHERE customer_id = $1 AND purpose = 'invite' AND email IS NOT NULL\n             AND created_at BETWEEN now() - interval '1 day' AND now() + interval '10 minutes'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9ddfb87930638cebae3dbf972bc5c7c11d6cd2feff5d048eb7fab1bc1fdbebb7"
+}

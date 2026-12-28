@@ -38,6 +38,8 @@ pub struct Site {
     host: String,
     /// Addresses from before, which lead here.
     former: Vec<String>,
+    /// The page of the portal for a forgotten password.
+    forgot: String,
     /// Without one, Bulwark shows its own name and colours.
     look: Option<Look>,
 }
@@ -72,7 +74,7 @@ fn file_name(logo: &LiveLogo) -> Option<String> {
 
 impl Site {
     /// The host goes into a rule of the proxy, so it must be nothing but a name.
-    pub fn new(origin: &str) -> Result<Self, WebmailError> {
+    pub fn new(origin: &str, portal: &str) -> Result<Self, WebmailError> {
         let wrong = || WebmailError::Origin(origin.to_owned());
         let url = Url::parse(origin).map_err(|_| wrong())?;
         let Some(Host::Domain(host)) = url.host() else {
@@ -90,6 +92,7 @@ impl Site {
             host: host.to_owned(),
             origin: clean,
             former: Vec::new(),
+            forgot: format!("{portal}/mailbox/forgot"),
             look: None,
         })
     }
@@ -97,16 +100,16 @@ impl Site {
 
 /// The webmail of the platform, and one for each brand with an address.
 pub fn sites(brands: Vec<LiveBrand>, portals: &Portals) -> Result<Vec<Site>, WebmailError> {
-    let mut platform = Site::new(&portals.webmail())?;
+    let mut platform = Site::new(&portals.webmail(), &portals.customer())?;
     let mut sites = Vec::new();
     for brand in brands {
         if brand.reseller_id.is_none() {
             platform.look = Some(Look::of(brand));
         } else if let Some(name) = &brand.subdomain {
-            let mut site = Site::new(&portals.brand_webmail(name))?;
+            let mut site = Site::new(&portals.brand_webmail(name), &portals.brand(name))?;
             for old in &brand.old_subdomains {
-                site.former
-                    .push(Site::new(&portals.brand_webmail(old))?.host);
+                let old = Site::new(&portals.brand_webmail(old), "")?;
+                site.former.push(old.host);
             }
             site.look = Some(Look::of(brand));
             sites.push(site);
@@ -125,6 +128,7 @@ fn bulwark(sites: &[Site], mail_url: &str) -> Value {
             let mut entry = Map::new();
             entry.insert("host".into(), json!(site.host));
             entry.insert("loginServerId".into(), json!(server_id(site)));
+            entry.insert("loginForgotPasswordUrl".into(), json!(site.forgot));
             if let Some(look) = &site.look {
                 for key in ["appName", "appShortName", "loginCompanyName"] {
                     entry.insert(key.into(), json!(look.name));
@@ -359,7 +363,7 @@ mod tests {
     }
 
     fn platform() -> Vec<Site> {
-        vec![Site::new("https://webmail.example.com").unwrap()]
+        vec![Site::new("https://webmail.example.com", "https://my.example.com").unwrap()]
     }
 
     fn brand(subdomain: Option<&str>) -> LiveBrand {
@@ -438,7 +442,7 @@ mod tests {
             "http://webmail.localhost:8090",
             "https://a-mail.example.com",
         ] {
-            assert_eq!(Site::new(good).unwrap().origin, good);
+            assert_eq!(Site::new(good, "").unwrap().origin, good);
         }
         for bad in [
             "",
@@ -452,7 +456,7 @@ mod tests {
             "https://*.example.com",
             "https://{brand}-mail.example.com",
         ] {
-            assert!(Site::new(bad).is_err(), "{bad}");
+            assert!(Site::new(bad, "").is_err(), "{bad}");
         }
     }
 
@@ -484,15 +488,28 @@ mod tests {
                 config["domainBranding"][index]["loginServerId"]
             );
         }
+        // Each leads to the portal under the same name, never to that of another brand.
+        for (index, page) in [
+            "https://my.example.com/mailbox/forgot",
+            "https://acme.example.com/mailbox/forgot",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(
+                config["domainBranding"][index]["loginForgotPasswordUrl"],
+                page
+            );
+        }
         // Bulwark's own name and logo stay where there is no brand.
-        assert_eq!(config["domainBranding"][0].as_object().unwrap().len(), 2);
+        assert_eq!(config["domainBranding"][0].as_object().unwrap().len(), 3);
     }
 
     #[test]
     fn the_proxy_names_hosts_and_paths() {
         let settings = settings(&std::env::temp_dir().join("p7-rules"));
         let sites = ["https://a.example.com", "https://b.example.com"];
-        let sites = sites.map(|origin| Site::new(origin).unwrap());
+        let sites = sites.map(|origin| Site::new(origin, "").unwrap());
         let rules = traefik(&sites.iter().collect::<Vec<_>>(), &settings);
         let rule = |name: &str| rules["http"]["routers"][name]["rule"].as_str().unwrap();
         let both = "(Host(`a.example.com`) || Host(`b.example.com`)) && ";

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.mailbox_id AS \"id!\" FROM mail.addresses a\n           JOIN mail.domains d ON d.id = a.domain_id\n           WHERE d.name = $1 AND d.status = 'active' AND a.local_part = $2\n             AND a.mailbox_id IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.addresses",
+            "name": "mailbox_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "5cb87e6717de1a095ddf41c23c530b4622c2334c336cb0e085a5b1527c1e9b83"
+}

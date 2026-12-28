@@ -917,6 +917,7 @@ unknown_to() { # version
       "shared mailboxes") what+=". They go on, but nobody can add or take out people" ;;
       "imports of old mail") what+=". They stand still" ;;
       "automatic replies") what+=". Those that are on answer until their last day, but none begins, and filters of their owners that rest for them do not come back" ;;
+      "mailboxes that wait for the password of their owner") what+=". Their links do not work until the next upgrade, and may have expired by then. An administrator can set a password" ;;
     esac
     echo "  $count $what."
   done <<<"$found"

@@ -14,10 +14,16 @@ pub const PRODUCT: &str = "ResellerMail";
 pub struct Envelope {
     /// Origin of the portal, without a slash at the end.
     pub portal: String,
+    /// Origin of the webmail that goes with it.
+    pub webmail: String,
     /// What the recipient knows the product as.
     pub product: String,
     /// `None`: the sender as configured.
     from_name: Option<String>,
+}
+
+fn webmail(portals: &Portals, subdomain: Option<&str>) -> String {
+    subdomain.map_or_else(|| portals.webmail(), |name| portals.brand_webmail(name))
 }
 
 impl Envelope {
@@ -44,6 +50,7 @@ impl Envelope {
         };
         Ok(Self {
             portal,
+            webmail: webmail(portals, row.subdomain.as_deref()),
             product: row.name.clone().unwrap_or_else(|| PRODUCT.to_owned()),
             from_name: row.name,
         })
@@ -68,6 +75,7 @@ impl Envelope {
                 Some(subdomain) => portals.brand(subdomain),
                 None => portals.customer(),
             },
+            webmail: webmail(portals, row.subdomain.as_deref()),
             product: row.name.clone().unwrap_or_else(|| PRODUCT.to_owned()),
             from_name: row.name,
         })
