@@ -526,7 +526,7 @@ async fn the_key_neither_reads_writes_nor_redirects_mail() {
     let url = env("TARGET_URL");
     let about = sign(http().get(format!("{url}/api/account")), None);
     let about: Value = about.send().await.unwrap().json().await.unwrap();
-    let mut may: Vec<_> = serde_json::from_value(about["permissions"].clone()).unwrap();
+    let mut may: Vec<String> = serde_json::from_value(about["permissions"].clone()).unwrap();
     may.sort();
     // With `jmapSieveScriptCreate` or `Update` it could send all mail to strangers.
     let six: [String; 6] = [
