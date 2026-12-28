@@ -64,6 +64,9 @@ def setup(name, address):
     run("bans", network)
     run("relay", "outside:1025")
     run("peers", f"{other}={address}={address}")
+    # STALWART_SOURCE_API_KEY, the one with which the provisioning worker works.
+    made = dict(line.split("=", 1) for line in run("create-keys").splitlines())
+    print(f"MOVE_{name.upper()}_PLATFORM_KEY={made[f'STALWART_{name.upper()}_API_KEY']}")
     for line in run("create-move-keys", network).splitlines():
         # RM__MOVE_NODES__SOURCE__API_KEY becomes MOVE_SOURCE_KEY.
         key, secret = line.split("=", 1)

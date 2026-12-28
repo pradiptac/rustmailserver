@@ -376,7 +376,8 @@ const AT_TARGET: &str =
 pub(crate) async fn live() -> Live {
     let (w, _, token) = world().await;
     let engines = ["source", "target"].map(|name| {
-        let key = env(name, "PROVISIONING_KEY").into();
+        // That of the provisioning worker. The move worker's own cannot see what waits to be sent.
+        let key = env(name, "PLATFORM_KEY").into();
         let engine = StalwartEngine::new(&env(name, "URL"), key, None).unwrap();
         (name, Arc::new(engine))
     });
