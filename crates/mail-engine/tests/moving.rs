@@ -629,6 +629,7 @@ impl World {
                         let account = AccountRef {
                             id,
                             address: item.address.clone(),
+                            ..Default::default()
                         };
                         engine
                             .delete_account(&self.domain_at(node, self.domain_of(item)), &account)
@@ -1911,6 +1912,7 @@ async fn a_domain_moves_with_everything() {
         let account = AccountRef {
             id: world.s(index).into(),
             address: world.items[index].address.clone(),
+            ..Default::default()
         };
         let wanted = AccountSettings {
             aliases,
@@ -1928,6 +1930,7 @@ async fn a_domain_moves_with_everything() {
     let account = AccountRef {
         id: a.clone(),
         address: anna.clone(),
+        ..Default::default()
     };
     let new_password = "moving-Staple-Correct-97";
     Source
@@ -2009,6 +2012,7 @@ async fn a_domain_moves_with_everything() {
         let account = AccountRef {
             id: world.t(index).into(),
             address: world.items[index].address.clone(),
+            ..Default::default()
         };
         let MoveWhat::Mailbox(settings) = &world.items[index].what else {
             panic!()
@@ -2237,7 +2241,14 @@ async fn remove_target(world: &World) {
             MoveWhat::Mailbox(_) | MoveWhat::Shared(_) => {
                 let address = item.address.clone();
                 engine
-                    .delete_account(&world.domain(Target), &AccountRef { id, address })
+                    .delete_account(
+                        &world.domain(Target),
+                        &AccountRef {
+                            id,
+                            address,
+                            ..Default::default()
+                        },
+                    )
                     .await
                     .unwrap();
             }
@@ -2542,6 +2553,7 @@ async fn what_belongs_to_others_is_never_touched() {
         .unwrap();
     // The source gives a number of a deleted mailbox to somebody else.
     let mut gone = item.clone();
+    gone.id = Uuid::new_v4();
     gone.address = format!("gone@{}", world.main().name);
     assert_eq!(
         mover.prepare_item(&gone).await.map(drop),
@@ -2727,6 +2739,7 @@ impl Company {
         AccountRef {
             id: id.to_owned(),
             address: self.world.items[index].address.clone(),
+            ..Default::default()
         }
     }
 
@@ -3081,6 +3094,7 @@ impl Company {
                         let account = AccountRef {
                             id: id.clone(),
                             address: item.address.clone(),
+                            ..Default::default()
                         };
                         let index = self
                             .world
@@ -3227,6 +3241,7 @@ async fn who_knows_the_id_of_a_list_does_not_reach_it_past_its_rules() {
     let account = |index: usize| AccountRef {
         id: world.items[index].source_id.clone(),
         address: world.items[index].address.clone(),
+        ..Default::default()
     };
     let (member, eve, boss) = (account(member), account(eve), account(boss));
     // Nor may he get what nobody else gets: he reads mail to unknown names.

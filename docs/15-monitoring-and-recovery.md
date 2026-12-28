@@ -404,6 +404,8 @@ It first shows a report and asks. `change` means it does this now, `check` that 
 | Forwarding address that was deleted or changed after the moment, mail server went back | Deleted or changed there too, before the server can be reached |
 | Members of a shared mailbox or list changed after the moment, platform went back | Taken over from the mail server. So is who may write to a list, and whether every mailbox is in it. If a shared mailbox or a member is closed on the server, it does not say who was in: they stay members, and a `check` names them. Look before you open them |
 | Members, who may write to a list, catch-all, alias or second name of a domain, taken away after the moment, mail server went back | Taken away there before the server can be reached, with the way that leads from an old name to a list. If another list has the name by now, senders are told to come back until the worker has made it. What was added comes from the worker a little later. The same for an old copy that `settle` opens |
+| New address of a mailbox after the moment, platform went back | Taken over from the mail server. If the address was given away, the mailbox stays closed and is destroyed after 30 days. One that was also created after the moment has only its closed name; restore it with a new address if somebody needs it |
+| The same, mail server went back | The address of today, set again before the server can be reached. If somebody else has the old address by now, the mailbox is closed under another name until the worker has done it. Nobody gets the mail of somebody else |
 | Second name of a domain or catch-all, set or ended after the moment, platform went back | Taken over from the mail server, which has the names of every address. If the platform does not know the other domain, a `check` says of which one it was the second name |
 | About to be destroyed | 7 more days. Nothing is destroyed right after a restore |
 | Customer who was erased after the moment, platform went back | Closed and erased again, see [below](#customers-who-must-stay-erased) |
@@ -420,6 +422,8 @@ It first shows a report and asks. `change` means it does this now, `check` that 
 | Sessions, links for a new password, support access | Ended. Everybody signs in again |
 | Settings of a restored mail server: limits, events, reports, password for figures | Set to those of today, from `.env` |
 | Keys of a restored mail server | All new. Those from before stop working |
+
+**Which account is which mailbox** (`crates/recovery/src/pairing.rs`): first the permanent mark; without one, from a backup before 0.13, the number of the account together with a name that the mailbox has or had; then the address, if creation and kind fit. For what is left a person decides.
 
 ### Customers who must stay erased
 
@@ -603,6 +607,7 @@ The time is UTC and must be before the mistake. The customer can read the reason
 - **If it fails, start it again.** It adds nothing twice.
 - **How it works:** the mail server of that moment runs a second time beside the real one, on data of its own. It has no way out, so it cannot send old mail again. It is removed at the end. If the machine stops in between, this copy with everybody's mail stays until the next start of the command: so start it again, even if you no longer need the mail.
 - **It needs** Docker 28 or newer, the keys of the move worker (`.env.move`), and disk space for the backup of the whole mail server plus a fifth plus 2 GB. The time depends on the size of the server, not of the mailbox.
+- **Another address since then:** give the one of today. The copy is searched under the address at that moment, and an account with the mark of another mailbox is never opened. Whoever got an address that was given away does not get the mail from before.
 - **A shared mailbox** gets its mail back in the same way. Only its members of today see it.
 - **It refuses** a shared mailbox where a person had one at that moment, or the other way round, because others would read that mail. It also refuses aliases, blocked mailboxes, mailboxes that encrypt their mail, mail of an earlier owner of the address, and a mailbox without enough room. While a move is planned or running, it waits for the end of the move.
 - **Not brought back:** contacts, calendars and files.

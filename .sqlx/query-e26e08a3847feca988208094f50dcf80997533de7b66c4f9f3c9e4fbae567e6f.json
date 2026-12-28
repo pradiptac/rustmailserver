@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT x.name AS \"name!\" FROM mail.mailboxes m CROSS JOIN LATERAL (\n                   SELECT m.local_part\n                   UNION ALL SELECT mail.closed_name(m.id) WHERE m.release_requested_at IS NOT NULL\n                   UNION ALL SELECT n.local_part FROM mail.former_names n\n                             WHERE n.mailbox_id = m.id AND NOT n.alias AND m.server_work) x(name)\n               WHERE m.domain_id = $1 AND m.status <> 'deleted'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e26e08a3847feca988208094f50dcf80997533de7b66c4f9f3c9e4fbae567e6f"
+}

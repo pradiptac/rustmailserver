@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use resellermail_mail_engine::is_reserved;
 use uuid::Uuid;
 
 use crate::{
@@ -101,6 +102,10 @@ async fn look(
             let accounts = all.engine(node)?.describe_accounts(&found.own(id)).await;
             let accounts = accounts.map_err(|error| Run::unreachable(node, error))?;
             for account in accounts.iter().filter(|one| one.owner_ref.is_none()) {
+                if is_reserved(&account.account.address) {
+                    // Its address was given away, so it has no other names.
+                    continue;
+                }
                 let seconds = account.settings.mirrored.iter();
                 let seconds = seconds.map(|name| name.domain.owner_ref);
                 seen.add(id, &account.account.address, seconds);

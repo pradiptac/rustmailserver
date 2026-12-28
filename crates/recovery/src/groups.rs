@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use resellermail_mail_engine::{
     AccountAccess, AccountKind, AccountRef, DomainRef, EngineAccount, EngineForwarder,
-    ForwarderRequest, HiddenName, ListWriters, Lookups, MailEngine, MailError,
+    ForwarderRequest, HiddenName, ListWriters, Lookups, MailEngine, MailError, closed_name,
 };
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -14,6 +14,7 @@ use crate::{
     RecoveryError,
     after::{Run, Step},
     mail::{Found, local_part},
+    pairing::stands_for,
 };
 
 /// What a server knows of its lists. A server whose key is from before there were lists does
@@ -164,7 +165,8 @@ impl Older<'_> {
         on_server: &mut [EngineAccount],
     ) -> Result<(), RecoveryError> {
         let wanted = sqlx::query!(
-            r#"SELECT m.local_part AS owner, a.local_part AS "name?", a.domain_id AS "domain?"
+            r#"SELECT m.id, CASE WHEN m.release_requested_at IS NULL THEN m.local_part END AS owner,
+                      a.local_part AS "name?", a.domain_id AS "domain?"
                FROM mail.mailboxes m
                LEFT JOIN mail.addresses a ON a.mailbox_id = m.id
                WHERE m.domain_id = $1 AND m.status <> 'deleted'"#,
@@ -173,8 +175,10 @@ impl Older<'_> {
         .fetch_all(step.conn())
         .await?;
         for account in on_server.iter_mut().filter(|a| a.owner_ref.is_none()) {
-            let owner = local_part(&account.account.address).to_owned();
-            let own: Vec<_> = wanted.iter().filter(|row| row.owner == owner).collect();
+            let own = wanted.iter();
+            let own: Vec<_> = own
+                .filter(|row| stands_for(account, row.id, row.owner.as_deref()))
+                .collect();
             if own.is_empty() {
                 // For a person: the platform does not know it.
                 continue;
@@ -183,16 +187,30 @@ impl Older<'_> {
                 own.iter()
                     .any(|row| row.name.as_deref() == Some(name) && row.domain == Some(domain))
             };
+            // Its address belongs to somebody else by now, or to nobody. Until the worker gives it
+            // the one of today it has none, so that it is in nobody's way.
+            let given_away = account
+                .account
+                .mailbox
+                .filter(|_| !has(local_part(&account.account.address), self.domain));
             let settings = &mut account.settings;
             let before = settings.aliases.len() + settings.mirrored.len();
             settings.aliases.retain(|name| has(name, self.domain));
             settings
                 .mirrored
                 .retain(|name| has(&name.local_part, name.domain.owner_ref));
-            if step.apply && settings.aliases.len() + settings.mirrored.len() < before {
-                let set = self.engine.configure_account(&account.account, settings);
-                set.await.map_err(|error| self.failed(error))?;
+            let fewer = settings.aliases.len() + settings.mirrored.len() < before;
+            if !step.apply || (!fewer && given_away.is_none()) {
+                continue;
             }
+            let before = account.account.address.clone();
+            if let Some(id) = given_away {
+                let domain = before.rsplit_once('@').map_or("", |(_, domain)| domain);
+                account.account.address = format!("{}@{domain}", closed_name(id));
+                account.account.former.push(before);
+            }
+            let set = self.engine.configure_account(&account.account, settings);
+            set.await.map_err(|error| self.failed(error))?;
         }
         Ok(())
     }
@@ -203,13 +221,15 @@ impl Older<'_> {
         on_server: &[EngineAccount],
     ) -> Result<(), RecoveryError> {
         let wanted = sqlx::query!(
-            r#"SELECT m.local_part AS "group!", m.engine_id AS group_id,
-                      m.created_at AS "group_since!", p.local_part AS "member!",
+            r#"SELECT m.id AS "group!", m.local_part AS "group_name!", m.engine_id AS group_id,
+                      m.created_at AS "group_since!", p.id AS "member!",
+                      p.local_part AS "member_name!",
                       p.engine_id AS member_id, p.created_at AS "member_since!"
                FROM mail.mailboxes m
                JOIN mail.mailbox_details v ON v.id = m.id AND v.access IN ('full', 'no_sending')
                JOIN mail.mailbox_members s ON s.mailbox_id = m.id
                JOIN mail.mailboxes p ON p.id = s.member_id AND p.state = 'active'
+                   AND p.release_requested_at IS NULL
                WHERE m.domain_id = $1"#,
             self.domain
         )
@@ -219,23 +239,22 @@ impl Older<'_> {
             .iter()
             .filter(|one| one.kind == AccountKind::Shared);
         for group in shared {
-            let there: Vec<&AccountRef> = on_server
+            let there: Vec<&EngineAccount> = on_server
                 .iter()
                 .filter(|one| one.member_of.contains(&group.account.id))
-                .map(|one| &one.account)
                 .collect();
-            let stays = |member: &AccountRef| {
+            let stays = |member: &EngineAccount| {
                 wanted.iter().any(|row| {
-                    row.group == local_part(&group.account.address)
-                        && row.member == local_part(&member.address)
+                    stands_for(group, row.group, Some(&row.group_name))
+                        && stands_for(member, row.member, Some(&row.member_name))
                         && self.same(row.group_id.as_ref(), &group.account.id, row.group_since)
-                        && self.same(row.member_id.as_ref(), &member.id, row.member_since)
+                        && self.same(row.member_id.as_ref(), &member.account.id, row.member_since)
                 })
             };
             let keep: Vec<AccountRef> = there
                 .iter()
                 .filter(|one| stays(one))
-                .map(|one| (*one).clone())
+                .map(|one| one.account.clone())
                 .collect();
             if step.apply && keep.len() < there.len() {
                 let set = self.engine.set_members(&group.account, &keep).await;
@@ -430,7 +449,8 @@ pub(crate) async fn take_over_catch_all(
         Some(address) => {
             sqlx::query_scalar!(
                 "SELECT id FROM mail.mailboxes WHERE domain_id = $1 AND local_part = $2
-                     AND status IN ('provisioning', 'active') AND purge_at IS NULL",
+                     AND status IN ('provisioning', 'active') AND purge_at IS NULL
+                     AND release_requested_at IS NULL",
                 domain,
                 local_part(address)
             )
@@ -488,7 +508,8 @@ pub(crate) async fn recipients(
         .collect();
     let members = sqlx::query!(
         "SELECT id, local_part FROM mail.mailboxes
-         WHERE domain_id = $1 AND local_part = ANY($2) AND status IN ('provisioning', 'active')",
+         WHERE domain_id = $1 AND local_part = ANY($2) AND status IN ('provisioning', 'active')
+           AND release_requested_at IS NULL",
         domain,
         &names
     )

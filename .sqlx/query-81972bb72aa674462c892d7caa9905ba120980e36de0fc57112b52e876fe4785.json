@@ -1,0 +1,56 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.local_part,\n                   EXISTS (SELECT 1 FROM imports.mailboxes i\n                           WHERE i.mailbox_id = m.id AND i.ended_at IS NULL) AS \"open!\",\n                   EXISTS (SELECT 1 FROM imports.mailboxes i WHERE i.mailbox_id = m.id) AS \"again!\"\n               FROM mail.mailboxes m\n               WHERE m.domain_id = $1 AND m.customer_id = $2 AND m.local_part = ANY($3)\n                 AND m.status <> 'deleted' AND m.purge_at IS NULL\n                 AND m.release_requested_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "local_part",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "local_part"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "open!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "again!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "81972bb72aa674462c892d7caa9905ba120980e36de0fc57112b52e876fe4785"
+}

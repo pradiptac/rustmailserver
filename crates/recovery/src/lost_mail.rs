@@ -36,6 +36,8 @@ pub struct Place {
     pub then: String,
     pub domain: DomainRef,
     pub mailbox: AccountRef,
+    /// What it was at that moment. The number in the copy is not known.
+    pub mailbox_then: AccountRef,
     id: Uuid,
     customer: CustomerId,
     by: UserId,
@@ -238,7 +240,8 @@ async fn place(
            JOIN mail.mailboxes m ON m.id = v.id
            JOIN mail.domains d ON d.id = m.domain_id
            LEFT JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
-           WHERE v.address = $1 OR $1 = ANY (v.aliases)
+           -- Somebody else can have the address of one that gave it away.
+           WHERE (v.address = $1 OR $1 = ANY (v.aliases)) AND m.address_free_at IS NULL
            ORDER BY v.address = $1 DESC LIMIT 1"#,
         address
     )
@@ -269,37 +272,54 @@ async fn place(
             found.state
         )));
     };
-    // One that was destroyed and made again by the same customer counts as the same. Not a
+    // With the name that it had at that moment. One that was destroyed and made again by the same
+    // customer counts as the same. Not one whose address went to somebody else, and not a
     // shared mailbox where a person had one: its members would read that mail.
-    let then = sqlx::query_scalar!(
-        r#"SELECT n.name
+    let then = sqlx::query!(
+        r#"SELECT n.name, m.id, o.local_part || '@' || d.name AS "address!"
            FROM mail.mailboxes m
            JOIN mail.domains d ON d.id = m.domain_id
+           CROSS JOIN LATERAL (
+               SELECT coalesce((SELECT f.local_part FROM mail.former_names f
+                                WHERE f.mailbox_id = m.id AND NOT f.alias AND f.until > $3
+                                ORDER BY f.until, f.id LIMIT 1), m.local_part) AS local_part) o
            LEFT JOIN LATERAL (
                SELECT v.source_node_id FROM infrastructure.mail_moves v
                WHERE v.domain_id = d.id AND v.opened_at > $3
                ORDER BY v.opened_at LIMIT 1) v ON true
            JOIN infrastructure.mail_nodes n ON n.id = coalesce(v.source_node_id, d.mail_node_id)
-           WHERE m.local_part || '@' || d.name = $1 AND m.customer_id = $2
-             AND m.created_at <= $3 AND (m.deleted_at IS NULL OR m.deleted_at > $3)
-             AND m.kind = $4
-           ORDER BY m.created_at DESC LIMIT 1"#,
+           WHERE m.customer_id = $2 AND m.created_at <= $3
+             AND (m.deleted_at IS NULL OR m.deleted_at > $3) AND m.kind = $4
+             AND (m.id = $5 OR m.status = 'deleted' AND m.address_free_at IS NULL
+                  AND o.local_part || '@' || d.name = $1 AND m.local_part || '@' || d.name = $1)
+           ORDER BY m.id = $5 DESC, m.created_at DESC LIMIT 1"#,
         address,
         found.customer_id,
         moment,
-        found.kind
+        found.kind,
+        found.id
     )
     .fetch_optional(db)
     .await?
     .ok_or_else(|| refused("The customer did not have this mailbox at that moment."))?;
     Ok(Place {
         now,
-        then,
+        then: then.name,
         domain: DomainRef {
             id: EngineDomainId(domain_id),
             owner_ref: found.domain_id,
         },
-        mailbox: AccountRef { id, address },
+        mailbox: AccountRef {
+            id,
+            address,
+            mailbox: Some(found.id),
+            ..Default::default()
+        },
+        mailbox_then: AccountRef {
+            address: then.address,
+            mailbox: Some(then.id),
+            ..Default::default()
+        },
         id: found.id,
         customer: CustomerId::from_uuid(found.customer_id),
         by,

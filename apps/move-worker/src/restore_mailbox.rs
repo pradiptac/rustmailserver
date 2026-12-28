@@ -77,9 +77,10 @@ impl Command {
             &place.then,
             &std::io::read_to_string(std::io::stdin())?,
         )?;
-        let mailbox = StalwartLostMailbox::open(copy, live, place.domain, place.mailbox)
-            .await
-            .context("the mail server or its copy does not accept the keys")?;
+        let mailbox =
+            StalwartLostMailbox::open(copy, live, place.domain, place.mailbox, place.mailbox_then)
+                .await
+                .context("the mail server or its copy does not accept the keys")?;
         let done = lost_mail
             .bring_back(&self.request, &mailbox, cut_off())
             .await;

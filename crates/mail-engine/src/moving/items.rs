@@ -14,11 +14,12 @@ use super::{
     secrets::MASK,
 };
 use crate::{
-    AccountSettings, Comparison, EngineForwarderId, ForwarderRequest, HiddenName, ListWriters,
-    MailEngine, MailError, MirroredName, MoveForwarder, MoveItem, MoveWhat, StalwartEngine,
+    AccountRef, AccountSettings, Comparison, EngineForwarderId, ForwarderRequest, HiddenName,
+    ListWriters, MailEngine, MailError, MirroredName, MoveForwarder, MoveItem, MoveWhat,
+    StalwartEngine,
     client::{JmapClient, SetError, ignore_missing},
     stalwart::{
-        OWNER_MARKER, Permissions, RawAlias, alias_list, is_masked, known_name,
+        OWNER_MARKER, Permissions, RawAlias, alias_list, is_it, is_masked, known_name, mark_among,
         normalize_local_part, owner_marker,
     },
 };
@@ -121,7 +122,14 @@ impl StalwartMover {
             .get("Account", &item.source_id, &ACCOUNT)
             .await?;
         let domain = &self.domain(item.domain)?.source.0;
-        if found.email_address == item.address && found.domain_id == *domain {
+        let known = AccountRef {
+            id: found.id.clone(),
+            address: item.address.clone(),
+            mailbox: Some(item.id),
+            former: Vec::new(),
+        };
+        let mark = mark_among(&found.aliases, &found.domain_id);
+        if is_it(&known, &found.email_address, mark) && found.domain_id == *domain {
             Ok(found)
         } else {
             Err(MailError::NotFound)
@@ -328,7 +336,10 @@ impl StalwartMover {
             Some(secrets)
         };
         let mut value = Map::from_iter([
-            ("aliases".to_owned(), alias_list(&aliases)),
+            (
+                "aliases".to_owned(),
+                alias_list(&aliases, Some(item.id), &domain),
+            ),
             (
                 "permissions".into(),
                 json!(
@@ -491,15 +502,22 @@ impl StalwartMover {
         let text = |name: &str| value.get(name).and_then(Value::as_str).map(str::to_owned);
         let own_name = text("name").zip(text("domainId"));
         let there = holder.aliases.len();
-        let kept: BTreeSet<(String, String)> = holder
-            .names()
-            .filter(|name| !aliases.contains(name) && own_name.as_ref() != Some(name))
+        // The others stay as they are: the mark has to stay switched off.
+        let kept: BTreeMap<String, RawAlias> = holder
+            .aliases
+            .into_values()
+            .filter(|alias| {
+                let name = (alias.name.clone(), alias.domain_id.clone());
+                !aliases.contains(&name) && own_name.as_ref() != Some(&name)
+            })
+            .enumerate()
+            .map(|(index, alias)| (index.to_string(), alias))
             .collect();
         if kept.len() == there {
             return Ok(false);
         }
         client
-            .update("Account", &holder.id, json!({"aliases": alias_list(&kept)}))
+            .update("Account", &holder.id, json!({"aliases": kept}))
             .await?;
         Ok(true)
     }

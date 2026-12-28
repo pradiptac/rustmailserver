@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use resellermail_domains::normalize_name;
-use resellermail_mail_engine::is_hidden;
+use resellermail_mail_engine::is_reserved;
 use resellermail_rbac::ScopedTx;
 use resellermail_tenants::refuse_while_moving;
 use uuid::Uuid;
@@ -36,9 +36,10 @@ impl std::fmt::Display for Address {
     }
 }
 
-/// The mail server keeps lists under such names, see [`resellermail_mail_engine::HiddenName`].
-pub(crate) const RESERVED: &str =
-    "Addresses that begin with \"resellermail-list-\" are reserved. Choose another one.";
+/// The mail server keeps lists, marks of mailboxes and mailboxes without an address under such
+/// names, see [`resellermail_mail_engine::is_reserved`].
+pub(crate) const RESERVED: &str = "Addresses that begin with \"resellermail-list-\", \
+    \"resellermail-id-\" or \"resellermail-closed-\" are reserved. Choose another one.";
 
 fn local_part_of(text: &str, field: &'static str) -> Result<String, MailboxError> {
     let text = text.trim().to_ascii_lowercase();
@@ -51,7 +52,7 @@ fn local_part_of(text: &str, field: &'static str) -> Result<String, MailboxError
         && bytes
             .iter()
             .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(byte));
-    if is_hidden(&text) {
+    if is_reserved(&text) {
         Err(invalid(field, RESERVED))
     } else if valid {
         Ok(text)
@@ -283,6 +284,8 @@ mod tests {
             "resellermail-list-1@example.com",
             " ReSellerMail-List-abc@example.com",
             "resellermail-list-1+x@example.com",
+            "ResellerMail-id-0198f000-0000-7000-8000-000000000000@example.com",
+            "resellermail-closed-1@example.com",
         ] {
             let refused = Address::parse(text).unwrap_err().to_string();
             assert_eq!(refused, invalid("address", RESERVED).to_string(), "{text}");

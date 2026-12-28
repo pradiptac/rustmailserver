@@ -469,3 +469,57 @@ async fn mail_from_before_the_customer_had_the_address_stays_where_it_is() {
     let done = case.bring_back(&request, &*mailbox).await;
     assert_eq!(done.unwrap().messages, 3);
 }
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL and Redis"]
+async fn old_mail_is_looked_for_under_the_address_of_that_time() {
+    let case = Case::new().await;
+    let call = async |method: &str, path: &str, body: Value| {
+        let path = format!("/api/v1/mailboxes/{path}");
+        let call = case.w.call(method, &path).token(&case.token).json(body);
+        let reply = call.send().await;
+        assert!(reply.status.is_success(), "{path}: {}", reply.body);
+        case.w.provision_later().await;
+    };
+    let anna: Uuid = case.anna.parse().unwrap();
+    let path = format!("{anna}/address");
+    call("POST", &path, json!({"address": "berg@example.com"})).await;
+    call("PUT", &format!("{anna}/aliases"), json!({"aliases": []})).await;
+    let new = create(&case.w, &case.token, ANNA).await;
+    case.w
+        .sql("UPDATE mail.former_names SET until = now() - interval '30 minutes'")
+        .await;
+
+    // An hour ago it was anna, ten minutes ago berg.
+    let mut request = case.request();
+    request.address = "berg@example.com".into();
+    let place = case.lost_mail().check(&request).await.unwrap();
+    assert_eq!(place.mailbox.address, "berg@example.com");
+    assert_eq!(place.mailbox_then.address, ANNA);
+    assert_eq!(place.mailbox_then.mailbox, Some(anna));
+    request.moment = Some(OffsetDateTime::now_utc() - Duration::minutes(10));
+    let place = case.lost_mail().check(&request).await.unwrap();
+    assert_eq!(place.mailbox_then.address, "berg@example.com");
+    // Whoever has the address since never gets the mail from before.
+    let request = case.request();
+    assert!(case.refused(&request).await.contains("did not have"));
+
+    // The address of a colleague that was given away, also after his mailbox is destroyed.
+    call(
+        "DELETE",
+        &format!("{new}?release_address=true"),
+        Value::Null,
+    )
+    .await;
+    let newest = create(&case.w, &case.token, ANNA).await;
+    assert_ne!(newest, new);
+    let released = case.refused(&request).await;
+    assert!(released.contains("did not have"), "{released}");
+    destroy(&case, &new).await;
+    let sql = "UPDATE mail.mailboxes SET created_at = now() - interval '2 days',
+                   deleted_at = now() - interval '5 minutes' WHERE id = $1::uuid";
+    let change = sqlx::query(sql).bind(&new).execute(&case.w.root);
+    change.await.unwrap();
+    let destroyed = case.refused(&request).await;
+    assert!(destroyed.contains("did not have"), "{destroyed}");
+}
