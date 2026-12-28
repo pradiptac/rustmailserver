@@ -157,6 +157,15 @@ impl Live {
         }
     }
 
+    /// Until the names of destroyed mailboxes are free, as if they had rested for their time.
+    async fn provision_and_rest(&self) {
+        for _ in 0..3 {
+            self.provision().await;
+            self.w.names_have_rested().await;
+        }
+        self.provision().await;
+    }
+
     pub(crate) fn engine(&self, name: &str) -> &StalwartEngine {
         &self
             .engines
@@ -328,7 +337,7 @@ impl Live {
             let id = all.data()[0]["id"].as_str().unwrap();
             self.delete(&format!("{path}/{id}?permanent=true")).await;
         }
-        self.provision().await;
+        self.provision_and_rest().await;
         self.delete(&format!("/domains/{}", self.domain)).await;
         self.provision().await;
     }
@@ -1153,6 +1162,7 @@ async fn a_company_moves_between_real_servers() {
             }
             live.provision().await;
         }
+        live.provision_and_rest().await;
         live.delete(&format!("/domains/{}", live.domain)).await;
         live.provision().await;
         live.provision().await;
