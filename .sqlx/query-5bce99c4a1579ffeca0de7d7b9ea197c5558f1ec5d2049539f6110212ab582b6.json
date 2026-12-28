@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET local_part = $2, release_requested_at = NULL,\n                 address_free_at = NULL, release_waits_for_mail = false\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5bce99c4a1579ffeca0de7d7b9ea197c5558f1ec5d2049539f6110212ab582b6"
+}

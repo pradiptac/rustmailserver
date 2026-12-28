@@ -494,6 +494,11 @@ async fn a_link_asks_again_whether_the_mailbox_is_open() {
             format!("UPDATE mail.mailboxes SET purge_at = now() + interval '30 days' {mailbox}"),
             format!("UPDATE mail.mailboxes SET purge_at = NULL {mailbox}"),
         ),
+        // Its address goes to somebody else.
+        (
+            format!("UPDATE mail.mailboxes SET release_requested_at = now() {mailbox}"),
+            format!("UPDATE mail.mailboxes SET release_requested_at = NULL {mailbox}"),
+        ),
         (
             format!("UPDATE customer.customers SET sending_blocked_at = now() {customer}"),
             format!("UPDATE customer.customers SET sending_blocked_at = NULL {customer}"),

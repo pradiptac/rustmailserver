@@ -37,6 +37,10 @@ Most people only have a mailbox. Whoever can choose its password can read all of
 | Emails that strangers cause | For each mailbox and day 3 from one network and 10 from all networks where its owner never signed in, and 5 from the others. So a stranger cannot use up those of the owner |
 | Afterwards | App passwords end, two-step sign-in stays. Mailbox and address outside are told, with the names of the shared mailboxes that open as well. Administrators get one email a day |
 
+## Mailboxes with another address
+
+The mail server checks the sign-in of a mailbox. After a new address the old one signs in as well, because it is an alias. Once an address is given away it signs in to nothing, and whoever gets it next has his own password: nothing of the mailbox before goes along, see [09](09-provisioning-workflow.md#another-address).
+
 ## API keys
 
 - A key acts for the person who made it, with the permissions chosen for it, and **never more than that person has at this moment**. If they are blocked, lose a permission or leave, the key follows at once.

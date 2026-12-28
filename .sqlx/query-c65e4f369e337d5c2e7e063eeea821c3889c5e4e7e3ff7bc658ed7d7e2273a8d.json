@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\" FROM abuse.case_events e\n           JOIN abuse.cases k ON k.id = e.case_id\n           JOIN mail.mailboxes m ON m.id = k.mailbox_id\n           JOIN mail.domains d ON d.id = m.domain_id\n           WHERE e.kind = 'blocked' AND e.at > now() - interval '30 days'\n             AND k.customer_id = $1 AND (m.id = $3 OR m.status = 'deleted'\n                 AND m.address_free_at IS NULL AND m.local_part || '@' || d.name = $2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c65e4f369e337d5c2e7e063eeea821c3889c5e4e7e3ff7bc658ed7d7e2273a8d"
+}

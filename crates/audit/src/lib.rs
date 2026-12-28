@@ -87,6 +87,8 @@ actions! {
     DomainCloudflareFailed = "domain.cloudflare_failed", "admin", "Setting records at Cloudflare failed";
     MailboxCreated = "mailbox.created", "admin", "Created a mailbox";
     MailboxChanged = "mailbox.changed", "admin", "Changed a mailbox";
+    MailboxRenamed = "mailbox.renamed", "admin", "Gave a mailbox another address";
+    MailboxAddressReleased = "mailbox.address_released", "admin", "Address of a mailbox is free for others";
     MailboxPasswordReset = "mailbox.password_reset", "security", "Set a mailbox password";
     MailboxAppPasswordsRevoked = "mailbox.app_passwords_revoked", "security", "Removed the app passwords of a mailbox";
     MailboxSuspended = "mailbox.suspended", "admin", "Suspended a mailbox";

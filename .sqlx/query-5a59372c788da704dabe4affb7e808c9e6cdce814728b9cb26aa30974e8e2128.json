@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM mail.mailboxes WHERE domain_id = $1 AND local_part = $2\n                     AND status IN ('provisioning', 'active') AND purge_at IS NULL\n                     AND release_requested_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5a59372c788da704dabe4affb7e808c9e6cdce814728b9cb26aa30974e8e2128"
+}

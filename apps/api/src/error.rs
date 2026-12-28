@@ -138,6 +138,10 @@ impl From<MailboxError> for Failure {
             MailboxError::NotFound => not_found(),
             MailboxError::Forbidden(message) => ApiError::new(ErrorCode::Forbidden, message),
             MailboxError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
+            MailboxError::AddressTaken => ApiError::new(
+                ErrorCode::AddressTaken,
+                "Somebody else has this address by now. Choose another one for the mailbox.",
+            ),
             MailboxError::Moving(message) => ApiError::new(ErrorCode::Conflict, message),
             MailboxError::Invalid { field, message } => ApiError::invalid(field, message),
             MailboxError::SignInsNotKnown(first) => ApiError::invalid(

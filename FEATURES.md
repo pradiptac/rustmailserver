@@ -102,6 +102,8 @@ Three more kinds of people:
 
 - Create, change, suspend, restore and delete mailboxes. Size: 10 MB to 1 TB, at most what the plan allows.
 - Create up to 200 mailboxes at once from a CSV file. Missing passwords are made and shown once.
+- Give a mailbox another address in its domain, up to 3 times in 30 days. Mail, password and folders stay, and the old address goes on as an alias. For shared mailboxes too.
+- Give the address of a deleted mailbox to somebody else at once: a new mailbox, an alias, a list or a forwarding address. The deleted mailbox can still be restored, with another address if needed.
 - A deleted mailbox can be restored for 30 days. "Delete for good" does not wait. Only a person deletes a mailbox, never an unpaid bill.
 - Invite the owner of a mailbox to choose the password, by an email to another address or with a link to pass on. The link works once, for 3 days. Nobody else knows the password then. Also as a column in the CSV file.
 - See who has not chosen a password yet, send the invitation again, or cancel it.

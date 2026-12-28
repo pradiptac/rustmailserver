@@ -35,6 +35,7 @@ mod monitoring;
 mod moves;
 mod moves_live;
 mod moves_storm;
+mod new_addresses;
 mod old_mail;
 mod overview;
 mod own_data;

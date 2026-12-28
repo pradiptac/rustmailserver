@@ -49,7 +49,7 @@ A user has one home tenant and one role in it. Someone who works for two tenants
 | `monitoring:read` | yes | yes | | | | | |
 | `backups:read` | yes | | | | | | |
 
-A permission opens a kind of action; scope and rank still limit it. `RESELLER_ADMIN` sees only its own reseller. Mail nodes belong to the platform: their two permissions cannot be given to single persons. Reading the queue needs `mail-queue:manage` too, because it shows who writes to whom. The permissions for mailboxes cover aliases and forwarding addresses.
+A permission opens a kind of action; scope and rank still limit it. `RESELLER_ADMIN` sees only its own reseller. Mail nodes belong to the platform: their two permissions cannot be given to single persons. Reading the queue needs `mail-queue:manage` too, because it shows who writes to whom. The permissions for mailboxes cover aliases, forwarding addresses, another address and giving an address away. Whoever gives one away needs the authority to lift every suspension that applies; a block for abuse must end first, because a new mailbox at the address would not have it.
 
 **Permissions of single staff members**
 

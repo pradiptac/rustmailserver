@@ -116,8 +116,17 @@ struct Claimed {
     kind: String,
     domain_id: Uuid,
     customer_id: Uuid,
+    /// Of the people, also when it was given away.
     address: String,
     local_part: String,
+    /// What the mail server calls it once its address is given away.
+    closed_name: Option<String>,
+    /// Others can have the address.
+    address_free: bool,
+    /// Not before no mail waits for it.
+    release_waits_for_mail: bool,
+    /// Complete addresses that were its own before. An account without a mark is known by them.
+    former: Vec<String>,
     display_name: Option<String>,
     quota_bytes: i64,
     /// Without the domain.
@@ -157,7 +166,25 @@ impl Claimed {
     fn account(&self, id: &str) -> AccountRef {
         AccountRef {
             id: id.to_owned(),
-            address: self.address.clone(),
+            address: self.address_there(),
+            mailbox: Some(self.id),
+            former: self.former.clone(),
+        }
+    }
+    /// What it is to be called on the mail server.
+    fn address_there(&self) -> String {
+        let domain = self.address.rsplit_once('@').map_or("", |(_, name)| name);
+        match &self.closed_name {
+            Some(closed) => format!("{closed}@{domain}"),
+            None => self.address.clone(),
+        }
+    }
+    /// The name with which an account of it is created. Somebody else has the address, if it is
+    /// free.
+    fn new_name(&self) -> String {
+        match &self.closed_name {
+            Some(closed) if self.address_free => closed.clone(),
+            _ => self.local_part.clone(),
         }
     }
     fn domain(&self) -> Result<DomainRef, MailboxError> {
@@ -170,7 +197,11 @@ impl Claimed {
         AccountSettings {
             display_name: self.display_name.clone(),
             quota_bytes: self.quota(),
-            aliases: self.aliases.clone(),
+            aliases: if self.closed_name.is_some() {
+                Vec::new()
+            } else {
+                self.aliases.clone()
+            },
             mirrored,
             access: access.into(),
             allowed: AccountUses {
@@ -480,6 +511,13 @@ impl Worker {
                     Claimed,
                     r#"
                     SELECT m.id, m.kind, m.domain_id, m.customer_id, v.address AS "address!", m.local_part,
+                        CASE WHEN m.release_requested_at IS NOT NULL THEN mail.closed_name(m.id) END
+                            AS closed_name,
+                        m.address_free_at IS NOT NULL AS "address_free!", m.release_waits_for_mail,
+                        ARRAY(SELECT DISTINCT x.local_part || '@' || d.name FROM (
+                                  SELECT n.local_part FROM mail.former_names n
+                                  WHERE n.mailbox_id = m.id AND NOT n.alias
+                                  UNION ALL SELECT m.local_part) x) AS "former!",
                         m.display_name, m.quota_bytes,
                         ARRAY(SELECT a.local_part FROM mail.addresses a
                               WHERE a.mailbox_id = m.id AND a.alias ORDER BY 1) AS "aliases!",
@@ -546,6 +584,13 @@ impl Worker {
         Ok(names.collect())
     }
 
+    async fn mirrored_of(&self, mailbox: &Claimed) -> Result<Vec<MirroredName>, StepError> {
+        if mailbox.closed_name.is_some() {
+            return Ok(Vec::new());
+        }
+        self.mirrored(Some(mailbox.id), None).await
+    }
+
     /// Returns the seconds until the next visit.
     async fn step(&self, mailbox: &Claimed) -> Result<f64, StepError> {
         if mailbox.purging || mailbox.seconds_left.is_some_and(|left| left <= 0.0) {
@@ -562,7 +607,7 @@ impl Worker {
                 let password = hash.clone().ok_or(StepError::NoPassword)?;
                 let request = CreateAccountRequest {
                     domain: mailbox.domain()?,
-                    local_part: mailbox.local_part.clone(),
+                    local_part: mailbox.new_name(),
                     owner_ref: mailbox.id,
                     password,
                     quota_bytes: mailbox.quota(),
@@ -578,7 +623,7 @@ impl Worker {
                 made.value
             }
         };
-        let mirrored = self.mirrored(Some(mailbox.id), None).await?;
+        let mirrored = self.mirrored_of(mailbox).await?;
         let settings = mailbox.settings(access, mirrored);
         // Nothing opens with an old password, and nothing delays blocking. That holds for
         // a new block of sending as well.
@@ -628,7 +673,7 @@ impl Worker {
             None => {
                 let request = CreateGroupRequest {
                     domain: mailbox.domain()?,
-                    local_part: mailbox.local_part.clone(),
+                    local_part: mailbox.new_name(),
                     owner_ref: mailbox.id,
                     quota_bytes: mailbox.quota(),
                 };
@@ -643,7 +688,7 @@ impl Worker {
         } else {
             Vec::new()
         };
-        let mirrored = self.mirrored(Some(mailbox.id), None).await?;
+        let mirrored = self.mirrored_of(mailbox).await?;
         let settings = mailbox.settings(access, mirrored);
         let work = async {
             let mut state = self.engine.configure_account(&account, &settings).await?;
@@ -659,11 +704,14 @@ impl Worker {
     async fn members_now(&self, mailbox: &Claimed) -> Result<Vec<AccountRef>, StepError> {
         let mut tx = self.result_of(mailbox).await?;
         let members = sqlx::query!(
-            r#"SELECT m.engine_id AS "id!", m.local_part || '@' || d.name AS "address!"
+            r#"SELECT m.id AS mailbox, m.engine_id AS "id!", m.local_part || '@' || d.name AS "address!",
+                      ARRAY(SELECT DISTINCT n.local_part || '@' || d.name FROM mail.former_names n
+                            WHERE n.mailbox_id = m.id AND NOT n.alias) AS "former!"
                FROM mail.mailbox_members s
                JOIN mail.mailboxes m ON m.id = s.member_id
                JOIN mail.domains d ON d.id = m.domain_id
                WHERE s.mailbox_id = $1 AND m.state = 'active' AND m.engine_id IS NOT NULL
+                 AND m.release_requested_at IS NULL
                ORDER BY m.id"#,
             mailbox.id
         )
@@ -673,6 +721,8 @@ impl Worker {
         let members = members.into_iter().map(|member| AccountRef {
             id: member.id,
             address: member.address,
+            mailbox: Some(member.mailbox),
+            former: member.former,
         });
         Ok(members.collect())
     }
@@ -690,6 +740,12 @@ impl Worker {
                     self.cancel_mail(mailbox).await?;
                 }
                 self.applied(mailbox, state).await?;
+                if mailbox.closed_name.is_some()
+                    && !mailbox.address_free
+                    && !self.free_address(mailbox).await?
+                {
+                    return Ok(MINUTE);
+                }
                 Ok(mailbox.seconds_left.unwrap_or(DAY).min(DAY))
             }
             Err(MailError::NotFound) => {
@@ -700,8 +756,77 @@ impl Worker {
         }
     }
 
-    async fn cancel_mail(&self, mailbox: &Claimed) -> Result<(), StepError> {
-        // Also those in second domains.
+    /// The mail server has confirmed that nothing there has the address of this mailbox any
+    /// more. `false`: mail still waits for it, and whoever has it at the next attempt gets that
+    /// mail. The server refuses it then, so it goes back to its sender.
+    async fn free_address(&self, mailbox: &Claimed) -> Result<bool, StepError> {
+        if mailbox.release_waits_for_mail {
+            for address in self.addresses_of(mailbox).await? {
+                if !self.nothing_waits_for(&address).await? {
+                    return Ok(false);
+                }
+            }
+        }
+        let mut tx = self.result_of(mailbox).await?;
+        // Whoever took it back meanwhile, or changed anything, has raised the revision.
+        let freed = sqlx::query!(
+            "UPDATE mail.mailboxes SET address_free_at = now()
+             WHERE id = $1 AND release_requested_at IS NOT NULL AND address_free_at IS NULL
+               AND revision = $2 AND leased_until = $3 AND status = 'active'",
+            mailbox.id,
+            mailbox.revision,
+            mailbox.leased_until
+        )
+        .execute(tx.conn())
+        .await?
+        .rows_affected();
+        if freed == 0 {
+            return Ok(false);
+        }
+        sqlx::query!(
+            "INSERT INTO mail.former_names
+                 (mailbox_id, domain_id, customer_id, local_part, alias, reason)
+             SELECT m.id, m.domain_id, m.customer_id, a.local_part, a.alias, 'released'
+             FROM mail.addresses a JOIN mail.mailboxes m ON m.id = a.mailbox_id
+             WHERE m.id = $1 AND NOT a.mirrored",
+            mailbox.id
+        )
+        .execute(tx.conn())
+        .await?;
+        sqlx::query!(
+            "DELETE FROM mail.addresses WHERE mailbox_id = $1",
+            mailbox.id
+        )
+        .execute(tx.conn())
+        .await?;
+        let resource = ("mailbox", mailbox.id);
+        let (customer, address) = (mailbox.customer_id, &mailbox.address);
+        let action = Action::MailboxAddressReleased;
+        record(&mut tx, action, resource, customer, address).await?;
+        tx.commit().await?;
+        tracing::info!(mailbox_id = %mailbox.id, "address given away");
+        Ok(true)
+    }
+
+    async fn nothing_waits_for(&self, address: &str) -> Result<bool, StepError> {
+        let found = self.engine.waiting_to(address).await?;
+        let mut found: BTreeSet<&str> = found.iter().map(QueuedMessageId::as_str).collect();
+        for letter in (b'!'..=b'~').map(char::from) {
+            if found.is_empty() {
+                break;
+            }
+            // As in `cancel_mail_of`: these are the addresses of others.
+            for longer in [format!("{letter}{address}"), format!("{address}{letter}")] {
+                for message in self.engine.waiting_to(&longer).await? {
+                    found.remove(message.as_str());
+                }
+            }
+        }
+        Ok(found.is_empty())
+    }
+
+    /// All that the database knows, also those in second domains.
+    async fn addresses_of(&self, mailbox: &Claimed) -> Result<Vec<String>, StepError> {
         let mut tx = self.db.begin_system().await?;
         let addresses = sqlx::query_scalar!(
             r#"SELECT a.local_part || '@' || d.name AS "address!"
@@ -712,6 +837,11 @@ impl Worker {
         .fetch_all(tx.conn())
         .await?;
         tx.commit().await?;
+        Ok(addresses)
+    }
+
+    async fn cancel_mail(&self, mailbox: &Claimed) -> Result<(), StepError> {
+        let addresses = self.addresses_of(mailbox).await?;
         let at = (&*self.engine, &*self.node);
         match cancel_mail_of(&self.db, at, mailbox.id, &addresses).await {
             Ok(()) => Ok(()),
@@ -847,9 +977,9 @@ impl Worker {
             Some(id) => Some(mailbox.account(id)),
             // Perhaps created by an attempt that was interrupted.
             None => {
-                let (domain, name) = (mailbox.domain()?, &mailbox.local_part);
+                let (domain, name) = (mailbox.domain()?, mailbox.new_name());
                 self.engine
-                    .find_new_account(&domain, name, mailbox.id)
+                    .find_new_account(&domain, &name, mailbox.id)
                     .await?
             }
         };
@@ -1341,7 +1471,13 @@ impl Worker {
     async fn known(&self, domain: Uuid) -> Result<BTreeSet<String>, sqlx::Error> {
         let mut tx = self.db.begin_system().await?;
         let known = sqlx::query_scalar!(
-            "SELECT local_part FROM mail.mailboxes WHERE domain_id = $1 AND status <> 'deleted'",
+            // One that gets another name at this moment can still have the one before.
+            r#"SELECT x.name AS "name!" FROM mail.mailboxes m CROSS JOIN LATERAL (
+                   SELECT m.local_part
+                   UNION ALL SELECT mail.closed_name(m.id) WHERE m.release_requested_at IS NOT NULL
+                   UNION ALL SELECT n.local_part FROM mail.former_names n
+                             WHERE n.mailbox_id = m.id AND NOT n.alias AND m.server_work) x(name)
+               WHERE m.domain_id = $1 AND m.status <> 'deleted'"#,
             domain
         )
         .fetch_all(tx.conn())

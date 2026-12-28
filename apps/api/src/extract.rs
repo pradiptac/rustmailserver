@@ -2,6 +2,7 @@ use std::net::{IpAddr, SocketAddr};
 
 use axum::{
     Json,
+    body::Bytes,
     extract::{ConnectInfo, FromRequest, FromRequestParts, Path, Query, Request},
     http::{HeaderMap, header, request::Parts},
 };
@@ -183,6 +184,31 @@ impl<T: DeserializeOwned> FromRequest<AppState> for Body<T> {
             )
             .into()),
         }
+    }
+}
+
+/// As [`Body`], for a route that has long worked without one.
+pub struct MaybeBody<T>(pub Option<T>);
+
+impl<T: DeserializeOwned> FromRequest<AppState> for MaybeBody<T> {
+    type Rejection = Failure;
+
+    async fn from_request(request: Request, state: &AppState) -> Result<Self, Failure> {
+        let (parts, body) = request.into_parts();
+        let whole = Request::from_parts(parts.clone(), body);
+        let Ok(bytes) = Bytes::from_request(whole, state).await else {
+            return Err(ApiError::new(
+                ErrorCode::ValidationFailed,
+                "The request body cannot be read.",
+            )
+            .into());
+        };
+        if bytes.is_empty() {
+            return Ok(Self(None));
+        }
+        let request = Request::from_parts(parts, bytes.into());
+        let Body(value) = Body::from_request(request, state).await?;
+        Ok(Self(Some(value)))
     }
 }
 

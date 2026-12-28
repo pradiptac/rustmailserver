@@ -4,7 +4,7 @@ use resellermail_audit::Action;
 use resellermail_auth::normalize_email;
 use resellermail_core::{Client, Page, PageRequest};
 use resellermail_domains::normalize_name;
-use resellermail_mail_engine::is_hidden;
+use resellermail_mail_engine::is_reserved;
 use resellermail_rbac::{Identity, Permission, ScopedTx};
 use resellermail_tenants::{refuse_while_moving, resolve_customer, resolve_reseller};
 use serde::{Deserialize, Serialize};
@@ -201,7 +201,7 @@ fn parse_destinations(
     let mut parsed = BTreeSet::new();
     for destination in destinations {
         // Also at domains of others: it would lead past the rules of their list.
-        if is_hidden(destination) {
+        if is_reserved(destination) {
             return Err(invalid("destinations", RESERVED));
         }
         let valid = normalize_email(destination).and_then(|text| {

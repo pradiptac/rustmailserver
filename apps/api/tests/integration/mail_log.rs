@@ -709,6 +709,52 @@ async fn every_address_of_a_mailbox_leads_to_it() {
     }
 }
 
+/// A report can come after the address went to somebody else. He never sees what was before.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn late_reports_stay_with_the_holder_of_that_time() {
+    let s = Scene::new().await;
+    let new = Uuid::now_v7();
+    for sql in [
+        "UPDATE mail.mailboxes SET release_requested_at = now() - interval '10 minutes',
+             address_free_at = now() - interval '10 minutes' WHERE local_part = 'anna' AND $1 IS NOT NULL",
+        "INSERT INTO mail.former_names (mailbox_id, domain_id, customer_id, local_part, alias, reason, until)
+         SELECT mailbox_id, domain_id, customer_id, local_part, alias, 'released', now() - interval '10 minutes'
+         FROM mail.addresses WHERE local_part IN ('anna', 'info') AND $1 IS NOT NULL",
+        "DELETE FROM mail.addresses WHERE local_part IN ('anna', 'info') AND $1 IS NOT NULL",
+        "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes, status,
+             engine_id, applied_revision, next_run_at)
+         SELECT $1, customer_id, id, 'anna', 1000, 'active', 'z', 1, now() + interval '1 day'
+         FROM mail.domains WHERE name = 'one.test'",
+        "INSERT INTO mail.addresses (domain_id, customer_id, local_part, mailbox_id)
+         SELECT domain_id, customer_id, local_part, id FROM mail.mailboxes WHERE id = $1",
+    ] {
+        sqlx::query(sql).bind(new).execute(&s.w.root).await.unwrap();
+    }
+    for (minutes, queue, holder) in [(20, 1, s.anna), (1, 2, new)] {
+        let at = OffsetDateTime::now_utc() - Duration::minutes(minutes);
+        let ms = at.unix_timestamp() * 1000 - 1_632_280_000_000;
+        let data = json!({"queueId": (ms << 21) + queue, "spanId": queue, "from": "a@b.example",
+                          "to": ["anna@one.test"], "size": 9});
+        s.take(&batch(&[event("queue.message-queued", at, &data)]))
+            .await;
+        let holders: Vec<Uuid> =
+            sqlx::query_scalar("SELECT holder_id FROM trace.deliveries ORDER BY id DESC LIMIT 1")
+                .fetch_all(&s.w.root)
+                .await
+                .unwrap();
+        assert_eq!(holders, [holder], "{minutes} minutes ago");
+    }
+    // Whoever copies the mail of the one before signs in as the platform. That is nobody.
+    let at = OffsetDateTime::now_utc() - Duration::minutes(1);
+    let from = |listener: &str| {
+        let data = json!({"accountId": 2, "listenerId": listener, "remoteIp": "203.0.113.7"});
+        event("auth.success", at, &data)
+    };
+    assert_eq!(s.take(&batch(&[from("http")])).await.sign_ins, 0);
+    assert_eq!(s.take(&batch(&[from("imaptls")])).await.sign_ins, 1);
+}
+
 /// The log of a domain goes on at its new mail server, and mail that the old one passes on is there
 /// once.
 #[tokio::test]

@@ -39,6 +39,8 @@ mod recovery_groups;
 mod recovery_imports;
 #[path = "recovery_moves.rs"]
 mod recovery_moves;
+#[path = "recovery_names.rs"]
+mod recovery_names;
 #[path = "recovery_review.rs"]
 mod recovery_review;
 
@@ -682,7 +684,10 @@ async fn a_mail_server_went_back() {
     let body = json!({"address": "zoe@gone.com", "password": PASSWORD});
     let zoe = id_of(lab.send("POST", "/mailboxes", body).await.data());
     w.provision().await;
-    let backup = ServerThen::of(&w.engine);
+    let mut backup = ServerThen::of(&w.engine);
+    // As from before 0.13. `recovery_names.rs` has the ones with a mark.
+    let hans = backup.accounts.get_mut("hans@example.com").unwrap();
+    hans.mark = None;
     let since = now(w).await;
 
     lab.password(&ids["anna"], "another password of anna 2")

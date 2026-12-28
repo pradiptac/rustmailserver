@@ -126,6 +126,7 @@ fn mail() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(mailboxes::connection))
         .routes(routes!(mailboxes::set_aliases))
+        .routes(routes!(mailboxes::rename))
         .routes(routes!(mailboxes::reset_password))
         .routes(routes!(
             mailboxes::app_passwords,
