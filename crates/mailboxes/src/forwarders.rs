@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::{
     Entry, MAX_DESTINATIONS, MailboxError, Mailboxes,
     address::{Address, Owner, Place, RESERVED, lock_customer, place, reserve},
+    holder::taken,
     invalid,
     limits::Limits,
     manage::{KEY_USED, valid_key},
@@ -447,7 +448,7 @@ impl Mailboxes {
         .await?;
         let name = std::slice::from_ref(&address.local_part);
         if !reserve(&mut tx, place, Owner::Forwarder(id), name).await? {
-            return Err(MailboxError::Conflict("This address is already in use."));
+            return Err(taken(&mut tx, place, "address", name, Some(id)).await?);
         }
         let forwarder = find(&mut tx, id).await?;
         let detail = json!({"address": forwarder.address, "destinations": destinations});

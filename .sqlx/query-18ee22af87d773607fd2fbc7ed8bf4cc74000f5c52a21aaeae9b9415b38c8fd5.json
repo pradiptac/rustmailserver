@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT email, confirmed_at, former_email, former_confirmed_at,\n                  usable_from <= now() AS \"usable!\"\n           FROM mail.mailbox_recovery WHERE mailbox_id = $1",
+  "query": "SELECT email, confirmed_at, former_email, former_confirmed_at, usable_from,\n                  usable_from <= now() AS \"usable!\"\n           FROM mail.mailbox_recovery WHERE mailbox_id = $1",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,17 @@
       },
       {
         "ordinal": 4,
+        "name": "usable_from",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_recovery",
+            "name": "usable_from"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "usable!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -64,8 +75,9 @@
       false,
       true,
       true,
+      false,
       null
     ]
   },
-  "hash": "0a8c6ada437a02fe0c7f820d275dbb42c81f2718db907b5e894bb8f26967132e"
+  "hash": "18ee22af87d773607fd2fbc7ed8bf4cc74000f5c52a21aaeae9b9415b38c8fd5"
 }

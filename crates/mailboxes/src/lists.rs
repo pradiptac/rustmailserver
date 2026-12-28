@@ -14,6 +14,7 @@ use crate::{
     Entry, ForwarderFilter, ForwarderStatus, MAX_LIST_MEMBERS, MailboxError, Mailboxes,
     address::{Address, Owner, Place, lock_customer, place, reserve},
     forwarders::{check_chain, parse_outside},
+    holder::taken,
     invalid,
     limits::Limits,
     manage::{KEY_USED, valid_key},
@@ -453,7 +454,7 @@ impl Mailboxes {
         .await?;
         let name = std::slice::from_ref(&address.local_part);
         if !reserve(&mut tx, place, Owner::Forwarder(id), name).await? {
-            return Err(MailboxError::Conflict("This address is already in use."));
+            return Err(taken(&mut tx, place, "address", name, Some(id)).await?);
         }
         add_members(&mut tx, place, id, &new.members).await?;
         let list = find(&mut tx, id).await?;

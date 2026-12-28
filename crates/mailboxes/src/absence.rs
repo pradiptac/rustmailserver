@@ -25,6 +25,7 @@ use crate::{
     Mailbox, MailboxAccess, MailboxError, MailboxKind, MailboxStatus, Mailboxes, invalid,
     manage::{find, not_deleted, target},
     told::{outsider, tell_administrators},
+    words::{is_midnight, last_day, moment},
 };
 
 /// How far ahead one can begin, and how long it can last. Whoever is away for longer gets
@@ -325,16 +326,20 @@ fn of_one_person(mailbox: &Mailbox) -> Result<(), MailboxError> {
     Ok(())
 }
 
-fn times(absence: &AbsenceSummary) -> String {
-    let start = absence.starts_at.map_or("at once".to_owned(), |time| {
-        format!("{} Indian time", iso(time))
-    });
-    let end = absence
-        .ends_at
-        .map_or("when somebody turns it off".to_owned(), |time| {
-            format!("{} Indian time", iso(time))
-        });
-    format!("First answer: {start}\nEnd: {end}")
+fn times(starts_at: Option<OffsetDateTime>, ends_at: Option<OffsetDateTime>) -> String {
+    let start = match starts_at {
+        None => "Start: at once".to_owned(),
+        Some(time) if is_midnight(time) => format!("First day: {}", moment(time)),
+        Some(time) => format!("Start: {}", moment(time)),
+    };
+    let end = match ends_at {
+        None => "End: when somebody turns it off".to_owned(),
+        Some(time) => last_day(time).map_or_else(
+            || format!("End: {}", moment(time)),
+            |day| format!("Last day: {day}"),
+        ),
+    };
+    format!("{start}\n{end}")
 }
 
 impl Mailboxes {
@@ -407,7 +412,7 @@ impl Mailboxes {
         )
         .await?;
         let absence = read(&mut tx, &mailbox).await?;
-        if let (Some(who), Some(absence)) = (outsider(actor), &absence) {
+        if let Some(who) = outsider(actor) {
             let filters = if new.replace_filters {
                 "\n\nIf the owner has filters, they rest while it is on and come back at the end."
             } else {
@@ -418,7 +423,7 @@ impl Mailboxes {
                 "Somebody at {who} set an automatic reply for the mailbox {address}. Whoever \
                  writes to it gets an answer.\n\n{}{filters}\n\nThe owner sees it in the webmail \
                  and can turn it off there. You can read, change and end it here:",
-                times(&absence.summary)
+                times(new.starts_at, new.ends_at)
             );
             let subject = format!("Automatic reply for {address}");
             self.tell(&mut tx, &mailbox, &subject, &text).await?;
@@ -533,6 +538,24 @@ mod tests {
         }
         let kept = new(" Away ", "\none\r\ntwo\n").checked(NOW).unwrap();
         assert_eq!((&*kept.subject, &*kept.text), ("Away", "one\ntwo"));
+    }
+
+    #[test]
+    fn whole_days_have_no_times() {
+        let days = |start, end| times(Some(NOW + start), Some(NOW + end));
+        let midnight = Duration::minutes(18 * 60 + 30);
+        assert_eq!(
+            days(midnight, midnight + Duration::days(3)),
+            "First day: 2 Jan 1970\nLast day: 4 Jan 1970"
+        );
+        assert_eq!(
+            days(Duration::ZERO, Duration::HOUR),
+            "Start: 1 Jan 1970, 05:30 Indian time\nEnd: 1 Jan 1970, 06:30 Indian time"
+        );
+        assert_eq!(
+            times(None, None),
+            "Start: at once\nEnd: when somebody turns it off"
+        );
     }
 
     #[test]

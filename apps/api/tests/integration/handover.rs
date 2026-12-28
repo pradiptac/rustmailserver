@@ -493,6 +493,50 @@ async fn only_those_who_manage_the_customer_can_do_it_and_the_customer_hears_of_
     );
 }
 
+/// The mailbox of the person and the shared one know each other, as long as one can go back.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn both_mailboxes_name_the_other_one() {
+    let c = colleagues().await;
+    let (o, w) = (&c.o, &c.o.w);
+    let path = format!("/mailboxes/{}", o.anna);
+    let name = json!({"display_name": "Anna Berg"});
+    call(w, &o.token, "PATCH", &path, name).await.expect(200);
+    let body = json!({"members": [c.ben], "old_mail": false, "display_name": "Orders"});
+    let handed = c.hand_over(body).await.expect(202);
+    // On the way, colleagues are told where it goes.
+    assert_eq!(handed.data()["address_with"], Value::Null);
+    let reply = create(w, &o.token, ANNA)
+        .await
+        .expect_error(409, "CONFLICT");
+    let text = reply.body["error"]["fields"]["address"].to_string();
+    assert!(text.contains("is being handed over"), "{text}");
+    w.provision().await;
+    let shared = c.shared().await;
+    let anna = c.anna().await;
+    let holder = json!({"mailbox": shared, "address": ANNA, "display_name": "Orders",
+                        "kind": "shared"});
+    assert_eq!(anna["address_with"], holder);
+    assert_eq!(anna["address_taken"], true);
+    assert_eq!(anna["came_from"], Value::Null);
+    let from = json!({"mailbox": o.anna, "address": ANNA, "display_name": "Anna Berg",
+                      "at": anna["handed_over"]["at"]});
+    assert_eq!(o.show(&shared).await["came_from"], from);
+    let list = call(w, &o.token, "GET", "/mailboxes?kind=shared", Value::Null).await;
+    assert_eq!(list.expect(200).data()[0]["came_from"], from);
+
+    // Deleted, it has to be restored before anything can be taken back.
+    o.delete(&o.anna, "").await.expect(202);
+    assert_eq!(o.show(&shared).await["came_from"], Value::Null);
+    o.post(&o.anna, "restore", Value::Null).await.expect(200);
+    assert_eq!(o.show(&shared).await["came_from"], from);
+    c.undo("team@example.com").await.expect(202);
+    assert_eq!(o.show(&shared).await["came_from"], Value::Null);
+    let anna = c.anna().await;
+    assert_eq!(anna["address_with"], Value::Null);
+    assert_eq!(anna["address_taken"], false);
+}
+
 // Taken back ------------------------------------------------------------------------
 
 #[tokio::test]

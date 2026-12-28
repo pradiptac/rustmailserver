@@ -230,7 +230,7 @@ impl Scene {
     }
 }
 
-/// The address outside of one of its mailboxes.
+/// The private address of one of its mailboxes.
 const OUTSIDE: &str =
     "INSERT INTO mail.mailbox_recovery (mailbox_id, customer_id, email, usable_from)
      SELECT id, customer_id, 'private@quillon.example', now()

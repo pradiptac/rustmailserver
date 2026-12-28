@@ -648,7 +648,7 @@ export interface paths {
         get: operations["get_customers_id_password_help"];
         /**
          * Allow owners to replace a forgotten mailbox password, or not.
-         * @description Off, no code is sent and none works any more. The outside addresses stay.
+         * @description Off, no code is sent and none works any more. The private addresses stay.
          */
         put: operations["put_customers_id_password_help"];
         post?: never;
@@ -1653,7 +1653,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Ask for a code to the outside address of a mailbox. The answer is always the same.
+         * Ask for a code to the private address of a mailbox. The answer is always the same.
          * @description Sets a cookie: the code works only in this browser, for 15 minutes.
          */
         post: operations["post_mailbox_password_forgot"];
@@ -1706,7 +1706,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Name an outside address. It gets a link to confirm it. */
+        /** Add a private address. It gets a link to confirm it. */
         post: operations["post_mailbox_recovery_change"];
         delete?: never;
         options?: never;
@@ -1724,7 +1724,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Confirm an outside address. It works after 7 days.
+         * Confirm a private address. It works after 7 days, or at once if it worked before.
          * @description The address from before and the administrators are told at once.
          */
         post: operations["post_mailbox_recovery_confirm"];
@@ -1743,7 +1743,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Look at a link about an outside address. Does not use it up. */
+        /** Look at a link about a private address. Does not use it up. */
         post: operations["post_mailbox_recovery_open"];
         delete?: never;
         options?: never;
@@ -1760,7 +1760,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Ask for a link into the mailbox, to name an outside address. The answer is always the same. */
+        /** Ask for a link into the mailbox, to add a private address. The answer is always the same. */
         post: operations["post_mailbox_recovery_request"];
         delete?: never;
         options?: never;
@@ -1777,7 +1777,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Bring back the outside address from before a change. It works again at once. */
+        /** Bring back the private address from before a change. It works again at once. */
         post: operations["post_mailbox_recovery_undo"];
         delete?: never;
         options?: never;
@@ -1902,7 +1902,7 @@ export interface paths {
         /**
          * Replace the aliases of a mailbox.
          * @description An alias that is taken away is free for others at once. One that was once the address of the
-         *     mailbox is free usually after about 15 minutes, so that nobody gets mail that was on its way to
+         *     mailbox is free usually after 15 to 30 minutes, so that nobody gets mail that was on its way to
          *     its owner. `409` while somebody signs in to a portal with a name that would go.
          */
         put: operations["put_mailboxes_id_aliases"];
@@ -2092,7 +2092,7 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Remove the outside address of a mailbox.
+         * Remove the private address of a mailbox.
          * @description The owner can no longer replace a forgotten password with it, and is told.
          */
         delete: operations["delete_mailboxes_id_recovery"];
@@ -3813,6 +3813,15 @@ export interface components {
             /** @description International names in either form. */
             name: string;
         };
+        /** @description The mailbox that has the address now. */
+        AddressHolder: {
+            /** @description Its own. Another one if the address is only an alias of it. */
+            address: string;
+            display_name?: string | null;
+            kind: components["schemas"]["MailboxKind"];
+            /** Format: uuid */
+            mailbox: string;
+        };
         AddTaxSettings: {
             address: string;
             gstin?: string | null;
@@ -4230,15 +4239,23 @@ export interface components {
                 /** @description The address and all aliases belong to nobody or to somebody else now. */
                 address_released: boolean;
                 /**
-                 * @description They are being given away, and nobody else can have them yet. That takes seconds, or some
-                 *     hours while mail for one of them still waits: it goes back to its senders first.
+                 * @description They are being given away, and nobody else can have them yet. That usually takes 15 to 30
+                 *     minutes, and some hours while mail for one of them still waits: it goes back to its
+                 *     senders first.
                  */
                 address_releasing: boolean;
+                /**
+                 * @description If `address_released`: nobody new can have the address, because a mailbox, a list or a
+                 *     forwarding address has it, or it is just being freed again.
+                 */
+                address_taken: boolean;
+                address_with?: components["schemas"]["AddressHolder"] | null;
                 /** @description Further addresses that deliver to this mailbox and can send from it. */
                 aliases: string[];
                 allowed: components["schemas"]["MailboxUses"];
                 /** @description The owner has not chosen a password yet, and nobody knows the present one. */
                 awaiting_password: boolean;
+                came_from?: components["schemas"]["CameFrom"] | null;
                 /** Format: date-time */
                 checked_at?: string | null;
                 /** Format: date-time */
@@ -4320,6 +4337,18 @@ export interface components {
                  * @description At the last check. Absent before the first.
                  */
                 used_bytes?: number | null;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_MailboxRecovery: {
+            data: {
+                /** @description Its first letter and domain. */
+                email_hint: string;
+                /**
+                 * Format: date-time
+                 * @description In the future after a change, so that the owner can undo one that somebody else made.
+                 */
+                usable_from: string;
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -4757,7 +4786,7 @@ export interface components {
         ApiResponse_PasswordHelp: {
             data: {
                 /**
-                 * @description Owners of mailboxes can replace a forgotten password with a code to their outside
+                 * @description Owners of mailboxes can replace a forgotten password with a code to their private
                  *     address.
                  */
                 enabled: boolean;
@@ -5623,6 +5652,19 @@ export interface components {
             color: string;
             /** @description `#rrggbb`, nearly black or white. Contrast at least 4.5:1. */
             text: string;
+        };
+        /** @description The mailbox of the person whose address a shared mailbox got. */
+        CameFrom: {
+            /** @description What it was. */
+            address: string;
+            /**
+             * Format: date-time
+             * @description When it was handed over.
+             */
+            at: string;
+            display_name?: string | null;
+            /** Format: uuid */
+            mailbox: string;
         };
         CatchAll: {
             address: string;
@@ -7151,15 +7193,23 @@ export interface components {
                 /** @description The address and all aliases belong to nobody or to somebody else now. */
                 address_released: boolean;
                 /**
-                 * @description They are being given away, and nobody else can have them yet. That takes seconds, or some
-                 *     hours while mail for one of them still waits: it goes back to its senders first.
+                 * @description They are being given away, and nobody else can have them yet. That usually takes 15 to 30
+                 *     minutes, and some hours while mail for one of them still waits: it goes back to its
+                 *     senders first.
                  */
                 address_releasing: boolean;
+                /**
+                 * @description If `address_released`: nobody new can have the address, because a mailbox, a list or a
+                 *     forwarding address has it, or it is just being freed again.
+                 */
+                address_taken: boolean;
+                address_with?: components["schemas"]["AddressHolder"] | null;
                 /** @description Further addresses that deliver to this mailbox and can send from it. */
                 aliases: string[];
                 allowed: components["schemas"]["MailboxUses"];
                 /** @description The owner has not chosen a password yet, and nobody knows the present one. */
                 awaiting_password: boolean;
+                came_from?: components["schemas"]["CameFrom"] | null;
                 /** Format: date-time */
                 checked_at?: string | null;
                 /** Format: date-time */
@@ -7972,15 +8022,23 @@ export interface components {
             /** @description The address and all aliases belong to nobody or to somebody else now. */
             address_released: boolean;
             /**
-             * @description They are being given away, and nobody else can have them yet. That takes seconds, or some
-             *     hours while mail for one of them still waits: it goes back to its senders first.
+             * @description They are being given away, and nobody else can have them yet. That usually takes 15 to 30
+             *     minutes, and some hours while mail for one of them still waits: it goes back to its
+             *     senders first.
              */
             address_releasing: boolean;
+            /**
+             * @description If `address_released`: nobody new can have the address, because a mailbox, a list or a
+             *     forwarding address has it, or it is just being freed again.
+             */
+            address_taken: boolean;
+            address_with?: components["schemas"]["AddressHolder"] | null;
             /** @description Further addresses that deliver to this mailbox and can send from it. */
             aliases: string[];
             allowed: components["schemas"]["MailboxUses"];
             /** @description The owner has not chosen a password yet, and nobody knows the present one. */
             awaiting_password: boolean;
+            came_from?: components["schemas"]["CameFrom"] | null;
             /** Format: date-time */
             checked_at?: string | null;
             /** Format: date-time */
@@ -9034,7 +9092,7 @@ export interface components {
         };
         NewMailboxPassword: {
             /**
-             * @description The address outside for a forgotten password goes on helping, if it is older than 30
+             * @description The private address for a forgotten password goes on helping, if it is older than 30
              *     days. Without it the address is removed: whoever had the mailbox until now could get a
              *     code there and be in again.
              */
@@ -9210,7 +9268,7 @@ export interface components {
         };
         PasswordHelp: {
             /**
-             * @description Owners of mailboxes can replace a forgotten password with a code to their outside
+             * @description Owners of mailboxes can replace a forgotten password with a code to their private
              *     address.
              */
             enabled: boolean;
@@ -10289,6 +10347,7 @@ export type AbuseCaseMailbox = components['schemas']['AbuseCaseMailbox'];
 export type AbuseCaseState = components['schemas']['AbuseCaseState'];
 export type AbuseSeverity = components['schemas']['AbuseSeverity'];
 export type AddDomain = components['schemas']['AddDomain'];
+export type AddressHolder = components['schemas']['AddressHolder'];
 export type AddTaxSettings = components['schemas']['AddTaxSettings'];
 export type AdjustmentKind = components['schemas']['AdjustmentKind'];
 export type AdjustWallet = components['schemas']['AdjustWallet'];
@@ -10317,6 +10376,7 @@ export type ApiResponseImport = components['schemas']['ApiResponse_Import'];
 export type ApiResponseImportResult = components['schemas']['ApiResponse_ImportResult'];
 export type ApiResponseInvitedMailbox = components['schemas']['ApiResponse_InvitedMailbox'];
 export type ApiResponseMailbox = components['schemas']['ApiResponse_Mailbox'];
+export type ApiResponseMailboxRecovery = components['schemas']['ApiResponse_MailboxRecovery'];
 export type ApiResponseMailboxSignIns = components['schemas']['ApiResponse_MailboxSignIns'];
 export type ApiResponseMailImport = components['schemas']['ApiResponse_MailImport'];
 export type ApiResponseMailImportDetail = components['schemas']['ApiResponse_MailImportDetail'];
@@ -10394,6 +10454,7 @@ export type BrandChange = components['schemas']['BrandChange'];
 export type BrandColors = components['schemas']['BrandColors'];
 export type BrandSettings = components['schemas']['BrandSettings'];
 export type BrandTone = components['schemas']['BrandTone'];
+export type CameFrom = components['schemas']['CameFrom'];
 export type CatchAll = components['schemas']['CatchAll'];
 export type Change = components['schemas']['Change'];
 export type ChangeAbuseCase = components['schemas']['ChangeAbuseCase'];
@@ -16289,11 +16350,13 @@ export interface operations {
             };
         };
         responses: {
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailboxRecovery"];
+                };
             };
             409: {
                 headers: {
@@ -16581,11 +16644,11 @@ export interface operations {
     delete_mailboxes_id: {
         parameters: {
             query?: {
-                /** @description Destroy it now. This cannot be undone. Its address is free after about 15 minutes. */
+                /** @description Destroy it now. This cannot be undone. Its address is free after 15 to 30 minutes. */
                 permanent?: boolean;
                 /**
-                 * @description Give its address and aliases away, so that others can have them. That usually takes about
-                 *     15 minutes, and longer while mail still waits for them. Not with `permanent`.
+                 * @description Give its address and aliases away, so that others can have them. That usually takes 15
+                 *     to 30 minutes, and longer while mail still waits for them. Not with `permanent`.
                  *     Also for a mailbox that is deleted already.
                  */
                 release_address?: boolean;

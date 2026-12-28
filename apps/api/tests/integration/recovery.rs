@@ -1521,8 +1521,8 @@ async fn links_to_mailboxes_end_with_a_restore_of_the_platform() {
     platform_was_restored(w).await;
     let told = Went::back(w, since).finish(w).await;
     told.about("1 of their invitations", "sent again");
-    told.about("1 outside addresses", "removed");
-    told.about("1 mailboxes have an outside address", "remove it again");
+    told.about("1 private addresses", "removed");
+    told.about("1 mailboxes have a private address", "remove it again");
     let body = json!({"token": token, "password": "harbor-copper-meadow-19"});
     w.post("/api/v1/mailbox-password/set", body)
         .send()

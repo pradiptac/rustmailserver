@@ -63,7 +63,7 @@ pub enum Job {
         browser: String,
         ip: IpAddr,
     },
-    /// Someone wants to name an address outside for this mailbox, which may not exist.
+    /// Someone wants to add a private address to this mailbox, which may not exist.
     MailboxAddress {
         address: String,
         ip: IpAddr,

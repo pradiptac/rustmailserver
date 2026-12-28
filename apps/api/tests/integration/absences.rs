@@ -976,6 +976,22 @@ async fn the_provider_is_named() {
     assert!(mails[0].text.contains("the operator of the platform"));
     assert!(mails[0].text.contains(&format!("/mailboxes/{}", s.anna)));
     assert!(!mails[0].text.contains("Goa"));
+    // As the portal sends it: whole days in India, and the end is midnight after the last one.
+    let days: Vec<String> = sqlx::query_scalar(
+        "SELECT to_char(now() AT TIME ZONE 'Asia/Kolkata' + make_interval(days => n),
+                        'YYYY-MM-DD\"T00:00:00+05:30\"') FROM generate_series(4, 10, 6) n
+         UNION ALL
+         SELECT to_char(now() AT TIME ZONE 'Asia/Kolkata' + make_interval(days => n),
+                        'FMDD Mon YYYY') FROM generate_series(4, 9, 5) n",
+    )
+    .fetch_all(&s.w.root)
+    .await
+    .unwrap();
+    let body = json!({"subject": "Away", "text": "x", "starts_at": days[0], "ends_at": days[1]});
+    s.ask(&boss, "PUT", body).await.expect(202);
+    let mails = s.w.deliver().await;
+    let says = format!("First day: {}\nLast day: {}\n", days[2], days[3]);
+    assert!(mails[0].text.contains(&says), "{}", mails[0].text);
     s.ask(&boss, "DELETE", Value::Null).await.expect(202);
     assert_eq!(s.w.deliver().await.len(), 1);
     let entries: Vec<String> = sqlx::query_scalar("SELECT t::text FROM audit.audit_logs t")
@@ -983,7 +999,7 @@ async fn the_provider_is_named() {
         .await
         .unwrap();
     let entries = entries.join("\n");
-    assert_eq!(entries.matches("mailbox.absence_set").count(), 2);
+    assert_eq!(entries.matches("mailbox.absence_set").count(), 3);
     assert!(!entries.contains("Goa") && !entries.contains("\"Away\""));
 }
 

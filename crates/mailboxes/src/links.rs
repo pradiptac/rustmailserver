@@ -12,7 +12,7 @@ use resellermail_core::{Client, CustomerId, MailboxId, UserId};
 use resellermail_crypto::{OpaqueToken, sha256};
 use resellermail_domains::normalize_name;
 use resellermail_notifications::Validity;
-use resellermail_rbac::{Identity, Permission, ScopedTx, SystemTx, Tenant};
+use resellermail_rbac::{Credential, Identity, Permission, ScopedTx, SystemTx, Tenant};
 use resellermail_tenants::refuse_while_moving;
 use secrecy::{ExposeSecret, SecretString};
 use serde::Serialize;
@@ -30,6 +30,7 @@ use crate::{
     manage::{find, not_deleted, of_a_person, target},
     recovery::{self, Stays, drop_address},
     told::{Post, outsider},
+    words::plain,
 };
 
 const INVITATION_DAYS: i32 = 3;
@@ -61,7 +62,7 @@ pub struct Invitation {
 /// Where the link goes.
 #[derive(Clone, Debug)]
 pub enum SendTo {
-    /// To an address outside.
+    /// To a private address, or another one that the owner reads.
     Email(String),
     /// To the administrator who asks, who then knows it as well.
     Caller,
@@ -433,10 +434,72 @@ pub(crate) async fn check_budget(
     Ok(())
 }
 
+/// The email with the link. A customer writes the names in it, and it goes to anybody, so they
+/// are only words ([`plain`]).
+fn invitation(
+    post: &Post<'_>,
+    actor: &Identity,
+    names: &Names,
+    address: &str,
+    link: &str,
+) -> (String, String) {
+    let product = &post.envelope.product;
+    let person = names.person.as_deref().and_then(plain);
+    let hello = person.map_or("Hello".to_owned(), |name| format!("Hello {name}"));
+    let company = plain(&names.company).unwrap_or_else(|| "your company".to_owned());
+    let works = format!("The link works once and for {INVITATION_DAYS} days:\n{link}");
+    let end = format!(
+        "{company} gets its mailboxes from {product}. Please do not pass the link on: whoever \
+         opens it chooses the password."
+    );
+    let webmail = &post.envelope.webmail;
+    if names.first {
+        // The provider is nobody whom the owner of the mailbox knows.
+        let inviter = plain(&actor.display_name).filter(|_| {
+            outsider(actor).is_none() && matches!(actor.credential, Credential::Session(_))
+        });
+        let choose = inviter.map_or("Choose your password here.".to_owned(), |name| {
+            format!("{name} invites you to choose its password.")
+        });
+        let text = format!(
+            "{hello},\n\n{company} has a mailbox for you: {address}\n\n{choose} {works}\n\n\
+             Then you can read your email at {webmail}\n\n\
+             {end} If this is not for you, you can ignore this email.\n"
+        );
+        return (format!("Choose the password for {address}"), text);
+    }
+    let who = match outsider(actor) {
+        None => "Your administrator at",
+        Some(_) => "The email provider of",
+    };
+    let now = if names.stopped {
+        "Your old password does not work any more."
+    } else {
+        "Until you do, your present password works."
+    };
+    let text = format!(
+        "{hello},\n\n{who} {company} sent you this link, so that you can choose a new password \
+         for {address}. {now}\n\n{works}\n\n\
+         You read your email at {webmail} as before.\n\n\
+         {end} If you do not know why you got it, ask your administrator.\n"
+    );
+    (format!("New password for {address}"), text)
+}
+
+struct Names {
+    person: Option<String>,
+    company: String,
+    /// Nobody has had a password for the mailbox yet.
+    first: bool,
+    /// Nobody knows the present one.
+    stopped: bool,
+}
+
 /// Writes the link and queues its email, or returns it. Earlier ones end.
 pub(crate) async fn send_invitation(
     tx: &mut SystemTx,
     post: &Post<'_>,
+    actor: &Identity,
     mailbox: Uuid,
     address: &str,
     to: &SendTo,
@@ -452,18 +515,17 @@ pub(crate) async fn send_invitation(
     let Some(email) = to.email() else {
         return Ok(Some(link.into()));
     };
-    let product = &post.envelope.product;
-    // Nothing that the customer has written is in it, except the address: it goes to anybody.
-    let text = format!(
-        "You have a mailbox at {product}: {address}\n\n\
-         Choose your password here. The link works once and for {INVITATION_DAYS} days:\n\
-         {link}\n\n\
-         Then you can read your email at {}\n\n\
-         If this is not for you, you can ignore this email. Please do not pass the link on: \
-         whoever opens it chooses the password.\n",
-        post.envelope.webmail
-    );
-    let subject = format!("Choose the password for {address}");
+    let names = sqlx::query_as!(
+        Names,
+        r#"SELECT m.display_name AS person, c.name AS company, m.awaiting_password AS stopped,
+                  m.awaiting_password AND m.password_changed_at IS NULL AS "first!"
+           FROM mail.mailboxes m JOIN customer.customers c ON c.id = m.customer_id
+           WHERE m.id = $1"#,
+        mailbox
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    let (subject, text) = invitation(post, actor, &names, address, &link);
     let validity = Validity {
         minutes,
         link: Some(token.hash),
@@ -506,18 +568,21 @@ impl Mailboxes {
                 "This mailbox, its domain or its customer is suspended. Restore it first.",
             ));
         }
-        // Whoever loses the address outside by this still hears there why.
+        // Whoever loses the private address by this still hears there why.
         let told = recovery::owner_addresses(tx.conn(), before.id, &before.address).await?;
         let most = Limits::of(&mut tx, customer).await?.invitations();
         note_invitation(&mut tx, before.id, &to, lock).await?;
         let mut removed = None;
         if let Some(hash) = hash {
             sqlx::query!(
-                "UPDATE mail.mailboxes SET password_hash = $2, password_changed_at = now(),
-                     urgent = true, next_run_at = now()
+                "UPDATE mail.mailboxes SET password_hash = $2, urgent = true, next_run_at = now(),
+                     -- Nobody loses a password that nobody has had.
+                     password_changed_at = CASE WHEN password_changed_at IS NULL AND $3 THEN NULL
+                                                ELSE now() END
                  WHERE id = $1",
                 before.id,
-                hash
+                hash,
+                before.awaiting_password
             )
             .execute(tx.conn())
             .await?;
@@ -547,7 +612,7 @@ impl Mailboxes {
             end_links(tx.conn(), before.id, &ALL).await?;
         }
         let post = Post::of(tx.conn(), self.auth.emails(), customer).await?;
-        let link = send_invitation(&mut tx, &post, before.id, &before.address, &to).await?;
+        let link = send_invitation(&mut tx, &post, actor, before.id, &before.address, &to).await?;
         self.tell_about_invitation(&mut tx, &post, actor, &before, &told, (&to, lock))
             .await?;
         if let Some(removed) = removed {
@@ -705,7 +770,7 @@ impl Mailboxes {
         let invited = link.purpose == INVITE;
         let invited_at = invited.then_some(link.created_at);
         may_change(tx.conn(), owner.id, owner.domain, invited_at).await?;
-        // Whoever loses the address outside by this still hears there why.
+        // Whoever loses the private address by this still hears there why.
         let told = recovery::owner_addresses(tx.conn(), owner.id, &owner.address).await?;
         let mut removed = None;
         if invited {
@@ -730,7 +795,7 @@ impl Mailboxes {
         )
         .execute(tx.conn())
         .await?;
-        // Not the one that takes back a change of the address outside.
+        // Not the one that takes back a change of the private address.
         end_links(
             tx.conn(),
             owner.id,
@@ -788,14 +853,25 @@ impl Mailboxes {
             None => "with a link that an administrator had shown, and so knew".to_owned(),
         };
         let also = also_opens(tx.conn(), owner.id).await?;
+        let (subject, has, stopped) = if owner.never_used {
+            (
+                format!("Your password for {address} is set"),
+                "its first password",
+                "",
+            )
+        } else {
+            (
+                format!("New password for {address}"),
+                "a new password",
+                "The old password and all app passwords have stopped working. Two-step sign-in, if \
+                 you use it, stays.\n\n",
+            )
+        };
         let text = format!(
-            "The mailbox {address} has a new password. It was chosen {how}.{also}\n\n\
-             The old password and all app passwords have stopped working. Two-step sign-in, if you \
-             use it, stays.\n\n\
+            "The mailbox {address} has {has}. It was chosen {how}.{also}\n\n{stopped}\
              If this was not you, ask your administrator to set a new password now. Then somebody \
              else can read your mail.\n"
         );
-        let subject = format!("New password for {address}");
         for to in told {
             post.send(tx.conn(), to, &subject, text.clone(), None)
                 .await?;
@@ -816,7 +892,7 @@ mod tests {
     }
 
     #[test]
-    fn addresses_outside_are_compared_in_one_form() {
+    fn private_addresses_are_compared_in_one_form() {
         let parsed = |text| outside_address(text, "email").ok();
         assert_eq!(
             parsed(" Ravi@Exämple.COM ").as_deref(),

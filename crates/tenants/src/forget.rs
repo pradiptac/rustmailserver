@@ -162,7 +162,7 @@ async fn forget(db: &Db, old: Old) -> Result<i64, sqlx::Error> {
             .fetch_one(conn)
             .await?
         }
-        // Outside addresses that were replaced, when the change cannot be undone any more.
+        // Private addresses that were replaced, when the change cannot be undone any more.
         Old::FormerAddresses => {
             sqlx::query_scalar!(
                 r#"WITH gone AS (

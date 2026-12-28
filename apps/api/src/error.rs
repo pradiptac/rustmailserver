@@ -138,10 +138,20 @@ impl From<MailboxError> for Failure {
             MailboxError::NotFound => not_found(),
             MailboxError::Forbidden(message) => ApiError::new(ErrorCode::Forbidden, message),
             MailboxError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
-            MailboxError::AddressTaken => ApiError::new(
-                ErrorCode::AddressTaken,
-                "Somebody else has this address by now. Choose another one for the mailbox.",
-            ),
+            MailboxError::Taken { field, message } => {
+                let mut error = ApiError::new(ErrorCode::Conflict, message.clone());
+                error.error.fields.insert(field.into(), message);
+                error
+            }
+            MailboxError::AddressTaken(holder) => {
+                let mut error = ApiError::new(
+                    ErrorCode::AddressTaken,
+                    "Somebody else has this address by now. Choose another one for the mailbox.",
+                );
+                let fields = holder.map(|holder| ("address".into(), holder));
+                error.error.fields.extend(fields);
+                error
+            }
             MailboxError::Moving(message) => ApiError::new(ErrorCode::Conflict, message),
             MailboxError::Invalid { field, message } => ApiError::invalid(field, message),
             MailboxError::SignInsNotKnown(first) => ApiError::invalid(

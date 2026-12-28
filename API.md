@@ -627,7 +627,7 @@ Whether owners can replace a forgotten mailbox password themselves.
 
 Allow owners to replace a forgotten mailbox password, or not.
 
-Off, no code is sent and none works any more. The outside addresses stay.
+Off, no code is sent and none works any more. The private addresses stay.
 
 - **Access:** session
 - **Body:** [PasswordHelp](#passwordhelp)
@@ -973,8 +973,8 @@ time, unless it is given away with `release_address`.
 
 - **Access:** session or API key
 - **Query:**
-  - `permanent`: boolean; Destroy it now. This cannot be undone. Its address is free after about 15 minutes
-  - `release_address`: boolean; Give its address and aliases away, so that others can have them. That usually takes about 15 minutes, and longer while mail still waits for them. Not with `permanent`. Also for a mailbox that is deleted already
+  - `permanent`: boolean; Destroy it now. This cannot be undone. Its address is free after 15 to 30 minutes
+  - `release_address`: boolean; Give its address and aliases away, so that others can have them. That usually takes 15 to 30 minutes, and longer while mail still waits for them. Not with `permanent`. Also for a mailbox that is deleted already
 - **Answer:** `202` [Mailbox](#mailbox)
 - **Refusals:** `403`, `404`, `409`, `422`
 
@@ -1029,7 +1029,7 @@ with it. Mail, password, members and lists stay. A mailbox can have 3 new addres
 Replace the aliases of a mailbox.
 
 An alias that is taken away is free for others at once. One that was once the address of the
-mailbox is free usually after about 15 minutes, so that nobody gets mail that was on its way to
+mailbox is free usually after 15 to 30 minutes, so that nobody gets mail that was on its way to
 its owner. `409` while somebody signs in to a portal with a name that would go.
 
 - **Access:** session or API key
@@ -1167,7 +1167,7 @@ mail that is already there.
 
 ### `DELETE /api/v1/mailboxes/{id}/recovery`
 
-Remove the outside address of a mailbox.
+Remove the private address of a mailbox.
 
 The owner can no longer replace a forgotten password with it, and is told.
 
@@ -1222,7 +1222,7 @@ Exchange a code for a link that sets the password. Every refusal is the same.
 
 ### `POST /api/v1/mailbox-password/forgot`
 
-Ask for a code to the outside address of a mailbox. The answer is always the same.
+Ask for a code to the private address of a mailbox. The answer is always the same.
 
 Sets a cookie: the code works only in this browser, for 15 minutes.
 
@@ -1251,7 +1251,7 @@ Choose the password of a mailbox with a link. App passwords end, two-step sign-i
 
 ### `POST /api/v1/mailbox-recovery/change`
 
-Name an outside address. It gets a link to confirm it.
+Add a private address. It gets a link to confirm it.
 
 - **Access:** without signing in
 - **Body:** [NameAddress](#nameaddress)
@@ -1260,18 +1260,18 @@ Name an outside address. It gets a link to confirm it.
 
 ### `POST /api/v1/mailbox-recovery/confirm`
 
-Confirm an outside address. It works after 7 days.
+Confirm a private address. It works after 7 days, or at once if it worked before.
 
 The address from before and the administrators are told at once.
 
 - **Access:** without signing in
 - **Body:** [LinkToken](#linktoken)
-- **Answer:** `204` no content
+- **Answer:** `200` [MailboxRecovery](#mailboxrecovery)
 - **Refusals:** `409`, `422`, `429`
 
 ### `POST /api/v1/mailbox-recovery/open`
 
-Look at a link about an outside address. Does not use it up.
+Look at a link about a private address. Does not use it up.
 
 - **Access:** without signing in
 - **Body:** [LinkToken](#linktoken)
@@ -1280,7 +1280,7 @@ Look at a link about an outside address. Does not use it up.
 
 ### `POST /api/v1/mailbox-recovery/request`
 
-Ask for a link into the mailbox, to name an outside address. The answer is always the same.
+Ask for a link into the mailbox, to add a private address. The answer is always the same.
 
 - **Access:** without signing in
 - **Body:** [WhichMailbox](#whichmailbox)
@@ -1289,7 +1289,7 @@ Ask for a link into the mailbox, to name an outside address. The answer is alway
 
 ### `POST /api/v1/mailbox-recovery/undo`
 
-Bring back the outside address from before a change. It works again at once.
+Bring back the private address from before a change. It works again at once.
 
 - **Access:** without signing in
 - **Body:** [LinkToken](#linktoken)
@@ -2896,6 +2896,17 @@ Something looks wrong with a mailbox, or with a customer as a whole.
 | `state_code` | string | GST code of the state, for example `27` |
 | `valid_from` | date | First day in India on which they apply; today or later |
 
+### AddressHolder
+
+The mailbox that has the address now.
+
+| Field | Type | Notes |
+|---|---|---|
+| `address` | string | Its own. Another one if the address is only an alias of it |
+| `display_name` | string or null | optional |
+| `kind` | [MailboxKind](#mailboxkind) |  |
+| `mailbox` | uuid |  |
+
 ### AdjustWallet
 
 | Field | Type | Notes |
@@ -3144,6 +3155,17 @@ A colour with the text that can be read on it.
 |---|---|---|
 | `color` | string | `#rrggbb` |
 | `text` | string | `#rrggbb`, nearly black or white. Contrast at least 4.5:1 |
+
+### CameFrom
+
+The mailbox of the person whose address a shared mailbox got.
+
+| Field | Type | Notes |
+|---|---|---|
+| `address` | string | What it was |
+| `at` | date-time | When it was handed over |
+| `display_name` | string or null | optional |
+| `mailbox` | uuid |  |
 
 ### CatchAll
 
@@ -4011,10 +4033,13 @@ Where the link for the owner goes: exactly one of the two.
 | `access` | [MailboxAccess](#mailboxaccess) |  |
 | `address` | string | If `address_released`, what it was |
 | `address_released` | boolean | The address and all aliases belong to nobody or to somebody else now |
-| `address_releasing` | boolean | They are being given away, and nobody else can have them yet. That takes seconds, or some hours while mail for one of them still waits: it goes back to its senders first |
+| `address_releasing` | boolean | They are being given away, and nobody else can have them yet. That usually takes 15 to 30 minutes, and some hours while mail for one of them still waits: it goes back to its senders first |
+| `address_taken` | boolean | If `address_released`: nobody new can have the address, because a mailbox, a list or a forwarding address has it, or it is just being freed again |
+| `address_with` | [AddressHolder](#addressholder) or null | optional |
 | `aliases` | list of string | Further addresses that deliver to this mailbox and can send from it |
 | `allowed` | [MailboxUses](#mailboxuses) |  |
 | `awaiting_password` | boolean | The owner has not chosen a password yet, and nobody knows the present one |
+| `came_from` | [CameFrom](#camefrom) or null | optional |
 | `checked_at` | date-time or null | optional |
 | `created_at` | date-time |  |
 | `customer` | uuid |  |
@@ -4626,10 +4651,13 @@ One entry in the settings of a mail program.
 | `access` | [MailboxAccess](#mailboxaccess) |  |
 | `address` | string | If `address_released`, what it was |
 | `address_released` | boolean | The address and all aliases belong to nobody or to somebody else now |
-| `address_releasing` | boolean | They are being given away, and nobody else can have them yet. That takes seconds, or some hours while mail for one of them still waits: it goes back to its senders first |
+| `address_releasing` | boolean | They are being given away, and nobody else can have them yet. That usually takes 15 to 30 minutes, and some hours while mail for one of them still waits: it goes back to its senders first |
+| `address_taken` | boolean | If `address_released`: nobody new can have the address, because a mailbox, a list or a forwarding address has it, or it is just being freed again |
+| `address_with` | [AddressHolder](#addressholder) or null | optional |
 | `aliases` | list of string | Further addresses that deliver to this mailbox and can send from it |
 | `allowed` | [MailboxUses](#mailboxuses) |  |
 | `awaiting_password` | boolean | The owner has not chosen a password yet, and nobody knows the present one |
+| `came_from` | [CameFrom](#camefrom) or null | optional |
 | `checked_at` | date-time or null | optional |
 | `created_at` | date-time |  |
 | `customer` | uuid |  |
@@ -4942,7 +4970,7 @@ For somebody who is signed in.
 
 | Field | Type | Notes |
 |---|---|---|
-| `keep_recovery` | boolean | The address outside for a forgotten password goes on helping, if it is older than 30 days. Without it the address is removed: whoever had the mailbox until now could get a code there and be in again; optional |
+| `keep_recovery` | boolean | The private address for a forgotten password goes on helping, if it is older than 30 days. Without it the address is removed: whoever had the mailbox until now could get a code there and be in again; optional |
 | `password` | password |  |
 | `remove_two_step` | boolean | Also turns off the two-step sign-in of the mailbox, for someone who has lost the phone. Without it, signing in still needs the code; optional |
 
@@ -5096,7 +5124,7 @@ Name, address and tax number of a seller or a buyer.
 
 | Field | Type | Notes |
 |---|---|---|
-| `enabled` | boolean | Owners of mailboxes can replace a forgotten password with a code to their outside address |
+| `enabled` | boolean | Owners of mailboxes can replace a forgotten password with a code to their private address |
 
 ### PasswordLink
 

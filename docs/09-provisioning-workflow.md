@@ -200,7 +200,7 @@ The same holds when a hand-over is taken back. The price: mail to names that nob
 
 **An automatic reply** ends with the hand-over, and it stays off when that is taken back. The worker takes it off the server and gives the filters back once the mailbox is closed; until then nothing can come in that it could answer. While the mailbox is handed over, no new one can be set.
 
-**Links and the address outside:** all links and codes of the person end, because colleagues read the mail that brings them. The address outside stays, only to tell the person what happened; nothing opens with it. See [06](06-authentication.md#owners-of-mailboxes) for what becomes of it afterwards.
+**Links and the private address:** all links and codes of the person end, because colleagues read the mail that brings them. The private address stays, only to tell the person what happened; nothing opens with it. See [06](06-authentication.md#owners-of-mailboxes) for what becomes of it afterwards.
 
 **The copy opens the closed mailbox,** for nobody but this worker, see [08](08-stalwart-integration.md):
 
