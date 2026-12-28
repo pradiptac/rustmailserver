@@ -166,6 +166,32 @@ Same steps as for a mailbox, without a password, and then the members (`step_sha
 
 A block of sending is lifted without a new password, because there is none; the email asks to change those of the members.
 
+## Automatic replies
+
+An administrator sets a reply for a mailbox of a person: a subject, a text, and if wanted a first and a last day. `mail.mailbox_absences` holds it, and a loop of the provisioning worker (`crates/mailboxes/src/absence/work.rs`) brings the mail server to it, with a `revision` and a lease as for mailboxes.
+
+```mermaid
+stateDiagram-v2
+  [*] --> waiting: set
+  waiting --> on: first day
+  waiting --> own_filters: the owner has filters, and nobody allowed to replace them
+  waiting --> failed: the mail server does not take it
+  failed --> on: tried again
+  own_filters --> on: allowed, or the filters are gone
+  on --> ended: last day, the owner, or a person
+```
+
+- **The owner's filters rest meanwhile,** because the mail server runs only one script, see [08](08-stalwart-integration.md#automatic-replies). Before the worker turns the reply on, it writes down which filters ran. So another worker can give them back if this one dies in between.
+- **It ends once.** On the last day the worker turns it off and switches the filters on again. If the owner has other filters by then, those stay.
+- **The owner decides.** The reply is in the webmail like one of the owner's own. The worker looks every ten minutes. If the owner has turned it off, or has switched on other filters, the reply has ended (`ended_by: owner`) and is not turned on again. If the owner has changed the text or the last day, the platform takes that over.
+- **A mailbox that is suspended, deleted or may not send** answers nobody, and the reply stays as it is. If its last day passes meanwhile, it ends all the same. Destroying a mailbox removes the reply with it.
+- **A new name of a mailbox** changes nothing: the reply belongs to the account.
+- **After a move to another server** the worker looks at the reply on the new one. While a domain moves, nobody can change a reply.
+- **After a restore** the worker looks at each reply before it changes one. What the owner has turned off meanwhile stays off. **A reply that was set after the moment to which the platform went back is unknown to it:** it answers until its last day, and the owner's filters do not come back by themselves.
+- **After a jump of the clock** no reply begins or ends by its date until the time is sure, see [15](15-monitoring-and-recovery.md#a-wrong-clock).
+- **If the mail server refuses,** the state is `failed` after three attempts, and the worker goes on trying. The alarm `AutomaticRepliesStandStill` comes after half an hour.
+- **Kept for 30 days after the end,** so that the text can be used again. Then it is deleted here. The text also stays at the mail server, turned off, for the owner.
+
 ## Forwarding addresses
 
 They follow the same rules with `revision`, but have only one state on the mail server: there or not. Before each call the state is stored as unknown, so a lost answer leads to another call. Deleting removes them at once, without 30 days, because they hold no mail. The mail server may refuse a destination, for example with an unknown top-level domain; then `last_error` is `invalid_input`, also for the customer, and the address can be corrected or deleted.

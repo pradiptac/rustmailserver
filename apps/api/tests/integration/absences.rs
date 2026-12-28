@@ -563,8 +563,11 @@ async fn a_suspended_mailbox_pauses_and_a_destroyed_one_forgets() {
         .expect_error(409, "CONFLICT");
     act("restore").await;
     assert_eq!(s.read().await["paused"], false);
-    s.w.sql("UPDATE mail.mailboxes SET status = 'purging' WHERE local_part = 'anna'")
-        .await;
+    s.w.sql(
+        "UPDATE mail.mailboxes SET status = 'purging', purge_at = now()
+         WHERE local_part = 'anna'",
+    )
+    .await;
     assert_eq!(s.read().await, Value::Null);
 }
 
@@ -897,15 +900,20 @@ async fn a_new_account_gets_it_again() {
     s.set(away()).await;
     s.work().await;
     s.w.replies.boxes.lock().unwrap().clear();
-    s.w.sql("UPDATE mail.mailboxes SET engine_id = NULL WHERE local_part = 'anna'")
-        .await;
+    s.w.sql(
+        "UPDATE mail.mailboxes SET status = 'provisioning', engine_id = NULL
+         WHERE local_part = 'anna'",
+    )
+    .await;
     s.later().await;
     let id = s.account();
-    sqlx::query("UPDATE mail.mailboxes SET engine_id = $1 WHERE local_part = 'anna'")
-        .bind(&id)
-        .execute(&s.w.root)
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE mail.mailboxes SET status = 'active', engine_id = $1 WHERE local_part = 'anna'",
+    )
+    .bind(&id)
+    .execute(&s.w.root)
+    .await
+    .unwrap();
     assert!(!s.w.mailbox_worker().run_once(Lane::Urgent).await.unwrap());
     s.work().await;
     assert!(s.is_on());

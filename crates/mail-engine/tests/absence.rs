@@ -12,6 +12,7 @@ use std::{
     time::Duration,
 };
 
+use base64::prelude::{BASE64_STANDARD, Engine as _};
 use resellermail_mail_engine::*;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
@@ -198,6 +199,32 @@ fn write(to: &str, subject: &str) -> String {
         assert!(text.starts_with(['2', '3']), "{say}: {text}");
     }
     from
+}
+
+/// IMAP takes keys by OAUTHBEARER.
+fn opens_by_imap(address: &str) -> bool {
+    let port: u16 = env("TARGET_IMAPS").parse().unwrap();
+    let mut tls = native_tls::TlsConnector::builder();
+    tls.danger_accept_invalid_certs(true);
+    tls.danger_accept_invalid_hostnames(true);
+    let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let stream = tls.build().unwrap().connect("localhost", stream).unwrap();
+    let mut line = BufReader::new(stream);
+    let mut text = String::new();
+    line.read_line(&mut text).unwrap();
+    assert!(text.contains("OAUTHBEARER"), "{text}");
+    let key = env("TARGET_ABSENCE_KEY");
+    let proof = format!("n,a={address},\u{1}auth=Bearer {key}\u{1}\u{1}");
+    let say = format!(
+        "a AUTHENTICATE OAUTHBEARER {}\r\n",
+        BASE64_STANDARD.encode(proof)
+    );
+    line.get_mut().write_all(say.as_bytes()).unwrap();
+    text.clear();
+    // The server may also hang up.
+    let _ = line.read_line(&mut text);
+    println!("IMAP says: {text:?}");
+    text.starts_with("a OK")
 }
 
 /// The answer that the stranger got, as it arrived.
@@ -496,13 +523,29 @@ async fn the_key_neither_reads_writes_nor_redirects_mail() {
     let content = got[1]["list"][0]["blobId"].as_str().unwrap().to_owned();
     assert_eq!(got[1]["list"][0]["subject"], "a secret");
 
-    // Mail programs and files.
     let url = env("TARGET_URL");
+    let about = sign(http().get(format!("{url}/api/account")), None);
+    let about: Value = about.send().await.unwrap().json().await.unwrap();
+    let mut may: Vec<_> = serde_json::from_value(about["permissions"].clone()).unwrap();
+    may.sort();
+    // With `jmapSieveScriptCreate` or `Update` it could send all mail to strangers.
+    let six: [String; 6] = [
+        "authenticate",
+        "impersonate",
+        "jmapSieveScriptDestroy",
+        "jmapSieveScriptGet",
+        "jmapVacationResponseGet",
+        "jmapVacationResponseUpdate",
+    ]
+    .map(Into::into);
+    assert_eq!(may, six);
+
+    // Mail programs and files.
+    assert!(!opens_by_imap(address), "IMAP takes the key");
     for (method, path) in [
         ("PROPFIND", format!("/dav/cal/{address}/")),
         ("PROPFIND", format!("/dav/card/{address}/")),
         ("PROPFIND", format!("/dav/file/{address}/")),
-        ("GET", "/api/account".into()),
         ("GET", "/ews/exchange.asmx".into()),
     ] {
         let method = reqwest::Method::from_bytes(method.as_bytes()).unwrap();
@@ -519,4 +562,46 @@ async fn the_key_neither_reads_writes_nor_redirects_mail() {
     assert_eq!(mailbox.active().await.as_deref(), Some("mine"));
     // Without a sign-in it is asked before each use; with one, too, there is no Exchange.
     replies().closed().await.unwrap();
+}
+
+/// Of the server, then it takes effect.
+async fn exchange(on: bool) {
+    let calls = json!([
+        ["x:Exchange/set", {"update": {"singleton": {"enable": on}}}, "0"],
+        ["x:Action/set", {"create": {"a": {"@type": "ReloadSettings"}}}, "1"],
+    ]);
+    let body =
+        json!({"using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"], "methodCalls": calls});
+    let request = http().post(format!("{}/jmap/", env("TARGET_URL")));
+    let request = request.basic_auth("recovery", Some(env("ADMIN_PASSWORD")));
+    let answer = request.json(&body).send().await.unwrap();
+    let answer: Value = answer.json().await.unwrap();
+    let done = &answer["methodResponses"];
+    assert!(done[0][1]["updated"].is_object(), "{answer}");
+    assert!(done[1][1]["created"].is_object(), "{answer}");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+}
+
+#[tokio::test]
+#[ignore = "needs scripts/test-move-engine.sh"]
+async fn with_exchange_on_the_key_is_not_used() {
+    let mailbox = Mailbox::new().await;
+    let id = &mailbox.account;
+    let replies = replies();
+    let seen = replies.look(id).await.unwrap();
+    exchange(true).await;
+    let found = [
+        replies.closed().await.err(),
+        replies.look(id).await.err(),
+        replies.put(id, &seen, &reply(3600)).await.err(),
+        replies.end(id, None).await.err(),
+    ];
+    exchange(false).await;
+    for error in found {
+        assert!(
+            matches!(error, Some(AbsenceError::Exchange(401))),
+            "{error:?}"
+        );
+    }
+    assert!(!replies.look(id).await.unwrap().on);
 }

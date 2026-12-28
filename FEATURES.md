@@ -22,7 +22,8 @@ Change this file together with every new, changed or removed feature; all routes
 | Domains and DNS | Yes | Own | Own | Own | No |
 | Suspend a domain | Yes | Own | Own | No | No |
 | Mailboxes, aliases, lists, forwarding | Yes | Own | Own | Own | No |
-| Automatic replies, filters, app passwords, two-step sign-in of a mailbox | Only remove app passwords and two-step sign-in | The same, own | The same, own | The same, own | Own |
+| Automatic reply of a mailbox | Yes | Own | Own | Own | Own |
+| Filters, app passwords, two-step sign-in of a mailbox | Only remove app passwords and two-step sign-in | The same, own | The same, own | The same, own | Own |
 | Bring old mail | Yes | Own | Own | Own | No |
 | Stop all imports | Yes | No | No | No | No |
 | Make plans | Yes | No | No | No | No |
@@ -105,6 +106,8 @@ Three more kinds of people:
 - A deleted mailbox can be restored for 30 days. "Delete for good" does not wait. Only a person deletes a mailbox, never an unpaid bill.
 - Set a new password. This also ends all app passwords. If somebody outside the company does it, the company's administrators get an email.
 - See and remove the app passwords of a mailbox, and remove its two-step sign-in after a lost phone.
+- Set an automatic reply for a mailbox, with a first and a last day if wanted. The owner sees it in the webmail and can turn it off. Filters of the owner that have to rest for it come back at its end. If a reseller or the platform sets it, the customer gets an email.
+- A list of the mailboxes with an automatic reply, also as a CSV file.
 - Allow or forbid for each mailbox: IMAP, POP3, filters from mail programs, and sending. POP3 is off at first.
 - Up to 100 aliases for each mailbox, as many as the plan allows.
 - Forwarding addresses without a mailbox, to 1 to 5 addresses here or elsewhere. The plan says how many for each domain.
@@ -303,7 +306,7 @@ An accountant has to confirm the tax documents, and a lawyer the licences and ho
 
 **Missing**
 
-- **Everyday work:** one action for several users at once, a new password at the next sign-in, a warning email before a mailbox is full. Administrators cannot set automatic replies or forwarding inside a mailbox.
+- **Everyday work:** one action for several users at once, a new password at the next sign-in, a warning email before a mailbox is full. Administrators cannot set forwarding inside a mailbox.
 - **Sign-in:** two-step sign-in cannot be required for all users of a company. No limit to certain networks, no warning about a new country, no sign-in with a company account (SAML, Active Directory).
 - **Phones:** no ActiveSync and no app of our own. Phones use IMAP or the webmail.
 - **Rules for a whole company:** no disclaimers, copies of all mail, blocked senders or attachments, and no virus scanner.
