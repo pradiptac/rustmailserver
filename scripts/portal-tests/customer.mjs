@@ -359,7 +359,7 @@ await allow("Create, change and delete mailboxes, lists, aliases and forwarding,
 await staff.goto(`${BRANDED}/mailboxes`);
 await settled(staff);
 await button("Create mailbox", staff).click();
-await staff.getByRole("dialog").getByLabel("Email address").waitFor();
+await staff.getByRole("dialog").getByLabel("Email address", { exact: true }).waitFor();
 await context.close();
 await button("Block").click();
 await button("Block user", dialog).click();

@@ -9,7 +9,7 @@ import { API, assert, unique } from "./common.mjs";
 // The database of the system in this folder, never by a fixed name: with several systems on
 // one machine, the rows would land in that of somebody else.
 const place = process.env.POSTGRES ? ["exec", "-i", process.env.POSTGRES] : ["compose", "exec", "-T", "postgres"];
-const sql = (text) =>
+export const sql = (text) =>
   execFileSync("docker", [...place, "psql", "-U", "postgres", "-d", "resellermail_platform", "-qtA", "-v", "ON_ERROR_STOP=1"], {
     encoding: "utf8", input: text, cwd: new URL("../..", import.meta.url).pathname, stdio: ["pipe", "pipe", "pipe"],
   }).trim();

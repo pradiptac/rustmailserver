@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ApiFailure, errorText } from "../lib/session";
 import { Alert } from "../ui/alert";
@@ -122,6 +122,7 @@ export function useSubmit(action: (data: FormData) => Promise<unknown>) {
   /** Errors about something that was changed since. */
   const [old, setOld] = useState<string[]>([]);
   const listening = useRef<AbortController>(null);
+  useEffect(() => () => listening.current?.abort(), []);
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     // Of the form in a window that a part of this one has opened: React passes it on to here.
     if (event.target !== event.currentTarget) return;
@@ -143,7 +144,10 @@ export function useSubmit(action: (data: FormData) => Promise<unknown>) {
       setHomeless(missing.join(" ") || null);
       form.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
       listening.current = new AbortController();
-      form.addEventListener("input", ({ target }) => {
+      // At the window, after React: drawn again before React knows what was typed, a field with a
+      // value of its own would get the old one back, and the first key would be lost.
+      window.addEventListener("input", ({ target }) => {
+        if (!(target instanceof Node) || !form.contains(target)) return;
         const gone = outdated(target, failure.fields);
         if (gone.length > 0) setOld((before) => [...before, ...gone]);
         // Said by the form itself about all of it, such as "Nothing is chosen yet."

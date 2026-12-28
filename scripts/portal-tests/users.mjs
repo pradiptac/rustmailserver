@@ -27,6 +27,7 @@ const lies = [];
 if (MOCK) await pretend();
 // Reads where everything is when it is loaded.
 const { API, accounts, assert, fits, latestEmail, open, settled, step, unique, WINDOW } = await import("./common.mjs");
+const { sql } = await import("./signs.mjs");
 
 /** The made-up API, and the three portals in front of it. */
 async function pretend() {
@@ -194,6 +195,7 @@ async function forgives(field, value, other = field) {
   assert.equal(await field.getAttribute("aria-invalid"), "true", "the field is marked before it is changed");
   await other.fill(value);
   await field.page().waitForTimeout(100);
+  assert.equal(await other.inputValue(), value, "what was typed first after the error stays");
   assert.equal(await field.getAttribute("aria-invalid"), null, `the error stays after "${value}" was typed`);
 }
 
@@ -370,6 +372,8 @@ await part("recovery", async () => {
   assert((await boxOf(box.address)).recovery.usable_from > new Date().toISOString(), "a new address has to wait");
   step("a private address is asked for in the mailbox, and confirmed at the new address");
 
+  // Only an address that worked can come back, and a new one works after 7 days.
+  if (!MOCK) sql(`UPDATE mail.mailbox_recovery SET usable_from = now() WHERE mailbox_id = '${box.id}'`);
   await change(two);
   await guest.getByRole("heading", { name: "Confirm the new address" }).waitFor();
   await guest.goto("about:blank");

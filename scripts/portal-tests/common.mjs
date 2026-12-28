@@ -102,6 +102,16 @@ export async function open(portal) {
   // addresses that the API knows.
   const { HOSTS } = process.env;
   const browser = await chromium.launch({ args: HOSTS ? [`--host-resolver-rules=${HOSTS}`] : [] });
+  // Pictures of all open pages if the test fails, where it keeps its others.
+  process.once("uncaughtException", async (error) => {
+    console.error(error);
+    const pages = browser.contexts().flatMap((context) => context.pages());
+    for (const [i, page] of pages.entries()) {
+      console.error(page.url());
+      if (process.argv[2]) await page.screenshot({ path: path.join(process.argv[2], `failure-${i}.png`) }).catch(() => undefined);
+    }
+    process.exit(1);
+  });
   const problems = [];
   const watch = (page) => {
     page.setDefaultTimeout(20_000);
