@@ -1292,6 +1292,77 @@ async fn a_mailbox_that_opens_a_portal_gets_no_code() {
     assert_eq!(o.anna().await["recovery"]["email_hint"], HINT);
 }
 
+/// Mail also arrives by an address that nobody has, and domains have two ways of writing.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_portal_behind_a_catch_all_or_another_alphabet_gets_no_code() {
+    let o = Office::new().await;
+    let ben = create(&o.w, &o.token, "ben@example.com").await;
+    ben.expect(202);
+    let books = active(&o.w, &o.token, "b\u{fc}cher.example").await;
+    let path = format!("/domains/{books}/main");
+    let main = json!({"main": o.domain});
+    o.call("PUT", &path, main).await.expect(200);
+    let mut others = Vec::new();
+    for name in ["far.example", "third.example"] {
+        let customer = o.w.customer(None).await;
+        let token = admin_of(&o.w, customer).await;
+        let domain = active(&o.w, &token, name).await;
+        publish(&o.w, &token, &domain).await;
+        others.push(token);
+    }
+    let forwards = [
+        (0, "ceo@far.example", "typo+x@example.com"),
+        (1, "owner@third.example", "ceo@far.example"),
+        (0, "other@far.example", "ben@example.com"),
+        (0, "books@far.example", "typo@xn--bcher-kva.example"),
+    ];
+    for (who, address, to) in forwards {
+        let made = forward(&o.w, &others[who], address, &[to]).await;
+        made.expect(202);
+    }
+    o.w.provision().await;
+    let user = o.w.user(Home::Customer(o.customer), "CUSTOMER_STAFF").await;
+    let gets_a_code = async |email: &str| {
+        o.sql(&format!(
+            "DELETE FROM mail.mailbox_links;
+             UPDATE identity.users SET email = '{email}' WHERE id = '{}'",
+            user.id
+        ))
+        .await;
+        let mut browser = o.browser().await;
+        browser.ip = random_ip();
+        browser.forgot(&o.w, ANNA).await.expect(202);
+        !o.w.deliver().await.is_empty()
+    };
+    for email in ["ceo@far.example", "owner@third.example"] {
+        assert!(gets_a_code(email).await, "{email}");
+    }
+    let mut wrong = Vec::new();
+    for email in ["anna@b\u{fc}cher.example", "anna+x@b\u{fc}cher.example"] {
+        if gets_a_code(email).await {
+            wrong.push(email);
+        }
+    }
+    let path = format!("/domains/{}/catch-all", o.domain);
+    let body = json!({"mailbox": o.anna});
+    o.call("PUT", &path, body).await.expect(200);
+    for email in [
+        "ceo@far.example",
+        "owner@third.example",
+        "books@far.example",
+        "nobody@b\u{fc}cher.example",
+    ] {
+        if gets_a_code(email).await {
+            wrong.push(email);
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+    for email in ["other@far.example", "ben@example.com", "x@gmail.test"] {
+        assert!(gets_a_code(email).await, "{email}");
+    }
+}
+
 /// A right code, and then somebody gets a portal account at that address.
 #[tokio::test]
 #[ignore = "needs services"]

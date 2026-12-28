@@ -534,7 +534,7 @@ function NewPassword({ box, changed, close, show }: Part & { close: () => void; 
               new password has to be entered on every device.
             </p>
             {box.invitation && <p>The link that was sent to the owner stops working.</p>}
-            {box.recovery && <p>If the owner has set the address for a forgotten password less than 30 days ago, it is removed. A thief may have set it.</p>}
+            {box.recovery && <p>If the owner has set the address for a forgotten password less than 30 days ago, it is removed. A thief may have set it. An older one stays, and a code sent there can replace this password too. If the person has left, remove that address as well.</p>}
             <p>The change appears in the audit log with your name. To let the owner choose the password, send a link instead.</p>
           </Alert>
         </>
