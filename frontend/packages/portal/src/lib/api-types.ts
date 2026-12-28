@@ -1899,7 +1899,12 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Replace the aliases of a mailbox. */
+        /**
+         * Replace the aliases of a mailbox.
+         * @description An alias that is taken away is free for others at once. One that was once the address of the
+         *     mailbox is free usually after about 15 minutes, so that nobody gets mail that was on its way to
+         *     its owner. `409` while somebody signs in to a portal with a name that would go.
+         */
         put: operations["put_mailboxes_id_aliases"];
         post?: never;
         delete?: never;
@@ -16576,10 +16581,11 @@ export interface operations {
     delete_mailboxes_id: {
         parameters: {
             query?: {
-                /** @description Destroy it now. This cannot be undone. */
+                /** @description Destroy it now. This cannot be undone. Its address is free after about 15 minutes. */
                 permanent?: boolean;
                 /**
-                 * @description Give its address and aliases away, so that others can have them. Not with `permanent`.
+                 * @description Give its address and aliases away, so that others can have them. That usually takes about
+                 *     15 minutes, and longer while mail still waits for them. Not with `permanent`.
                  *     Also for a mailbox that is deleted already.
                  */
                 release_address?: boolean;

@@ -7,7 +7,7 @@
       "name": "UNLICENSED",
       "identifier": "UNLICENSED"
     },
-    "version": "0.12.0"
+    "version": "0.13.0"
   },
   "paths": {
     "/api/v1/abuse-cases": {
@@ -9416,7 +9416,7 @@
           {
             "name": "permanent",
             "in": "query",
-            "description": "Destroy it now. This cannot be undone.",
+            "description": "Destroy it now. This cannot be undone. Its address is free after about 15 minutes.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -9425,7 +9425,7 @@
           {
             "name": "release_address",
             "in": "query",
-            "description": "Give its address and aliases away, so that others can have them. Not with `permanent`.\nAlso for a mailbox that is deleted already.",
+            "description": "Give its address and aliases away, so that others can have them. That usually takes about\n15 minutes, and longer while mail still waits for them. Not with `permanent`.\nAlso for a mailbox that is deleted already.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -9872,6 +9872,7 @@
           "mailboxes"
         ],
         "summary": "Replace the aliases of a mailbox.",
+        "description": "An alias that is taken away is free for others at once. One that was once the address of the\nmailbox is free usually after about 15 minutes, so that nobody gets mail that was on its way to\nits owner. `409` while somebody signs in to a portal with a name that would go.",
         "operationId": "put_mailboxes_id_aliases",
         "parameters": [
           {

@@ -350,7 +350,7 @@ Get `resellermail-VERSION.tar.gz` and `SHA256SUMS` from the release on GitHub. T
 ```bash
 sha256sum --check SHA256SUMS
 install -d -m 700 /opt/resellermail
-tar -xzf resellermail-0.12.0.tar.gz -C /opt/resellermail --strip-components=1
+tar -xzf resellermail-0.13.0.tar.gz -C /opt/resellermail --strip-components=1
 cd /opt/resellermail
 scripts/deploy.sh install
 ```

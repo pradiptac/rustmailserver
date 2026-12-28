@@ -2,7 +2,7 @@
 
 ResellerMail is a platform on which resellers sell hosted email to companies, with portals for everybody involved and mail servers of its own.
 
-Version 0.12.0
+Version 0.13.0
 
 Change this file together with every new, changed or removed feature; all routes are in [API.md](API.md).
 

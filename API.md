@@ -2,7 +2,7 @@
 
 <!-- Written by scripts/api-md.py. Do not change it by hand: run scripts/api-types.sh. -->
 
-Version 0.12.0, 240 operations. The API describes itself at `/api/v1/openapi.json`, and this page is made from that. Rules and reasons are in [docs/05](docs/05-api-specification.md), what the product can do is in [FEATURES.md](FEATURES.md).
+Version 0.13.0, 240 operations. The API describes itself at `/api/v1/openapi.json`, and this page is made from that. Rules and reasons are in [docs/05](docs/05-api-specification.md), what the product can do is in [FEATURES.md](FEATURES.md).
 
 ## How it works
 
@@ -973,8 +973,8 @@ time, unless it is given away with `release_address`.
 
 - **Access:** session or API key
 - **Query:**
-  - `permanent`: boolean; Destroy it now. This cannot be undone
-  - `release_address`: boolean; Give its address and aliases away, so that others can have them. Not with `permanent`. Also for a mailbox that is deleted already
+  - `permanent`: boolean; Destroy it now. This cannot be undone. Its address is free after about 15 minutes
+  - `release_address`: boolean; Give its address and aliases away, so that others can have them. That usually takes about 15 minutes, and longer while mail still waits for them. Not with `permanent`. Also for a mailbox that is deleted already
 - **Answer:** `202` [Mailbox](#mailbox)
 - **Refusals:** `403`, `404`, `409`, `422`
 
@@ -1027,6 +1027,10 @@ with it. Mail, password, members and lists stay. A mailbox can have 3 new addres
 ### `PUT /api/v1/mailboxes/{id}/aliases`
 
 Replace the aliases of a mailbox.
+
+An alias that is taken away is free for others at once. One that was once the address of the
+mailbox is free usually after about 15 minutes, so that nobody gets mail that was on its way to
+its owner. `409` while somebody signs in to a portal with a name that would go.
 
 - **Access:** session or API key
 - **Body:** [SetAliases](#setaliases)

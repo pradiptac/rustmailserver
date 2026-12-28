@@ -2,6 +2,44 @@
 
 The version is in `Cargo.toml`. The API, the workers and the portals show the same number. The middle number is the development phase; the last one is raised with every release within a phase.
 
+## 0.13.0
+
+Everyday work with users: people help themselves with passwords, and an administrator can deal with many mailboxes, new names and somebody who leaves.
+
+**Passwords**
+
+- Invite the owner of a mailbox by email instead of making up a password: one by one, or with a CSV file. The link is valid for 3 days, works once and can be sent again.
+- Who forgot the password gets a code at an address outside, from a link in the webmail. The owner confirms that address once; a new one works after 7 days. A company can turn this off, and its administrators get one email a day about it. Not for a mailbox whose address opens a portal.
+- A new password from an administrator removes the address outside, unless the administrator says that the person is still the same.
+
+**Many mailboxes at once**
+
+- Suspend, restore, delete, change the size or the allowed programs of up to 100 mailboxes, with a result for each.
+- Owners are warned at 80 and 95 percent, and administrators get one email a day about full mailboxes.
+
+**Automatic replies**
+
+- An administrator can set a reply with dates for somebody who is away, and sees who has one. The owner sees it in the webmail and can turn it off. Filters that the owner made are never switched off by it.
+
+**Names**
+
+- Another address for a mailbox in the same domain. The old one stays as an alias.
+- The address of a deleted mailbox can be given away at once instead of after 30 days. It is free after about 15 minutes, once no mail for the person before can arrive any more. The same holds after a permanent deletion.
+
+**Somebody leaves**
+
+- Close the mailbox and give its address to a shared mailbox of up to 20 colleagues, with only new mail, or with a copy of the old mail. Old mail needs a reason, which stays in the audit log. It can be taken back.
+
+**Repaired**
+
+- Deleting a mailbox whose name had changed on the mail server reported success and left the mail there.
+- After a restore, mailboxes are recognised by a mark of the platform. The address alone is no longer enough, because somebody else can have it by now.
+
+**Before the upgrade**
+
+- The mail servers get new settings and a key for automatic replies; `deploy.sh upgrade` does that.
+- The way back to 0.12 is refused while mailboxes are handed over, addresses are given away or invitations are open. `deploy.sh` says what there is.
+
 ## 0.12.0
 
 Moving in: a company brings its old mail along and finds out what happened to a message.
