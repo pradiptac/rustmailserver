@@ -7,7 +7,7 @@ import { Field, Select, text } from "../../components/form";
 import { useNotice } from "../../components/notice";
 import { Badge } from "../../components/ui";
 import { api, type Data } from "../../lib/api";
-import type { BulkAction, BulkRequest, Mailbox, MailboxUses, SuspensionReason } from "../../lib/api-types";
+import type { Mailbox, MailboxUses, ManyMailboxes, ManyMailboxesAction, SuspensionReason } from "../../lib/api-types";
 import { number } from "../../lib/format";
 import { ApiFailure } from "../../lib/session";
 import { Alert } from "../../ui/alert";
@@ -22,10 +22,10 @@ import { REASONS } from "./states";
 export const MOST_AT_ONCE = 100;
 
 type Rows = Data<"/api/v1/mailboxes/bulk", "post">["results"];
-export type Outcome = { action: BulkAction; rows: Rows };
+export type Outcome = { action: ManyMailboxesAction; rows: Rows };
 
 const mailboxes = (count: number) => (count === 1 ? "1 mailbox" : `${number(count)} mailboxes`);
-const DONE: Record<BulkAction, string> = { suspend: "suspended", restore: "restored", delete: "deleted", change: "changed" };
+const DONE: Record<ManyMailboxesAction, string> = { suspend: "suspended", restore: "restored", delete: "deleted", change: "changed" };
 
 /** What can be done with the chosen mailboxes. Each stands alone: one that is refused stops no other. */
 export function BulkActions({ chosen, choose, changed, show, shared }: {
@@ -38,10 +38,10 @@ export function BulkActions({ chosen, choose, changed, show, shared }: {
   shared?: boolean;
 }) {
   const notify = useNotice();
-  const [open, setOpen] = useState<BulkAction | null>(null);
+  const [open, setOpen] = useState<ManyMailboxesAction | null>(null);
   const boxes = [...chosen.values()];
   const close = () => setOpen(null);
-  const run = async (body: Omit<BulkRequest, "mailboxes">) => {
+  const run = async (body: Omit<ManyMailboxes, "mailboxes">) => {
     const { results } = await api("post", "/api/v1/mailboxes/bulk", { body: { ...body, mailboxes: boxes.map(({ id }) => id) } });
     const refused = new Set(results.filter((row) => !row.ok).map((row) => row.mailbox));
     void changed();
@@ -56,7 +56,7 @@ export function BulkActions({ chosen, choose, changed, show, shared }: {
     const names = new Map(boxes.map(({ id, address }) => [id, address]));
     show({ action: body.action, rows: results.map((row) => ({ ...row, address: row.address ?? names.get(row.mailbox) })) });
   };
-  const button = (action: BulkAction, label: string, Icon: LucideIcon) => (
+  const button = (action: ManyMailboxesAction, label: string, Icon: LucideIcon) => (
     <Button size="sm" variant={action === "delete" ? "destructive" : "outline"} onClick={() => setOpen(action)}>
       <Icon aria-hidden />
       {label}
@@ -78,7 +78,7 @@ export function BulkActions({ chosen, choose, changed, show, shared }: {
   );
 }
 
-type Many = { boxes: Mailbox[]; shared?: boolean; close: () => void; run: (body: Omit<BulkRequest, "mailboxes">) => Promise<void> };
+type Many = { boxes: Mailbox[]; shared?: boolean; close: () => void; run: (body: Omit<ManyMailboxes, "mailboxes">) => Promise<void> };
 
 /** All of them by name: some may not be on the screen any more. */
 function Which({ boxes }: { boxes: Mailbox[] }) {

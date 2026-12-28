@@ -100,8 +100,6 @@ const ACTIONS = {
     "mailbox.sending_blocked": "Blocked a mailbox from sending",
     "mailbox.sending_allowed": "Allowed a mailbox to send again",
     "mailbox.imported": "Created many mailboxes",
-    "mailbox.absence_set": "Set an automatic reply",
-    "mailbox.absence_ended": "Ended an automatic reply",
     "mailbox.members_changed": "Changed who opens a shared mailbox",
     "list.created": "Created a list",
     "list.changed": "Changed a list",

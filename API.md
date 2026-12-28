@@ -2,7 +2,7 @@
 
 <!-- Written by scripts/api-md.py. Do not change it by hand: run scripts/api-types.sh. -->
 
-Version 0.12.0, 219 operations. The API describes itself at `/api/v1/openapi.json`, and this page is made from that. Rules and reasons are in [docs/05](docs/05-api-specification.md), what the product can do is in [FEATURES.md](FEATURES.md).
+Version 0.12.0, 224 operations. The API describes itself at `/api/v1/openapi.json`, and this page is made from that. Rules and reasons are in [docs/05](docs/05-api-specification.md), what the product can do is in [FEATURES.md](FEATURES.md).
 
 ## How it works
 
@@ -20,7 +20,7 @@ Version 0.12.0, 219 operations. The API describes itself at `/api/v1/openapi.jso
 - [Resellers](#resellers) (7)
 - [Customers](#customers) (10)
 - [Domains](#domains) (15)
-- [Mailboxes](#mailboxes) (20)
+- [Mailboxes](#mailboxes) (25)
 - [Forwarders](#forwarders) (5)
 - [Lists](#lists) (7)
 - [Old mail from another provider](#old-mail-from-another-provider) (21)
@@ -837,8 +837,9 @@ Mailboxes in your scope, newest first.
   - `domain`: uuid
   - `import`: uuid
   - `search`: string; Part of the address, in any case
-  - `nearly_full`: boolean; Only those that use 90 percent of their storage or more
+  - `nearly_full`: boolean; Only those that use 80 percent of their storage or more
   - `unused_since`: date; Only active ones of persons without a sign-in since this day, in Indian time. Needs `mail-log:read` as well, and is noted in the audit log
+  - `absence`: boolean; Only those with an automatic reply that has not ended
 - **Answer:** `200` list of [Mailbox](#mailbox)
 - **Refusals:** `403`, `404`
 
@@ -857,6 +858,21 @@ mailbox of the first.
 - **Answer:** `202` [Mailbox](#mailbox)
 - **Refusals:** `403`, `409`, `422`
 
+### `POST /api/v1/mailboxes/bulk`
+
+Suspend, restore, delete or change up to 100 mailboxes.
+
+Each mailbox stands alone: what fails for one is done for the others, and `results` says so
+for each. The checks are those of the same action for one mailbox, and each counts as one
+change in the hourly limit. Deleted mailboxes can be restored for 30 days; deleting for good
+is only possible one by one. After a deletion of several, the administrators of the customer
+get an email.
+
+- **Access:** session or API key
+- **Body:** [ManyMailboxes](#manymailboxes)
+- **Answer:** `200` [ManyMailboxesDone](#manymailboxesdone)
+- **Refusals:** `403`, `422`
+
 ### `GET /api/v1/mailboxes/export`
 
 Mailboxes in your scope as a CSV file of at most 100,000 lines.
@@ -872,8 +888,9 @@ The last sign-ins are in it only with `mail-log:read`.
   - `domain`: uuid
   - `import`: uuid
   - `search`: string; Part of the address, in any case
-  - `nearly_full`: boolean; Only those that use 90 percent of their storage or more
+  - `nearly_full`: boolean; Only those that use 80 percent of their storage or more
   - `unused_since`: date; Only active ones of persons without a sign-in since this day, in Indian time. Needs `mail-log:read` as well, and is noted in the audit log
+  - `absence`: boolean; Only those with an automatic reply that has not ended
 - **Answer:** `200` `text/csv`
 - **Refusals:** `403`, `404`, `422`, `429`
 
@@ -929,13 +946,61 @@ besides and does not change what is chosen here.
 Delete a mailbox.
 
 It is closed at once: nobody can sign in, and mail to it is refused. It can
-be restored for 30 days and is then destroyed with all mail.
+be restored for 30 days and is then destroyed with all mail. Its address stays taken for that
+time, unless it is given away with `release_address`.
 
 - **Access:** session or API key
 - **Query:**
   - `permanent`: boolean; Destroy it now. This cannot be undone
+  - `release_address`: boolean; Give its address and aliases away, so that others can have them. Not with `permanent`. Also for a mailbox that is deleted already
 - **Answer:** `202` [Mailbox](#mailbox)
+- **Refusals:** `403`, `404`, `409`, `422`
+
+### `GET /api/v1/mailboxes/{id}/absence`
+
+The automatic reply of a mailbox, set by whoever manages it.
+
+Also when it has ended, for 30 days. One that the owner has set in the webmail is not here.
+
+- **Access:** session or API key
+- **Answer:** `200` [AbsenceOf](#absenceof)
 - **Refusals:** `403`, `404`
+
+### `PUT /api/v1/mailboxes/{id}/absence`
+
+Set the automatic reply of a mailbox.
+
+Whoever writes gets one answer in 30 days; lists and other automatic mail get none. It
+replaces the one before, also one that the owner has set in the webmail. The owner sees it
+there and can change it or turn it off, and then it stays off. If the owner's provider sets
+it, the administrators of the customer get an email.
+
+- **Access:** session or API key
+- **Body:** [SetAbsence](#setabsence)
+- **Answer:** `202` [AbsenceOf](#absenceof)
+- **Refusals:** `403`, `404`, `409`, `422`
+
+### `DELETE /api/v1/mailboxes/{id}/absence`
+
+End the automatic reply of a mailbox.
+
+Filters of the owner that were resting for it run again. If there is none, nothing happens.
+
+- **Access:** session or API key
+- **Answer:** `202` [AbsenceOf](#absenceof)
+- **Refusals:** `403`, `404`, `409`
+
+### `POST /api/v1/mailboxes/{id}/address`
+
+Give a mailbox another address.
+
+The old address stays as an alias: mail to it arrives, and mail programs can go on signing in
+with it. Mail, password, members and lists stay. A mailbox can have 3 new addresses in 30 days.
+
+- **Access:** session or API key
+- **Body:** [NewMailboxAddress](#newmailboxaddress)
+- **Answer:** `202` [Mailbox](#mailbox)
+- **Refusals:** `403`, `404`, `409`, `422`
 
 ### `PUT /api/v1/mailboxes/{id}/aliases`
 
@@ -1026,11 +1091,14 @@ mail that is already there.
 Take a deletion back, or lift a suspension.
 
 A deleted mailbox returns to the state it had: if it was suspended, it is
-suspended again.
+suspended again. If its address was given away, it comes back with it as long as nobody else
+has it. Otherwise the answer is 409 with the code `ADDRESS_TAKEN`, and another address in the
+same domain is needed. The body can be left out.
 
 - **Access:** session or API key
+- **Body:** [RestoreMailbox](#restoremailbox) or null
 - **Answer:** `200` [Mailbox](#mailbox)
-- **Refusals:** `403`, `404`, `409`
+- **Refusals:** `403`, `404`, `409`, `422`
 
 ### `GET /api/v1/mailboxes/{id}/sending`
 
@@ -2507,6 +2575,50 @@ The parts that the API needs answer, each with its state.
 
 ## Types
 
+### Absence
+
+| Field | Type | Notes |
+|---|---|---|
+| `enabled` | boolean | Until its last day has passed or somebody has turned it off |
+| `ends_at` | date-time or null | optional |
+| `paused` | boolean | The mail server answers nobody now, because the mailbox is suspended or deleted or must not send. It goes on by itself when that ends |
+| `starts_at` | date-time or null | optional |
+| `state` | [AbsenceState](#absencestate) |  |
+| `ended_at` | date-time or null | optional |
+| `ended_by` | [AbsenceEnd](#absenceend) or null | optional |
+| `filters_resting` | boolean | They do so now, and come back at the end |
+| `pending` | boolean | The mail server does not have the latest change yet |
+| `replace_filters` | boolean | Whether the owner's filters may rest while the reply is on |
+| `set_at` | date-time |  |
+| `subject` | string |  |
+| `text` | string |  |
+
+### AbsenceEnd
+
+`date`, `owner`, `person`
+
+### AbsenceOf
+
+| Field | Type | Notes |
+|---|---|---|
+| `absence` | [Absence](#absence) or null | optional |
+
+### AbsenceState
+
+`waiting`, `on`, `ended`, `own_filters`, `failed`
+
+### AbsenceSummary
+
+In the list and the details of a mailbox.
+
+| Field | Type | Notes |
+|---|---|---|
+| `enabled` | boolean | Until its last day has passed or somebody has turned it off |
+| `ends_at` | date-time or null | optional |
+| `paused` | boolean | The mail server answers nobody now, because the mailbox is suspended or deleted or must not send. It goes on by itself when that ends |
+| `starts_at` | date-time or null | optional |
+| `state` | [AbsenceState](#absencestate) |  |
+
 ### AbuseCase
 
 Something looks wrong with a mailbox, or with a customer as a whole.
@@ -2961,6 +3073,13 @@ Absent fields stay as they are; of a new mailbox, all but `pop3` are on.
 | Field | Type | Notes |
 |---|---|---|
 | `members` | list of uuid | Replaces all of them. A shared mailbox may have none: then nobody can open it, and it still gets mail |
+
+### ChangeOfManyMailboxes
+
+| Field | Type | Notes |
+|---|---|---|
+| `allowed` | [ChangeMailboxUses](#changemailboxuses) or null | optional |
+| `quota_bytes` | integer or null | Not below what a mailbox already holds; optional |
 
 ### ChangeOldMailbox
 
@@ -3471,6 +3590,12 @@ When something that was ordered begins.
 |---|---|---|
 | `name` | string | Its name exactly as shown, to be sure |
 | `reason` | string | For the audit log, 10 to 500 characters. It stays, so it names nobody |
+
+### ErrorCode
+
+Stable, machine-readable error codes. Clients may match on these.
+
+`VALIDATION_FAILED`, `UNAUTHENTICATED`, `INVALID_CREDENTIALS`, `INVALID_CODE`, `INVALID_LINK`, `MFA_REQUIRED`, `FORBIDDEN`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `CONFLICT`, `ADDRESS_TAKEN`, `RATE_LIMITED`, `SERVICE_UNAVAILABLE`, `INTERNAL`
 
 ### Figure
 
@@ -4216,8 +4341,11 @@ One entry in the settings of a mail program.
 
 | Field | Type | Notes |
 |---|---|---|
+| `absence` | [AbsenceSummary](#absencesummary) or null | optional |
 | `access` | [MailboxAccess](#mailboxaccess) |  |
-| `address` | string |  |
+| `address` | string | If `address_released`, what it was |
+| `address_released` | boolean | The address and all aliases belong to nobody or to somebody else now |
+| `address_releasing` | boolean | They are being given away, and nobody else can have them yet. That takes seconds, or some hours while mail for one of them still waits: it goes back to its senders first |
 | `aliases` | list of string | Further addresses that deliver to this mailbox and can send from it |
 | `allowed` | [MailboxUses](#mailboxuses) |  |
 | `checked_at` | date-time or null | optional |
@@ -4283,6 +4411,22 @@ Each mailbox counts once.
 |---|---|---|
 | `at` | date-time | Exact to about five minutes, and to about an hour for the webmail |
 | `way` | `webmail`, `imap`, `pop3`, `sending`, `other` |  |
+
+### MailboxRow
+
+| Field | Type | Notes |
+|---|---|---|
+| `address` | string or null | `null` if there is no such mailbox in your scope, or it was not tried; optional |
+| `error` | [MailboxRowError](#mailboxrowerror) or null | optional |
+| `mailbox` | uuid |  |
+| `ok` | boolean |  |
+
+### MailboxRowError
+
+| Field | Type | Notes |
+|---|---|---|
+| `code` | [ErrorCode](#errorcode) |  |
+| `message` | string | For people |
 
 ### MailboxSignIn
 
@@ -4353,6 +4497,25 @@ An address without a mailbox. Mail to it goes to all members.
 | `everyone` | boolean |  |
 | `members` | list of [GroupMember](#groupmember) | By address. With `everyone`, those who can get mail now, at most `most` of them |
 | `most` | integer | So many can be chosen; at least 0 |
+
+### ManyMailboxes
+
+| Field | Type | Notes |
+|---|---|---|
+| `action` | [ManyMailboxesAction](#manymailboxesaction) |  |
+| `change` | [ChangeOfManyMailboxes](#changeofmanymailboxes) or null | optional |
+| `mailboxes` | list of uuid | 1 to 100, each once |
+| `reason` | [SuspensionReason](#suspensionreason) or null | optional |
+
+### ManyMailboxesAction
+
+`suspend`, `restore`, `delete`, `change`
+
+### ManyMailboxesDone
+
+| Field | Type | Notes |
+|---|---|---|
+| `results` | list of [MailboxRow](#mailboxrow) | One for each mailbox, in the order of the request |
 
 ### Me
 
@@ -4452,6 +4615,12 @@ For somebody who is signed in.
 | `domain` | uuid |  |
 | `mail_node` | uuid | Where it goes |
 | `short_notice` | boolean | The customer agreed to less than 24 hours of notice; optional |
+
+### NewMailboxAddress
+
+| Field | Type | Notes |
+|---|---|---|
+| `address` | string | In the domain of the mailbox |
 
 ### NewMailboxPassword
 
@@ -4865,6 +5034,12 @@ Why a customer has to publish a record.
 
 `master`, `reseller`
 
+### RestoreMailbox
+
+| Field | Type | Notes |
+|---|---|---|
+| `address` | string or null | Another address in the same domain, if somebody else has the old one by now; optional |
+
 ### Role
 
 `SUPER_ADMIN`, `SUPPORT_AGENT`, `MASTER_RESELLER`, `RESELLER_ADMIN`, `RESELLER_STAFF`, `CUSTOMER_ADMIN`, `CUSTOMER_STAFF`
@@ -4952,6 +5127,16 @@ What a mailbox did in an hour.
 | `ip` | string |  |
 | `last_seen_at` | date-time |  |
 | `user_agent` | string |  |
+
+### SetAbsence
+
+| Field | Type | Notes |
+|---|---|---|
+| `ends_at` | date-time or null | If absent, until somebody ends it; optional |
+| `replace_filters` | boolean | The mail server runs either the owner's filters or the reply. If true, the filters rest meanwhile and come back at the end; otherwise the reply waits as `own_filters`; optional |
+| `starts_at` | date-time or null | At once if absent; optional |
+| `subject` | string | Up to 200 characters and 511 bytes |
+| `text` | string | Plain text of up to 2,047 bytes |
 
 ### SetAliases
 

@@ -8293,7 +8293,7 @@
           {
             "name": "nearly_full",
             "in": "query",
-            "description": "Only those that use 90 percent of their storage or more.",
+            "description": "Only those that use 80 percent of their storage or more.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -8310,16 +8310,9 @@
             }
           },
           {
-            "name": "awaiting_password",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
             "name": "absence",
             "in": "query",
+            "description": "Only those with an automatic reply that has not ended.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -8399,7 +8392,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_InvitedMailbox"
+                  "$ref": "#/components/schemas/ApiResponse_Mailbox"
                 }
               }
             }
@@ -8414,6 +8407,63 @@
             }
           },
           "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mailboxes/bulk": {
+      "post": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "Suspend, restore, delete or change up to 100 mailboxes.",
+        "description": "Each mailbox stands alone: what fails for one is done for the others, and `results` says so\nfor each. The checks are those of the same action for one mailbox, and each counts as one\nchange in the hourly limit. Deleted mailboxes can be restored for 30 days; deleting for good\nis only possible one by one. After a deletion of several, the administrators of the customer\nget an email.",
+        "operationId": "post_mailboxes_bulk",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManyMailboxes"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ManyMailboxesDone"
+                }
+              }
+            }
+          },
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
@@ -8520,7 +8570,7 @@
           {
             "name": "nearly_full",
             "in": "query",
-            "description": "Only those that use 90 percent of their storage or more.",
+            "description": "Only those that use 80 percent of their storage or more.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -8537,16 +8587,9 @@
             }
           },
           {
-            "name": "awaiting_password",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
             "name": "absence",
             "in": "query",
+            "description": "Only those with an automatic reply that has not ended.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -8798,7 +8841,7 @@
           "mailboxes"
         ],
         "summary": "Delete a mailbox.",
-        "description": "It is closed at once: nobody can sign in, and mail to it is refused. It can\nbe restored for 30 days and is then destroyed with all mail.",
+        "description": "It is closed at once: nobody can sign in, and mail to it is refused. It can\nbe restored for 30 days and is then destroyed with all mail. Its address stays taken for that\ntime, unless it is given away with `release_address`.",
         "operationId": "delete_mailboxes_id",
         "parameters": [
           {
@@ -8822,6 +8865,7 @@
           {
             "name": "release_address",
             "in": "query",
+            "description": "Give its address and aliases away, so that others can have them. Not with `permanent`.\nAlso for a mailbox that is deleted already.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -8848,6 +8892,24 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -8896,6 +8958,299 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Mailbox"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mailboxes/{id}/absence": {
+      "get": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "The automatic reply of a mailbox, set by whoever manages it.",
+        "description": "Also when it has ended, for 30 days. One that the owner has set in the webmail is not here.",
+        "operationId": "get_mailboxes_id_absence",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AbsenceOf"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "Set the automatic reply of a mailbox.",
+        "description": "Whoever writes gets one answer in 30 days; lists and other automatic mail get none. It\nreplaces the one before, also one that the owner has set in the webmail. The owner sees it\nthere and can change it or turn it off, and then it stays off. If the owner's provider sets\nit, the administrators of the customer get an email.",
+        "operationId": "put_mailboxes_id_absence",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAbsence"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AbsenceOf"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "End the automatic reply of a mailbox.",
+        "description": "Filters of the owner that were resting for it run again. If there is none, nothing happens.",
+        "operationId": "delete_mailboxes_id_absence",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AbsenceOf"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mailboxes/{id}/address": {
+      "post": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "Give a mailbox another address.",
+        "description": "The old address stays as an alias: mail to it arrives, and mail programs can go on signing in\nwith it. Mail, password, members and lists stay. A mailbox can have 3 new addresses in 30 days.",
+        "operationId": "post_mailboxes_id_address",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMailboxAddress"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
@@ -9530,7 +9885,7 @@
           "mailboxes"
         ],
         "summary": "Take a deletion back, or lift a suspension.",
-        "description": "A deleted mailbox returns to the state it had: if it was suspended, it is\nsuspended again.",
+        "description": "A deleted mailbox returns to the state it had: if it was suspended, it is\nsuspended again. If its address was given away, it comes back with it as long as nobody else\nhas it. Otherwise the answer is 409 with the code `ADDRESS_TAKEN`, and another address in the\nsame domain is needed. The body can be left out.",
         "operationId": "post_mailboxes_id_restore",
         "parameters": [
           {
@@ -9543,6 +9898,22 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RestoreMailbox"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -9579,6 +9950,15 @@
                 }
               }
             }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -9588,17 +9968,7 @@
           {
             "api_key": []
           }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RestoreMailbox"
-              }
-            }
-          },
-          "required": false
-        }
+        ]
       }
     },
     "/api/v1/mailboxes/{id}/sending": {
@@ -15796,1527 +16166,139 @@
           }
         }
       }
-    },
-    "/api/v1/mailboxes/{id}/address": {
-      "post": {
-        "tags": [
-          "mailboxes"
-        ],
-        "summary": "New name in the same domain.",
-        "operationId": "post_mailboxes_id_address",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_Mailbox"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NewAddress"
-              }
-            }
-          },
-          "required": true
-        },
-        "security": [
-          {
-            "access_token": []
-          },
-          {
-            "api_key": []
-          }
-        ]
-      }
-    },
-    "/api/v1/mailboxes/{id}/invitation": {
-      "post": {
-        "tags": [
-          "mailboxes"
-        ],
-        "summary": "Invite the owner.",
-        "operationId": "post_mailboxes_id_invitation",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_InvitedMailbox"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/InviteOwner"
-              }
-            }
-          },
-          "required": true
-        },
-        "security": [
-          {
-            "access_token": []
-          },
-          {
-            "api_key": []
-          }
-        ]
-      },
-      "delete": {
-        "tags": [
-          "mailboxes"
-        ],
-        "summary": "Cancel the invitation.",
-        "operationId": "delete_mailboxes_id_invitation",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_Mailbox"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "access_token": []
-          },
-          {
-            "api_key": []
-          }
-        ]
-      }
-    },
-    "/api/v1/mailboxes/{id}/recovery": {
-      "delete": {
-        "tags": [
-          "mailboxes"
-        ],
-        "summary": "Remove the outside address.",
-        "operationId": "delete_mailboxes_id_recovery",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_Mailbox"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "access_token": []
-          },
-          {
-            "api_key": []
-          }
-        ]
-      }
-    },
-    "/api/v1/mailbox-password/open": {
-      "post": {
-        "tags": [
-          "mailbox owners"
-        ],
-        "summary": "mailbox-password/open",
-        "operationId": "post_mailbox_password_open",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_PasswordLink"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LinkToken"
-              }
-            }
-          },
-          "required": true
-        }
-      }
-    },
-    "/api/v1/mailbox-password/set": {
-      "post": {
-        "tags": [
-          "mailbox owners"
-        ],
-        "summary": "mailbox-password/set",
-        "operationId": "post_mailbox_password_set",
-        "parameters": [],
-        "responses": {
-          "204": {
-            "description": ""
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ChoosePassword"
-              }
-            }
-          },
-          "required": true
-        }
-      }
-    },
-    "/api/v1/mailbox-password/forgot": {
-      "post": {
-        "tags": [
-          "mailbox owners"
-        ],
-        "summary": "mailbox-password/forgot",
-        "operationId": "post_mailbox_password_forgot",
-        "parameters": [],
-        "responses": {
-          "202": {
-            "description": ""
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MailboxAddress"
-              }
-            }
-          },
-          "required": true
-        }
-      }
-    },
-    "/api/v1/mailbox-password/code": {
-      "post": {
-        "tags": [
-          "mailbox owners"
-        ],
-        "summary": "mailbox-password/code",
-        "operationId": "post_mailbox_password_code",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_LinkToken"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ForgotCode"
-              }
-            }
-          },
-          "required": true
-        }
-      }
-    },
-    "/api/v1/mailbox-recovery/request": {
-      "post": {
-        "tags": [
-          "mailbox owners"
-        ],
-        "summary": "mailbox-recovery/request",
-        "operationId": "post_mailbox_recovery_request",
-        "parameters": [],
-        "responses": {
-          "202": {
-            "description": ""
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MailboxAddress"
-              }
-            }
-          },
-          "required": true
-        }
-      }
-    },
-    "/api/v1/mailbox-recovery/open": {
-      "post": {
-        "tags": [
-          "mailbox owners"
-        ],
-        "summary": "mailbox-recovery/open",
-        "operationId": "post_mailbox_recovery_open",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_AddressLink"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LinkToken"
-              }
-            }
-          },
-          "required": true
-        }
-      }
-    },
-    "/api/v1/mailbox-recovery/change": {
-      "post": {
-        "tags": [
-          "mailbox owners"
-        ],
-        "summary": "mailbox-recovery/change",
-        "operationId": "post_mailbox_recovery_change",
-        "parameters": [],
-        "responses": {
-          "202": {
-            "description": ""
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ChangeOutsideAddress"
-              }
-            }
-          },
-          "required": true
-        }
-      }
-    },
-    "/api/v1/mailbox-recovery/confirm": {
-      "post": {
-        "tags": [
-          "mailbox owners"
-        ],
-        "summary": "mailbox-recovery/confirm",
-        "operationId": "post_mailbox_recovery_confirm",
-        "parameters": [],
-        "responses": {
-          "204": {
-            "description": ""
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LinkToken"
-              }
-            }
-          },
-          "required": true
-        }
-      }
-    },
-    "/api/v1/mailbox-recovery/undo": {
-      "post": {
-        "tags": [
-          "mailbox owners"
-        ],
-        "summary": "mailbox-recovery/undo",
-        "operationId": "post_mailbox_recovery_undo",
-        "parameters": [],
-        "responses": {
-          "204": {
-            "description": ""
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LinkToken"
-              }
-            }
-          },
-          "required": true
-        }
-      }
-    },
-    "/api/v1/customers/{id}/password-help": {
-      "get": {
-        "tags": [
-          "customers"
-        ],
-        "summary": "Self-service",
-        "operationId": "get_customers_id_password_help",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_PasswordHelp"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "access_token": []
-          },
-          {
-            "api_key": []
-          }
-        ]
-      },
-      "put": {
-        "tags": [
-          "customers"
-        ],
-        "summary": "Self-service",
-        "operationId": "put_customers_id_password_help",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_PasswordHelp"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PasswordHelp"
-              }
-            }
-          },
-          "required": true
-        },
-        "security": [
-          {
-            "access_token": []
-          },
-          {
-            "api_key": []
-          }
-        ]
-      }
-    },
-    "/api/v1/mailboxes/bulk": {
-      "post": {
-        "tags": [
-          "mailboxes"
-        ],
-        "summary": "One action for many.",
-        "operationId": "post_mailboxes_bulk",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_BulkResult"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BulkRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "security": [
-          {
-            "access_token": []
-          },
-          {
-            "api_key": []
-          }
-        ]
-      }
-    },
-    "/api/v1/mailboxes/{id}/absence": {
-      "get": {
-        "tags": [
-          "mailboxes"
-        ],
-        "summary": "Automatic reply.",
-        "operationId": "get_mailboxes_id_absence",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_MailboxAbsence"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "access_token": []
-          },
-          {
-            "api_key": []
-          }
-        ]
-      },
-      "put": {
-        "tags": [
-          "mailboxes"
-        ],
-        "summary": "Automatic reply.",
-        "operationId": "put_mailboxes_id_absence",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_MailboxAbsence"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetAbsence"
-              }
-            }
-          },
-          "required": true
-        },
-        "security": [
-          {
-            "access_token": []
-          },
-          {
-            "api_key": []
-          }
-        ]
-      },
-      "delete": {
-        "tags": [
-          "mailboxes"
-        ],
-        "summary": "End it.",
-        "operationId": "delete_mailboxes_id_absence",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_MailboxAbsence"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "access_token": []
-          },
-          {
-            "api_key": []
-          }
-        ]
-      }
-    },
-    "/api/v1/mailboxes/{id}/handover": {
-      "post": {
-        "tags": [
-          "mailboxes"
-        ],
-        "summary": "Hand over.",
-        "operationId": "post_mailboxes_id_handover",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_Mailbox"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/HandOver"
-              }
-            }
-          },
-          "required": true
-        },
-        "security": [
-          {
-            "access_token": []
-          },
-          {
-            "api_key": []
-          }
-        ]
-      },
-      "delete": {
-        "tags": [
-          "mailboxes"
-        ],
-        "summary": "Undo.",
-        "operationId": "delete_mailboxes_id_handover",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_Mailbox"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UndoHandOver"
-              }
-            }
-          },
-          "required": true
-        },
-        "security": [
-          {
-            "access_token": []
-          },
-          {
-            "api_key": []
-          }
-        ]
-      }
     }
   },
   "components": {
     "schemas": {
+      "Absence": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AbsenceSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "pending",
+              "subject",
+              "text",
+              "replace_filters",
+              "filters_resting",
+              "set_at"
+            ],
+            "properties": {
+              "ended_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "ended_by": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AbsenceEnd"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "filters_resting": {
+                "type": "boolean",
+                "description": "They do so now, and come back at the end."
+              },
+              "pending": {
+                "type": "boolean",
+                "description": "The mail server does not have the latest change yet."
+              },
+              "replace_filters": {
+                "type": "boolean",
+                "description": "Whether the owner's filters may rest while the reply is on."
+              },
+              "set_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "subject": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "AbsenceEnd": {
+        "type": "string",
+        "enum": [
+          "date",
+          "owner",
+          "person"
+        ]
+      },
+      "AbsenceOf": {
+        "type": "object",
+        "properties": {
+          "absence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Absence",
+                "description": "`null` if there was none in the last 30 days. One that the owner has set in the webmail\nis not here."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "AbsenceState": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "on",
+          "ended",
+          "own_filters",
+          "failed"
+        ]
+      },
+      "AbsenceSummary": {
+        "type": "object",
+        "description": "In the list and the details of a mailbox.",
+        "required": [
+          "enabled",
+          "state",
+          "paused"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Until its last day has passed or somebody has turned it off."
+          },
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "The mail server answers nobody now, because the mailbox is suspended or deleted or must\nnot send. It goes on by itself when that ends."
+          },
+          "starts_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AbsenceState"
+          }
+        }
+      },
       "AbuseCase": {
         "type": "object",
         "description": "Something looks wrong with a mailbox, or with a customer as a whole.",
@@ -17814,6 +16796,31 @@
             "type": "string",
             "format": "uuid",
             "description": "Whom the key acts for."
+          }
+        }
+      },
+      "ApiResponse_AbsenceOf": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "absence": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Absence",
+                    "description": "`null` if there was none in the last 30 days. One that the owner has set in the webmail\nis not here."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
           }
         }
       },
@@ -19257,7 +18264,216 @@
         ],
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/Mailbox"
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "customer",
+              "customer_name",
+              "domain",
+              "address",
+              "address_released",
+              "address_releasing",
+              "aliases",
+              "status",
+              "access",
+              "allowed",
+              "domain_suspended",
+              "moving",
+              "pending",
+              "quota_bytes",
+              "created_at"
+            ],
+            "properties": {
+              "absence": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AbsenceSummary",
+                    "description": "The automatic reply, if there was one in the last 30 days. One that the owner has set\nin the webmail is not here."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "access": {
+                "$ref": "#/components/schemas/MailboxAccess"
+              },
+              "address": {
+                "type": "string",
+                "description": "If `address_released`, what it was."
+              },
+              "address_released": {
+                "type": "boolean",
+                "description": "The address and all aliases belong to nobody or to somebody else now."
+              },
+              "address_releasing": {
+                "type": "boolean",
+                "description": "They are being given away, and nobody else can have them yet. That takes seconds, or some\nhours while mail for one of them still waits: it goes back to its senders first."
+              },
+              "aliases": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Further addresses that deliver to this mailbox and can send from it."
+              },
+              "allowed": {
+                "$ref": "#/components/schemas/MailboxUses"
+              },
+              "checked_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "customer": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "customer_name": {
+                "type": "string"
+              },
+              "customer_sending_blocked_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "None of the customer's mailboxes can send, because several look stolen. Only the\nplatform ends it."
+              },
+              "display_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "domain": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "domain_suspended": {
+                "type": "boolean",
+                "description": "Mail for the whole domain is stopped."
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "import": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/MailboxKind"
+              },
+              "last_error": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+              },
+              "last_sign_in_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "By any way, to about an hour. Only in the list with `unused_since`, and absent there if\nnobody has signed in since the mail log began."
+              },
+              "members": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "How many people were chosen to open the shared mailbox. Absent for that of a person."
+              },
+              "missing_since": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Since when the mail server no longer has it. It is not created anew. Only\nfor the platform."
+              },
+              "moving": {
+                "type": "boolean",
+                "description": "The domain is closed for up to an hour while it is moved to another server.\nNobody can sign in, and all changes except suspending answer 409."
+              },
+              "password_lost_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Its mail server was restored to a time before the last new password. As the old one may\nbe stolen, nobody can sign in until a new one is set. Mail still arrives."
+              },
+              "pending": {
+                "type": "boolean",
+                "description": "The mail server does not have the latest change yet."
+              },
+              "purge_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When a deleted mailbox is destroyed."
+              },
+              "quota_bytes": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "sending_block": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SendingBlock",
+                    "description": "Sending is stopped because the mailbox looks stolen. Whatever `allowed.sending`\nsays, neither mail programs nor the webmail can send."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "status": {
+                "$ref": "#/components/schemas/MailboxStatus"
+              },
+              "suspension_reason": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SuspensionReason"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "two_step": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Signing in also needs a code from an app, as the owner has set up. Known\nfrom the last check, absent before the first."
+              },
+              "used_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "At the last check. Absent before the first."
+              }
+            }
           }
         }
       },
@@ -19435,6 +18651,30 @@
                 "type": "integer",
                 "description": "So many can be chosen.",
                 "minimum": 0
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_ManyMailboxesDone": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "results"
+            ],
+            "properties": {
+              "results": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MailboxRow"
+                },
+                "description": "One for each mailbox, in the order of the request."
               }
             }
           }
@@ -22491,6 +21731,31 @@
           }
         }
       },
+      "ChangeOfManyMailboxes": {
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChangeMailboxUses",
+                "description": "Only the fields that should change."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quota_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Not below what a mailbox already holds."
+          }
+        },
+        "additionalProperties": false
+      },
       "ChangeOldMailbox": {
         "type": "object",
         "properties": {
@@ -23084,16 +22349,6 @@
             ],
             "format": "int64",
             "description": "At most what the subscription allows; 1 GiB or that if absent."
-          },
-          "invite": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Invite"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         }
       },
@@ -24165,9 +23420,9 @@
           "MFA_REQUIRED",
           "FORBIDDEN",
           "NOT_FOUND",
-          "ADDRESS_TAKEN",
           "METHOD_NOT_ALLOWED",
           "CONFLICT",
+          "ADDRESS_TAKEN",
           "RATE_LIMITED",
           "SERVICE_UNAVAILABLE",
           "INTERNAL"
@@ -24640,8 +23895,7 @@
         "type": "object",
         "required": [
           "id",
-          "address",
-          "invited"
+          "address"
         ],
         "properties": {
           "address": {
@@ -24657,9 +23911,6 @@
               "null"
             ],
             "description": "Generated, because the row had none. Shown only in this answer."
-          },
-          "invited": {
-            "type": "boolean"
           }
         }
       },
@@ -26522,7 +25773,216 @@
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Mailbox"
+              "type": "object",
+              "required": [
+                "id",
+                "kind",
+                "customer",
+                "customer_name",
+                "domain",
+                "address",
+                "address_released",
+                "address_releasing",
+                "aliases",
+                "status",
+                "access",
+                "allowed",
+                "domain_suspended",
+                "moving",
+                "pending",
+                "quota_bytes",
+                "created_at"
+              ],
+              "properties": {
+                "absence": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AbsenceSummary",
+                      "description": "The automatic reply, if there was one in the last 30 days. One that the owner has set\nin the webmail is not here."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "access": {
+                  "$ref": "#/components/schemas/MailboxAccess"
+                },
+                "address": {
+                  "type": "string",
+                  "description": "If `address_released`, what it was."
+                },
+                "address_released": {
+                  "type": "boolean",
+                  "description": "The address and all aliases belong to nobody or to somebody else now."
+                },
+                "address_releasing": {
+                  "type": "boolean",
+                  "description": "They are being given away, and nobody else can have them yet. That takes seconds, or some\nhours while mail for one of them still waits: it goes back to its senders first."
+                },
+                "aliases": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Further addresses that deliver to this mailbox and can send from it."
+                },
+                "allowed": {
+                  "$ref": "#/components/schemas/MailboxUses"
+                },
+                "checked_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "customer": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "customer_name": {
+                  "type": "string"
+                },
+                "customer_sending_blocked_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "None of the customer's mailboxes can send, because several look stolen. Only the\nplatform ends it."
+                },
+                "display_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "domain": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "domain_suspended": {
+                  "type": "boolean",
+                  "description": "Mail for the whole domain is stopped."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "import": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "kind": {
+                  "$ref": "#/components/schemas/MailboxKind"
+                },
+                "last_error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+                },
+                "last_sign_in_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "By any way, to about an hour. Only in the list with `unused_since`, and absent there if\nnobody has signed in since the mail log began."
+                },
+                "members": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "How many people were chosen to open the shared mailbox. Absent for that of a person."
+                },
+                "missing_since": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Since when the mail server no longer has it. It is not created anew. Only\nfor the platform."
+                },
+                "moving": {
+                  "type": "boolean",
+                  "description": "The domain is closed for up to an hour while it is moved to another server.\nNobody can sign in, and all changes except suspending answer 409."
+                },
+                "password_lost_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Its mail server was restored to a time before the last new password. As the old one may\nbe stolen, nobody can sign in until a new one is set. Mail still arrives."
+                },
+                "pending": {
+                  "type": "boolean",
+                  "description": "The mail server does not have the latest change yet."
+                },
+                "purge_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "When a deleted mailbox is destroyed."
+                },
+                "quota_bytes": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "sending_block": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SendingBlock",
+                      "description": "Sending is stopped because the mailbox looks stolen. Whatever `allowed.sending`\nsays, neither mail programs nor the webmail can send."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "$ref": "#/components/schemas/MailboxStatus"
+                },
+                "suspension_reason": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SuspensionReason"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "two_step": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "Signing in also needs a code from an app, as the owner has set up. Known\nfrom the last check, absent before the first."
+                },
+                "used_bytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "At the last check. Absent before the first."
+                }
+              }
             }
           },
           "page": {
@@ -29698,6 +29158,8 @@
           "customer_name",
           "domain",
           "address",
+          "address_released",
+          "address_releasing",
           "aliases",
           "status",
           "access",
@@ -29706,17 +29168,34 @@
           "moving",
           "pending",
           "quota_bytes",
-          "created_at",
-          "awaiting_password",
-          "address_released",
-          "address_releasing"
+          "created_at"
         ],
         "properties": {
+          "absence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AbsenceSummary",
+                "description": "The automatic reply, if there was one in the last 30 days. One that the owner has set\nin the webmail is not here."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "access": {
             "$ref": "#/components/schemas/MailboxAccess"
           },
           "address": {
-            "type": "string"
+            "type": "string",
+            "description": "If `address_released`, what it was."
+          },
+          "address_released": {
+            "type": "boolean",
+            "description": "The address and all aliases belong to nobody or to somebody else now."
+          },
+          "address_releasing": {
+            "type": "boolean",
+            "description": "They are being given away, and nobody else can have them yet. That takes seconds, or some\nhours while mail for one of them still waits: it goes back to its senders first."
           },
           "aliases": {
             "type": "array",
@@ -29879,55 +29358,6 @@
             ],
             "format": "int64",
             "description": "At the last check. Absent before the first."
-          },
-          "awaiting_password": {
-            "type": "boolean"
-          },
-          "address_released": {
-            "type": "boolean"
-          },
-          "address_releasing": {
-            "type": "boolean"
-          },
-          "invitation": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Invitation"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "recovery": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/OutsideAddress"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "handed_over": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/HandedOver"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "absence": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/AbsenceSummary"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         }
       },
@@ -30023,6 +29453,55 @@
               "sending",
               "other"
             ]
+          }
+        }
+      },
+      "MailboxRow": {
+        "type": "object",
+        "required": [
+          "mailbox",
+          "ok"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` if there is no such mailbox in your scope, or it was not tried."
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MailboxRowError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mailbox": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MailboxRowError": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "message": {
+            "type": "string",
+            "description": "For people."
           }
         }
       },
@@ -30275,6 +29754,73 @@
             "type": "integer",
             "description": "So many can be chosen.",
             "minimum": 0
+          }
+        }
+      },
+      "ManyMailboxes": {
+        "type": "object",
+        "required": [
+          "mailboxes",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ManyMailboxesAction"
+          },
+          "change": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChangeOfManyMailboxes",
+                "description": "Only with `change`, and needed there."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mailboxes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "1 to 100, each once."
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SuspensionReason",
+                "description": "Only with `suspend`; `admin` if absent."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ManyMailboxesAction": {
+        "type": "string",
+        "enum": [
+          "suspend",
+          "restore",
+          "delete",
+          "change"
+        ]
+      },
+      "ManyMailboxesDone": {
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MailboxRow"
+            },
+            "description": "One for each mailbox, in the order of the request."
           }
         }
       },
@@ -30559,6 +30105,18 @@
           "short_notice": {
             "type": "boolean",
             "description": "The customer agreed to less than 24 hours of notice."
+          }
+        }
+      },
+      "NewMailboxAddress": {
+        "type": "object",
+        "required": [
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "In the domain of the mailbox."
           }
         }
       },
@@ -31828,6 +31386,18 @@
           "reseller"
         ]
       },
+      "RestoreMailbox": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Another address in the same domain, if somebody else has the old one by now."
+          }
+        }
+      },
       "Role": {
         "type": "string",
         "enum": [
@@ -32107,6 +31677,44 @@
             "type": "string"
           }
         }
+      },
+      "SetAbsence": {
+        "type": "object",
+        "required": [
+          "subject",
+          "text"
+        ],
+        "properties": {
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "If absent, until somebody ends it."
+          },
+          "replace_filters": {
+            "type": "boolean",
+            "description": "The mail server runs either the owner's filters or the reply. If true, the filters rest\nmeanwhile and come back at the end; otherwise the reply waits as `own_filters`."
+          },
+          "starts_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "At once if absent."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Up to 200 characters and 511 bytes."
+          },
+          "text": {
+            "type": "string",
+            "description": "Plain text of up to 2,047 bytes."
+          }
+        },
+        "additionalProperties": false
       },
       "SetAliases": {
         "type": "object",
@@ -33579,749 +33187,6 @@
             "format": "int64"
           },
           "currency": {
-            "type": "string"
-          }
-        }
-      },
-      "Invitation": {
-        "type": "object",
-        "required": [
-          "expires_at",
-          "expired"
-        ],
-        "properties": {
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "expired": {
-            "type": "boolean"
-          },
-          "sent_to": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        }
-      },
-      "OutsideAddress": {
-        "type": "object",
-        "required": [
-          "email_hint",
-          "usable_from"
-        ],
-        "properties": {
-          "email_hint": {
-            "type": "string"
-          },
-          "usable_from": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "OldMailState": {
-        "type": "string",
-        "enum": [
-          "none",
-          "waiting",
-          "copying",
-          "done",
-          "failed"
-        ]
-      },
-      "HandedOver": {
-        "type": "object",
-        "required": [
-          "to",
-          "address",
-          "at",
-          "old_mail"
-        ],
-        "properties": {
-          "to": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "address": {
-            "type": "string"
-          },
-          "at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "old_mail": {
-            "$ref": "#/components/schemas/OldMailState"
-          },
-          "copied": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
-          },
-          "total": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
-          }
-        }
-      },
-      "AbsenceState": {
-        "type": "string",
-        "enum": [
-          "waiting",
-          "on",
-          "ended",
-          "own_filters",
-          "failed"
-        ]
-      },
-      "AbsenceSummary": {
-        "type": "object",
-        "required": [
-          "enabled",
-          "state",
-          "paused"
-        ],
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
-          "state": {
-            "$ref": "#/components/schemas/AbsenceState"
-          },
-          "paused": {
-            "type": "boolean"
-          },
-          "starts_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "ends_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        }
-      },
-      "Invite": {
-        "type": "object",
-        "required": [],
-        "properties": {
-          "email": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "link": {
-            "type": "boolean"
-          }
-        }
-      },
-      "NewAddress": {
-        "type": "object",
-        "required": [
-          "address"
-        ],
-        "properties": {
-          "address": {
-            "type": "string"
-          }
-        }
-      },
-      "RestoreMailbox": {
-        "type": "object",
-        "required": [],
-        "properties": {
-          "address": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        }
-      },
-      "ApiResponse_InvitedMailbox": {
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Mailbox"
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "invitation_link": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                }
-              }
-            ]
-          }
-        }
-      },
-      "InviteOwner": {
-        "type": "object",
-        "required": [],
-        "properties": {
-          "email": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "link": {
-            "type": "boolean"
-          },
-          "lock": {
-            "type": "boolean"
-          }
-        }
-      },
-      "PasswordLinkPurpose": {
-        "type": "string",
-        "enum": [
-          "invite",
-          "reset"
-        ]
-      },
-      "AddressLinkPurpose": {
-        "type": "string",
-        "enum": [
-          "address",
-          "confirm",
-          "undo"
-        ]
-      },
-      "PasswordLink": {
-        "type": "object",
-        "required": [
-          "address",
-          "purpose",
-          "product",
-          "webmail_url",
-          "expires_at"
-        ],
-        "properties": {
-          "address": {
-            "type": "string"
-          },
-          "purpose": {
-            "$ref": "#/components/schemas/PasswordLinkPurpose"
-          },
-          "product": {
-            "type": "string"
-          },
-          "webmail_url": {
-            "type": "string"
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "sent_to_hint": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        }
-      },
-      "AddressLink": {
-        "type": "object",
-        "required": [
-          "address",
-          "purpose",
-          "product",
-          "expires_at"
-        ],
-        "properties": {
-          "address": {
-            "type": "string"
-          },
-          "purpose": {
-            "$ref": "#/components/schemas/AddressLinkPurpose"
-          },
-          "product": {
-            "type": "string"
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "email_hint": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        }
-      },
-      "LinkToken": {
-        "type": "object",
-        "required": [
-          "token"
-        ],
-        "properties": {
-          "token": {
-            "type": "string"
-          }
-        }
-      },
-      "MailboxAddress": {
-        "type": "object",
-        "required": [
-          "address"
-        ],
-        "properties": {
-          "address": {
-            "type": "string"
-          }
-        }
-      },
-      "ApiResponse_PasswordLink": {
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/PasswordLink"
-          }
-        }
-      },
-      "ChoosePassword": {
-        "type": "object",
-        "required": [
-          "token",
-          "password"
-        ],
-        "properties": {
-          "token": {
-            "type": "string"
-          },
-          "password": {
-            "type": "string"
-          },
-          "keep_recovery": {
-            "type": "boolean"
-          }
-        }
-      },
-      "ApiResponse_LinkToken": {
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/LinkToken"
-          }
-        }
-      },
-      "ForgotCode": {
-        "type": "object",
-        "required": [
-          "address",
-          "code"
-        ],
-        "properties": {
-          "address": {
-            "type": "string"
-          },
-          "code": {
-            "type": "string"
-          }
-        }
-      },
-      "ApiResponse_AddressLink": {
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/AddressLink"
-          }
-        }
-      },
-      "ChangeOutsideAddress": {
-        "type": "object",
-        "required": [
-          "token",
-          "email"
-        ],
-        "properties": {
-          "token": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string"
-          }
-        }
-      },
-      "PasswordHelp": {
-        "type": "object",
-        "required": [
-          "enabled"
-        ],
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          }
-        }
-      },
-      "ApiResponse_PasswordHelp": {
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/PasswordHelp"
-          }
-        }
-      },
-      "BulkAction": {
-        "type": "string",
-        "enum": [
-          "suspend",
-          "restore",
-          "delete",
-          "change"
-        ]
-      },
-      "BulkChange": {
-        "type": "object",
-        "required": [],
-        "properties": {
-          "quota_bytes": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
-          },
-          "allowed": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ChangeMailboxUses"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
-      "BulkRequest": {
-        "type": "object",
-        "required": [
-          "mailboxes",
-          "action"
-        ],
-        "properties": {
-          "mailboxes": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          "action": {
-            "$ref": "#/components/schemas/BulkAction"
-          },
-          "change": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/BulkChange"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "reason": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SuspensionReason"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
-      "BulkError": {
-        "type": "object",
-        "required": [
-          "code",
-          "message"
-        ],
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          }
-        }
-      },
-      "BulkRow": {
-        "type": "object",
-        "required": [
-          "mailbox",
-          "ok"
-        ],
-        "properties": {
-          "mailbox": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "ok": {
-            "type": "boolean"
-          },
-          "address": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "error": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/BulkError"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
-      "BulkResult": {
-        "type": "object",
-        "required": [
-          "results"
-        ],
-        "properties": {
-          "results": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/BulkRow"
-            }
-          }
-        }
-      },
-      "ApiResponse_BulkResult": {
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/BulkResult"
-          }
-        }
-      },
-      "AbsenceEnd": {
-        "type": "string",
-        "enum": [
-          "date",
-          "owner",
-          "person"
-        ]
-      },
-      "Absence": {
-        "type": "object",
-        "required": [
-          "enabled",
-          "state",
-          "paused",
-          "pending",
-          "subject",
-          "text",
-          "replace_filters",
-          "filters_resting",
-          "set_at"
-        ],
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
-          "state": {
-            "$ref": "#/components/schemas/AbsenceState"
-          },
-          "paused": {
-            "type": "boolean"
-          },
-          "pending": {
-            "type": "boolean"
-          },
-          "subject": {
-            "type": "string"
-          },
-          "text": {
-            "type": "string"
-          },
-          "replace_filters": {
-            "type": "boolean"
-          },
-          "filters_resting": {
-            "type": "boolean"
-          },
-          "set_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "starts_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "ends_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "ended_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "ended_by": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/AbsenceEnd"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
-      "MailboxAbsence": {
-        "type": "object",
-        "required": [],
-        "properties": {
-          "absence": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Absence"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
-      "SetAbsence": {
-        "type": "object",
-        "required": [
-          "subject",
-          "text"
-        ],
-        "properties": {
-          "subject": {
-            "type": "string"
-          },
-          "text": {
-            "type": "string"
-          },
-          "starts_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "ends_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "replace_filters": {
-            "type": "boolean"
-          }
-        }
-      },
-      "ApiResponse_MailboxAbsence": {
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/MailboxAbsence"
-          }
-        }
-      },
-      "HandOver": {
-        "type": "object",
-        "required": [
-          "members",
-          "old_mail"
-        ],
-        "properties": {
-          "members": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          "old_mail": {
-            "type": "boolean"
-          },
-          "reason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "display_name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        }
-      },
-      "UndoHandOver": {
-        "type": "object",
-        "required": [
-          "address_for_shared"
-        ],
-        "properties": {
-          "address_for_shared": {
             "type": "string"
           }
         }
