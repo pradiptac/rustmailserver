@@ -17,7 +17,7 @@ use crate::{
     MirroredName, Provisioned, QueuedMessageId, RULES, TakenOut, TwoStep,
     client::{JmapClient, SetResponse, ignore_missing},
     dns,
-    engine::HIDDEN,
+    engine::{HIDDEN, read_mark},
     queue::BATCH,
 };
 
@@ -134,6 +134,50 @@ pub(crate) struct RawAccount {
 impl RawAccount {
     pub fn is_group(&self) -> bool {
         self.kind == "Group"
+    }
+
+    /// The mailbox that it belongs to, if it was ever written since there are marks. Not the
+    /// description: its owner can change that.
+    pub fn mark(&self) -> Option<Uuid> {
+        mark_among(&self.aliases, &self.domain_id)
+    }
+
+    pub fn is(&self, account: &AccountRef) -> bool {
+        is_it(account, &self.email_address, self.mark())
+    }
+
+    /// Whether it could be an account that is not found under its ID. An alias is enough: what
+    /// has the address is not gone.
+    fn could_be(&self, account: &AccountRef) -> bool {
+        if let (Some(mark), Some(mailbox)) = (self.mark(), account.mailbox) {
+            return mark == mailbox;
+        }
+        let domain = self.email_address.rsplit_once('@').map(|(_, at)| at);
+        let own = self
+            .aliases
+            .values()
+            .filter(|alias| alias.domain_id == self.domain_id);
+        account.is_called(&self.email_address)
+            || domain.is_some_and(|domain| {
+                own.map(|alias| format!("{}@{domain}", alias.name))
+                    .any(|address| account.is_called(&address))
+            })
+    }
+}
+
+pub(crate) fn mark_among(aliases: &BTreeMap<String, RawAlias>, domain_id: &str) -> Option<Uuid> {
+    let mut own = aliases
+        .values()
+        .filter(|alias| alias.domain_id == domain_id);
+    own.find_map(|alias| read_mark(&alias.name))
+}
+
+/// Whether the account with the right ID, this address and this mark is the wanted one. The mark
+/// decides as soon as there is one: an address can go to somebody else.
+pub(crate) fn is_it(account: &AccountRef, address: &str, mark: Option<Uuid>) -> bool {
+    match (mark, account.mailbox) {
+        (Some(mark), Some(mailbox)) => mark == mailbox,
+        _ => account.is_called(address),
     }
 }
 
@@ -397,6 +441,8 @@ impl EngineAccount {
 impl From<RawAccount> for AccountRef {
     fn from(raw: RawAccount) -> Self {
         Self {
+            mailbox: raw.mark(),
+            former: Vec::new(),
             id: raw.id,
             address: raw.email_address,
         }
@@ -834,10 +880,10 @@ impl StalwartEngine {
         self.client.get("Account", id, &ACCOUNT_PROPERTIES).await
     }
 
-    /// The account, if the ID still belongs to this address.
+    /// The account, if the ID still belongs to this mailbox.
     pub(crate) async fn own_account(&self, account: &AccountRef) -> Result<RawAccount, MailError> {
         let found = self.raw_account(&account.id).await?;
-        if found.email_address == account.address {
+        if found.is(account) {
             Ok(found)
         } else {
             Err(MailError::NotFound)
@@ -1395,17 +1441,22 @@ impl MailEngine for StalwartEngine {
         }
         // Gone, or the ID is wrong.
         self.own_domain(domain).await?;
-        let local_part = account
-            .address
-            .rsplit_once('@')
-            .map_or("", |(name, _)| name);
-        match self.lookup_account(&domain.id.0, local_part).await? {
-            None => Ok(()),
-            Some(_) => Err(MailError::Conflict(format!(
-                "account {} has another ID",
-                account.address
-            ))),
+        // A search by name would not find it under another one.
+        let filter = json!({"domainId": domain.id.0});
+        let ids = self.client.query_all("Account", filter, PAGE).await?;
+        for ids in ids.chunks(PAGE) {
+            let found: Vec<RawAccount> = self
+                .client
+                .get_many("Account", ids, &ACCOUNT_PROPERTIES)
+                .await?;
+            if found.iter().any(|found| found.could_be(account)) {
+                return Err(MailError::Conflict(format!(
+                    "account {} has another ID or belongs to another mailbox",
+                    account.address
+                )));
+            }
         }
+        Ok(())
     }
 
     async fn list_accounts(&self, domain: &DomainRef) -> Result<Vec<String>, MailError> {

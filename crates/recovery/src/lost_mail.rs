@@ -299,7 +299,11 @@ async fn place(
             id: EngineDomainId(domain_id),
             owner_ref: found.domain_id,
         },
-        mailbox: AccountRef { id, address },
+        mailbox: AccountRef {
+            id,
+            address,
+            ..Default::default()
+        },
         id: found.id,
         customer: CustomerId::from_uuid(found.customer_id),
         by,

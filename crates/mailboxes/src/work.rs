@@ -158,6 +158,8 @@ impl Claimed {
         AccountRef {
             id: id.to_owned(),
             address: self.address.clone(),
+            mailbox: Some(self.id),
+            ..Default::default()
         }
     }
     fn domain(&self) -> Result<DomainRef, MailboxError> {
@@ -659,7 +661,7 @@ impl Worker {
     async fn members_now(&self, mailbox: &Claimed) -> Result<Vec<AccountRef>, StepError> {
         let mut tx = self.result_of(mailbox).await?;
         let members = sqlx::query!(
-            r#"SELECT m.engine_id AS "id!", m.local_part || '@' || d.name AS "address!"
+            r#"SELECT m.id AS mailbox, m.engine_id AS "id!", m.local_part || '@' || d.name AS "address!"
                FROM mail.mailbox_members s
                JOIN mail.mailboxes m ON m.id = s.member_id
                JOIN mail.domains d ON d.id = m.domain_id
@@ -673,6 +675,8 @@ impl Worker {
         let members = members.into_iter().map(|member| AccountRef {
             id: member.id,
             address: member.address,
+            mailbox: Some(member.mailbox),
+            ..Default::default()
         });
         Ok(members.collect())
     }

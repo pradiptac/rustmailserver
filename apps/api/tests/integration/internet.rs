@@ -659,7 +659,11 @@ impl MailEngine for FakeEngine {
             if account.new_for == Some(request.owner_ref) {
                 let id = account.id.clone();
                 Ok(Provisioned {
-                    value: AccountRef { id, address },
+                    value: AccountRef {
+                        id,
+                        address,
+                        ..Default::default()
+                    },
                     created,
                 })
             } else {
@@ -684,6 +688,7 @@ impl MailEngine for FakeEngine {
             .map(|account| AccountRef {
                 id: account.id.clone(),
                 address,
+                ..Default::default()
             }))
     }
     async fn configure_account(
@@ -801,6 +806,7 @@ impl MailEngine for FakeEngine {
                     account: AccountRef {
                         id: found.id.clone(),
                         address: address.clone(),
+                        ..Default::default()
                     },
                     owner_ref: found.new_for,
                     settings,
@@ -850,6 +856,7 @@ impl MailEngine for FakeEngine {
             AccountRef {
                 id: account.id.clone(),
                 address,
+                ..Default::default()
             }
         };
         self.answer().await;

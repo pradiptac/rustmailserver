@@ -123,6 +123,7 @@ async fn object_errors_inside_http_200_are_reported() {
     let bob = AccountRef {
         id: "b".into(),
         address: "bob@example.test".into(),
+        ..Default::default()
     };
     let settings = AccountSettings {
         display_name: None,
@@ -206,6 +207,7 @@ fn bob() -> AccountRef {
     AccountRef {
         id: "b".into(),
         address: "bob@example.test".into(),
+        ..Default::default()
     }
 }
 
@@ -215,12 +217,14 @@ async fn deleting_with_a_wrong_number_is_an_error() {
     let owner = uuid::Uuid::new_v4();
     let elsewhere = uuid::Uuid::new_v4();
     let ids = || reply("x:Account/query", json!({"ids": ["z"]}));
+    let none = || reply("x:Account/query", json!({"ids": []}));
     for (script, expected) in [
         (
             vec![
                 ("x:Account/get", account("carol@example.test")),
                 ("x:Domain/get", found(owner)),
                 ("x:Account/query", ids()),
+                ("x:Account/query", none()),
                 ("x:Account/get", account("bob@example.test")),
             ],
             "conflict",
@@ -249,6 +253,96 @@ async fn deleting_with_a_wrong_number_is_an_error() {
             _ => assert!(matches!(result, Err(MailError::Conflict(_))), "{result:?}"),
         }
     }
+}
+
+fn marked(id: &str, name: &str, mailbox: uuid::Uuid) -> Value {
+    let mut account = person(id, name);
+    let mark = format!("resellermail-id-{mailbox}");
+    account["aliases"] = json!({"0": {"name": mark, "domainId": "c", "enable": false}});
+    account
+}
+
+/// An account that is still there under another name is not gone: its mail would stay on the
+/// server for ever. The server finds only main names, so the whole domain is read.
+#[tokio::test]
+async fn deleting_never_overlooks_an_account_with_another_name() {
+    let (owner, mailbox) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+    let mut with_alias = person("z", "bob.berg");
+    with_alias["aliases"] = json!({"0": {"name": "bob", "domainId": "c", "enable": true}});
+    let bob = AccountRef {
+        mailbox: Some(mailbox),
+        former: vec!["robert@example.test".into()],
+        ..bob()
+    };
+    for there in [
+        with_alias,
+        marked("z", "anybody", mailbox),
+        person("z", &closed_name(mailbox)),
+        person("z", "robert"),
+    ] {
+        let server = server(vec![
+            ("x:Account/get", missing("x:Account/get")),
+            ("x:Domain/get", found(owner)),
+            ("x:Account/query", ids(json!(["a", "z"]))),
+            ("x:Account/query", ids(json!([]))),
+            (
+                "x:Account/get",
+                accounts(json!([person("a", "anna"), there.clone()])),
+            ),
+        ])
+        .await;
+        let result = engine(&server)
+            .delete_account(&domain_of(owner), &bob)
+            .await;
+        assert!(
+            matches!(result, Err(MailError::Conflict(_))),
+            "{there}: {result:?}"
+        );
+        let requests = server.received_requests().await.unwrap();
+        let query = requests[2].body_json::<Value>().unwrap()["methodCalls"][0][1].clone();
+        assert_eq!(query["filter"], json!({"domainId": "c"}));
+    }
+}
+
+/// Somebody else has the ID and the address by now. His mark says so, and nothing is deleted.
+#[tokio::test]
+async fn deleting_never_takes_the_mailbox_of_whoever_has_the_address_now() {
+    let (owner, mailbox) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+    let bob = AccountRef {
+        mailbox: Some(mailbox),
+        ..bob()
+    };
+    let new = marked("b", "bob", uuid::Uuid::new_v4());
+    let server_of_new = server(vec![
+        ("x:Account/get", accounts(json!([new.clone()]))),
+        ("x:Domain/get", found(owner)),
+        ("x:Account/query", ids(json!(["b"]))),
+        ("x:Account/query", ids(json!([]))),
+        ("x:Account/get", accounts(json!([new]))),
+    ])
+    .await;
+    let result = engine(&server_of_new)
+        .delete_account(&domain_of(owner), &bob)
+        .await;
+    assert_eq!(result, Ok(()));
+    assert!(changes(&server_of_new).await.is_empty());
+
+    // Its own one, whatever it is called.
+    let server = server(vec![
+        (
+            "x:Account/get",
+            accounts(json!([marked("b", "anybody", mailbox)])),
+        ),
+        (
+            "x:Account/set",
+            reply("x:Account/set", json!({"destroyed": ["b"]})),
+        ),
+    ])
+    .await;
+    let result = engine(&server)
+        .delete_account(&domain_of(owner), &bob)
+        .await;
+    assert_eq!(result, Ok(()));
 }
 
 fn accounts(list: Value) -> ResponseTemplate {
@@ -281,6 +375,7 @@ fn named(id: &str, name: &str) -> AccountRef {
     AccountRef {
         id: id.into(),
         address: format!("{name}@example.test"),
+        ..Default::default()
     }
 }
 

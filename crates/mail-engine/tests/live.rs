@@ -310,6 +310,7 @@ async fn nothing_happens_with_a_wrong_number(
     let moved = AccountRef {
         id: account.id.clone(),
         address: format!("bob@{}", other.name),
+        ..Default::default()
     };
     let results = [
         engine.set_domain_enabled(&wrong, false).await,
@@ -342,6 +343,7 @@ async fn nothing_happens_with_a_wrong_number(
     let unknown = AccountRef {
         id: "zzzzz".into(),
         address: moved.address,
+        ..Default::default()
     };
     assert_eq!(
         engine.delete_account(&gone, &unknown).await,
