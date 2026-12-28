@@ -1061,6 +1061,9 @@ async fn send(w: &World, route: &str, id: Uuid, token: Option<&str>, body: &Valu
 
 /// Any body that parses, so that the test gets past the JSON extractor.
 fn any_body(route: &str) -> Value {
+    if route == "DELETE /api/v1/mailboxes/{id}/handover" {
+        return json!({"address_for_shared": "a@example.com"});
+    }
     if route.starts_with("GET") || route.starts_with("DELETE") {
         return Value::Null;
     }
@@ -1079,6 +1082,7 @@ fn any_body(route: &str) -> Value {
     }
     // On its own, because one macro does not take more names.
     body["members"] = json!([]);
+    body["old_mail"] = json!(false);
     if route.contains("/domains/") {
         body["main"] = json!(Uuid::nil());
         body["mailbox"] = json!(Uuid::nil());
@@ -1249,6 +1253,8 @@ const FOR_API_KEYS: &[&str] = &[
     "POST /api/v1/mailboxes/{id}/restore",
     "GET /api/v1/mailboxes/{id}/members",
     "GET /api/v1/mailboxes/{id}/memberships",
+    "POST /api/v1/mailboxes/{id}/handover",
+    "DELETE /api/v1/mailboxes/{id}/handover",
     "PUT /api/v1/mailboxes/{id}/members",
     "GET /api/v1/lists",
     "POST /api/v1/lists",
@@ -2938,6 +2944,29 @@ async fn the_same_requests_work_inside_the_scope() {
                 (Kind::MailImport, "finish") => Some(
                     "UPDATE imports.jobs SET state = 'running', started_at = now() WHERE id = $1",
                 ),
+                (Kind::Mailbox, "handover") if route.starts_with("POST") => {
+                    Some("DELETE FROM imports.mailboxes WHERE mailbox_id = $1")
+                }
+                (Kind::Mailbox, "handover") => Some(
+                    "WITH shared AS (
+                         INSERT INTO mail.mailboxes
+                             (id, customer_id, domain_id, local_part, quota_bytes, kind)
+                         SELECT uuidv7(), customer_id, domain_id, local_part, quota_bytes, 'shared'
+                         FROM mail.mailboxes WHERE id = $1 RETURNING *),
+                     closed AS (
+                         UPDATE mail.mailboxes SET release_requested_at = now(),
+                             address_free_at = now() WHERE id = $1),
+                     moved AS (
+                         UPDATE mail.addresses SET mailbox_id = shared.id FROM shared
+                         WHERE mailbox_id = $1),
+                     had AS (
+                         INSERT INTO mail.former_names
+                             (mailbox_id, domain_id, customer_id, local_part, reason)
+                         SELECT $1, domain_id, customer_id, local_part, 'released' FROM shared)
+                     INSERT INTO mail.handovers (mailbox_id, shared_id, domain_id, customer_id,
+                         folder, old_mail, address_moved_at)
+                     SELECT $1, id, domain_id, customer_id, 'Anna', 'none', now() FROM shared",
+                ),
                 (Kind::Mailbox, "restore") => Some(
                     "UPDATE mail.mailboxes SET suspension_reason = 'abuse', suspension_rank = 0
                      WHERE id = $1",
@@ -2974,7 +3003,24 @@ async fn the_same_requests_work_inside_the_scope() {
                     .unwrap();
             };
             let mut body = body;
-            if route.ends_with("/mailboxes/{id}/address") {
+            if route == "POST /api/v1/mailboxes/{id}/handover" {
+                let sql = "INSERT INTO mail.mailboxes
+                               (id, customer_id, domain_id, local_part, quota_bytes)
+                           SELECT uuidv7(), customer_id, domain_id, 'colleague', 1
+                           FROM mail.mailboxes WHERE id = $1 RETURNING id";
+                let colleague: Uuid = sqlx::query_scalar(sql)
+                    .bind(id)
+                    .fetch_one(&w.root)
+                    .await
+                    .unwrap();
+                body["members"] = json!([colleague]);
+            }
+            let new = match route {
+                "POST /api/v1/mailboxes/{id}/address" => Some("address"),
+                "DELETE /api/v1/mailboxes/{id}/handover" => Some("address_for_shared"),
+                _ => None,
+            };
+            if let Some(field) = new {
                 let sql = "SELECT 'new@' || d.name FROM mail.mailboxes m
                            JOIN mail.domains d ON d.id = m.domain_id WHERE m.id = $1";
                 let address: String = sqlx::query_scalar(sql)
@@ -2982,7 +3028,7 @@ async fn the_same_requests_work_inside_the_scope() {
                     .fetch_one(&w.root)
                     .await
                     .unwrap();
-                body["address"] = json!(address);
+                body[field] = json!(address);
             }
             match route.split_once("/domains/{id}/") {
                 Some((method, "main")) => {

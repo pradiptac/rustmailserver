@@ -563,81 +563,85 @@ async fn taken_back_after_the_shared_mailbox_changed() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs services"]
 async fn a_worker_can_die_at_every_step() {
-    let c = colleagues().await;
-    let (o, w) = (&c.o, &c.o.w);
-    c.write(17);
-    w.sql("UPDATE billing.plans SET shared_mailboxes = 1000")
-        .await;
     // First every step, then in larger ones, as there are hundreds.
-    for (deaths, polls) in (1..60).chain((60..).step_by(7)).enumerate() {
-        c.hand_over(c.with_old_mail()).await.expect(202);
-        let mut died = false;
-        // Dies again and again at the same place, and then lives.
-        for _ in 0..3 {
-            died |= o.dies_after(polls).await;
-            o.nobody_has_the_mail_of_others().await;
-            // Open only for the worker, and the database knows.
-            let open = !w.engine.letters.lock().unwrap().open.is_empty();
-            let known = o
-                .count("SELECT count(*) FROM mail.handovers WHERE open_there")
-                .await;
-            assert!(!open || known == 1, "{polls}");
-            if o.count("SELECT count(*) FROM mail.handovers WHERE address_moved_at IS NULL")
-                .await
-                == 0
-            {
-                create(w, &o.token, ANNA).await.expect(409);
-            }
-            o.due().await;
-        }
-        for _ in 0..2 {
-            w.provision().await;
-            o.due().await;
-        }
-        w.provision().await;
-        c.nothing_is_open();
-        c.all_copied(ANNA);
-        let handed = c.anna().await["handed_over"].clone();
-        assert_eq!(handed["old_mail"], "done", "{polls}");
-        assert_eq!(handed["copied"], 17, "{polls}");
-        assert_eq!(w.engine.members(ANNA).unwrap().len(), 2, "{polls}");
-
-        let shared = c.shared().await;
-        c.undo("team@example.com").await.expect(202);
-        for _ in 0..3 {
-            died |= o.dies_after(polls).await;
-            // Until the mail server has the new address of the shared mailbox, mail still goes to
-            // the colleagues, who had it until now. Nobody else gets any.
-            let still: Vec<_> = o.names_of_others().await;
-            let had = [ANNA, "a.berg@example.com", "sales@example.com"];
-            for (name, holder) in &still {
-                assert_eq!(holder.to_string(), shared, "{polls}: {name}");
-                assert!(had.contains(&name.as_str()), "{polls}: {name}");
-            }
-            let moved = w.engine.account("team@example.com").is_some();
-            assert!(!moved || still.is_empty(), "{polls}: {still:?}");
-            o.due().await;
-        }
-        for _ in 0..2 {
-            w.provision().await;
-            o.due().await;
-        }
-        w.provision().await;
-        o.nobody_has_the_mail_of_others().await;
-        assert_eq!(w.engine.access(ANNA), Some(AccountAccess::Full), "{polls}");
-        c.nothing_is_open();
-        assert_eq!(
-            o.count("SELECT count(*) FROM mail.mailboxes WHERE server_work")
-                .await,
-            0
-        );
-        o.delete(&shared, "?permanent=true").await.expect(202);
-        w.provision().await;
-        w.sql("DELETE FROM mail.former_names; DELETE FROM mail.mailboxes WHERE status = 'deleted'")
+    let mut steps = (1..60).chain((60..).step_by(7)).enumerate();
+    loop {
+        // A sign-in is good for ten minutes only.
+        let c = colleagues().await;
+        let (o, w) = (&c.o, &c.o.w);
+        c.write(17);
+        w.sql("UPDATE billing.plans SET shared_mailboxes = 1000")
             .await;
-        if !died {
-            assert!(deaths > 60, "{deaths}");
-            return;
+        for (deaths, polls) in steps.by_ref().take(20) {
+            c.hand_over(c.with_old_mail()).await.expect(202);
+            let mut died = false;
+            // Dies again and again at the same place, and then lives.
+            for _ in 0..3 {
+                died |= o.dies_after(polls).await;
+                o.nobody_has_the_mail_of_others().await;
+                // Open only for the worker, and the database knows.
+                let open = !w.engine.letters.lock().unwrap().open.is_empty();
+                let known = o
+                    .count("SELECT count(*) FROM mail.handovers WHERE open_there")
+                    .await;
+                assert!(!open || known == 1, "{polls}");
+                if o.count("SELECT count(*) FROM mail.handovers WHERE address_moved_at IS NULL")
+                    .await
+                    == 0
+                {
+                    create(w, &o.token, ANNA).await.expect(409);
+                }
+                o.due().await;
+            }
+            for _ in 0..2 {
+                w.provision().await;
+                o.due().await;
+            }
+            w.provision().await;
+            c.nothing_is_open();
+            c.all_copied(ANNA);
+            let handed = c.anna().await["handed_over"].clone();
+            assert_eq!(handed["old_mail"], "done", "{polls}");
+            assert_eq!(handed["copied"], 17, "{polls}");
+            assert_eq!(w.engine.members(ANNA).unwrap().len(), 2, "{polls}");
+
+            let shared = c.shared().await;
+            c.undo("team@example.com").await.expect(202);
+            for _ in 0..3 {
+                died |= o.dies_after(polls).await;
+                // Until the mail server has the new address of the shared mailbox, mail still goes to
+                // the colleagues, who had it until now. Nobody else gets any.
+                let still: Vec<_> = o.names_of_others().await;
+                let had = [ANNA, "a.berg@example.com", "sales@example.com"];
+                for (name, holder) in &still {
+                    assert_eq!(holder.to_string(), shared, "{polls}: {name}");
+                    assert!(had.contains(&name.as_str()), "{polls}: {name}");
+                }
+                let moved = w.engine.account("team@example.com").is_some();
+                assert!(!moved || still.is_empty(), "{polls}: {still:?}");
+                o.due().await;
+            }
+            for _ in 0..2 {
+                w.provision().await;
+                o.due().await;
+            }
+            w.provision().await;
+            o.nobody_has_the_mail_of_others().await;
+            assert_eq!(w.engine.access(ANNA), Some(AccountAccess::Full), "{polls}");
+            c.nothing_is_open();
+            assert_eq!(
+                o.count("SELECT count(*) FROM mail.mailboxes WHERE server_work")
+                    .await,
+                0
+            );
+            o.delete(&shared, "?permanent=true").await.expect(202);
+            w.provision().await;
+            w.sql("DELETE FROM mail.former_names; DELETE FROM mail.mailboxes WHERE status = 'deleted'")
+                .await;
+            if !died {
+                assert!(deaths > 60, "{deaths}");
+                return;
+            }
         }
     }
 }

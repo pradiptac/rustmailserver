@@ -303,7 +303,7 @@ async fn a_closed_customer_is_erased_everywhere() {
     let kept = "SELECT count(*) FROM audit.audit_logs WHERE action = 'mailbox.created'
                 AND detail->>'address' = 'erased' AND actor_user_id IS NOT NULL AND ip IS NULL";
     let kept: i64 = sqlx::query_scalar(kept).fetch_one(&s.w.root).await.unwrap();
-    assert_eq!(kept, 1);
+    assert_eq!(kept, 2, "both mailboxes");
 
     let customer = s
         .call(&s.platform, "GET", &path, Value::Null)

@@ -2045,7 +2045,10 @@ async fn old_mail_of_somebody_who_left_goes_to_the_colleagues() {
     let [team, before] = [groups[0].clone(), groups[1].clone()];
     let both = [ann.clone(), ben.clone()];
     engine.set_members(&before, &both).await.unwrap();
-    engine.set_members(&team, &[ben.clone()]).await.unwrap();
+    engine
+        .set_members(&team, std::slice::from_ref(&ben))
+        .await
+        .unwrap();
     engine.refresh().await.unwrap();
 
     // Mail of the person: 450 messages, 260 of them in one second, two the same, in folders that
@@ -2151,7 +2154,11 @@ async fn old_mail_of_somebody_who_left_goes_to_the_colleagues() {
     let open = find().await;
     assert!(open.copying, "anybody can see that it is open");
     assert_eq!(open.settings.access, AccountAccess::Refused);
-    assert_eq!(open.member_of, [team.id.clone()], "no other shared mailbox");
+    assert_eq!(
+        open.member_of,
+        std::slice::from_ref(&team.id),
+        "no other shared mailbox"
+    );
     // Open for the worker alone.
     assert!(self::inbox(&ann.address, PASSWORD).is_err());
     assert!(self::inbox(&ann.address, &app).is_err());

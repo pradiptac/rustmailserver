@@ -225,6 +225,8 @@ impl Mailboxes {
         new: &HandOver,
         client: &Client,
     ) -> Result<Mailbox, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        let found = find(&mut tx, id.as_uuid()).await?;
         let reason = valid_reason(new)?;
         let wanted_name = new.display_name.as_deref().map(valid_name).transpose()?;
         if new.members.is_empty() {
@@ -239,8 +241,6 @@ impl Mailboxes {
                 "Choose colleagues, not the person whose mailbox is handed over.",
             ));
         }
-        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
-        let found = find(&mut tx, id.as_uuid()).await?;
         let own = Address::parse(&found.address)?;
         // Locks the customer and the domain.
         let place = place(&mut tx, &own.domain).await?;
