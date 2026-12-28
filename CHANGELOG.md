@@ -9,8 +9,8 @@ Everyday work with users: people help themselves with passwords, and an administ
 **Passwords**
 
 - Invite the owner of a mailbox by email instead of making up a password: one by one, or with a CSV file. The link is valid for 3 days, works once and can be sent again.
-- Who forgot the password gets a code at an address outside, from a link in the webmail. The owner confirms that address once; a new one works after 7 days. A company can turn this off, and its administrators get one email a day about it. Not for a mailbox whose address opens a portal.
-- A new password from an administrator removes the address outside, unless the administrator says that the person is still the same.
+- Who forgot the password gets a code at a private address, from a link in the webmail. The owner confirms that address once; a new one works after 7 days. A company can turn this off, and its administrators get one email a day about it. Not for a mailbox whose address opens a portal.
+- A new password from an administrator removes the private address, unless the administrator says that the person is still the same.
 
 **Many mailboxes at once**
 
@@ -24,7 +24,8 @@ Everyday work with users: people help themselves with passwords, and an administ
 **Names**
 
 - Another address for a mailbox in the same domain. The old one stays as an alias.
-- The address of a deleted mailbox can be given away at once instead of after 30 days. It is free after about 15 minutes, once no mail for the person before can arrive any more. The same holds after a permanent deletion.
+- An address that is taken comes with an answer to who has it and what to do.
+- The address of a deleted mailbox can be given away at once instead of after 30 days. It is usually free after 15 to 30 minutes, once no mail for the person before can arrive any more. The same holds after a permanent deletion.
 
 **Somebody leaves**
 
