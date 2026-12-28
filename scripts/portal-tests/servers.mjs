@@ -203,6 +203,11 @@ export const setZone = (zone, more = "") =>
  * run left behind goes first.
  */
 export function manyServers() {
+  // Lists and forwarding addresses that the mail server is still to learn would wait until the end,
+  // and their pages with them. A worker that was killed keeps its work for two minutes.
+  for (let tries = 0; tries < 40 && sql("SELECT EXISTS (SELECT 1 FROM mail.mail_forwarders WHERE server_work AND status = 'active')") === "t"; tries++) {
+    execFileSync("sleep", ["5"]);
+  }
   compose(["stop", "provisioning-worker"]);
   let checks;
   const end = () => {
