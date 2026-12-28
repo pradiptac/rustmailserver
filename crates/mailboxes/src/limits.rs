@@ -82,7 +82,8 @@ impl Limits {
         if more > 0 && now.counted + more > self.mailboxes {
             return Err(MailboxError::Conflict(
                 "The subscription does not include that many mailboxes. Extra mailboxes or a \
-                 larger plan allow more, or delete some. Deleted ones count until they are destroyed.",
+                 larger plan allow more, or delete some. Deleted ones count until they are \
+                 destroyed, and for about 15 minutes more.",
             ));
         }
         Ok(())

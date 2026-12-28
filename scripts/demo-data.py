@@ -133,6 +133,8 @@ if not any(known["rate_bp"] for known in call("GET", "/tax-settings")):
         "gstin": "19AAACD1234E1Z6", "rate_bp": 1800, "receipt_vouchers": True}, 201)
 starter = plan("Starter Mail", 5, 5 * GIB, 1, 5, 5, False, 299_00, 2_990_00)
 business = plan("Business Mail", 25, 25 * GIB, 3, 20, 10, True, 1_499_00, 14_990_00)
+# The tests in a browser make many mailboxes, and destroyed ones count for about 15 minutes more.
+company = plan("Company Mail", 100, 100 * GIB, 3, 50, 20, True, 4_999_00, 49_990_00)
 ok("platform: administrator, support, plans and prices")
 
 master = named("/resellers", "BlueWave Hosting", kind="master", contact_email="office@bluewave.test",
@@ -171,7 +173,7 @@ ids = {name: named("/customers", name, contact_email=email) for name, email in (
 northwind = ids["Northwind Traders"]
 person("customer", "priya@northwind.test", "Priya Sharma", "CUSTOMER_ADMIN", ("customer", northwind))
 person("clerk", "arjun@northwind.test", "Arjun Rao", "CUSTOMER_STAFF", ("customer", northwind))
-order(northwind, business)
+order(northwind, company)
 order(ids["Sunrise Dental Care"], starter)
 order(ids["Kaveri Textiles"], starter)
 ok("brand, prices, customers and subscriptions of the master")

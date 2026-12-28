@@ -1195,13 +1195,17 @@ async fn one_browser_and_one_address_ask_only_so_often() {
         limited = browser.enter(&o.w, ANNA, "12345678").await.status == 429;
     }
     assert!(limited);
-    let mut limited = false;
-    for _ in 0..31 {
+    // Links cannot be guessed. A whole company opens its invitations in the same office.
+    let mut refused_after = 0;
+    for n in 0..=300 {
         let body = json!({"token": "x", "password": NEW});
         let request = o.w.post("/api/v1/mailbox-password/set", body);
-        limited = request.send().await.status == 429;
+        if request.send().await.status == 429 {
+            refused_after = n;
+            break;
+        }
     }
-    assert!(limited);
+    assert_eq!(refused_after, 300);
 }
 
 /// With the mailbox, somebody could also reset the password of the portal. So a weak address

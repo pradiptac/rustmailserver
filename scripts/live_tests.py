@@ -230,10 +230,11 @@ def act(mailbox, action, body=None, status=200):
 
 def names_rested(customer):
     """An address that is given away or destroyed rests for 15 minutes. As if they were over, for
-    those that the mail server refuses already."""
-    sql(f"""UPDATE mail.mailboxes SET rested = mail.name_rest(), next_run_at = now()
-            WHERE customer_id = '{customer}' AND refused_since IS NOT NULL
-              AND rested < mail.name_rest() AND (status = 'purging'
+    those that the mail server refuses already. The others are looked at once more now, not in a
+    minute."""
+    sql(f"""UPDATE mail.mailboxes SET next_run_at = now(),
+                rested = CASE WHEN refused_since IS NULL THEN rested ELSE mail.name_rest() END
+            WHERE customer_id = '{customer}' AND rested < mail.name_rest() AND (status = 'purging'
                   OR release_requested_at IS NOT NULL AND address_free_at IS NULL)""")
     return True
 

@@ -581,8 +581,9 @@ try {
   }
   const left = `SELECT count(*) FROM mail.addresses WHERE customer_id = '${customer}'`;
   // As if the 15 minutes were over in which an address rests before it is free.
-  const rested = `UPDATE mail.mailboxes SET rested = mail.name_rest(), next_run_at = now()
-    WHERE customer_id = '${customer}' AND status = 'purging' AND refused_since IS NOT NULL AND rested < mail.name_rest()`;
+  const rested = `UPDATE mail.mailboxes SET next_run_at = now(),
+      rested = CASE WHEN refused_since IS NULL THEN rested ELSE mail.name_rest() END
+    WHERE customer_id = '${customer}' AND status = 'purging' AND rested < mail.name_rest()`;
   await until("removed mailboxes", () => { sql(rested); return sql(left) === "0"; }, 90);
   for (const { id } of await call("GET", `/domains?customer=${customer}`)) {
     await call("DELETE", `/domains/${id}`, undefined, 204);

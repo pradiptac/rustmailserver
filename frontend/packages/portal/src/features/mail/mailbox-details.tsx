@@ -601,7 +601,7 @@ function Delete({ box, deleted, changed, close }: Part & { deleted: boolean; clo
               <Choice
                 name="how"
                 label="Destroy now"
-                hint="All mail is gone at once. Nobody can bring it back, not even your support."
+                hint="All mail is gone at once. Nobody can bring it back, not even your support. The mailbox counts in the subscription for about 15 minutes more."
                 checked={permanent}
                 onChange={() => setPermanent(true)}
               />

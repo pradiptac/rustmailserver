@@ -89,7 +89,7 @@ async function until(what, check) {
   assert.fail(`in vain: ${what}`);
 }
 token = (await call("POST", "/auth/login", accounts().customer)).access_token;
-/** Also what a run that stopped in the middle left behind. */
+/** Also what a run that stopped in the middle left behind. Destroyed mailboxes count in the plan for about 15 minutes more. */
 async function clean() {
   for (const box of await call("GET", "/mailboxes?search=users-&limit=200")) {
     if (box.status !== "purging") await call("DELETE", `/mailboxes/${box.id}?permanent=true`);
@@ -106,29 +106,15 @@ async function make(what, more = {}) {
 }
 const linkIn = (text) => text.match(/https?:\/\/\S+#token=[\w-]+/)[0];
 
-/** The newest email in a mailbox. The development system asks its mail server, with the password of the owner. */
-async function mailInside(address, password) {
-  if (MOCK) return latestEmail(address);
-  const base = process.env.MAIL ?? "http://127.0.0.1:18080";
-  const headers = { authorization: `Basic ${Buffer.from(`${address}:${password}`).toString("base64")}`, "content-type": "application/json" };
-  return until(`an email in ${address}`, async () => {
-    const session = await fetch(`${base}/jmap/session`, { headers });
-    if (!session.ok) return null;
-    const accountId = Object.keys((await session.json()).accounts)[0];
-    const answer = await fetch(`${base}/jmap/`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        using: ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
-        methodCalls: [
-          ["Email/query", { accountId, sort: [{ property: "receivedAt", isAscending: false }], limit: 5 }, "q"],
-          ["Email/get", { accountId, "#ids": { resultOf: "q", name: "Email/query", path: "/ids" }, properties: ["bodyValues", "textBody"], fetchTextBodyValues: true }, "g"],
-        ],
-      }),
-    });
-    const { list } = (await answer.json()).methodResponses[1][1];
-    return list.flatMap(({ bodyValues }) => Object.values(bodyValues ?? {}).map(({ value }) => value)).find((text) => text.includes("#token=")) ?? null;
+/** The link in the next email of the platform to a mailbox. In development all emails of the platform go to Mailpit. */
+const linksBefore = new Set();
+async function linkInside(address) {
+  const link = await until(`an email with a new link for ${address}`, async () => {
+    const found = linkIn(await latestEmail(address));
+    return !linksBefore.has(found) && found;
   });
+  linksBefore.add(link);
+  return link;
 }
 
 const customer = await open(portals.customer);
@@ -145,10 +131,12 @@ const listed = (search, more = "") => go(`/mailboxes?search=${search}${more}`);
 const row = (address, on = page) => on.locator("#content tr", { hasText: address });
 const notice = (text, on = page) => on.locator("[data-slot=notices]").getByText(text).waitFor();
 /** Somebody without a sign-in, in a browser of their own. */
+const guests = new Set();
 async function visitor() {
   const context = await customer.browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
   const guest = customer.watch(await context.newPage());
-  return { guest, leave: () => context.close() };
+  guests.add(guest);
+  return { guest, leave: () => (guests.delete(guest), context.close()) };
 }
 
 // --- looks ---
@@ -193,7 +181,11 @@ async function part(name, run) {
   } catch (error) {
     failed.push(name);
     console.error(`FAIL  ${name}: ${error.stack}`);
-    if (folder) await page.screenshot({ path: path.join(folder, `failed-${name}.png`) }).catch(() => undefined);
+    if (folder) {
+      await page.screenshot({ path: path.join(folder, `failed-${name}.png`) }).catch(() => undefined);
+      for (const guest of guests) await guest.screenshot({ path: path.join(folder, `failed-${name}-guest.png`) }).catch(() => undefined);
+    }
+    guests.clear();
   }
 }
 
@@ -297,9 +289,7 @@ await part("invite", async () => {
   await late.guest.goto(shown);
   await late.guest.getByText("This link does not work any more.").waitFor();
   await late.leave();
-  await button("Remove address").click();
-  await button("Remove address", dialog).click();
-  await gone();
+  assert.equal((await boxOf(address)).recovery, null, "whoever had the mailbox before does not get in with an old address");
   await page.getByText("The owner can add a private address").waitFor();
   step("a link can be shown, stops the present password if wanted, and can be cancelled");
 });
@@ -357,7 +347,7 @@ await part("recovery", async () => {
     await button("Send me a link", guest).click();
     await guest.getByRole("heading", { name: "Look into your mailbox" }).waitFor();
     await guest.goto("about:blank");
-    await guest.goto(linkIn(await mailInside(box.address, PASSWORD)));
+    await guest.goto(await linkInside(box.address));
     await guest.getByRole("textbox", { name: /private address/ }).fill(to);
     await button("Send a link there", guest).click();
   }
@@ -396,6 +386,13 @@ await part("recovery", async () => {
   await page.getByText(/^o•••@/).waitFor();
   await leave();
   step("the address from before can take the change back");
+
+  await button("Remove address").click();
+  await button("Remove address", dialog).click();
+  await gone();
+  await page.getByText("The owner can add a private address").waitFor();
+  assert.equal((await boxOf(box.address)).recovery, null);
+  step("an administrator can remove the address");
 });
 
 await part("bulk", async () => {
@@ -701,7 +698,7 @@ await part("others", async () => {
     }
   }
   const box = await boxOf(at("arjun"));
-  for (const [name, portal] of [["reseller", portals.reseller], ["admin", portals.platform]]) {
+  for (const [name, portal] of [[MOCK ? "reseller" : "master", portals.reseller], ["admin", portals.platform]]) {
     const browser = await open(portal);
     const seller = await browser.as(name);
     await go(`/mailboxes/${box.id}`, seller.page, portal);

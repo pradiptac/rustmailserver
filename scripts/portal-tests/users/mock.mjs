@@ -214,7 +214,7 @@ export async function mockApi(port, portals, problems) {
     },
     [`POST ${M}/{id}/restore`]: (body, [id]) => (act.restore(one(id), body?.address), [200, shown(later(one(id)))]),
     [`POST ${M}/{id}/suspend`]: ({ reason }, [id]) => (act.suspend(one(id), reason), [202, shown(later(one(id)))]),
-    [`POST ${M}/{id}/password`]: ({ password }, [id]) => (strong(password), setPassword(person(id)), [202, shown(one(id))]),
+    [`POST ${M}/{id}/password`]: ({ password, keep_recovery }, [id]) => (strong(password), setPassword(person(id)), keep_recovery || Object.assign(one(id), { recovery: null, outside: null }), [202, shown(one(id))]),
     [`PUT ${M}/{id}/aliases`]: ({ aliases }, [id]) => (Object.assign(later(one(id)), { aliases: aliases.map((name) => (name.includes("@") ? name : `${name}@${DOMAIN}`)) }), [202, shown(one(id))]),
     [`POST ${M}/{id}/address`]({ address }, [id]) {
       const box = one(id);
@@ -223,10 +223,11 @@ export async function mockApi(port, portals, problems) {
       Object.assign(later(box), { aliases: [box.address, ...box.aliases.filter((alias) => alias !== wanted)], address: wanted });
       return [202, shown(box)];
     },
-    [`POST ${M}/{id}/invitation`]({ lock, ...way }, [id]) {
+    [`POST ${M}/{id}/invitation`]({ lock, keep_recovery, ...way }, [id]) {
       const box = person(id);
       if (box.status !== "active") throw conflict("Restore the mailbox first.");
       const more = invite(box, way);
+      if (!keep_recovery && way.email !== box.outside) Object.assign(box, { recovery: null, outside: null });
       if (lock) box.awaiting_password = true;
       return [202, { ...shown(box), ...more }];
     },
