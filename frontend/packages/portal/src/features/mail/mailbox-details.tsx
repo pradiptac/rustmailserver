@@ -49,7 +49,7 @@ const copying = ({ handed_over: over }: Mailbox) => over?.old_mail === "waiting"
 /** Everything about one mailbox, of a person or shared. */
 export function MailboxDetails({ id }: { id: string }) {
   const box = useApi("/api/v1/mailboxes/{id}", { path: { id } }, (data) =>
-    data.moving || data.address_releasing ? 15_000 : data.pending || copying(data) ? 2000 : null);
+    data.moving || data.address_releasing || data.status === "purging" ? 15_000 : data.pending || copying(data) ? 2000 : null);
   const back = useBack((box.data as Mailbox | undefined)?.kind === "shared");
   return (
     <DetailPage kind="Mailbox" back={back} from={box}>
@@ -171,7 +171,7 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
           {!manage && <p>Ask an administrator to set a new password.</p>}
         </Alert>
       )}
-      {box.pending && !box.moving && (
+      {box.pending && !box.moving && box.status !== "purging" && (
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner />
           The mail server is taking over the latest change. This usually takes a few seconds.
@@ -205,7 +205,7 @@ function Situation({ box, free }: { box: Mailbox; /** Makes its address free for
   const shared = box.kind === "shared";
   const closed = shared ? "its members cannot open it or write as this address" : "nobody can sign in or send";
   const note = (tone: "error" | "warning", text: ReactNode, action?: ReactNode) => <Alert tone={tone} action={action}>{text}</Alert>;
-  if (box.status === "purging") return note("error", "This mailbox is being destroyed with all its mail. This cannot be undone. Its address is usually free after about 15 minutes.");
+  if (box.status === "purging") return note("error", "This mailbox is being destroyed with all its mail. This cannot be undone. Its address is usually free after about 15 minutes. Until then it counts in the subscription.");
   if (box.status === "deleting") {
     return note(
       "error",
@@ -268,6 +268,7 @@ function Usage({ box }: { box: Mailbox }) {
     return <p className="text-sm">Size {bytes(box.quota_bytes)}. How much is used is measured once a day, and every hour once it is nearly full.</p>;
   }
   const share = box.used_bytes / box.quota_bytes;
+  const closed = box.status === "deleting" || box.status === "purging" || Boolean(box.handed_over);
   return (
     <div className="space-y-2.5 text-sm">
       <p className="flex flex-wrap items-baseline justify-between gap-x-4">
@@ -275,8 +276,8 @@ function Usage({ box }: { box: Mailbox }) {
         {box.checked_at && <span className="text-muted-foreground">as of {dateTime(box.checked_at)}</span>}
       </p>
       <Progress tone={share >= 0.9 ? "error" : "default"} value={share} max={1} aria-label="Used storage" />
-      {share >= 0.9 && <p>Almost full. A full mailbox receives nothing: delete mail in <Webmail />, or make the mailbox larger.</p>}
-      <p className="text-muted-foreground">{box.kind === "shared" ? "The members get" : "The owner gets"} an email when 80% is used, and again at 95%.</p>
+      {share >= 0.9 && !closed && <p>Almost full. A full mailbox receives nothing: delete mail in <Webmail />, or make the mailbox larger.</p>}
+      {!closed && <p className="text-muted-foreground">{box.kind === "shared" ? "The members get" : "The owner gets"} an email when 80% is used, and again at 95%.</p>}
     </div>
   );
 }

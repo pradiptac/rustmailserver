@@ -81,7 +81,7 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
   const list = useList(
     "/api/v1/mailboxes",
     query,
-    { refresh: (rows) => (rows.some((row) => row.pending && !row.moving) ? 3000 : rows.some((row) => row.moving) ? 15_000 : null) },
+    { refresh: (rows) => (rows.some((row) => row.pending && !row.moving && row.status !== "purging") ? 3000 : rows.some((row) => row.moving || row.status === "purging") ? 15_000 : null) },
   );
   const { chosen, choose } = useSelection<Mailbox>(list.rows);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
