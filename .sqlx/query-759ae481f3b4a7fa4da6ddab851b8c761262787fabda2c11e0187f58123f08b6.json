@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT b.name AS \"name?\", b.subdomain AS \"subdomain?\"\n               FROM (SELECT 1) one\n               LEFT JOIN LATERAL reseller.applicable_brand($1, NULL) b ON true",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "subdomain?",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "759ae481f3b4a7fa4da6ddab851b8c761262787fabda2c11e0187f58123f08b6"
+}

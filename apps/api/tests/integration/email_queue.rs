@@ -7,10 +7,10 @@ use std::{
 };
 
 use resellermail_config::{SmtpSettings, SmtpTls};
-use resellermail_core::UserId;
+use resellermail_core::{CustomerId, UserId};
 use resellermail_monitoring_worker::conditions::{all, collect};
 use resellermail_notification_worker::send_next;
-use resellermail_notifications::Mailer;
+use resellermail_notifications::{Envelope, Job, Mailer, Validity, enqueue_for_customer};
 use resellermail_rbac::Db;
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use crate::{
     conditions::EMAIL_FIGURES,
+    mailboxes::with_mailbox,
     world::{World, link_token},
 };
 
@@ -360,6 +361,52 @@ async fn an_invitation_that_was_replaced_is_not_sent() {
         )
         .await;
     assert_eq!(left, "true");
+}
+
+/// Owners of mailboxes have no account in a portal, and their links are in another table.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_link_for_the_owner_of_a_mailbox_is_sent_while_it_works() {
+    let (w, customer, mailbox) = with_mailbox().await;
+    let (provider, mailer) = Provider::start().await;
+    let mut wanted = Vec::new();
+    for (hash, used) in [([1_u8; 32], false), ([2; 32], true)] {
+        sqlx::query(
+            "INSERT INTO mail.mailbox_links (token_hash, mailbox_id, customer_id, purpose, expires_at, used_at)
+             VALUES ($1, $2, $3, 'invite', now() + interval '3 days', CASE WHEN $4 THEN now() END)",
+        )
+        .bind(&hash[..])
+        .bind(mailbox)
+        .bind(customer)
+        .bind(used)
+        .execute(&w.root)
+        .await
+        .unwrap();
+        let mut tx = Db::new(w.app.clone()).begin_system().await.unwrap();
+        let customer = CustomerId::from_uuid(customer);
+        let envelope = Envelope::of_customer(tx.conn(), w.auth.portals(), customer)
+            .await
+            .unwrap();
+        let to = format!("person{}@example.org", hash[0]);
+        let job = Job::Message(envelope.message(&to, "Choose a password", String::new()));
+        let validity = Validity {
+            minutes: 60,
+            link: Some(hash),
+        };
+        enqueue_for_customer(
+            tx.conn(),
+            w.auth.email_sealer(),
+            customer,
+            &job,
+            Some(validity),
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        wanted.push(to);
+    }
+    w.send_due(&mailer).await;
+    assert_eq!(provider.got(), wanted[..1]);
 }
 
 #[tokio::test]

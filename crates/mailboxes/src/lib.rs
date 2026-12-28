@@ -18,6 +18,7 @@ mod lost_passwords;
 mod manage;
 mod password_told;
 mod shared;
+mod told;
 mod work;
 
 pub use aliases::{Alias, AliasFilter};

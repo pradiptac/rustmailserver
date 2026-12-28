@@ -245,6 +245,17 @@ async fn a_closed_customer_is_erased_everywhere() {
             .to_string()
             .contains("still has mail")
     );
+    // Links and emails for owners of its mailboxes, who have no account.
+    for row in [
+        "INSERT INTO mail.mailbox_links (token_hash, mailbox_id, customer_id, purpose, email, expires_at)
+         SELECT sha256(id::text::bytea), id, customer_id, 'invite', 'private@quillon.example', now()
+         FROM mail.mailboxes WHERE customer_id = $1 LIMIT 1",
+        "INSERT INTO identity.outgoing_emails (id, kind, customer_id, status, finished_at)
+         VALUES (gen_random_uuid(), 'message', $1, 'done', now())",
+    ] {
+        let done = sqlx::query(row).bind(s.customer).execute(&s.w.root).await;
+        assert_eq!(done.unwrap().rows_affected(), 1);
+    }
     s.close_and_empty().await;
     s.erase(&s.platform, "Quillon").await.expect(422);
     s.work().await;
@@ -265,7 +276,10 @@ async fn a_closed_customer_is_erased_everywhere() {
     let of_customer = s.customer.to_string();
     let mut everything = s.everything().await;
     everything.retain(|(table, row)| {
-        (table.starts_with("imports.") || table.starts_with("trace.")) && row.contains(&of_customer)
+        (table.starts_with("imports.")
+            || table.starts_with("trace.")
+            || ["mail.mailbox_links", "identity.outgoing_emails"].contains(&table.as_str()))
+            && row.contains(&of_customer)
     });
     assert!(everything.is_empty(), "{everything:#?}");
     // What happened, when and by which ID is still there.

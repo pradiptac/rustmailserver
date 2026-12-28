@@ -1,5 +1,5 @@
 use resellermail_config::Portals;
-use resellermail_core::UserId;
+use resellermail_core::{CustomerId, UserId};
 use sqlx::PgConnection;
 
 use crate::Message;
@@ -44,6 +44,30 @@ impl Envelope {
         };
         Ok(Self {
             portal,
+            product: row.name.clone().unwrap_or_else(|| PRODUCT.to_owned()),
+            from_name: row.name,
+        })
+    }
+
+    /// For somebody who has a mailbox of this customer, but no account in a portal.
+    pub async fn of_customer(
+        conn: &mut PgConnection,
+        portals: &Portals,
+        customer: CustomerId,
+    ) -> Result<Self, sqlx::Error> {
+        let row = sqlx::query!(
+            r#"SELECT b.name AS "name?", b.subdomain AS "subdomain?"
+               FROM (SELECT 1) one
+               LEFT JOIN LATERAL reseller.applicable_brand($1, NULL) b ON true"#,
+            customer.as_uuid()
+        )
+        .fetch_one(conn)
+        .await?;
+        Ok(Self {
+            portal: match &row.subdomain {
+                Some(subdomain) => portals.brand(subdomain),
+                None => portals.customer(),
+            },
             product: row.name.clone().unwrap_or_else(|| PRODUCT.to_owned()),
             from_name: row.name,
         })

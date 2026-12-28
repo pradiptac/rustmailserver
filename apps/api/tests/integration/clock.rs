@@ -573,6 +573,7 @@ const LEFT_ALONE: &[(&str, &str)] = &[
     ("identity.support_grants", "expires_at"),
     ("identity.user_sessions", "expires_at"),
     ("identity.user_tokens", "expires_at"),
+    ("mail.mailbox_links", "expires_at"),
     ("imports.microsoft_consents", "expires_at"),
     // Until when something is remembered. Longer does no harm.
     ("abuse.connections", "forget_at"),
@@ -656,6 +657,7 @@ const LEFT_ALONE: &[(&str, &str)] = &[
         "created_at verified_at deleted_at sending_since moving_since",
     ),
     ("mail.mail_forwarders", "created_at deleted_at"),
+    ("mail.mailbox_links", "created_at used_at"),
     ("mail.mailbox_members", "created_at"),
     ("mail.list_members", "created_at"),
     ("mail.mailbox_imports", "created_at"),

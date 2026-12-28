@@ -12,7 +12,7 @@ mod mailer;
 pub use envelope::{Envelope, PRODUCT};
 pub use mailer::{Mailer, Unsent, WrongSettings};
 
-use resellermail_core::UserId;
+use resellermail_core::{CustomerId, UserId};
 use resellermail_crypto::{CryptoError, Sealer, key_id};
 use resellermail_rbac::{Db, SystemTx};
 use serde::{Deserialize, Serialize};
@@ -93,6 +93,29 @@ pub async fn enqueue_valid(
     job: &Job,
     validity: Option<Validity>,
 ) -> Result<(), QueueError> {
+    insert(conn, sealer, user.map(UserId::as_uuid), None, job, validity).await
+}
+
+/// For somebody who has a mailbox of this customer, but no account in a portal. The email goes
+/// when the customer is erased.
+pub async fn enqueue_for_customer(
+    conn: &mut PgConnection,
+    sealer: &Sealer,
+    customer: CustomerId,
+    job: &Job,
+    validity: Option<Validity>,
+) -> Result<(), QueueError> {
+    insert(conn, sealer, None, Some(customer.as_uuid()), job, validity).await
+}
+
+async fn insert(
+    conn: &mut PgConnection,
+    sealer: &Sealer,
+    user: Option<Uuid>,
+    customer: Option<Uuid>,
+    job: &Job,
+    validity: Option<Validity>,
+) -> Result<(), QueueError> {
     let id = Uuid::now_v7();
     let payload = sealer.seal(&context(id), &serde_json::to_vec(job)?)?;
     let kind = match job {
@@ -101,11 +124,13 @@ pub async fn enqueue_valid(
     };
     let link = validity.and_then(|validity| validity.link);
     sqlx::query!(
-        "INSERT INTO identity.outgoing_emails (id, kind, user_id, payload, valid_until, link_hash)
-         VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5), $6)",
+        "INSERT INTO identity.outgoing_emails
+             (id, kind, user_id, customer_id, payload, valid_until, link_hash)
+         VALUES ($1, $2, $3, $4, $5, now() + make_interval(mins => $6), $7)",
         id,
         kind,
-        user.map(UserId::as_uuid),
+        user,
+        customer,
         payload,
         validity.map(|validity| validity.minutes),
         link.as_ref().map(|link| &link[..]),
@@ -138,7 +163,10 @@ pub async fn claim(db: &Db, sealer: &Sealer) -> Result<Option<Claimed>, QueueErr
                 coalesce(valid_until <= now(), false) AS "outdated!",
                 (link_hash IS NOT NULL AND NOT EXISTS (
                     SELECT 1 FROM identity.user_tokens t
-                    WHERE t.token_hash = e.link_hash AND t.used_at IS NULL)) AS "replaced!"
+                    WHERE t.token_hash = e.link_hash AND t.used_at IS NULL)
+                 AND NOT EXISTS (
+                    SELECT 1 FROM mail.mailbox_links l
+                    WHERE l.token_hash = e.link_hash AND l.used_at IS NULL)) AS "replaced!"
             "#,
             &sealer.marks()
         )
