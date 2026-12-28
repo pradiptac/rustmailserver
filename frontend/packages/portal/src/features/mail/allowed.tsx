@@ -1,7 +1,7 @@
 import { Checkbox } from "../../components/form";
 import type { MailboxUses } from "../../lib/api-types";
 
-const USES: readonly (readonly [keyof MailboxUses, label: string, hint: string])[] = [
+export const USES: readonly (readonly [keyof MailboxUses, label: string, hint: string])[] = [
   ["imap", "Mail programs with IMAP", "For Outlook, Thunderbird, Apple Mail and phones. Mail stays on the server and looks the same on every device."],
   ["pop3", "Mail programs with POP3", "Older way: the program usually takes the mail off the server, and it is then missing in webmail and on other devices."],
   ["manage_sieve", "Filters from mail programs", "Lets programs change the filters (ManageSieve). Few people need it."],

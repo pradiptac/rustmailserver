@@ -20,6 +20,7 @@ import { DomainList } from "../mail/domain-list";
 import { ForwarderList } from "../mail/forwarder-list";
 import { MailLists } from "../mail/lists";
 import { MailboxList } from "../mail/mailbox-list";
+import { PasswordHelp } from "../mail/password-help";
 import { SharedMailboxes } from "../mail/shared-mailboxes";
 import { AuditLog } from "../security/audit-log";
 import { UsageOf } from "../usage/usage";
@@ -97,6 +98,7 @@ export function CustomerDetails({ id }: { id: string }) {
                   ["Contact phone", data.contact_phone],
                   ["Customer since", date(data.created_at)],
               ]} />
+              {may(me, "mailboxes:manage") && data.status !== "closed" && <PasswordHelp customer={id} />}
               {billing && <Subscriptions customer={id} section closed={data.status === "closed"} />}
             </>
           ),

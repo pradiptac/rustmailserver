@@ -25,6 +25,7 @@ export function DomainBadge({ domain }: { domain: Domain }) {
 function mailboxState(box: Mailbox): Look {
   if (box.status === "purging") return ["error", "Being destroyed"];
   if (box.status === "deleting") return ["error", "Deleted"];
+  if (box.handed_over) return ["neutral", "Handed over"];
   if (box.status === "suspended") return ["error", "Suspended"];
   if (box.domain_suspended) return ["error", "Domain suspended"];
   if (box.access === "blocked" || box.access === "refused") return ["error", "Blocked"];
@@ -32,6 +33,9 @@ function mailboxState(box: Mailbox): Look {
   if (box.sending_block || box.customer_sending_blocked_at) return ["error", "Sending blocked"];
   if (box.moving) return ["info", "Being moved"];
   if (box.status === "provisioning") return ["info", "Being created"];
+  if (box.awaiting_password) {
+    return box.invitation && !box.invitation.expired ? ["info", "Waiting for the owner"] : ["warning", box.invitation ? "Invitation expired" : "No password yet"];
+  }
   if (box.access === "no_sending") return ["warning", "Cannot send yet"];
   if (!box.allowed.sending) return ["neutral", "Receives only"];
   return ["success", "Active"];

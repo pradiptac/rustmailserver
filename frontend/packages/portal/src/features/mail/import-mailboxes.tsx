@@ -20,14 +20,15 @@ type Result = Data<"/api/v1/mailboxes/import", "post">;
 const COLUMNS = [
   ["address", "The complete email address. Its domain must be ready here.", "asha@example.com"],
   ["name", "Name that receivers see. May be empty.", "Asha Sen"],
-  ["password", "At least 12 characters. If empty, we make one and show it to you.", ""],
+  ["invite", "Another email address of the person, such as a private one. A link goes there, and the person chooses the password. Best for most.", "asha@example.org"],
+  ["password", "Only without “invite”. At least 12 characters. If both are empty, we make one and show it to you.", ""],
   ["quota_mb", "Size in megabytes. If empty, 1 GB.", "5120"],
   ["aliases", "Further names in the same domain, separated by spaces. May be empty.", "info orders"],
 ] as const;
 const EXAMPLE = [
   COLUMNS.map(([name]) => name).join(","),
   COLUMNS.map(([, , value]) => value).join(","),
-  "ravi@example.com,Ravi Das,,,",
+  "ravi@example.com,Ravi Das,,,,",
   "",
 ].join("\n");
 
@@ -183,12 +184,19 @@ function Created({ result, again }: { result: Result; again: () => void }) {
   const links = useLinks();
   const latest = useApi("/api/v1/mailboxes/imports/{id}", { path: { id: result.id } }, (data) => (data.done < data.total ? 1500 : null));
   const { done, total } = latest.data ?? result;
+  const invited = result.mailboxes.filter((box) => box.invited).length;
   return (
     <Card title={done < total ? "The mailboxes are being created" : "All mailboxes are ready"}>
       <div className="space-y-4 text-sm">
         {latest.error ? <ErrorAlert>{errorText(latest.error)}</ErrorAlert> : null}
         <p role="status">{number(done)} of {number(total)} ready. {done < total && "This goes on even if you leave this page."}</p>
         <Progress value={done} max={total} aria-label="Ready mailboxes" />
+        {invited > 0 && (
+          <p>
+            {number(invited)} {invited === 1 ? "invitation is" : "invitations are"} on the way. Under “Mailboxes”, choose “Only: Waiting for the
+            owner” to see who has not chosen a password yet.
+          </p>
+        )}
         {result.mailboxes.length === 0 && (
           <p>This file was used before, so nothing was created twice. Passwords are only shown the first time; set a new one where it is missing.</p>
         )}
