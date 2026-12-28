@@ -70,8 +70,8 @@ function Consequences({ address }: { address: string }) {
         the address only to somebody who may see that.
       </p>
       <p>
-        The address is usually free within seconds. If other servers still have mail for it, it can take a few hours: that mail goes back to
-        its senders first, so that nobody else gets it.
+        The address is usually free within seconds. If other servers still have mail for it, it takes longer, in rare cases days: that mail
+        goes back to its senders first, so that nobody else gets it.
       </p>
     </Alert>
   );
