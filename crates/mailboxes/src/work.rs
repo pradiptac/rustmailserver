@@ -526,6 +526,9 @@ impl Worker {
                    AND NOT EXISTS (SELECT 1 FROM mail.handovers h
                                    WHERE h.mailbox_id = m.id AND h.open_there
                                       OR h.shared_id = m.id AND h.address_moved_at IS NULL)
+                   -- Its names do not leave it while the server would give mail to them to the
+                   -- mailbox for unknown names.
+                   AND NOT mail.keeps_names(m.id)
                    AND (m.leased_until IS NULL OR m.leased_until <= now())
                    AND (m.urgent OR NOT $3) AND NOT (m.bulk AND $4)
                  ORDER BY m.server_work DESC, m.next_run_at
@@ -828,8 +831,8 @@ impl Worker {
         }
         sqlx::query!(
             "INSERT INTO mail.former_names
-                 (mailbox_id, domain_id, customer_id, local_part, alias, reason)
-             SELECT m.id, m.domain_id, m.customer_id, a.local_part, a.alias, 'released'
+                 (mailbox_id, domain_id, customer_id, local_part, alias, reason, returns)
+             SELECT m.id, m.domain_id, m.customer_id, a.local_part, a.alias, 'released', true
              FROM mail.addresses a JOIN mail.mailboxes m ON m.id = a.mailbox_id
              WHERE m.id = $1 AND NOT a.mirrored",
             mailbox.id
@@ -965,6 +968,7 @@ impl Worker {
                  UPDATE mail.former_names SET until = now()
                  WHERE id = (SELECT id FROM mail.former_names
                              WHERE mailbox_id = $1 AND local_part = $2 AND reason = 'released'
+                               AND NOT returns
                              ORDER BY until DESC, id DESC LIMIT 1)",
                 mailbox.id,
                 name

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT shared_id, address_moved_at IS NOT NULL AS \"address_moved!\", open_there,\n                  password_gone\n           FROM mail.handovers\n           WHERE mailbox_id = $1 AND customer_id = $2 AND undone_at IS NULL",
+  "query": "SELECT shared_id, address_moved_at IS NOT NULL AS \"address_moved!\", open_there,\n                  password_gone\n           FROM mail.handovers\n           WHERE mailbox_id = $1 AND customer_id = $2 AND undone_at IS NULL FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -56,5 +56,5 @@
       false
     ]
   },
-  "hash": "8cbfed1e603db3f0a4fc3a5f81876647053537d7718550ed3f0ed3cf6bcf1d05"
+  "hash": "1d48f4b827be4d1f2d15b72ca9b8ad59380cfb3cd7474f00393d1e13cbf72479"
 }

@@ -51,6 +51,12 @@ impl Colleagues {
         let body = json!({"address_for_shared": address});
         call(&self.o.w, &self.o.token, "DELETE", &path, body).await
     }
+    /// With another address for Anna.
+    async fn undo_as(&self, address: &str) -> Reply {
+        let path = format!("/mailboxes/{}/handover", self.o.anna);
+        let body = json!({"address_for_shared": "team@example.com", "address": address});
+        call(&self.o.w, &self.o.token, "DELETE", &path, body).await
+    }
     async fn anna(&self) -> Value {
         self.o.show(&self.o.anna).await
     }
@@ -96,6 +102,57 @@ impl Colleagues {
         }
         old.sort();
         assert_eq!(self.copies(address), old);
+    }
+    /// The workers die again and again, and then live. `true`: they died.
+    async fn nothing_unknown_dies(&self, polls: usize) -> bool {
+        let (o, w) = (&self.o, &self.o.w);
+        let mut died = false;
+        for _ in 0..4 {
+            died |= o.all_dies_after(polls).await;
+            self.nobody_else_gets_her_mail(polls);
+            w.sql("UPDATE mail.domains SET leased_until = NULL").await;
+            o.due().await;
+        }
+        for _ in 0..3 {
+            w.provision().await;
+            self.nobody_else_gets_her_mail(polls);
+            o.due().await;
+        }
+        w.provision().await;
+        let domains = w.engine.domains.lock().unwrap();
+        for name in ["example.com", "example.net"] {
+            let carl = format!("carl@{name}");
+            assert_eq!(domains[name].catch_all, Some(carl), "{polls}");
+        }
+        died
+    }
+    /// Each of her names is at a mailbox, or mail to it is refused.
+    fn nobody_else_gets_her_mail(&self, polls: usize) {
+        let domains = self.o.w.engine.domains.lock().unwrap().clone();
+        let accounts = self.o.w.engine.accounts.lock().unwrap();
+        for (domain, name) in [
+            ("example.com", "anna"),
+            ("example.com", "sales"),
+            ("example.net", "anna"),
+            ("example.net", "sales"),
+        ] {
+            let id = &domains[domain].id;
+            let known = accounts.iter().any(|(address, account)| {
+                if domain == "example.com" {
+                    let aliases = &account.settings.aliases;
+                    *address == format!("{name}@{domain}") || aliases.iter().any(|a| a == name)
+                } else {
+                    let names = &account.settings.mirrored;
+                    let mut names = names.iter();
+                    names.any(|one| one.local_part == name && one.domain.id == *id)
+                }
+            });
+            let catch_all = &domains[domain].catch_all;
+            assert!(
+                known || catch_all.is_none(),
+                "{polls}: {name}@{domain} goes to {catch_all:?}"
+            );
+        }
     }
     fn nothing_is_open(&self) {
         let letters = self.o.w.engine.letters.lock().unwrap();
@@ -607,6 +664,146 @@ async fn taken_back_after_the_shared_mailbox_changed() {
     c.undo("other@example.com").await.expect(409);
 }
 
+#[tokio::test]
+#[ignore = "needs services"]
+async fn somebody_new_has_the_address_and_the_old_mail_is_still_reached() {
+    let c = colleagues().await;
+    let (o, w) = (&c.o, &c.o.w);
+    let body = json!({"members": [c.ben], "old_mail": false});
+    c.hand_over(body).await.expect(202);
+    // Another address is only for when hers is lost.
+    let early = c.undo_as("anna.b@example.com").await.expect(422);
+    assert!(early.body["error"]["fields"]["address"].is_string());
+    w.provision().await;
+    let early = c.undo_as("anna.b@example.com").await.expect(422);
+    assert!(early.body["error"]["fields"]["address"].is_string());
+
+    let shared = c.shared().await;
+    o.delete(&shared, "?permanent=true").await.expect(202);
+    w.provision().await;
+    create(w, &o.token, ANNA).await.expect(202);
+    w.provision().await;
+    c.undo("team@example.com")
+        .await
+        .expect_error(409, "ADDRESS_TAKEN");
+    for (address, text) in [
+        ("anna.b@example.net", "same domain"),
+        ("no address", "complete"),
+    ] {
+        let reply = c.undo_as(address).await.expect(422);
+        let said = reply.body["error"]["fields"]["address"].to_string();
+        assert!(said.contains(text), "{address}: {}", reply.body);
+    }
+    c.undo_as("ben@example.com")
+        .await
+        .expect_error(409, "ADDRESS_TAKEN");
+    let back = c.undo_as("Anna.B@example.com").await.expect(202);
+    assert_eq!(back.data()["address"], "anna.b@example.com");
+    assert_eq!(back.data()["handed_over"], Value::Null);
+    let aliases = json!(["a.berg@example.com", "sales@example.com"]);
+    assert_eq!(back.data()["aliases"], aliases);
+    for _ in 0..2 {
+        o.due().await;
+        w.provision().await;
+    }
+    o.nobody_has_the_mail_of_others().await;
+    let anna = w.engine.account("anna.b@example.com").unwrap();
+    assert_eq!(anna.mark, o.anna.parse().ok());
+    assert_eq!(anna.settings.access, AccountAccess::Full);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn somebody_new_has_the_address_that_the_shared_mailbox_gave_away() {
+    let c = colleagues().await;
+    let (o, w) = (&c.o, &c.o.w);
+    let body = json!({"members": [c.ben], "old_mail": false});
+    c.hand_over(body).await.expect(202);
+    w.provision().await;
+    let shared = c.shared().await;
+    o.delete(&shared, "?release_address=true").await.expect(202);
+    w.provision().await;
+    create(w, &o.token, ANNA).await.expect(202);
+    c.undo("team@example.com")
+        .await
+        .expect_error(409, "ADDRESS_TAKEN");
+    let back = c.undo_as("anna.b@example.com").await.expect(202);
+    assert_eq!(back.data()["address"], "anna.b@example.com");
+    for _ in 0..2 {
+        o.due().await;
+        w.provision().await;
+    }
+    o.nobody_has_the_mail_of_others().await;
+}
+
+/// After a wrong clock each table is corrected on its own, in several steps.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_names_are_found_whatever_the_clock_did() {
+    let c = colleagues().await;
+    let (o, w) = (&c.o, &c.o.w);
+    let body = json!({"members": [c.ben], "old_mail": false});
+    c.hand_over(body).await.expect(202);
+    w.provision().await;
+    w.sql(
+        "UPDATE mail.former_names SET until = now() - interval '1 hour' * random();
+         UPDATE mail.mailboxes SET address_free_at = now() WHERE address_free_at IS NOT NULL",
+    )
+    .await;
+    let shared = c.shared().await;
+    let back = c.undo("team@example.com").await.expect(202);
+    let aliases = json!(["a.berg@example.com", "sales@example.com"]);
+    assert_eq!(back.data()["aliases"], aliases);
+    let team = o.show(&shared).await;
+    assert_eq!(
+        (&team["address"], &team["aliases"]),
+        (&json!("team@example.com"), &json!([]))
+    );
+    for _ in 0..2 {
+        o.due().await;
+        w.provision().await;
+    }
+    o.nobody_has_the_mail_of_others().await;
+
+    // Also when only the address was given away, and a name from before stays away.
+    o.set_aliases(&o.anna, &["sales"]).await.expect(200);
+    w.provision().await;
+    o.delete(&o.anna, "?release_address=true").await.expect(202);
+    w.provision().await;
+    w.sql("UPDATE mail.former_names SET until = now() - interval '1 hour' * random()")
+        .await;
+    let back = o.post(&o.anna, "restore", json!({})).await.expect(200);
+    assert_eq!(back.data()["aliases"], json!(["sales@example.com"]));
+    // What was the person's for a while does not come back to the colleagues.
+    w.provision().await;
+    o.set_aliases(&o.anna, &[]).await.expect(200);
+    o.delete(&shared, "?release_address=true").await.expect(202);
+    w.provision().await;
+    let back = o.post(&shared, "restore", json!({})).await.expect(200);
+    assert_eq!(back.data()["aliases"], json!([]));
+}
+
+/// The copy replaces the password in the moment in which somebody takes the hand-over back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs services"]
+async fn the_password_goes_while_it_is_taken_back() {
+    let c = colleagues().await;
+    c.hand_over(c.with_old_mail()).await.expect(202);
+    let w = &c.o.w;
+    let mut copy = w.root.begin().await.unwrap();
+    sqlx::query("UPDATE mail.handovers SET password_gone = true")
+        .execute(&mut *copy)
+        .await
+        .unwrap();
+    let (undone, ()) = tokio::join!(c.undo("team@example.com"), async {
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        copy.commit().await.unwrap();
+    });
+    undone.expect(202);
+    let waits = "SELECT count(*) FROM mail.mailboxes WHERE awaiting_password";
+    assert_eq!(c.o.count(waits).await, 1);
+}
+
 // The worker and the mail server fail -----------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -693,6 +890,78 @@ async fn a_worker_can_die_at_every_step() {
             }
         }
     }
+}
+
+/// The mail server gives mail to names that nobody has to the mailbox for that. So there must be
+/// none while an address goes from one mailbox to another, wherever the worker dies.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs services"]
+async fn mail_in_between_never_goes_to_the_mailbox_for_unknown_names() {
+    let mut steps = (1..30).chain((30..).step_by(4));
+    loop {
+        // A sign-in is good for ten minutes only.
+        let c = colleagues().await;
+        let (o, w) = (&c.o, &c.o.w);
+        w.sql("UPDATE billing.plans SET shared_mailboxes = 1000")
+            .await;
+        let second = active(w, &o.token, "example.net").await;
+        let path = format!("/domains/{second}/main");
+        call(w, &o.token, "PUT", &path, json!({"main": o.domain}))
+            .await
+            .expect(200);
+        let path = format!("/domains/{}/catch-all", o.domain);
+        call(w, &o.token, "PUT", &path, json!({"mailbox": c.carl}))
+            .await
+            .expect(200);
+        w.provision_later().await;
+        for polls in steps.by_ref().take(15) {
+            let body = json!({"members": [c.ben], "old_mail": false});
+            c.hand_over(body).await.expect(202);
+            let mut died = c.nothing_unknown_dies(polls).await;
+            let shared = c.shared().await;
+            c.undo("team@example.com").await.expect(202);
+            died |= c.nothing_unknown_dies(polls).await;
+            o.delete(&shared, "?permanent=true").await.expect(202);
+            w.provision().await;
+            w.sql("DELETE FROM mail.former_names; DELETE FROM mail.mailboxes WHERE status = 'deleted'")
+                .await;
+            if !died {
+                assert!(polls > 60, "{polls}");
+                return;
+            }
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn unknown_names_have_their_mailbox_during_all_other_work() {
+    let c = colleagues().await;
+    let (o, w) = (&c.o, &c.o.w);
+    let path = format!("/domains/{}/catch-all", o.domain);
+    call(w, &o.token, "PUT", &path, json!({"mailbox": c.carl}))
+        .await
+        .expect(200);
+    w.provision_later().await;
+    let settings = "SELECT settings_revision FROM mail.domains";
+    let before = o.count(settings).await;
+    // Whoever gives a name away for good has no mail in between.
+    o.rename(&o.anna, "anna.b@example.com").await.expect(202);
+    w.provision().await;
+    o.delete(&o.anna, "?release_address=true").await.expect(202);
+    w.provision().await;
+    o.post(&o.anna, "restore", json!({})).await.expect(200);
+    w.provision().await;
+    assert_eq!(o.count(settings).await, before);
+
+    // The domain is off on the mail server and waits for its mailboxes: they do not wait for it.
+    let body = json!({"members": [c.ben], "old_mail": false});
+    c.hand_over(body).await.expect(202);
+    w.sql("UPDATE mail.domains SET engine_enabled = false, next_run_at = 'infinity'")
+        .await;
+    w.provision().await;
+    let arrived = "SELECT count(*) FROM mail.handovers WHERE address_moved_at IS NOT NULL";
+    assert_eq!(o.count(arrived).await, 1);
 }
 
 #[tokio::test]

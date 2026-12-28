@@ -124,13 +124,32 @@ impl Office {
     /// Runs the worker until it dies after so many polls. `false`: it came to its end.
     pub async fn dies_after(&self, polls: usize) -> bool {
         let worker = self.w.mailbox_worker();
-        let polls = AtomicUsize::new(polls);
-        let work = async {
+        self.dies(polls, async {
             while worker.run_once(Lane::Urgent).await.unwrap() {}
             while worker.run_once(Lane::Mailboxes).await.unwrap() {}
             while worker.run_once(Lane::OldMail).await.unwrap() {}
             while worker.run_once(Lane::Mailboxes).await.unwrap() {}
-        };
+        })
+        .await
+    }
+
+    /// The same with the work for domains, before and after.
+    pub async fn all_dies_after(&self, polls: usize) -> bool {
+        let domains = self.w.worker();
+        let worker = self.w.mailbox_worker();
+        self.dies(polls, async {
+            domains.rules_once().await.unwrap();
+            for _ in 0..2 {
+                while domains.run_once().await.unwrap() {}
+                while worker.run_once(Lane::Urgent).await.unwrap() {}
+                while worker.run_once(Lane::Mailboxes).await.unwrap() {}
+            }
+        })
+        .await
+    }
+
+    async fn dies(&self, polls: usize, work: impl Future<Output = ()>) -> bool {
+        let polls = AtomicUsize::new(polls);
         let ended = Dying {
             work: Box::pin(work),
             polls: &polls,

@@ -1978,6 +1978,9 @@ export interface paths {
          * @description The person gets the address and the aliases back. The shared mailbox stays with all its mail,
          *     under another address. If old mail was copied, nobody knows the password of the person's mailbox
          *     any more, so it needs a new one.
+         *
+         *     If the shared mailbox was destroyed or gave the address away, somebody else may have it. Then the
+         *     answer is 409 with the code `ADDRESS_TAKEN`, and `address` names another one for the person.
          */
         delete: operations["delete_mailboxes_id_handover"];
         options?: never;
@@ -9950,6 +9953,11 @@ export interface components {
         /** @enum {string} */
         SuspensionReason: "billing" | "abuse" | "admin";
         TakeHandoverBack: {
+            /**
+             * @description For the person, in the same domain. Only if somebody else has the old one by now, because
+             *     the shared mailbox was destroyed or gave it away.
+             */
+            address?: string | null;
             /** @description What the shared mailbox is called from now on, in the same domain. */
             address_for_shared: string;
         };

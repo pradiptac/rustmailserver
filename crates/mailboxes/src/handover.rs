@@ -22,8 +22,8 @@ use crate::{
         Source, Spec, find, insert_nameless, may_remove, not_deleted, target, touch, valid_name,
     },
     names::{
-        WaitingMail, in_domain, lock_domain, not_blocked_for_abuse, refuse_portal_address,
-        release_address, take_address_back,
+        WaitingMail, in_domain, not_blocked_for_abuse, refuse_portal_address, release_address,
+        take_address_back,
     },
     recovery::owner_addresses,
     shared::{add_members, people},
@@ -176,8 +176,7 @@ pub(crate) async fn give_to_colleagues(tx: &mut SystemTx, person: Uuid) -> Resul
     sqlx::query!(
         "INSERT INTO mail.addresses (domain_id, local_part, customer_id, mailbox_id, alias)
          SELECT n.domain_id, n.local_part, n.customer_id, $2, n.alias
-         FROM mail.former_names n JOIN mail.mailboxes m ON m.id = n.mailbox_id
-         WHERE m.id = $1 AND n.reason = 'released' AND n.until = m.address_free_at",
+         FROM mail.former_names n WHERE n.mailbox_id = $1 AND n.returns",
         person,
         shared
     )
@@ -202,20 +201,48 @@ struct Known {
     password_gone: bool,
 }
 
-/// `mailbox` has been read within the scope of the transaction.
+/// `mailbox` has been read within the scope of the transaction. Locked, because the copy may just
+/// replace the password. As in [`give_to_colleagues`], after the person and before the shared
+/// mailbox.
 async fn known(tx: &mut ScopedTx, mailbox: &Mailbox) -> Result<Known, MailboxError> {
     sqlx::query_as!(
         Known,
         r#"SELECT shared_id, address_moved_at IS NOT NULL AS "address_moved!", open_there,
                   password_gone
            FROM mail.handovers
-           WHERE mailbox_id = $1 AND customer_id = $2 AND undone_at IS NULL"#,
+           WHERE mailbox_id = $1 AND customer_id = $2 AND undone_at IS NULL FOR UPDATE"#,
         mailbox.id,
         mailbox.customer
     )
     .fetch_optional(tx.conn())
     .await?
     .ok_or(MailboxError::Conflict("This mailbox is not handed over."))
+}
+
+/// The domain and its second names, before any mailbox: [`takes_over`] changes them.
+async fn lock_domains(tx: &mut ScopedTx, domain: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "SELECT id FROM mail.domains WHERE id = $1 OR main_domain_id = $1
+         ORDER BY main_domain_id IS NOT NULL, id FOR NO KEY UPDATE",
+        domain
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// The mail server gives mail to names that nobody has to the mailbox for that, if the domain has
+/// one. While neither `from` nor `to` has the address there, that would be the wrong person. So
+/// the server has no such mailbox until `to` has all names, and `from` keeps them until then.
+async fn takes_over(tx: &mut ScopedTx, to: Uuid, from: Option<Uuid>) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE mail.mailboxes SET takes_over_from = $2 WHERE id = $1",
+        to,
+        from
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(())
 }
 
 impl Mailboxes {
@@ -244,7 +271,8 @@ impl Mailboxes {
             ));
         }
         let own = Address::parse(&found.address)?;
-        // Locks the customer and the domain.
+        lock_customer(&mut tx, found.customer).await?;
+        lock_domains(&mut tx, found.domain).await?;
         let place = place(&mut tx, &own.domain).await?;
         let members = people(&mut tx, place, &new.members).await?;
         let (before, rank) = target(&mut tx, id).await?;
@@ -280,6 +308,7 @@ impl Mailboxes {
         .execute(tx.conn())
         .await?;
         release_address(&mut tx, id, WaitingMail::GoesToNewHolder).await?;
+        takes_over(&mut tx, shared.as_uuid(), Some(before.id)).await?;
         // Nobody writes to the person here any more. It also stays off after taking this back.
         self.absence_ends(&mut tx, actor, &before, client).await?;
         if let Some(who) = outsider(actor) {
@@ -401,18 +430,20 @@ impl Mailboxes {
     }
 
     /// Gives the address and the aliases back to the person. The shared mailbox stays, with
-    /// everything in it, under another address.
+    /// everything in it, under another address. If the address was lost since, because the shared
+    /// mailbox was destroyed or gave it away, the person gets `address`.
     pub async fn undo_hand_over(
         &self,
         actor: &Identity,
         id: MailboxId,
         address_for_shared: &str,
+        address: Option<&str>,
         client: &Client,
     ) -> Result<Mailbox, MailboxError> {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
         let found = find(&mut tx, id.as_uuid()).await?;
         lock_customer(&mut tx, found.customer).await?;
-        lock_domain(&mut tx, found.domain).await?;
+        lock_domains(&mut tx, found.domain).await?;
         let (before, rank) = target(&mut tx, id).await?;
         if before.status == MailboxStatus::Deleting || before.status == MailboxStatus::Purging {
             not_deleted(&before)?;
@@ -446,10 +477,19 @@ impl Mailboxes {
         let shared = shared.map(|(shared, _)| shared);
         let holder = shared.as_ref().filter(|shared| !shared.address_released);
         if let Some(shared) = holder {
+            if address.is_some() {
+                return Err(invalid(
+                    "address",
+                    "The person gets the own address back, because the shared mailbox still has \
+                     it. Leave this empty.",
+                ));
+            }
             take_names(&mut tx, &before, shared).await?;
         }
-        take_address_back(&mut tx, &before, None).await?;
+        take_address_back(&mut tx, &before, address).await?;
         if let Some(shared) = holder {
+            takes_over(&mut tx, shared.id, None).await?;
+            takes_over(&mut tx, before.id, Some(shared.id)).await?;
             rename_shared(&mut tx, &before, shared, &wanted).await?;
         }
         if handover.open_there {
@@ -498,11 +538,12 @@ impl Mailboxes {
             Some(shared) => Some(find(&mut tx, shared.id).await?.address),
             None => None,
         };
+        let address = find(&mut tx, before.id).await?.address;
         if let Some(who) = outsider(actor) {
             let text = format!(
                 "{} belongs to its person again. {who} took the hand-over to colleagues back.\n\n\
                  {}{}\n\nThe mailbox:",
-                before.address,
+                address,
                 after.as_ref().map_or_else(String::new, |address| format!(
                     "The shared mailbox stays with all its mail, as {address}. "
                 )),
@@ -512,11 +553,11 @@ impl Mailboxes {
                     "The person gets in with the password from before."
                 }
             );
-            let subject = format!("{}: given back", before.address);
+            let subject = format!("{address}: given back");
             self.tell(&mut tx, &before, &subject, &text).await?;
         }
         let detail = json!({
-            "address": before.address,
+            "address": address,
             "shared": {"id": handover.shared_id, "to": after,
                        "from": shared.map(|shared| shared.address)},
         });
@@ -531,7 +572,6 @@ impl Mailboxes {
         }
         let mailbox = find(&mut tx, before.id).await?;
         let mut tx = tx.into_system().await?;
-        let address = &before.address;
         let text = format!(
             "The mailbox {address} is yours again, with the mail that was in it. Mail that arrived \
              meanwhile stays with the colleagues who got it.\n\n{}{}\n",
@@ -586,9 +626,8 @@ async fn take_names(
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "WITH gone AS (
-             DELETE FROM mail.addresses a USING mail.former_names n, mail.mailboxes m
-             WHERE m.id = $1 AND n.mailbox_id = m.id AND n.reason = 'released'
-               AND n.until = m.address_free_at AND a.mailbox_id = $2
+             DELETE FROM mail.addresses a USING mail.former_names n
+             WHERE n.mailbox_id = $1 AND n.returns AND a.mailbox_id = $2
                AND a.domain_id = n.domain_id AND a.local_part = n.local_part
              RETURNING a.domain_id, a.customer_id, a.local_part, a.alias)
          INSERT INTO mail.former_names

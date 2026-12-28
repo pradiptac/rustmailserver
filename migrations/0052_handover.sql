@@ -49,6 +49,94 @@ CREATE POLICY scope ON mail.handovers USING (
     (SELECT identity.sees_everything())
     OR customer_id IN (SELECT customer.visible_customers()));
 
+-- Which names come back if the mailbox gets its address back: those of its last release. The times
+-- do not say it, because after a wrong clock each table is corrected on its own.
+ALTER TABLE mail.former_names ADD COLUMN returns boolean NOT NULL DEFAULT false;
+CREATE FUNCTION mail.release_ends() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE mail.former_names SET returns = false WHERE mailbox_id = NEW.id AND returns;
+    RETURN NULL;
+END
+$$;
+-- The version before goes on: it neither writes nor reads these names.
+CREATE TRIGGER release_ends AFTER UPDATE OF address_free_at ON mail.mailboxes
+    FOR EACH ROW WHEN (OLD.address_free_at IS NOT NULL AND NEW.address_free_at IS NULL)
+    EXECUTE FUNCTION mail.release_ends();
+
+-- Whose names this mailbox gets, until the mail server has them there. For a moment neither has
+-- them on the server, and a mailbox for unknown names would get the mail of somebody else.
+ALTER TABLE mail.mailboxes ADD COLUMN takes_over_from uuid;
+CREATE INDEX ON mail.mailboxes (takes_over_from) WHERE takes_over_from IS NOT NULL;
+
+-- So unknown names have no mailbox meanwhile, also in second domains.
+CREATE FUNCTION mail.catch_all_waits() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE mail.domains d SET settings_revision = d.settings_revision + 1, next_run_at = now()
+    FROM mail.domains main
+    WHERE main.id = NEW.domain_id AND main.catch_all_mailbox_id IS NOT NULL
+        AND main.id IN (d.id, d.main_domain_id) AND d.status <> 'deleted';
+    RETURN NULL;
+END
+$$;
+-- The version before goes on: it never writes the new column.
+CREATE TRIGGER catch_all_waits AFTER UPDATE OF takes_over_from ON mail.mailboxes
+    FOR EACH ROW WHEN (OLD.takes_over_from IS DISTINCT FROM NEW.takes_over_from)
+    EXECUTE FUNCTION mail.catch_all_waits();
+
+-- As in 0048, and not while an address goes from one mailbox to another.
+CREATE OR REPLACE FUNCTION mail.catch_all_address(domain uuid) RETURNS text LANGUAGE sql STABLE AS $$
+    SELECT a.local_part || '@' || d.name
+    FROM mail.domains d
+    LEFT JOIN mail.domains main ON main.id = d.main_domain_id
+    JOIN mail.mailboxes m ON m.id = CASE WHEN main.id IS NULL THEN d.catch_all_mailbox_id
+                                         ELSE main.catch_all_mailbox_id END
+    JOIN mail.addresses a ON a.domain_id = d.id AND a.mailbox_id = m.id AND a.local_part = m.local_part
+    WHERE d.id = domain AND m.status = 'active' AND m.purge_at IS NULL AND m.suspension_reason IS NULL
+      AND m.release_requested_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM mail.mailboxes t
+                      WHERE t.domain_id = m.domain_id AND t.takes_over_from IS NOT NULL)
+$$;
+
+-- Whether a mailbox has to keep its names on the mail server for now, because the server still has
+-- a mailbox for unknown names. A domain that is off there gets no mail, and may itself wait for
+-- its mailboxes.
+CREATE FUNCTION mail.keeps_names(mailbox uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM mail.mailboxes t
+        JOIN mail.domains d ON t.domain_id IN (d.id, d.main_domain_id)
+        WHERE t.takes_over_from = mailbox AND d.status = 'active'
+          AND d.settings_revision <> d.applied_settings
+          AND coalesce(d.engine_enabled, NOT mail.domain_refuses_mail(d.id)))
+$$;
+
+-- Unknown names get their mailbox back once the mail server has all names in their new place, or
+-- never will. One domain at a time, and `false` if there is none. Of the worker for domains, so
+-- it also happens if the one for mailboxes dies.
+CREATE FUNCTION mail.names_arrive() RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE
+    arrived uuid[];
+    of uuid;
+BEGIN
+    SELECT array_agg(t.id), t.domain_id INTO arrived, of
+    FROM mail.mailboxes t
+    WHERE t.takes_over_from IS NOT NULL
+        AND (t.status IN ('purging', 'deleted') OR t.release_requested_at IS NOT NULL
+             OR t.status = 'active' AND t.applied_revision = t.revision
+                AND NOT EXISTS (SELECT 1 FROM mail.handovers h
+                                WHERE h.shared_id = t.id AND h.address_moved_at IS NULL))
+    GROUP BY t.domain_id ORDER BY t.domain_id LIMIT 1;
+    IF of IS NULL THEN RETURN false; END IF;
+    -- As everywhere, domains before mailboxes.
+    PERFORM 1 FROM mail.domains WHERE of IN (id, main_domain_id)
+    ORDER BY main_domain_id IS NOT NULL, id FOR NO KEY UPDATE;
+    UPDATE mail.mailboxes SET takes_over_from = NULL
+    WHERE id = ANY(arrived) AND takes_over_from IS NOT NULL
+        AND (applied_revision = revision OR status IN ('purging', 'deleted')
+             OR release_requested_at IS NOT NULL);
+    RETURN FOUND;
+END
+$$;
+
 -- What the portal shows of it. NULL: not handed over.
 CREATE FUNCTION mail.handed_over(mailbox uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$
     SELECT jsonb_build_object('to', h.shared_id, 'address', s.local_part || '@' || d.name,
@@ -138,7 +226,9 @@ BEGIN
         -- The version before 0.13 would close the mailbox in the middle of the copy, and could
         -- not give the address to the shared mailbox.
         ('infrastructure.unknown_before', ') x (what, how_many)',
-            $$, ('mailboxes that were handed over to colleagues', (SELECT count(*) FROM mail.handovers))
+            $$, ('mailboxes that were handed over to colleagues', (
+        SELECT count(*) FROM (SELECT shared_id FROM mail.handovers
+            UNION SELECT id FROM mail.mailboxes WHERE takes_over_from IS NOT NULL) y))
     ) x (what, how_many)$$)
     ) v(name, old, new) LOOP
         body := pg_get_functiondef(f.name::regproc);

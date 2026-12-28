@@ -136,33 +136,60 @@ export function HandedOverNote({ to }: { to: HandedOver }) {
   );
 }
 
-/** The person is back. */
+/**
+ * The person is back. If the shared mailbox was destroyed or gave the address away, somebody else
+ * may have it, and then it asks for another one.
+ */
 export function TakeBack({ box, to, changed, close }: Part & { to: HandedOver }) {
   const notify = useNotice();
+  const [taken, setTaken] = useState(false);
   const at = domainOf(to.address);
+  const whole = (name: string) => (name.includes("@") ? name : `${name}@${at}`);
   return (
     <FormDialog
-      title={`Give ${to.address} back to the person?`}
+      title={`Give ${box.address} back to the person?`}
       submit="Give the address back"
       close={close}
       action={async (data) => {
-        const local = text(data, "local").trim();
-        changed(
-          await api("delete", "/api/v1/mailboxes/{id}/handover", {
-            path: { id: box.id },
-            body: { address_for_shared: local.includes("@") ? local : `${local}@${at}` },
-          }),
-        );
-        notify(`${to.address} is being given back. This takes a few seconds.`);
+        const own = text(data, "own").trim();
+        try {
+          changed(
+            await api("delete", "/api/v1/mailboxes/{id}/handover", {
+              path: { id: box.id },
+              body: { address_for_shared: whole(text(data, "local").trim()), ...(own && { address: whole(own) }) },
+            }),
+          );
+        } catch (failure) {
+          if (!(failure instanceof ApiFailure) || failure.code !== "ADDRESS_TAKEN") throw failure;
+          if (own) throw new ApiFailure(failure.status, failure.code, "", { address: "Somebody has this address already. Choose another one." });
+          setTaken(true);
+          return false;
+        }
+        notify(`${own ? whole(own) : box.address} is being given to the person. This takes a few seconds.`);
       }}
     >
       {(fields) => (
         <>
           <ul className="list-disc space-y-1 pl-5">
-            <li>New mail to {to.address} arrives in the mailbox of the person again.</li>
+            {!taken && <li>New mail to {box.address} arrives in the mailbox of the person again.</li>}
             <li>The shared mailbox stays with everything in it, also with the mail that arrived meanwhile. It needs another address.</li>
             {to.old_mail !== "none" && <li>The person needs a new password. Send an invitation afterwards: the password from before is gone for good.</li>}
           </ul>
+          {taken && (
+            <>
+              <Alert tone="warning" role="alert">Somebody else has {box.address} by now. The person needs another address, and finds all old mail there.</Alert>
+              <Field
+                label={`New name of the person, before @${at}`}
+                name="own"
+                error={fields.address}
+                autoCapitalize="none"
+                autoComplete="off"
+                spellCheck={false}
+                autoFocus
+                required
+              />
+            </>
+          )}
           <Field
             label={`New name of the shared mailbox, before @${at}`}
             name="local"

@@ -10239,7 +10239,7 @@
           "mailboxes"
         ],
         "summary": "Take the hand-over of a mailbox back.",
-        "description": "The person gets the address and the aliases back. The shared mailbox stays with all its mail,\nunder another address. If old mail was copied, nobody knows the password of the person's mailbox\nany more, so it needs a new one.",
+        "description": "The person gets the address and the aliases back. The shared mailbox stays with all its mail,\nunder another address. If old mail was copied, nobody knows the password of the person's mailbox\nany more, so it needs a new one.\n\nIf the shared mailbox was destroyed or gave the address away, somebody else may have it. Then the\nanswer is 409 with the code `ADDRESS_TAKEN`, and `address` names another one for the person.",
         "operationId": "delete_mailboxes_id_handover",
         "parameters": [
           {
@@ -34160,6 +34160,13 @@
           "address_for_shared"
         ],
         "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For the person, in the same domain. Only if somebody else has the old one by now, because\nthe shared mailbox was destroyed or gave it away."
+          },
           "address_for_shared": {
             "type": "string",
             "description": "What the shared mailbox is called from now on, in the same domain."

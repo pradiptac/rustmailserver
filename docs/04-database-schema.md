@@ -74,7 +74,7 @@ A change locks the tenant itself first (a reseller `FOR UPDATE`, a customer `FOR
 `migrations/0040_groups_and_domains.sql` adds:
 
 - **`main_domain_id`:** this domain is a second name of that one. A trigger keeps it to one step, the foreign key to one customer. `suspended_with_main` marks a suspension that came from there.
-- **`catch_all_mailbox_id`,** and `mail.catch_all_address`, which says where unknown names go right now.
+- **`catch_all_mailbox_id`,** and `mail.catch_all_address`, which says where unknown names go right now. Nowhere while `takes_over_from` of a mailbox of the domain says that it is getting the address of another one (`0052`).
 - **`settings_revision` and `applied_settings`** for what the worker tells the mail server about both.
 - **`mx_elsewhere`** (found in DNS) and **`sent_elsewhere`** (told to the mail server, empty while unknown).
 - **`infrastructure.mail_nodes.rules_version`:** which rules the mail server has.
