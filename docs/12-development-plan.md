@@ -43,12 +43,12 @@ Each phase starts with a plan and ends with a report of changes, test results an
 
 ## Checks on GitHub
 
-They no longer run for every push, because that used too many minutes. Whoever changes something runs the checks of `CLAUDE.md` on their own machine. On GitHub:
+They run only when the owner of the project has confirmed it, because they use minutes that cost money. Nothing starts by itself but for a pull request or a version tag. Whoever changes something runs the checks of `CLAUDE.md` on their own machine. On GitHub:
 
 | Workflow | Runs |
 |---|---|
-| `ci.yml` | By hand when a piece of work is finished, for pull requests, and before every release |
-| `environment.yml` | By hand before a phase is handed over, and once a month |
+| `ci.yml` | By hand after a confirmation, for pull requests, and before every release |
+| `environment.yml` | By hand after a confirmation |
 
 By hand: "Actions", choose the workflow, "Run workflow".
 
