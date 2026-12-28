@@ -859,7 +859,6 @@ async fn a_worker_can_die_at_every_step() {
     let mut steps = (1..60).chain((60..).step_by(7)).enumerate();
     loop {
         // A sign-in is good for ten minutes only.
-        let begun = Instant::now();
         let c = colleagues().await;
         let (o, w) = (&c.o, &c.o.w);
         c.write(17);
