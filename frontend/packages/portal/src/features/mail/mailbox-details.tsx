@@ -159,7 +159,7 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
       {box.moving && <MovingNote mailbox suspend={manage} />}
       {!deleted && <CustomerSendingBlocked since={box.customer_sending_blocked_at} />}
       {!closed && <SendingBlocked key={String(box.sending_block?.since)} box={box} />}
-      {!deleted && over && <HandedOverNote to={over} box={box} />}
+      {!deleted && over && <HandedOverNote to={over} />}
       <Situation box={box} free={manage && !box.moving ? () => setOpen("free") : undefined} />
       {!closed && !shared && box.password_lost_at && (
         <Alert tone="error">

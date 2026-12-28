@@ -96,7 +96,7 @@ const PROBLEMS: Record<NonNullable<HandedOver["old_mail_problem"]>, string> = {
 };
 
 /** At the top of the page of the closed mailbox. */
-export function HandedOverNote({ to, box }: { to: HandedOver; box: Mailbox }) {
+export function HandedOverNote({ to }: { to: HandedOver }) {
   const own = useIsCustomer();
   return (
     <Alert tone={to.old_mail === "failed" ? "error" : "info"}>
