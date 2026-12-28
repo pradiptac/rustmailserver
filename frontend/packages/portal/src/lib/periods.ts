@@ -32,9 +32,12 @@ export function periodsIn(by: By, { from, to }: Range): string[] {
   return found;
 }
 
+/** The platform counts the messages of a day an hour after its end, and looks once an hour. */
+const COUNTED_AFTER = 3 * 3_600_000;
+
 /** Messages of a whole time: null if nobody counted. `missing` periods are finished and were not counted. */
 export function messagesIn(usage: readonly { period: string; messages_sent?: number | null }[], now = Date.now()) {
   const counted = usage.flatMap(({ messages_sent }) => messages_sent ?? []);
-  const missing = usage.filter((point) => (point.messages_sent ?? null) === null && point.period < today(now)).length;
+  const missing = usage.filter((point) => (point.messages_sent ?? null) === null && point.period < today(now - COUNTED_AFTER)).length;
   return { sum: counted.length > 0 ? counted.reduce((sum, value) => sum + value, 0) : null, missing };
 }

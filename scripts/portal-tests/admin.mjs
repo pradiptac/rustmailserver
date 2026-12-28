@@ -155,7 +155,8 @@ async function support() {
   }
   for (const list of ["Domains", "Mailboxes", "Subscriptions", "Staff"]) {
     await pick(on, list);
-    await on.locator("#content tbody a").first().click();
+    // One that is being destroyed says "cannot be undone", which is no refusal.
+    await on.locator("#content tbody tr").filter({ hasNotText: "Being destroyed" }).getByRole("link").first().click();
     await on.waitForURL(/[0-9a-f-]{36}/);
     await look();
   }

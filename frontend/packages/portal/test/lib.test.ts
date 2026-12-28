@@ -74,6 +74,10 @@ test("messages that nobody counted are not zero", () => {
   const now = Date.parse("2026-12-23T12:00:00Z");
   const point = (period: string, messages_sent: number | null) => ({ period, messages_sent });
   assert.deepEqual(messagesIn([point("2026-12-22", null), point("2026-12-23", null)], now), { sum: null, missing: 1 });
+  // The platform counts a day an hour after its end. Until then it is late, not lost.
+  const late = [point("2026-12-22", null), point("2026-12-23", null)];
+  assert.equal(messagesIn(late, Date.parse("2026-12-22T19:00:00Z")).missing, 0);
+  assert.equal(messagesIn(late, Date.parse("2026-12-22T22:00:00Z")).missing, 1);
   assert.deepEqual(messagesIn([point("2026-12-21", 0), point("2026-12-22", 4), point("2026-12-23", null)], now), { sum: 4, missing: 0 });
 });
 

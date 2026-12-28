@@ -35,6 +35,7 @@ Everyday work with users: people help themselves with passwords, and an administ
 
 - Deleting a mailbox whose name had changed on the mail server reported success and left the mail there.
 - After a restore, mailboxes are recognised by a mark of the platform. The address alone is no longer enough, because somebody else can have it by now.
+- The usage page no longer says after midnight that yesterday was not counted. The platform counts a day an hour after its end.
 
 **Before the upgrade**
 
