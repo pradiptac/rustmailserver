@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use resellermail_auth::AccountEmails;
-use resellermail_mailboxes::tell_lost_passwords;
+use resellermail_mailboxes::{tell_administrators_of_full, tell_lost_passwords, warn_full};
 use resellermail_notifications::{Claimed, Job, Mailer, Unsent, claim, fail, finish};
 use resellermail_runtime::repeat;
 
@@ -15,6 +15,8 @@ pub async fn work(emails: AccountEmails, mailer: Mailer) -> anyhow::Result<()> {
     tokio::select! {
         ended = send(&emails, &mailer) => ended,
         ended = repeat("lost_passwords", TELL_EVERY, || tell_lost_passwords(&emails)) => ended,
+        ended = repeat("full_mailboxes", TELL_EVERY, || warn_full(&emails)) => ended,
+        ended = repeat("full_mailboxes_told", TELL_EVERY, || tell_administrators_of_full(&emails)) => ended,
     }
 }
 

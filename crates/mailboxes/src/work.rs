@@ -17,6 +17,9 @@ use uuid::Uuid;
 use crate::{AppPassword, MailboxAccess, MailboxError, MailboxKind};
 
 const DAY: f64 = 24.0 * 3600.0;
+/// Mailboxes that are used to so many percent are measured each hour, so that a warning comes
+/// before they are full.
+const FILLING_PERCENT: i128 = 75;
 const HOUR: f64 = 3600.0;
 const MINUTE: f64 = 60.0;
 /// Another worker takes over after this time. Longer than any step.
@@ -44,6 +47,15 @@ impl Lane {
             Self::Rest => "forwarders",
         }
     }
+}
+
+/// Which mailboxes a claim looks at.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Due {
+    /// Not those of one action for many mailboxes.
+    Urgent,
+    UrgentBulk,
+    Any,
 }
 
 /// Brings mailboxes and forwarding addresses into the state that the database
@@ -189,6 +201,15 @@ impl Claimed {
     }
     fn domain(&self) -> Result<DomainRef, MailboxError> {
         domain_ref(self.domain_id, self.domain_engine_id.as_deref())
+    }
+    /// Seconds until the next look at one that is as it should be.
+    fn next_visit(&self, state: &AccountState) -> f64 {
+        let used = i128::from(state.used_bytes) * 100;
+        let filling = used >= i128::from(self.quota_bytes) * FILLING_PERCENT;
+        // Nobody is warned of one that is closed.
+        let warned = matches!(self.access.as_str(), "full" | "no_sending");
+        let pause = if filling && warned { HOUR } else { DAY };
+        self.seconds_left.unwrap_or(DAY).min(pause)
     }
     fn quota(&self) -> u64 {
         self.quota_bytes.unsigned_abs()
@@ -365,8 +386,13 @@ impl Worker {
     /// result could not be stored; the work comes back.
     pub async fn run_once(&self, lane: Lane) -> Result<bool, sqlx::Error> {
         match lane {
-            Lane::Urgent => self.run_mailbox(true).await,
-            Lane::Mailboxes => self.run_mailbox(false).await,
+            // One action for many mailboxes comes after everything else that is urgent. The
+            // other lanes help with it.
+            Lane::Urgent => {
+                Ok(self.run_mailbox(Due::Urgent).await?
+                    || self.run_mailbox(Due::UrgentBulk).await?)
+            }
+            Lane::Mailboxes => self.run_mailbox(Due::Any).await,
             Lane::Rest => Ok(self.run_forwarder().await? || self.run_comparison().await?),
         }
     }
@@ -427,8 +453,8 @@ impl Worker {
 
     // Mailboxes -------------------------------------------------------------
 
-    async fn run_mailbox(&self, urgent_only: bool) -> Result<bool, sqlx::Error> {
-        let Some(mailbox) = self.claim(urgent_only).await? else {
+    async fn run_mailbox(&self, due: Due) -> Result<bool, sqlx::Error> {
+        let Some(mailbox) = self.claim(due).await? else {
             return Ok(false);
         };
         let result = self
@@ -472,7 +498,7 @@ impl Worker {
         Ok(true)
     }
 
-    async fn claim(&self, urgent_only: bool) -> Result<Option<Claimed>, sqlx::Error> {
+    async fn claim(&self, due: Due) -> Result<Option<Claimed>, sqlx::Error> {
         let mut tx = self.db.begin_system().await?;
         let found = sqlx::query!(
             "WITH due AS (
@@ -490,7 +516,7 @@ impl Worker {
                                  FROM mail.mailbox_details v WHERE v.id = m.id))
                    AND m.status <> 'deleted' AND m.next_run_at <= now()
                    AND (m.leased_until IS NULL OR m.leased_until <= now())
-                   AND (m.urgent OR NOT $3)
+                   AND (m.urgent OR NOT $3) AND NOT (m.bulk AND $4)
                  ORDER BY m.server_work DESC, m.next_run_at
                  LIMIT 1 FOR UPDATE OF m SKIP LOCKED
              )
@@ -499,7 +525,8 @@ impl Worker {
              FROM due WHERE m.id = due.id RETURNING m.id, old.unconfirmed",
             &*self.node,
             LEASE_SECONDS,
-            urgent_only
+            due != Due::Any,
+            due == Due::Urgent
         )
         .fetch_optional(tx.conn())
         .await?;
@@ -739,6 +766,7 @@ impl Worker {
                 if mailbox.cancel_mail_requested_at.is_some() {
                     self.cancel_mail(mailbox).await?;
                 }
+                let next = mailbox.next_visit(&state);
                 self.applied(mailbox, state).await?;
                 if mailbox.closed_name.is_some()
                     && !mailbox.address_free
@@ -746,7 +774,7 @@ impl Worker {
                 {
                     return Ok(MINUTE);
                 }
-                Ok(mailbox.seconds_left.unwrap_or(DAY).min(DAY))
+                Ok(next)
             }
             Err(MailError::NotFound) => {
                 self.missing(mailbox).await?;

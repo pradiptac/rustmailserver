@@ -171,6 +171,10 @@ const AHEAD: &[(&str, &str)] = &[
         "bool_and(next_run_at <= now() AND leased_until IS NULL AND mailboxes_compared_at <= now()) FROM mail.domains",
     ),
     (
+        "UPDATE customer.customers SET full_told_at = {t}",
+        "bool_and(full_told_at <= now()) FROM customer.customers",
+    ),
+    (
         "UPDATE mail.domain_dns_records SET checked_at = {t}, failing_since = {t}",
         "bool_and(checked_at <= now() AND failing_since <= now()) FROM mail.domain_dns_records",
     ),

@@ -9,8 +9,10 @@
 mod address;
 mod aliases;
 mod app_passwords;
+mod bulk;
 mod contacts;
 mod forwarders;
+mod full;
 mod import;
 mod limits;
 mod lists;
@@ -24,8 +26,10 @@ mod work;
 
 pub use aliases::{Alias, AliasFilter};
 pub use app_passwords::{AppPassword, AppPasswordKind, AppPasswords};
+pub use bulk::{Bulk, BulkAction, BulkChange};
 pub use contacts::provide_contacts;
 pub use forwarders::{Forwarder, ForwarderFilter, ForwarderKind, ForwarderStatus, NewForwarder};
+pub use full::{tell_administrators_of_full, warn_full};
 pub use import::{Import, ImportResult, ImportedMailbox};
 pub use lists::{ChangeList, List, ListMembers, NewList};
 pub use lost_passwords::tell_lost_passwords;
@@ -54,6 +58,8 @@ const MAX_DESTINATIONS: usize = 5;
 /// Of a shared mailbox.
 const MAX_MEMBERS: usize = 20;
 const MAX_LIST_MEMBERS: usize = 500;
+/// Mailboxes of one action for many.
+const MAX_AT_ONCE: usize = 100;
 /// How long a deleted mailbox can be restored.
 const KEEP_DAYS: i32 = 30;
 
@@ -314,6 +320,10 @@ pub struct ChangeUses {
 }
 
 impl ChangeUses {
+    pub(crate) const fn is_empty(self) -> bool {
+        self.only_sending() && self.sending.is_none()
+    }
+
     /// Of a shared mailbox nothing else can change.
     pub(crate) const fn only_sending(self) -> bool {
         self.imap.is_none() && self.pop3.is_none() && self.manage_sieve.is_none()
@@ -425,11 +435,13 @@ pub struct Mailbox {
 #[derive(Clone)]
 pub struct Mailboxes {
     auth: Arc<Auth>,
+    /// Set for one row of an action for many mailboxes.
+    bulk: Option<bulk::Row>,
 }
 
 impl Mailboxes {
     pub const fn new(auth: Arc<Auth>) -> Self {
-        Self { auth }
+        Self { auth, bulk: None }
     }
 
     async fn begin(&self, actor: &Identity, needs: Permission) -> Result<ScopedTx, MailboxError> {
