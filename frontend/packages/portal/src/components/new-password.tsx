@@ -27,26 +27,28 @@ export function PasswordForm({ action, send, before, children }: {
     <form method="post" onSubmit={onSubmit} className="space-y-4">
       <ErrorAlert>{message}</ErrorAlert>
       {before}
-      <Field
-        label="New password"
-        name="password"
-        type="password"
-        autoComplete="new-password"
-        hint="At least 12 characters. Several unrelated words work well."
-        error={fields.password}
-        minLength={12}
-        maxLength={128}
-        required
-        autoFocus
-      />
-      <Field
-        label="Repeat the password"
-        name="repeat"
-        type="password"
-        autoComplete="new-password"
-        error={fields.repeat}
-        required
-      />
+      <div data-together className="space-y-4">
+        <Field
+          label="New password"
+          name="password"
+          type="password"
+          autoComplete="new-password"
+          hint="At least 12 characters. Several unrelated words work well."
+          error={fields.password}
+          minLength={12}
+          maxLength={128}
+          required
+          autoFocus
+        />
+        <Field
+          label="Repeat the password"
+          name="repeat"
+          type="password"
+          autoComplete="new-password"
+          error={fields.repeat}
+          required
+        />
+      </div>
       {children}
       <SubmitButton pending={pending}>{action}</SubmitButton>
     </form>

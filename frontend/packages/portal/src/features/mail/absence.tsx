@@ -143,7 +143,7 @@ function SetReply({ box, reply, close, done }: { box: Mailbox; reply?: Reply | n
             error={fields.text}
             required
           />
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div data-together className="grid gap-4 sm:grid-cols-2">
             <Field label="First day (optional)" name="from" type="date" defaultValue={inputDay(kept?.starts_at)} hint="Empty: at once" error={fields.starts_at} />
             <Field label="Last day (optional)" name="to" type="date" defaultValue={inputDay(kept?.ends_at, true)} hint="Empty: until somebody ends it" error={fields.ends_at} />
           </div>

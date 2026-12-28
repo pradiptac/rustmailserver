@@ -203,9 +203,9 @@ function Logo({ settings, of, changed }: { settings: Settings; of: string; chang
   const notify = useNotice();
   const { onSubmit, pending, fields, message } = useSubmit(async (data) => {
     const file = data.get("logo");
-    if (!(file instanceof File) || file.size === 0) throw new ApiFailure(0, "MISSING", "Choose a file first.");
-    if (!TYPES.includes(file.type)) throw new ApiFailure(0, "TYPE", "The logo must be a PNG, JPEG or WebP file.");
-    if (file.size > 200 * 1024) throw new ApiFailure(0, "SIZE", "The logo can have 200 KB at most. Save it smaller and try again.");
+    if (!(file instanceof File) || file.size === 0) throw new ApiFailure(0, "INVALID", "Choose a file first.");
+    if (!TYPES.includes(file.type)) throw new ApiFailure(0, "INVALID", "The logo must be a PNG, JPEG or WebP file.");
+    if (file.size > 200 * 1024) throw new ApiFailure(0, "INVALID", "The logo can have 200 KB at most. Save it smaller and try again.");
     await api("put", "/api/v1/brands/{id}/logo", { path: { id: of }, body: file });
     changed();
     notify("The logo was replaced.");

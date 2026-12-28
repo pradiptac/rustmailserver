@@ -188,6 +188,14 @@ async function part(name, run) {
   }
 }
 
+/** An error is about what was typed. It must not stay below something else. */
+async function forgives(field, value, other = field) {
+  assert.equal(await field.getAttribute("aria-invalid"), "true", "the field is marked before it is changed");
+  await other.fill(value);
+  await field.page().waitForTimeout(100);
+  assert.equal(await field.getAttribute("aria-invalid"), null, `the error stays after "${value}" was typed`);
+}
+
 /** Fills the page behind a link of an invitation or a code. */
 async function choosePassword(guest, password = PASSWORD) {
   await guest.getByLabel("New password").fill(password);
@@ -211,7 +219,7 @@ await part("invite", async () => {
   const wrong = dialog.getByLabel("Another email address of the person");
   await until("the wrong address is marked", async () => (await wrong.getAttribute("aria-invalid")) === "true");
   assert(await wrong.evaluate((field) => field === document.activeElement), "the wrong field has the focus");
-  await wrong.fill(home);
+  await forgives(wrong, home);
   await button("Create mailbox", dialog).click();
   await gone();
   await notice(`The invitation is on its way to ${home}.`);
@@ -232,6 +240,7 @@ await part("invite", async () => {
   await guest.getByLabel("Repeat the password").fill("something else entirely");
   await button("Set password", guest).click();
   await guest.getByText("The two passwords are different.").waitFor();
+  await forgives(guest.getByLabel("Repeat the password"), PASSWORD, guest.getByLabel("New password"));
   assert(await guest.getByRole("checkbox", { name: /if I forget my password/ }).isChecked());
   await choosePassword(guest);
   await look("guest-password-done", guest);
@@ -307,6 +316,7 @@ await part("forgot", async () => {
   await button("Continue", guest).click();
   await guest.getByText("This code does not work.").waitFor();
   await look("guest-code", guest);
+  await forgives(guest.getByLabel("Code from the email"), "1");
   const code = await until("a code", async () => (await latestEmail(home)).match(/\b\d{4}[ -]?\d{4}\b/)?.[0]);
   await guest.getByLabel("Code from the email").fill(code);
   await button("Continue", guest).click();
@@ -348,7 +358,7 @@ await part("recovery", async () => {
   await change(at("somebody"));
   await guest.getByText(/on this platform/).waitFor();
   await look("guest-recovery-address", guest);
-  await guest.getByRole("textbox", { name: /private address/ }).fill(one);
+  await forgives(guest.getByRole("textbox", { name: /private address/ }), one);
   await button("Send a link there", guest).click();
   await guest.getByRole("heading", { name: "Confirm the new address" }).waitFor();
   await guest.goto("about:blank");
@@ -407,7 +417,9 @@ await part("bulk", async () => {
   await button("Change", bar).click();
   await button("Change 4 mailboxes", dialog).click();
   await dialog.getByText("Nothing is chosen yet.").waitFor();
+  await look("bulk-nothing");
   await dialog.getByLabel("Size of each in GB").fill("0.5");
+  await dialog.getByText("Nothing is chosen yet.").waitFor({ state: "detached" });
   await dialog.getByLabel("Mail programs with POP3").selectOption("on");
   await look("bulk-change");
   await button("Change 4 mailboxes", dialog).click();
@@ -446,7 +458,7 @@ await part("bulk", async () => {
   await dialog.getByText("This is not the number of chosen mailboxes.").waitFor();
   assert.equal((await boxOf(boxes[0].address)).status, "active", "nothing is deleted yet");
   await look("bulk-delete");
-  await dialog.getByLabel(/^How many mailboxes/).fill("3");
+  await forgives(dialog.getByLabel(/^How many mailboxes/), "3");
   await button("Delete 3 mailboxes", dialog).click();
   await gone();
   await row(boxes[1].address).getByText("Deleted").waitFor();
@@ -465,7 +477,14 @@ await part("reply", async () => {
   await until("the day that is over is marked", async () => (await dialog.getByLabel("Last day (optional)").getAttribute("aria-invalid")) === "true");
   const last = new Date(Date.now() + 5 * 86_400_000);
   const day = `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, "0")}-${String(last.getDate()).padStart(2, "0")}`;
-  await dialog.getByLabel("Last day (optional)").fill(day);
+  const end = dialog.getByLabel("Last day (optional)");
+  await forgives(end, "2020-01-02");
+  // An error can come from both days, so it goes with either.
+  await button("Turn the reply on", dialog).click();
+  await until("the day that is over is marked again", async () => (await end.getAttribute("aria-invalid")) === "true");
+  await forgives(end, "2020-01-01", dialog.getByLabel("First day (optional)"));
+  await dialog.getByLabel("First day (optional)").fill("");
+  await end.fill(day);
   await look("reply");
   await button("Turn the reply on", dialog).click();
   await gone();
@@ -516,7 +535,7 @@ await part("names", async () => {
   await button("Change address", dialog).click();
   await dialog.getByText("This is the present address.").waitFor();
   await look("address");
-  await dialog.getByLabel(/^New name/).fill(named("newname"));
+  await forgives(dialog.getByLabel(/^New name/), named("newname"));
   await button("Change address", dialog).click();
   await gone();
   await page.getByRole("heading", { name: at(named("newname")), level: 1 }).waitFor();
@@ -547,7 +566,7 @@ await part("names", async () => {
   await dialog.getByLabel(/^New name/).fill(named("newname"));
   await button("Restore mailbox", dialog).click();
   await dialog.getByText("Somebody has this address already.").waitFor();
-  await dialog.getByLabel(/^New name/).fill(named("back"));
+  await forgives(dialog.getByLabel(/^New name/), named("back"));
   await button("Restore mailbox", dialog).click();
   await gone();
   await page.getByRole("heading", { name: at(named("back")), level: 1 }).waitFor();
@@ -575,9 +594,15 @@ await part("handover", async () => {
   const options = dialog.locator("[role=option]");
   await until("only the colleague is there", async () => (await options.count()) === 1 && (await options.innerText()).includes(mate.address));
   await search.press("ArrowDown");
+  // Searching chooses nobody yet.
+  await dialog.getByText("Choose at least one person.").waitFor();
   await page.keyboard.press("Space");
+  await dialog.getByText("Choose at least one person.").waitFor({ state: "detached" });
   await dialog.getByRole("radio", { name: /^New and old mail/ }).check();
-  await dialog.getByLabel("Why is the old mail needed?").fill("Open orders of customers");
+  await dialog.getByLabel("Why is the old mail needed?").fill("so");
+  await button("Hand over", dialog).click();
+  await dialog.getByText("Say in a few words why the old mail is needed.").waitFor();
+  await forgives(dialog.getByLabel("Why is the old mail needed?"), "Open orders of customers");
   await look("handover");
   await button("Hand over", dialog).click();
   await gone();

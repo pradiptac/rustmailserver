@@ -22,8 +22,6 @@ export const domainOf = (address: string) => address.slice(address.indexOf("@") 
 /** Shorter ones say nothing to whoever reads the audit log later. */
 const SHORTEST_REASON = 5;
 
-const NOBODY = "Choose at least one person.";
-
 /** Somebody has left: the address goes on as a shared mailbox of colleagues. */
 export function HandOver({ box, changed, close }: Part) {
   const own = useIsCustomer();
@@ -39,7 +37,7 @@ export function HandOver({ box, changed, close }: Part) {
       close={close}
       action={async (data) => {
         const problems: Record<string, string> = {};
-        if (people.length === 0) problems.members = NOBODY;
+        if (people.length === 0) problems.members = "Choose at least one person.";
         if (people.some(({ id }) => id === box.id)) problems.members = "This is the mailbox itself. Choose others.";
         const reason = optional(data, "reason");
         if (old && (reason ?? "").length < SHORTEST_REASON) problems.reason = "Say in a few words why the old mail is needed.";
@@ -61,13 +59,13 @@ export function HandOver({ box, changed, close }: Part) {
             <li>{box.address} becomes a shared mailbox. New mail arrives there for the people you choose.</li>
             <li>They can also write as {box.address}. Receivers may think that it is still the same person.</li>
           </ul>
-          <PeoplePicker domain={{ id: box.domain, name: domainOf(box.address) }} peopleOnly most={MOST_MEMBERS} chosen={people} choose={setPeople} error={people.length > 0 && fields.members === NOBODY ? undefined : fields.members} />
+          <PeoplePicker domain={{ id: box.domain, name: domainOf(box.address) }} peopleOnly most={MOST_MEMBERS} chosen={people} choose={setPeople} error={fields.members} />
           <fieldset className="space-y-2">
             <legend className="mb-1.5 text-sm font-medium">What do they see?</legend>
             <Choice name="mail" label="Only new mail" hint="The old mail stays closed. Nobody can read it." checked={!old} onChange={() => setOld(false)} />
             <Choice name="mail" label="New and old mail" hint="A copy of the old mail is put into a folder of the shared mailbox, without junk and trash." checked={old} onChange={() => setOld(true)} />
+            {fields.old_mail && <p className="text-destructive">{fields.old_mail}</p>}
           </fieldset>
-          {fields.old_mail && <p className="text-destructive">{fields.old_mail}</p>}
           {old && (
             <>
               <TextArea label="Why is the old mail needed?" name="reason" hint="Kept in the audit log with your name." error={fields.reason} maxLength={500} required />

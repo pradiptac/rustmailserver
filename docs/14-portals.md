@@ -43,7 +43,7 @@ The shared parts do this; a new screen gets it by using them.
 
 - **Focus is always visible,** in the menu too, where the current entry has a colour of its own (`styles.css`).
 - **Focus is never lost.** If the focused element disappears, `useKeptFocus()` moves the focus to the heading of the section or page. "Show more" moves it to the first new row.
-- **Errors of forms:** `useSubmit()` moves the focus to the first wrong field, in dialogs and on pages. An error that no field shows becomes the message of the form.
+- **Errors of forms:** `useSubmit()` moves the focus to the first wrong field, in dialogs and on pages. An error that no field shows becomes the message of the form. An error goes as soon as its field changes. Fields that are compared with each other, such as two days, stand in one element with `data-together`.
 - **Notices** wait until the dialog is closed, because screen readers hear nothing behind an open one.
 - **Loading** is announced after a second, and then its end.
 - **Pages of one thing** use `DetailPage` and `DetailHeader`: heading, way back and the name in the window title, also while loading and after an error.
@@ -52,7 +52,7 @@ The shared parts do this; a new screen gets it by using them.
 - **Windows** keep the focus and give it back. One with something typed in it closes with Escape or "Cancel", not by a click beside it. One with a new secret closes only after its checkbox. While it saves, it stays.
 - **Search:** Ctrl K, or ⌘ K, in every portal. It finds customers, domains and mailboxes as far as the person may see them, and the pages of the menu.
 - **Long lists** keep their rows in memory for the way back and for a refresh, until the sign-out or a reload of the page.
-- **Test:** `node scripts/portal-tests/accessibility.mjs` checks WCAG 2.2 A and AA with axe-core on every page, tab and kind of dialog, for every kind of person, light and dark, at 1280 and 390 pixels, and the points above that axe cannot see. It takes about four minutes; `ONLY=customer,guest` limits it. It keeps to 100 page loads a minute, so run no other portal test at the same time. axe finds only part of all problems: it does not replace a person with a keyboard and a screen reader.
+- **Test:** `node scripts/portal-tests/accessibility.mjs` checks WCAG 2.2 A and AA with axe-core on every page, tab and kind of dialog, for every kind of person, light and dark, at 1280 and 390 pixels, and the points above that axe cannot see. It takes about four minutes; `ONLY=customer,guest` limits it. It keeps to 100 page loads a minute, so run no other portal test at the same time. Text on the pages before the sign-in must stand on a surface that lets nothing of the moving light through; the test checks that, and then looks at the contrast without the light. axe finds only part of all problems: it does not replace a person with a keyboard and a screen reader.
 
 ## Frame
 

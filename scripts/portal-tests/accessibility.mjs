@@ -354,6 +354,39 @@ async function oneCustomer(page) {
   }
 }
 
+/**
+ * axe cannot say which colour is behind a text if a picture is there, so it only said that it was
+ * unsure. The light behind these pages has every colour and moves: all text has to stand on a
+ * surface that lets nothing through. Once that is sure, the light can go for the check.
+ */
+async function calm(page, place) {
+  for (const scheme of ["light", "dark"]) {
+    await look(page, scheme, 1280);
+    const through = await page.locator("main").evaluate((main) => {
+      const brush = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      const solid = (one) => {
+        const { backgroundColor, opacity } = getComputedStyle(one);
+        brush.clearRect(0, 0, 1, 1);
+        brush.fillStyle = backgroundColor;
+        brush.fillRect(0, 0, 1, 1);
+        return opacity === "1" && brush.getImageData(0, 0, 1, 1).data[3] === 255;
+      };
+      const bare = [];
+      const texts = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode()) {
+        const text = texts.currentNode;
+        let one = text.parentElement;
+        if (!text.data.trim() || one.closest("[data-slot=backdrop]")) continue;
+        while (one !== main && !solid(one)) one = one.parentElement;
+        if (one === main) bare.push(text.data);
+      }
+      return main.querySelector("[data-slot=backdrop]") ? bare : [];
+    });
+    assert.deepEqual(through, [], `${place}: text that the light shines through (${scheme})`);
+  }
+  await page.evaluate(() => document.querySelector("[data-slot=backdrop]")?.setAttribute("hidden", ""));
+}
+
 async function guest() {
   for (const portal of [ADMIN, RESELLER, SHARED, BRANDED]) {
     const browser = await open(portal);
@@ -366,6 +399,7 @@ async function guest() {
       await go(page, portal + address);
       await page.locator("h1").waitFor();
       await page.locator("footer").getByText("Altis Infonet Private Limited").waitFor();
+      await calm(page, portal + address);
       await check(page, portal + address);
     }
     await page.getByRole("link", { name: "Go to the start page" }).click();
