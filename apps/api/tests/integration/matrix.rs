@@ -447,6 +447,7 @@ fn routes() -> BTreeMap<&'static str, Access> {
         ("GET /api/v1/mailboxes", Permission),
         ("POST /api/v1/mailboxes", Permission),
         ("POST /api/v1/mailboxes/import", Permission),
+        ("POST /api/v1/mailboxes/bulk", Permission),
         ("GET /api/v1/lists", Permission),
         ("POST /api/v1/lists", Permission),
         (
@@ -1053,6 +1054,9 @@ fn any_body(route: &str) -> Value {
     if route == "POST /api/v1/mailboxes" {
         body["kind"] = json!("person");
     }
+    if route.ends_with("/mailboxes/bulk") {
+        return json!({"mailboxes": [Uuid::nil()], "action": "restore"});
+    }
     // On its own, because one macro does not take more names.
     body["members"] = json!([]);
     if route.contains("/domains/") {
@@ -1207,6 +1211,7 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/mailboxes",
     "POST /api/v1/mailboxes",
     "POST /api/v1/mailboxes/import",
+    "POST /api/v1/mailboxes/bulk",
     "GET /api/v1/mailboxes/imports/{id}",
     "GET /api/v1/mailboxes/{id}",
     "PATCH /api/v1/mailboxes/{id}",

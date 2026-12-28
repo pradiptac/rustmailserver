@@ -102,10 +102,12 @@ Three more kinds of people:
 
 - Create, change, suspend, restore and delete mailboxes. Size: 10 MB to 1 TB, at most what the plan allows.
 - Create up to 200 mailboxes at once from a CSV file. Missing passwords are made and shown once.
+- Suspend, restore, delete, or change the size and the allowed programs of up to 100 mailboxes at once, with a result for each. New passwords and deleting for good stay one by one.
 - A deleted mailbox can be restored for 30 days. "Delete for good" does not wait. Only a person deletes a mailbox, never an unpaid bill.
 - Set a new password. This also ends all app passwords. If somebody outside the company does it, the company's administrators get an email.
 - See and remove the app passwords of a mailbox, and remove its two-step sign-in after a lost phone.
 - Allow or forbid for each mailbox: IMAP, POP3, filters from mail programs, and sending. POP3 is off at first.
+- Before a mailbox is full, its owner gets an email at 80% and at 95%, with advice on how to make room; for a shared mailbox its members. The company's administrators get one email a day about full mailboxes.
 - Up to 100 aliases for each mailbox, as many as the plan allows.
 - Forwarding addresses without a mailbox, to 1 to 5 addresses here or elsewhere. The plan says how many for each domain.
 - The settings for mail programs are shown for each mailbox.
@@ -303,7 +305,7 @@ An accountant has to confirm the tax documents, and a lawyer the licences and ho
 
 **Missing**
 
-- **Everyday work:** one action for several users at once, a new password at the next sign-in, a warning email before a mailbox is full. Administrators cannot set automatic replies or forwarding inside a mailbox.
+- **Everyday work:** a new password at the next sign-in. Administrators cannot set automatic replies or forwarding inside a mailbox.
 - **Sign-in:** two-step sign-in cannot be required for all users of a company. No limit to certain networks, no warning about a new country, no sign-in with a company account (SAML, Active Directory).
 - **Phones:** no ActiveSync and no app of our own. Phones use IMAP or the webmail.
 - **Rules for a whole company:** no disclaimers, copies of all mail, blocked senders or attachments, and no virus scanner.

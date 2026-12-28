@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET full_untold = false WHERE customer_id = $1 AND full_untold",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b599942cf361a4dfa096142cd5bb81e2d6aee99451e111165a31418e6342fa4d"
+}

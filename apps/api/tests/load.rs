@@ -12,8 +12,9 @@ use std::{
 };
 
 use resellermail_abuse::Detector;
+use resellermail_auth::AccountEmails;
 use resellermail_billing::{emails::Emails, work::Worker};
-use resellermail_config::{AbuseSettings, PortalSettings};
+use resellermail_config::{AbuseSettings, EmailSettings, PortalSettings};
 use resellermail_crypto::Sealer;
 use resellermail_rbac::Db;
 use serde_json::json;
@@ -121,6 +122,11 @@ async fn jobs_end_in_time() {
     };
     let detector = Detector::new(db.clone(), sealer(), portals(), AbuseSettings::default());
     let billing = Worker::new(db.clone(), Emails::new(sealer(), portals()));
+    let keys = EmailSettings {
+        encryption_keys: "t:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into(),
+        portal_url: None,
+    };
+    let emails = &AccountEmails::new(db.clone(), &keys, portals()).unwrap();
     let conditions = resellermail_monitoring_worker::conditions::all();
     let mut report = Report {
         only: std::env::var("LOAD_JOBS")
@@ -184,6 +190,14 @@ async fn jobs_end_in_time() {
     }
     r.job("contact_addresses", 20, async || {
         resellermail_mailboxes::provide_contacts(&db).await
+    })
+    .await;
+    r.job("full_mailboxes", 20, async || {
+        resellermail_mailboxes::warn_full(emails).await
+    })
+    .await;
+    r.job("full_mailboxes_told", 20, async || {
+        resellermail_mailboxes::tell_administrators_of_full(emails).await
     })
     .await;
     r.job("renewals", 20, async || billing.renew_once().await)

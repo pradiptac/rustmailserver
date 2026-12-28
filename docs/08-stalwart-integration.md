@@ -191,6 +191,17 @@ Known limits:
 - While a message is being delivered it is locked; the engine reports `Busy`.
 - Mail for a full mailbox waits in the queue and stays there when the mailbox is deleted. **Open:** nothing cancels it. The platform can do it by hand. Waiting mail *from* a mailbox is cancelled when its sending is blocked.
 
+## Full mailboxes
+
+A full mailbox gets nothing new: its mail waits in the queue and goes back to the sender in the end. So the platform warns before (`crates/mailboxes/src/full.rs`). The figure is `usedDiskQuota` of the account, which the worker reads at each visit anyway. The server sends nothing itself.
+
+- **At 80% and at 95%,** once each, into the mailbox itself. The text says how to make room and whom to ask. It has no link, so nobody learns to follow links in such emails. For a shared mailbox its members get it.
+- **Again only after it fell** by 5 points, below 90% or 75%. `full_level` of the mailbox is the last warning. Another size counts like other mail.
+- **From 75% on the worker comes each hour** instead of once a day. A mailbox that goes from below 75% to full within a day gets its warning late or not at all.
+- **Administrators of the customer** get at most one email a day, and only when another mailbox has passed a level. It names all from 80% on, the fullest first.
+- **Nobody is warned** while the mailbox, its domain or its customer is suspended, deleted or moving, while it needs a new password after a restore, while the clock may be wrong, or if the figure is older than 26 hours. It comes once that has ended.
+- **No flood:** the upgrade to 0.13 notes what is full already and sends nothing; the filter "nearly full" shows those. After that the notification worker warns for at most 20 mailboxes a minute, so that emails with codes and links do not wait behind thousands.
+
 ## Addresses of clients and bans
 
 | Reason | Failures of one address in an hour |

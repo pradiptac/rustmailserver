@@ -23,6 +23,7 @@ mod mail_moves;
 mod mail_names;
 mod mail_nodes;
 mod mailboxes;
+mod mailboxes_bulk;
 mod monitoring;
 mod payments;
 mod plans;
@@ -113,6 +114,7 @@ fn mail() -> OpenApiRouter<AppState> {
         .routes(routes!(domains::cloudflare_apply))
         .routes(routes!(mailboxes::list, mailboxes::create))
         .routes(routes!(mailboxes::import))
+        .routes(routes!(mailboxes_bulk::bulk))
         .routes(routes!(mailboxes::import_state))
         .routes(routes!(
             mailboxes::get,

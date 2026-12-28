@@ -939,7 +939,8 @@ impl Mailboxes {
         .execute(tx.conn())
         .await?;
         // Closing a door goes before other work, as blocking does.
-        touch(&mut tx, id, allowed.forbids_more_than(before.allowed)).await?;
+        self.touch(&mut tx, id, allowed.forbids_more_than(before.allowed))
+            .await?;
         let detail = json!({
             "address": before.address,
             "from": {"display_name": before.display_name, "quota_bytes": before.quota_bytes,
@@ -1075,7 +1076,7 @@ impl Mailboxes {
         )
         .execute(tx.conn())
         .await?;
-        touch(&mut tx, id, true).await?;
+        self.touch(&mut tx, id, true).await?;
         let detail = json!({"address": before.address, "reason": reason});
         self.finish(tx, actor, &before, client, Action::MailboxSuspended, detail)
             .await
@@ -1118,7 +1119,7 @@ impl Mailboxes {
                 Action::MailboxRestored
             }
         };
-        touch(&mut tx, id, false).await?;
+        self.touch(&mut tx, id, false).await?;
         let detail = json!({"address": before.address});
         self.finish(tx, actor, &before, client, action, detail)
             .await
@@ -1152,7 +1153,7 @@ impl Mailboxes {
         )
         .execute(tx.conn())
         .await?;
-        touch(&mut tx, id, true).await?;
+        self.touch(&mut tx, id, true).await?;
         let detail = json!({"address": before.address, "permanent": permanent});
         let action = Action::MailboxDeletionRequested;
         self.finish(tx, actor, &before, client, action, detail)
@@ -1175,6 +1176,10 @@ impl Mailboxes {
             client,
         };
         entry.record(&mut tx, action, detail).await?;
+        if let Some(row) = &self.bulk {
+            row.tell(&mut tx, &self.auth, actor, mailbox, action)
+                .await?;
+        }
         let mailbox = find(&mut tx, mailbox.id).await?;
         tx.commit().await?;
         Ok(mailbox)

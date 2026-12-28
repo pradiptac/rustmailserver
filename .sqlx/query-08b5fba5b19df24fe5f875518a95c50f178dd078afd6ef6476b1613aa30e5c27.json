@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes\n             SET full_level = mail.full_level_now(full_level, used_bytes, quota_bytes),\n                 full_untold = full_untold\n                     AND mail.full_level_now(full_level, used_bytes, quota_bytes) > 0\n             WHERE id = ANY (ARRAY(\n                 SELECT id FROM mail.mailboxes\n                 WHERE id = ANY($1) AND status <> 'deleted'\n                   AND full_level > mail.full_level_now(full_level, used_bytes, quota_bytes)\n                 LIMIT 1000 FOR NO KEY UPDATE SKIP LOCKED))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "08b5fba5b19df24fe5f875518a95c50f178dd078afd6ef6476b1613aa30e5c27"
+}

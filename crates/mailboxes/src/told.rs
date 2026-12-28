@@ -1,7 +1,7 @@
 //! Emails about mailboxes to the people who manage them, in the transaction of what they are
 //! about.
 
-use resellermail_auth::Auth;
+use resellermail_auth::{AccountEmails, Auth};
 use resellermail_core::UserId;
 use resellermail_notifications::{Envelope, Job, enqueue};
 use resellermail_rbac::{Identity, Tenant};
@@ -29,6 +29,18 @@ pub(crate) async fn tell_administrators(
     text: &str,
     path: &str,
 ) -> Result<(), MailboxError> {
+    tell_administrators_by(conn, auth.emails(), customer, subject, text, path).await
+}
+
+/// The same for a worker, which signs nobody in.
+pub(crate) async fn tell_administrators_by(
+    conn: &mut PgConnection,
+    emails: &AccountEmails,
+    customer: Uuid,
+    subject: &str,
+    text: &str,
+    path: &str,
+) -> Result<(), MailboxError> {
     let admins = sqlx::query!(
         "SELECT u.id, u.email FROM identity.users u
          JOIN identity.user_roles r ON r.user_id = u.id
@@ -40,10 +52,10 @@ pub(crate) async fn tell_administrators(
     .await?;
     for admin in admins {
         let user = UserId::from_uuid(admin.id);
-        let envelope = Envelope::of(conn, auth.portals(), user).await?;
+        let envelope = Envelope::of(conn, emails.portals(), user).await?;
         let text = format!("{text}\n{}{path}\n", envelope.portal);
         let job = Job::Message(envelope.message(&admin.email, subject, text));
-        enqueue(conn, auth.email_sealer(), Some(user), &job).await?;
+        enqueue(conn, emails.sealer(), Some(user), &job).await?;
     }
     Ok(())
 }
