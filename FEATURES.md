@@ -214,7 +214,7 @@ Three more kinds of people:
 |---|---|---|
 | Find an email | What became of each message: arrived, delayed, refused | Kept for 30 days; 7 to 180 can be set. Never subject or content. Without an address, 7 days at a time |
 | Sign-ins | Last sign-in of a mailbox, and sign-ins by day, way and address | As long as the mail log |
-| Nearly full | Mailboxes that are 90% full or more | |
+| Nearly full | Mailboxes that are 80% full or more | |
 | Unused mailboxes | Mailboxes that nobody has opened since a chosen day | Only as far back as sign-ins are known |
 | Unknown addresses | Mail that was refused because nobody has the address | 200 addresses |
 | Usage | Domains, mailboxes and storage by day or month | For resellers and the platform. At most 400 days at a time |

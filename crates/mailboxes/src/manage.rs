@@ -58,7 +58,7 @@ pub struct MailboxFilter {
     pub import: Option<Uuid>,
     /// Part of the address.
     pub search: Option<String>,
-    /// 90 percent of the storage is used, or more.
+    /// 80 percent of the storage is used, or more: from there on people are warned.
     pub nearly_full: bool,
     /// Active, of a person, there before this day in India, and nobody signed in since.
     pub unused_since: Option<Date>,
@@ -263,7 +263,7 @@ async fn select(
                  AND ($4::text IS NULL OR strpos(address, lower($4)) > 0)
                  AND ($5::uuid IS NULL OR id < $5)
                  AND ($7::text IS NULL OR kind = $7)
-                 AND (NOT $8 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 9)
+                 AND (NOT $8 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 8)
                  AND ($9::date IS NULL OR state = 'active' AND kind = 'person'
                       AND created_at < $9::timestamp AT TIME ZONE 'Asia/Kolkata'
                       AND NOT EXISTS (SELECT 1 FROM trace.last_sign_ins l
@@ -320,7 +320,7 @@ async fn select(
                     AND ($8::text IS NULL OR strpos(address, lower($8)) > 0)
                     AND ($9::uuid IS NULL OR id < $9)
                     AND ($12::text IS NULL OR kind = $12)
-                    AND (NOT $13 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 9)
+                    AND (NOT $13 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 8)
                     AND ($14::date IS NULL OR state = 'active' AND kind = 'person'
                          AND created_at < $14::timestamp AT TIME ZONE 'Asia/Kolkata'
                          AND NOT EXISTS (SELECT 1 FROM trace.last_sign_ins l

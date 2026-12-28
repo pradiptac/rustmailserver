@@ -485,6 +485,8 @@ async fn a_block_overtakes_a_running_action() {
         vec![Workers {
             domains: w.worker(),
             mailboxes: w.mailbox_worker(),
+            absences: w.absence_worker(),
+            name: "node01".into(),
         }],
         Duration::from_millis(50),
     ));

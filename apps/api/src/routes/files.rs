@@ -58,7 +58,7 @@ pub struct MailboxFileParams {
     import: Option<Uuid>,
     /// Part of the address, in any case.
     search: Option<String>,
-    /// Only those that use 90 percent of their storage or more.
+    /// Only those that use 80 percent of their storage or more.
     nearly_full: Option<bool>,
     /// Only active ones of persons without a sign-in since this day, in Indian time. Needs
     /// `mail-log:read` as well, and is noted in the audit log.
