@@ -265,7 +265,7 @@ function Situation({ box, free }: { box: Mailbox; /** Makes its address free for
 
 function Usage({ box }: { box: Mailbox }) {
   if (typeof box.used_bytes !== "number") {
-    return <p className="text-sm">Size {bytes(box.quota_bytes)}. How much is used is measured once a day.</p>;
+    return <p className="text-sm">Size {bytes(box.quota_bytes)}. How much is used is measured once a day, and every hour once it is nearly full.</p>;
   }
   const share = box.used_bytes / box.quota_bytes;
   return (
@@ -276,6 +276,7 @@ function Usage({ box }: { box: Mailbox }) {
       </p>
       <Progress tone={share >= 0.9 ? "error" : "default"} value={share} max={1} aria-label="Used storage" />
       {share >= 0.9 && <p>Almost full. A full mailbox receives nothing: delete mail in <Webmail />, or make the mailbox larger.</p>}
+      <p className="text-muted-foreground">{box.kind === "shared" ? "The members get" : "The owner gets"} an email when 80% is used, and again at 95%.</p>
     </div>
   );
 }
@@ -386,7 +387,7 @@ function Aliases({ box, changed, readOnly, rename }: Part & { readOnly: boolean;
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="min-w-0">
             <span className="block text-muted-foreground">Main address</span>
-            <span className="block font-medium break-all">{box.address}</span>
+            <span className="block font-medium wrap-anywhere">{box.address}</span>
           </p>
           {!readOnly && <Button variant="outline" size="sm" onClick={rename}>Change address</Button>}
         </div>
@@ -402,7 +403,7 @@ function Aliases({ box, changed, readOnly, rename }: Part & { readOnly: boolean;
           <ul className="divide-y rounded-lg border">
             {box.aliases.map((alias) => (
               <li key={alias} className="flex items-center justify-between gap-2 py-1 pr-1 pl-3">
-                <span className="min-w-0 break-all">{alias}</span>
+                <span className="min-w-0 wrap-anywhere">{alias}</span>
                 {!readOnly && (
                   <Button variant="ghost" size="icon" aria-label={`Remove ${alias}`} onClick={() => setRemoving(alias)}>
                     <X className="size-4" aria-hidden />

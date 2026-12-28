@@ -51,7 +51,7 @@ function EnterCode({ address, done, back }: { address: string; done: (token: str
       done(token);
     } catch (failure) {
       if (failure instanceof ApiFailure && failure.code === "INVALID_CODE") {
-        throw new ApiFailure(failure.status, failure.code, "", { code: "This code does not work. Check it, or ask for a new one: after 5 wrong tries it is useless." });
+        throw new ApiFailure(failure.status, failure.code, "", { code: "This code does not work. Check it, or ask for a new one. After 5 wrong tries it stops working." });
       }
       throw failure;
     }
@@ -63,7 +63,7 @@ function EnterCode({ address, done, back }: { address: string; done: (token: str
   });
   return (
     <>
-      <Title hint={<>If <strong className="font-medium break-all text-foreground">{address}</strong> has a confirmed private address, a code is on its way there.</>}>Enter the code</Title>
+      <Title hint={<>If <strong className="font-medium wrap-anywhere text-foreground">{address}</strong> has a confirmed private address, a code is on its way there.</>}>Enter the code</Title>
       <form method="post" onSubmit={onSubmit} className="space-y-4">
         <ErrorAlert>{message}</ErrorAlert>
         <Field

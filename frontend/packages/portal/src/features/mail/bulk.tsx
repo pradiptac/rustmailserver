@@ -85,7 +85,7 @@ function Which({ boxes }: { boxes: Mailbox[] }) {
   return (
     <div role="region" aria-label="Chosen mailboxes" tabIndex={0} className="max-h-40 overflow-y-auto rounded-lg border">
       <ul className="divide-y">
-        {boxes.map(({ id, address }) => <li key={id} className="px-3 py-1.5 break-all">{address}</li>)}
+        {boxes.map(({ id, address }) => <li key={id} className="px-3 py-1.5 wrap-anywhere">{address}</li>)}
       </ul>
     </div>
   );
@@ -202,7 +202,7 @@ export function BulkResults({ action, rows, close }: Outcome & { close: () => vo
   const done = rows.filter((row) => row.ok).length;
   const line = (row: Rows[number], result: ReactNode) => (
     <tr key={row.mailbox}>
-      <td className="break-all">{row.address ?? "Unknown mailbox"}</td>
+      <td className="wrap-anywhere">{row.address ?? "Unknown mailbox"}</td>
       <td>{result}</td>
     </tr>
   );

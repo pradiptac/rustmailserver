@@ -35,6 +35,8 @@ const CONTRAST = { runOnly: { type: "rule", values: ["color-contrast"] } };
 // Everything once wide and once on a phone. Only contrast depends on the theme too.
 const LOOKS = [["light", 1280, ALL], ["dark", 1280, CONTRAST], ["dark", 390, ALL], ["light", 390, CONTRAST]];
 const ACCOUNT = ["/account", "/account/security", "/account/sessions"];
+/** For owners of mailboxes, who have no account. Only the customer portal has them; users.mjs looks at what comes after. */
+const OF_OWNERS = ["/mailbox/password", "/mailbox/password#token=x", "/mailbox/forgot", "/mailbox/recovery", "/mailbox/recovery/confirm#token=x", "/mailbox/recovery/undo#token=x"];
 const NOBODY = "00000000-0000-7000-8000-000000000000";
 /** Buttons that open a dialog. Others may act at once, so they are never pressed. */
 const OPENERS = new RegExp(`^(${[
@@ -48,6 +50,8 @@ const OPENERS = new RegExp(`^(${[
   "Create (shared mailbox|list)", "(Choose|Change) members", "Change (addresses outside|who may write)", "Make it a second name",
   "Collect it in a mailbox", "Refuse it", "End", "Change time", "Cancel move", "Block sending", "Allow sending", "Close case", "Only the platform decides", "Open customer", "End now",
   "Add mailboxes", "Change the server", "Finish now", "Stop", "Enter again", "Stop all imports", "Let imports go on",
+  "Change (address|reply)", "Hand over", "Invite the owner", "Send a link for a new password", "Remove address", "Set automatic reply",
+  "Use (it|the address) again", "End it now", "Turn it (on|off)",
 ].join("|")})$`);
 
 /** One entry for each rule and element: { rule, impact, help, target, html, why, places }. */
@@ -355,7 +359,8 @@ async function guest() {
     const browser = await open(portal);
     const page = browser.watch(await browser.browser.newPage());
     await still(page);
-    for (const address of ["/sign-in", "/forgot-password", "/reset-password#token=x", "/accept-invitation#token=x", "/confirm-email#token=x", "/licences", "/no/such/page"]) {
+    for (const address of ["/sign-in", "/forgot-password", "/reset-password#token=x", "/accept-invitation#token=x", "/confirm-email#token=x", "/licences",
+      ...(portal === SHARED || portal === BRANDED ? OF_OWNERS : []), "/no/such/page"]) {
       // Only the fragment differs for some, and that alone loads nothing.
       await page.goto("about:blank");
       await go(page, portal + address);

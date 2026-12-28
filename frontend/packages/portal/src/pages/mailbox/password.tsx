@@ -61,7 +61,7 @@ function Choose({ token, link }: { token: string; link: PasswordLink }) {
   }
   return (
     <>
-      <Title hint={<>For the mailbox <strong className="font-medium break-all text-foreground">{address}</strong>{purpose === "invite" && ` at ${product}`}. The link works until {dateTime(link.expires_at)}.</>}>
+      <Title hint={<>For the mailbox <strong className="font-medium wrap-anywhere text-foreground">{address}</strong>{purpose === "invite" && ` at ${product}`}. The link works until {dateTime(link.expires_at)}.</>}>
         Choose your password
       </Title>
       <PasswordForm
@@ -83,7 +83,7 @@ function Choose({ token, link }: { token: string; link: PasswordLink }) {
           <Checkbox
             name="keep_recovery"
             defaultChecked
-            label={<span className="break-all">Use {hint} if I forget my password</span>}
+            label={<span className="wrap-anywhere">Use {hint} if I forget my password</span>}
             hint="Then you get a code there and need nobody’s help. Only for an address that nobody else reads."
           />
         )}

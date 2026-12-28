@@ -12,7 +12,7 @@ import { ForgotLink, Opened, RecoveryLink, WithLink } from "./opened";
 
 const OPEN = "/api/v1/mailbox-recovery/open";
 const AGAIN = <p><RecoveryLink>Ask for a new link</RecoveryLink></p>;
-const Name = ({ children }: { children: ReactNode }) => <strong className="font-medium break-all text-foreground">{children}</strong>;
+const Name = ({ children }: { children: ReactNode }) => <strong className="font-medium wrap-anywhere text-foreground">{children}</strong>;
 
 /** The private address for a forgotten password: asked for with the address of the mailbox, chosen with the link that arrives in it. */
 export function RecoveryAddress() {

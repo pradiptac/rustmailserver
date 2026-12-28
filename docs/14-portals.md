@@ -119,8 +119,28 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 - **Optional DNS records** stand below the required ones, with their state. A missing one is never a warning, and no list or dashboard counts it.
 - **`postmaster@` and `abuse@`** are in the list of forwarding addresses as "made automatically". They can be changed, not deleted.
 - **Sending is blocked:** customers never see cases. The page of the mailbox says that sending is off and names three steps: new password, check the devices, ask the provider.
-- **Private to the owner of a mailbox:** automatic replies, filters and forwarding with a copy are set in webmail. The portal says so and links there.
+- **Private to the owner of a mailbox:** filters and forwarding with a copy are set in webmail. The portal says so and links there. An automatic reply can be set in both.
 - **Test:** `node scripts/portal-tests/customer.mjs`. It checks passwords and suspensions at the mail server as well, not only in the portal. Run the tests of the three portals one after another: each page load renews the session, and the API limits that per address.
+
+## Everyday work with users
+
+These screens are the same in all three portals.
+
+- **Several at once:** `DataTable` takes a `selection`. The bar above the rows (`components/selection.tsx`) stays in sight, says how many are chosen, and how many of them the present search hides. What is chosen stays while people search. Every dialog lists the addresses, also the hidden ones. Deleting asks for the number of mailboxes. If a row fails, a table shows the result of each with the failed ones first, and only those stay chosen. The API takes 100 at once, so more cannot be chosen.
+- **A way in for a new person** (`mail/invite.tsx`): an invitation by email is the first choice, then a link to pass on, and a password only as the last one. The link is a secret like a password: shown once, in a `SecretDialog`.
+- **Card "Password of the owner":** has the owner chosen a password, where did the invitation go, and which address helps with a forgotten one. States in lists: "Waiting for the owner", "Invitation expired", "No password yet".
+- **Automatic reply** (`mail/absence.tsx`): people choose days, the API has moments. Days begin where the person sits who chooses, and the last one counts as a whole (`mail/days.ts`). If the owner has filters of their own, nothing is sent until somebody decides that they rest meanwhile. The question is asked only then.
+- **Another address, the address used again, hand-over** (`mail/addresses.tsx`, `mail/handover.tsx`): the dialogs say first what happens to mail, sign-in and sender. Whoever frees an address reads that the next owner also gets private mail and links for new passwords of other websites. Old mail is handed over only with a reason.
+- **Test:** `node scripts/portal-tests/users.mjs` against the development system. With `MOCK=yes` it needs only `pnpm build`: it starts the portals on ports of its own (`PORTS`, 3310 at first) in front of a made-up API (`users/mock.mjs`), shows states that are hard to reach, and checks each screen with axe at 390, 768 and 1440 pixels, light and dark. Every request and answer of the made-up API is compared with `openapi.json`. That it behaves like the real one is not shown by that. `ONLY=invite,bulk` runs some parts, a folder as argument takes pictures.
+
+## Pages for owners of mailboxes
+
+Owners have no account in the portal. The webmail and our emails lead them to `/mailbox/password`, `/mailbox/forgot`, `/mailbox/recovery`, `/mailbox/recovery/confirm` and `/mailbox/recovery/undo` of the customer portal, in the look of the brand (`pages/mailbox`).
+
+- **The token** is in the fragment, which browsers send to nobody. `useLinkToken()` takes it out of the address at once and keeps it only in memory, so after a reload people open the email again. Only the calls about this link contain it. `/mailbox/*` has `Referrer-Policy: no-referrer`.
+- **Opening a page changes nothing.** Confirming and taking back need a button, because programs that check emails open links.
+- **The same words for every address:** whether a mailbox exists, or has an address for a forgotten password, is never said.
+- **Nothing leads to the sign-in** of the portal, which is not theirs. A link that does not work says what to do instead.
 
 ## Bring old mail
 

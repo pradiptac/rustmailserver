@@ -660,7 +660,7 @@ await part("others", async () => {
     await look("list");
     await go("/shared-mailboxes");
     await fits(page);
-    for (const name of ["away", "invited", "late", "nolink"]) {
+    for (const name of ["away", "invited", "late", "nolink", "sunil"]) {
       const box = await boxOf(at(name));
       await go(`/mailboxes/${box.id}`);
       if (name !== "nolink") await look(`details-${name}`);

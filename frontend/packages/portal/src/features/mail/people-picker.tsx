@@ -150,7 +150,7 @@ export function PeoplePicker({ domain, peopleOnly, most, chosen, choose, error }
                 {selected && <Check className="size-3.5" strokeWidth={3} />}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block break-all">{row.address}</span>
+                <span className="block wrap-anywhere">{row.address}</span>
                 {row.display_name && <span className="block break-words text-muted-foreground">{row.display_name}</span>}
               </span>
               {row.note && <span className="shrink-0 text-muted-foreground">{row.note}</span>}
