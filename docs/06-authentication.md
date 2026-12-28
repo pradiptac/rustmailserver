@@ -21,6 +21,22 @@
 
 **When MFA becomes mandatory in an open session.** The rule (`Identity::mfa_required`) is checked on every request. A session without a second factor then answers `MFA_REQUIRED` and `/me` reports the stage `mfa_setup`. The user enters the password, sets up MFA and goes on with new tokens. The password is needed because, unlike right after a sign-in, someone else may sit at the open browser. If the permissions are taken away first, the session works again.
 
+## Owners of mailboxes
+
+Most people only have a mailbox. Whoever can choose its password can read all of it, so each way to do that is narrow (`crates/mailboxes/src/links.rs` and `recovery.rs`).
+
+| Topic | Design |
+|---|---|
+| Links | 256 random bits, stored as SHA-256, in the URL fragment, once. Invitation 3 days, link into the mailbox and link to confirm 1 and 24 hours, undo 7 days, after a right code 15 minutes. A newer one ends the one before, and a new password ends all of them |
+| Codes | 8 digits, 15 minutes, 5 tries. Only the browser that asked can use one: a random value in a `__Host-` cookie is part of the hash. So a code that somebody saw or talked out of the owner is worth nothing elsewhere |
+| When a link is used | The state is read again under a lock: suspended, blocked for abuse, deleted, customer closed or unpaid, moving, help switched off. After a block for abuse only an invitation works that is newer than the block |
+| Unknown addresses | The API only queues the request, and answers the same after the same 0.4 seconds, with a cookie as well. The worker looks up the mailbox |
+| Address outside | Named with a link that was sent into the mailbox, and confirmed at the new address. It cannot be on this platform: whoever lost the password could not read it either. If somebody used the mailbox before, it works only after 7 days. The mailbox, the address before and the administrators hear of it at once; the address before can take it back, and an administrator can remove it |
+| A stolen mailbox | A new password from an administrator removes an address outside that is younger than 30 days: the thief may have set it |
+| Mailboxes that open a portal | If mail to the sign-in address of a portal user reaches a mailbox, by an alias, a second domain, a shared mailbox, a list, a forwarding address or a catch-all, it gets no code. Otherwise the address outside would also open the portal. A stranger is not told; an email into the mailbox says it |
+| Emails that strangers cause | For each mailbox and day 3 from one network and 10 from all networks where its owner never signed in, and 5 from the others. So a stranger cannot use up those of the owner |
+| Afterwards | App passwords end, two-step sign-in stays. Mailbox and address outside are told, with the names of the shared mailboxes that open as well. Administrators get one email a day |
+
 ## API keys
 
 - A key acts for the person who made it, with the permissions chosen for it, and **never more than that person has at this moment**. If they are blocked, lose a permission or leave, the key follows at once.

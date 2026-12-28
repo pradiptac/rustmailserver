@@ -282,6 +282,23 @@ Customers name a server, and we connect to it with a password. What could go wro
 - **The key of the import worker.** It cannot open, change or delete mail, but **it can search every mailbox by content**: `Email/query` takes words of the subject and the body, sender and recipient. Whoever steals it can learn whether a mailbox has mail with a certain word, and by many questions much more. Stalwart has one permission for every search and no narrower one. The worker needs it to count what is there of a time and size: otherwise a crash or a restore would bring mail twice or lose it. What limits the risk: the key works only from our network and is with this one process.
 - **Mail that is lost silently.** The reader compares what comes with what the server announced, and a refusal is always an error. What cannot be copied is listed for the customer.
 
+## Phase 13: links and passwords for owners
+
+| Risk | Answer |
+|---|---|
+| A stranger tries codes | 5 tries for a code, counted under a lock also when all come at once, 30 in five minutes for one address of the internet. 10 codes a day at most from foreign networks: at best 50 tries for 100 million codes a day |
+| Somebody talks a code out of the owner, or reads it on a locked phone | It works only in the browser that asked |
+| Somebody finds out which mailboxes exist | Same answer, headers and least time for all addresses (tested) |
+| A thief in a mailbox names an address of his own, to come back | 7 days until it works, three emails about it, a link that undoes it, and a new password from an administrator removes it (tested) |
+| A thief ends the help of the owner by naming another address twice | The link to undo goes to the last address that worked, not to his first one (tested) |
+| A weak address outside opens a portal | No code for a mailbox that gets mail of a portal user, on any way (tested for ten of them) |
+| An invitation from before a block for abuse opens the mailbox again | Refused; only one that is newer than the block works (tested) |
+| Somebody reads mail with a link after a restore of the database | A restore ends all links. Addresses outside that did not work yet go |
+| Our emails become spam for somebody | Limits per customer, and 20 invitations a day to one address |
+| Links in logs | They are in the fragment, and all calls are `POST` |
+
+**What stays:** whoever can read the address outside can take over the mailbox, as with every provider; a company can switch this off. Whoever has the password of a mailbox can ask for the link inside it. If the mailbox of a portal user passes its mail on to another mailbox by a filter that its owner made in the webmail, the platform does not know that, and the other mailbox gets codes.
+
 ## How long records are kept
 
 The usage worker deletes old records every hour, a few thousand at a time. The application role cannot delete audit entries, sign-ins, reasons of support or cases itself. It can only call a function that belongs to the owner of the database and has the time written in it (`0034_old_records.sql`).
@@ -298,6 +315,8 @@ With a wrong clock everything would look old. So nothing goes because of its age
 | Failed sign-ins at old providers | A hash | 1 day |
 | Emails to users | Who got one, and when. The text goes when it was sent | 1 year |
 | Sessions, refresh tokens, links from emails | Network address, browser, a new email address | 7 days after they ended |
+| Links and codes for owners of mailboxes | Address outside, network that asked | 7 days after they ended |
+| Address outside of a mailbox | An email address | Until it is removed or the mailbox is destroyed. The one before: 8 days after a change |
 | API keys | Name, networks | 1 year after they ended |
 | Visits of support | Who, which customer, why | 3 years |
 | Cases of abuse with their notes | Signs and notes | 3 years after they were closed |

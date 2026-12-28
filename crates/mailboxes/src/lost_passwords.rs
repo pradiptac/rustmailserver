@@ -2,10 +2,9 @@
 //! The restore itself cannot do it: its process has no key for emails.
 
 use resellermail_auth::AccountEmails;
-use resellermail_core::UserId;
 use resellermail_notifications::{Envelope, Job, enqueue};
 
-use crate::MailboxError;
+use crate::{MailboxError, told::managers};
 
 /// So many are named in one email.
 const NAMED: usize = 50;
@@ -57,23 +56,9 @@ pub async fn tell_lost_passwords(emails: &AccountEmails) -> Result<bool, Mailbox
         .collect();
     addresses.sort();
     if !addresses.is_empty() {
-        // Whoever manages the mailboxes: without administrators of its own, the reseller.
-        let admins = sqlx::query!(
-            r#"WITH admins AS (
-                   SELECT u.id, u.email, u.customer_id IS NOT NULL AS own
-                   FROM identity.users u JOIN identity.user_roles r ON r.user_id = u.id
-                   WHERE u.status = 'active'
-                     AND ((u.customer_id = $1 AND r.role = 'CUSTOMER_ADMIN')
-                       OR (r.role IN ('RESELLER_ADMIN', 'MASTER_RESELLER') AND u.reseller_id = (
-                           SELECT c.reseller_id FROM customer.customers c WHERE c.id = $1))))
-               SELECT id AS "id!", email AS "email!" FROM admins
-               WHERE own OR NOT EXISTS (SELECT 1 FROM admins a WHERE a.own) ORDER BY id"#,
-            customer
-        )
-        .fetch_all(tx.conn())
-        .await?;
+        let admins = managers(tx.conn(), customer).await?;
         for admin in admins {
-            let user = UserId::from_uuid(admin.id);
+            let user = admin.user;
             let envelope = Envelope::of(tx.conn(), emails.portals(), user).await?;
             let text = format!("{}\n{}\n", text(&addresses), envelope.portal);
             let subject = "Please set new passwords for your mailboxes";

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailbox_links SET used_at = now() WHERE used_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "b81a2d1fa30b79b32cf25f4f9c42b42eb0a728d83fb116a9839253755f4a17a8"
+}

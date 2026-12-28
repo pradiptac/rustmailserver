@@ -1,9 +1,11 @@
 //! Emails about mailboxes to the people who manage them, in the transaction of what they are
 //! about.
 
-use resellermail_auth::Auth;
-use resellermail_core::UserId;
-use resellermail_notifications::{Envelope, Job, enqueue};
+use resellermail_auth::{AccountEmails, Auth};
+use resellermail_config::Portals;
+use resellermail_core::{CustomerId, UserId};
+use resellermail_crypto::Sealer;
+use resellermail_notifications::{Envelope, Job, Validity, enqueue, enqueue_for_customer};
 use resellermail_rbac::{Identity, Tenant};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -46,4 +48,94 @@ pub(crate) async fn tell_administrators(
         enqueue(conn, auth.email_sealer(), Some(user), &job).await?;
     }
     Ok(())
+}
+
+pub(crate) struct Manager {
+    pub user: UserId,
+    pub email: String,
+}
+
+/// Whoever manages the mailboxes: without administrators of its own, the reseller. Needs a
+/// connection without tenant limits.
+pub(crate) async fn managers(
+    conn: &mut PgConnection,
+    customer: Uuid,
+) -> Result<Vec<Manager>, sqlx::Error> {
+    let admins = sqlx::query!(
+        r#"WITH admins AS (
+               SELECT u.id, u.email, u.customer_id IS NOT NULL AS own
+               FROM identity.users u JOIN identity.user_roles r ON r.user_id = u.id
+               WHERE u.status = 'active'
+                 AND ((u.customer_id = $1 AND r.role = 'CUSTOMER_ADMIN')
+                   OR (r.role IN ('RESELLER_ADMIN', 'MASTER_RESELLER') AND u.reseller_id = (
+                       SELECT c.reseller_id FROM customer.customers c WHERE c.id = $1))))
+           SELECT id AS "id!", email AS "email!" FROM admins
+           WHERE own OR NOT EXISTS (SELECT 1 FROM admins a WHERE a.own) ORDER BY id"#,
+        customer
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(admins
+        .into_iter()
+        .map(|admin| Manager {
+            user: UserId::from_uuid(admin.id),
+            email: admin.email,
+        })
+        .collect())
+}
+
+/// Emails to people who have a mailbox of a customer, or an address outside for one. In the
+/// transaction of what they are about, and without tenant limits.
+pub(crate) struct Post<'a> {
+    pub envelope: Envelope,
+    sealer: &'a Sealer,
+    portals: &'a Portals,
+    customer: CustomerId,
+}
+
+impl<'a> Post<'a> {
+    pub async fn of(
+        conn: &mut PgConnection,
+        emails: &'a AccountEmails,
+        customer: Uuid,
+    ) -> Result<Self, sqlx::Error> {
+        let customer = CustomerId::from_uuid(customer);
+        let portals = emails.portals();
+        Ok(Self {
+            envelope: Envelope::of_customer(conn, portals, customer).await?,
+            sealer: emails.sealer(),
+            portals,
+            customer,
+        })
+    }
+
+    pub async fn send(
+        &self,
+        conn: &mut PgConnection,
+        to: &str,
+        subject: &str,
+        text: String,
+        validity: Option<Validity>,
+    ) -> Result<(), MailboxError> {
+        let job = Job::Message(self.envelope.message(to, subject, text));
+        enqueue_for_customer(conn, self.sealer, self.customer, &job, validity).await?;
+        Ok(())
+    }
+
+    /// One email for each. `path` is a page of the portal, such as `/mailboxes/ID`.
+    pub async fn tell_managers(
+        &self,
+        conn: &mut PgConnection,
+        subject: &str,
+        text: &str,
+        path: &str,
+    ) -> Result<(), MailboxError> {
+        for manager in managers(conn, self.customer.as_uuid()).await? {
+            let envelope = Envelope::of(conn, self.portals, manager.user).await?;
+            let text = format!("{text}\n{}{path}\n", envelope.portal);
+            let job = Job::Message(envelope.message(&manager.email, subject, text));
+            enqueue(conn, self.sealer, Some(manager.user), &job).await?;
+        }
+        Ok(())
+    }
 }

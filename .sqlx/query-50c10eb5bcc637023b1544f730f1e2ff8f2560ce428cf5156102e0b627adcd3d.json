@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH gone AS (\n                       UPDATE mail.mailbox_recovery SET former_email = NULL, former_confirmed_at = NULL\n                       WHERE mailbox_id = ANY (ARRAY(\n                           SELECT mailbox_id FROM mail.mailbox_recovery\n                           WHERE former_email IS NOT NULL AND usable_from < now() - interval '1 day'\n                             AND (SELECT infrastructure.time_is_sure())\n                           LIMIT $1))\n                       RETURNING 1)\n                   SELECT count(*) AS \"n!\" FROM gone",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "50c10eb5bcc637023b1544f730f1e2ff8f2560ce428cf5156102e0b627adcd3d"
+}

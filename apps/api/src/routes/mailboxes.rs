@@ -11,7 +11,10 @@ use time::Date;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::resellers::Suspend;
+use super::{
+    mailbox_links::{InviteOwner, InvitedMailbox},
+    resellers::Suspend,
+};
 use crate::{
     app::AppState,
     error::Result,
@@ -38,6 +41,8 @@ pub struct ListParams {
     /// Only active ones of persons without a sign-in since this day, in Indian time. Needs
     /// `mail-log:read` as well, and is noted in the audit log.
     unused_since: Option<Date>,
+    /// Only those whose owner has not chosen a password yet.
+    awaiting_password: Option<bool>,
 }
 
 /// Mailboxes in your scope, newest first.
@@ -67,6 +72,7 @@ pub async fn list(
         search: params.search.filter(|text| !text.is_empty()),
         nearly_full: params.nearly_full.unwrap_or_default(),
         unused_since: params.unused_since,
+        awaiting_password: params.awaiting_password.unwrap_or_default(),
     };
     let page = state.mailboxes.list(&actor, &filter, page, &client).await?;
     Ok(ListResponse {
@@ -85,9 +91,11 @@ pub struct CreateMailbox {
     /// A `shared` mailbox belongs to nobody: its members open it with their own sign-in.
     #[serde(default)]
     kind: MailboxKind,
-    /// Stored only as a hash. Needed for a person; a shared mailbox has none.
+    /// Stored only as a hash. A person needs one or `invite`; a shared mailbox has none.
     #[schema(value_type = Option<String>, format = Password)]
     password: Option<SecretString>,
+    /// Instead of a password: the owner chooses it with a link.
+    invite: Option<InviteOwner>,
     /// At most what the subscription allows; 1 GiB or that if absent.
     quota_bytes: Option<i64>,
     /// Further names in the same domain, as many as the subscription allows.
@@ -106,11 +114,11 @@ pub struct CreateMailbox {
 ///
 /// The mail server gets it in the background: the mailbox is `provisioning`
 /// until then. With the same `Idempotency-Key`, a repeated request returns the
-/// mailbox of the first.
+/// mailbox of the first, but not its link.
 #[utoipa::path(post, path = "/api/v1/mailboxes", tag = "mailboxes",
     params(("Idempotency-Key" = Option<String>, Header)), request_body = CreateMailbox,
     security(("access_token" = []), ("api_key" = [])),
-    responses((status = 202, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
+    responses((status = 202, body = ApiResponse<InvitedMailbox>), (status = 403, body = ApiError),
               (status = 409, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn create(
     State(state): State<AppState>,
@@ -118,7 +126,7 @@ pub async fn create(
     ClientInfo(client): ClientInfo,
     IdempotencyKey(key): IdempotencyKey,
     Body(body): Body<CreateMailbox>,
-) -> Result<(StatusCode, ApiResponse<Mailbox>)> {
+) -> Result<(StatusCode, ApiResponse<InvitedMailbox>)> {
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX, &who).await?;
     let new = NewMailbox {
@@ -126,6 +134,7 @@ pub async fn create(
         display_name: body.display_name,
         kind: body.kind,
         password: body.password,
+        invite: body.invite.map(InviteOwner::send_to).transpose()?,
         quota_bytes: body.quota_bytes,
         aliases: body.aliases,
         allowed: body.allowed,
@@ -134,7 +143,8 @@ pub async fn create(
     let data = state
         .mailboxes
         .create(&actor, new, key.as_deref(), &client)
-        .await?;
+        .await?
+        .into();
     Ok((StatusCode::ACCEPTED, ApiResponse { data }))
 }
 

@@ -16,6 +16,8 @@ enum Old {
     Emails,
     Sessions,
     Links,
+    MailboxLinks,
+    FormerAddresses,
     ApiKeys,
     SupportGrants,
     Cases,
@@ -24,12 +26,14 @@ enum Old {
     Recoveries,
 }
 
-const ALL: [Old; 11] = [
+const ALL: [Old; 13] = [
     Old::Entries,
     Old::SignIns,
     Old::Emails,
     Old::Sessions,
     Old::Links,
+    Old::MailboxLinks,
+    Old::FormerAddresses,
     Old::ApiKeys,
     Old::SupportGrants,
     Old::Cases,
@@ -130,6 +134,40 @@ async fn forget(db: &Db, old: Old) -> Result<i64, sqlx::Error> {
                            SELECT token_hash FROM identity.user_tokens
                            WHERE least(coalesce(used_at, 'infinity'), expires_at)
                                  < now() - interval '7 days'
+                             AND (SELECT infrastructure.time_is_sure())
+                           LIMIT $1))
+                       RETURNING 1)
+                   SELECT count(*) AS "n!" FROM gone"#,
+                i64::from(AT_ONCE)
+            )
+            .fetch_one(conn)
+            .await?
+        }
+        // The same of owners of mailboxes, and codes. The limits look back for a day.
+        Old::MailboxLinks => {
+            sqlx::query_scalar!(
+                r#"WITH gone AS (
+                       DELETE FROM mail.mailbox_links WHERE token_hash = ANY (ARRAY(
+                           SELECT token_hash FROM mail.mailbox_links
+                           WHERE least(coalesce(used_at, 'infinity'), expires_at)
+                                 < now() - interval '7 days'
+                             AND (SELECT infrastructure.time_is_sure())
+                           LIMIT $1))
+                       RETURNING 1)
+                   SELECT count(*) AS "n!" FROM gone"#,
+                i64::from(AT_ONCE)
+            )
+            .fetch_one(conn)
+            .await?
+        }
+        // Outside addresses that were replaced, when the change cannot be undone any more.
+        Old::FormerAddresses => {
+            sqlx::query_scalar!(
+                r#"WITH gone AS (
+                       UPDATE mail.mailbox_recovery SET former_email = NULL, former_confirmed_at = NULL
+                       WHERE mailbox_id = ANY (ARRAY(
+                           SELECT mailbox_id FROM mail.mailbox_recovery
+                           WHERE former_email IS NOT NULL AND usable_from < now() - interval '1 day'
                              AND (SELECT infrastructure.time_is_sure())
                            LIMIT $1))
                        RETURNING 1)

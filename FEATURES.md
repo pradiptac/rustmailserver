@@ -103,6 +103,9 @@ Three more kinds of people:
 - Create, change, suspend, restore and delete mailboxes. Size: 10 MB to 1 TB, at most what the plan allows.
 - Create up to 200 mailboxes at once from a CSV file. Missing passwords are made and shown once.
 - A deleted mailbox can be restored for 30 days. "Delete for good" does not wait. Only a person deletes a mailbox, never an unpaid bill.
+- Invite the owner of a mailbox to choose the password, by an email to another address or with a link to pass on. The link works once, for 3 days. Nobody else knows the password then. Also as a column in the CSV file.
+- See who has not chosen a password yet, send the invitation again, or cancel it.
+- Remove the address outside that an owner set for a forgotten password, or switch this help off for the whole company.
 - Set a new password. This also ends all app passwords. If somebody outside the company does it, the company's administrators get an email.
 - See and remove the app passwords of a mailbox, and remove its two-step sign-in after a lost phone.
 - Allow or forbid for each mailbox: IMAP, POP3, filters from mail programs, and sending. POP3 is off at first.
@@ -154,6 +157,8 @@ Three more kinds of people:
 
 - Webmail (Bulwark 1.25.1, unchanged) at one address for the customers of all mail servers, and at an address of its own for each brand.
 - Owners set there: automatic replies, filters, forwarding, their password, app passwords and two-step sign-in.
+- Replace a forgotten password without an administrator, with a code to a confirmed address outside. The link is on the sign-in page of the webmail. The administrators get one email a day about it. Not for mailboxes that also open a portal.
+- Set or change that address with a link that is sent into the mailbox. A changed one works after 7 days, and until then the old one can take the change back.
 - The webmail also gives access to contacts, calendars and files of the mailbox. Our tests cover mail, automatic replies and sign-in, not these three.
 - An attachment of 20 MB is tested.
 - Mail programs: IMAP on port 993, POP3 on 995, sending on 465 and 587, filters on 4190. All encrypted.

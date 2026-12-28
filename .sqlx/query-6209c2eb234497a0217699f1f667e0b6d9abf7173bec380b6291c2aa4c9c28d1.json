@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id FROM customer.customers c\n         WHERE c.id IN (SELECT m.customer_id FROM mail.mailboxes m WHERE m.password_recovered_at IS NOT NULL)\n           AND (c.recovered_told_at BETWEEN now() - interval '1 day' AND now()) IS NOT TRUE\n         LIMIT 1 FOR NO KEY UPDATE OF c SKIP LOCKED",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6209c2eb234497a0217699f1f667e0b6d9abf7173bec380b6291c2aa4c9c28d1"
+}

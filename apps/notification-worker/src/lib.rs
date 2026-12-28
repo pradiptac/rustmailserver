@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use anyhow::Context;
 use resellermail_auth::AccountEmails;
-use resellermail_mailboxes::tell_lost_passwords;
+use resellermail_mailboxes::{
+    address_requested, code_requested, tell_lost_passwords, tell_recovered_passwords,
+};
 use resellermail_notifications::{Claimed, Job, Mailer, Unsent, claim, fail, finish};
 use resellermail_runtime::repeat;
 
@@ -15,6 +17,7 @@ pub async fn work(emails: AccountEmails, mailer: Mailer) -> anyhow::Result<()> {
     tokio::select! {
         ended = send(&emails, &mailer) => ended,
         ended = repeat("lost_passwords", TELL_EVERY, || tell_lost_passwords(&emails)) => ended,
+        ended = repeat("recovered_passwords", TELL_EVERY, || tell_recovered_passwords(&emails)) => ended,
     }
 }
 
@@ -51,6 +54,33 @@ async fn handle(emails: &AccountEmails, mailer: &Mailer, claimed: Claimed) -> an
         Ok(Job::ResetRequest { email }) => {
             let mut tx = emails.db().begin_system().await?;
             match emails.handle_reset_request(&mut tx, email).await {
+                Ok(()) => {
+                    finish(&mut tx, id).await?;
+                    tx.commit().await?;
+                    return Ok(());
+                }
+                Err(error) => Unsent::Later(error.to_string()),
+            }
+        }
+        // The same for owners of mailboxes.
+        Ok(Job::MailboxCode {
+            address,
+            browser,
+            ip,
+        }) => {
+            let mut tx = emails.db().begin_system().await?;
+            match code_requested(emails, &mut tx, address, browser, *ip).await {
+                Ok(()) => {
+                    finish(&mut tx, id).await?;
+                    tx.commit().await?;
+                    return Ok(());
+                }
+                Err(error) => Unsent::Later(error.to_string()),
+            }
+        }
+        Ok(Job::MailboxAddress { address, ip }) => {
+            let mut tx = emails.db().begin_system().await?;
+            match address_requested(emails, &mut tx, address, *ip).await {
                 Ok(()) => {
                     finish(&mut tx, id).await?;
                     tx.commit().await?;

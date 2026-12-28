@@ -63,6 +63,8 @@ pub struct MailboxFileParams {
     /// Only active ones of persons without a sign-in since this day, in Indian time. Needs
     /// `mail-log:read` as well, and is noted in the audit log.
     unused_since: Option<Date>,
+    /// Only those whose owner has not chosen a password yet.
+    awaiting_password: Option<bool>,
 }
 
 /// Mailboxes in your scope as a CSV file of at most 100,000 lines.
@@ -93,6 +95,7 @@ pub async fn mailboxes(
         search: params.search.filter(|text| !text.is_empty()),
         nearly_full: params.nearly_full.unwrap_or_default(),
         unused_since: params.unused_since,
+        awaiting_password: params.awaiting_password.unwrap_or_default(),
     };
     let file = state.mailboxes.export(&actor, &filter, &client).await?;
     // Several of them lie in one folder.

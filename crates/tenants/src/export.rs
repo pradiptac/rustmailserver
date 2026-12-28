@@ -21,11 +21,11 @@ pub enum ExportError {
 
 /// Each names its columns, so that a new secret does not get in by itself. `$1` is the
 /// customer. Not here: hashes and secrets, and what the platform notes about abuse for itself.
-const PARTS: [(&str, &str); 32] = [
+const PARTS: [(&str, &str); 35] = [
     (
         "customer",
         "SELECT id, name, contact_email, contact_phone, status, suspension_reason,
-                sending_blocked_at, erased_at, created_at, updated_at
+                sending_blocked_at, mailbox_password_help, erased_at, created_at, updated_at
          FROM customer.customers WHERE id = $1",
     ),
     (
@@ -91,6 +91,7 @@ const PARTS: [(&str, &str); 32] = [
         "SELECT m.id, m.kind, m.domain_id, m.local_part, m.display_name, m.status, m.suspension_reason,
                 m.quota_bytes, m.used_bytes, m.allow_imap, m.allow_pop3, m.allow_manage_sieve,
                 m.allow_sending, m.two_step, m.sending_blocked_at, m.password_changed_at,
+                m.awaiting_password, m.invited_to, m.invitation_expires_at,
                 m.created_at, m.deleted_at,
                 ARRAY(SELECT a.local_part FROM mail.addresses a
                       WHERE a.mailbox_id = m.id AND a.alias ORDER BY 1) AS aliases
@@ -100,6 +101,21 @@ const PARTS: [(&str, &str); 32] = [
         "forwarding_addresses",
         "SELECT id, kind, domain_id, local_part, destinations, everyone, internal_only, automatic, status, created_at, deleted_at
          FROM mail.mail_forwarders WHERE customer_id = $1 ORDER BY id",
+    ),
+    (
+        "outside_addresses_of_mailboxes",
+        "SELECT mailbox_id, email, confirmed_at, usable_from, former_email
+         FROM mail.mailbox_recovery WHERE customer_id = $1 ORDER BY mailbox_id",
+    ),
+    (
+        "links_for_mailboxes",
+        "SELECT mailbox_id, purpose, email, network, created_at, expires_at, used_at
+         FROM mail.mailbox_links WHERE customer_id = $1 ORDER BY created_at, mailbox_id",
+    ),
+    (
+        "emails_to_mailbox_owners",
+        "SELECT status, created_at, finished_at
+         FROM identity.outgoing_emails WHERE customer_id = $1 ORDER BY id",
     ),
     (
         "members_of_shared_mailboxes",

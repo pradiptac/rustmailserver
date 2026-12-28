@@ -910,6 +910,7 @@ unknown_to() { # version
       lists) what+=". Members who come or go no longer change them. A list that also has addresses elsewhere reaches only those within a day, and nobody tells its members" ;;
       "shared mailboxes") what+=". They go on, but nobody can add or take out people" ;;
       "imports of old mail") what+=". They stand still" ;;
+      "mailboxes that wait for the password of their owner") what+=". Their links do not work until the next upgrade, and may have expired by then. An administrator can set a password" ;;
     esac
     echo "  $count $what."
   done <<<"$found"

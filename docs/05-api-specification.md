@@ -17,6 +17,7 @@ The generated contract is served at `/api/v1/openapi.json`, and `resellermail-ap
 | `/api/v1/customers/...` | The same, and move |
 | `/api/v1/domains/...` | Add, prove, check and delete domains, suspend, records at Cloudflare |
 | `/api/v1/mailboxes/...`, `/aliases` | Create, import, change and delete mailboxes, aliases, passwords, suspend |
+| `/api/v1/mailbox-password/...`, `/mailbox-recovery/...` | Without a sign-in: the owner of a mailbox chooses a password with a link or a code, see [below](#links-for-owners-of-mailboxes) |
 | `/api/v1/forwarders/...` | Addresses that pass mail on |
 | `/api/v1/lists/...` | Lists: one address for many mailboxes |
 | `/api/v1/mail-names` | Entries the platform needs in its own DNS zone |
@@ -125,14 +126,17 @@ Paths are below `/api/v1`.
 
 | Endpoint | Notes |
 |---|---|
-| `GET /mailboxes` | Filters `kind` (`person`, `shared`), `status`, `customer`, `reseller`, `domain`, `import`, `search` (part of the address), `nearly_full=true` (90% or more), `unused_since` (a day in India: active mailboxes of persons, older than that day, that nobody has signed in to since. `422` with the first day that is possible if the mail log does not go back that far. Only then `last_sign_in_at` is filled; it is `null` if nobody has signed in since the log began. It needs `mail-log:read` too, otherwise `403`, and each customer reads in its audit log who asked) |
+| `GET /mailboxes` | Filters `kind` (`person`, `shared`), `status`, `customer`, `reseller`, `domain`, `import`, `search` (part of the address), `nearly_full=true` (90% or more), `awaiting_password=true` (the owner has not chosen a password yet), `unused_since` (a day in India: active mailboxes of persons, older than that day, that nobody has signed in to since. `422` with the first day that is possible if the mail log does not go back that far. Only then `last_sign_in_at` is filled; it is `null` if nobody has signed in since the log began. It needs `mail-log:read` too, otherwise `403`, and each customer reads in its audit log who asked) |
 | `GET /mailboxes/export` | The same as [a file](#files) |
-| `POST /mailboxes` | `202`. `address` and `password`; if needed `display_name`, `quota_bytes` (1 GiB if absent, at least 10 MiB, at most what the plan allows), `aliases` and `allowed`. The domain must be `active`. `409` if an address is taken, the customer, a reseller above it or the domain is suspended, or the subscription does not include another mailbox |
+| `POST /mailboxes` | `202`. `address`, and either `password` or `invite`, see [below](#links-for-owners-of-mailboxes); if needed `display_name`, `quota_bytes` (1 GiB if absent, at least 10 MiB, at most what the plan allows), `aliases` and `allowed`. The domain must be `active`. `409` if an address is taken, the customer, a reseller above it or the domain is suspended, or the subscription does not include another mailbox |
 | `GET`, `PATCH /mailboxes/{id}` | `PATCH` changes `display_name`, `quota_bytes`, not below what the mailbox holds, and `allowed` |
 | `DELETE /mailboxes/{id}` | `202`. Closed at once, destroyed after 30 days. `?permanent=true` destroys it now, also one that is already deleted |
 | `PUT /mailboxes/{id}/aliases` | Replaces the whole list, in the domain of the mailbox. Taking one away needs the authority to lift every suspension that applies |
 | `GET /aliases` | Across all mailboxes. Filters `customer`, `reseller`, `domain`, `search`. The `id` is only for paging: it changes with each `PUT` |
 | `POST /mailboxes/{id}/password` | `202`. Mail programs are signed out within seconds, and app passwords and API keys of the mailbox are removed. Two-step sign-in stays, unless `remove_two_step` is `true`. If somebody outside the customer does it, the administrators of the customer get an email |
+| `POST`, `DELETE /mailboxes/{id}/invitation` | `202`, `200`. Sends the owner a link to choose a password, or shows it; cancels it. See [below](#links-for-owners-of-mailboxes) |
+| `DELETE /mailboxes/{id}/recovery` | `200`. Removes the address outside with which the owner can replace a forgotten password. The owner is told |
+| `GET`, `PUT /customers/{id}/password-help` | `{"enabled": true}`: whether owners of the customer's mailboxes can replace a forgotten password themselves. On at first |
 | `GET /mailboxes/{id}/connection` | What to enter in a mail program: `username`, `servers` (IMAP, POP3 and two for SMTP, each with port and `encryption`: `tls` from the start, or `starttls`), `webmail_url` under the customer's brand. The host is the permanent name of the domain once it works, otherwise that of its mail server |
 | `GET /mailboxes/{id}/app-passwords` | `items` (`kind`: `app_password` or `api_key`, `description`, `created_at`, `expires_at`), `two_step`, `checked_at`, `checking`, `revoking`. Never a secret |
 | `DELETE /mailboxes/{id}/app-passwords` | `202`. Removes them all. The password of the mailbox stays |
@@ -151,9 +155,37 @@ Paths are below `/api/v1`.
 - **Only for the platform:** `last_error`, and `missing_since` when the mail server lost the mailbox.
 - **Addresses:** letters, digits and single `.`, `_` or `-` in between, stored in lower case. No `+`, because the mail server delivers `name+anything` to `name`. A deleted mailbox keeps its addresses until it is destroyed.
 - **Shared mailboxes** are made with `"kind": "shared"` and `members`, without a `password` (`422` with one). `POST .../password`, both `.../app-passwords` and `.../connection` answer `409`: people open them with their own sign-in. Of `allowed` only `sending` can be chosen; off means that nobody writes as this address. Every member can read, answer and delete everything.
-- **Import:** a CSV file with a header row, separated by commas or semicolons: `address`, and if needed `name`, `password`, `quota_mb` and `aliases` (separated by spaces). At most 200 rows, all of one customer. All or nothing: `fields` names wrong cells as `row.column`, with the header as row 1. The form of all rows is checked first, then addresses, then passwords, so correcting one kind can reveal the next. Missing passwords are generated and appear only in this answer.
+- **Import:** a CSV file with a header row, separated by commas or semicolons: `address`, and if needed `name`, `password`, `quota_mb`, `aliases` (separated by spaces) and `invite` (an address outside, which gets a link instead of a password). At most 200 rows, all of one customer. All or nothing: `fields` names wrong cells as `row.column`, with the header as row 1. The form of all rows is checked first, then addresses, then passwords, so correcting one kind can reveal the next. Missing passwords are generated and appear only in this answer.
 - **Limits per user:** 300 new mailboxes and forwarding addresses, 600 changes to them, 60 new passwords and 10 imports an hour. Lists have a limit of 300 a minute; with a search text it is 60.
 - **Audit:** `mailbox.created`, `.changed`, `.password_reset` (with whether two-step sign-in was removed), `.app_passwords_revoked`, `.suspended`, `.restored`, `.deletion_requested`, `.deletion_cancelled`, `.deleted` `.members_changed` (with the addresses of who came and who went) and `.imported`. The customer sees who set a password.
+
+### Links for owners of mailboxes
+
+A person who owns a mailbox has no account in the portals. A link or a code is the proof instead. The reasons for each rule are in [06](06-authentication.md#owners-of-mailboxes).
+
+**For administrators,** with `mailboxes:manage`. Changes need a person: an API key gets `401`, except for `POST /mailboxes` and the import. `409` for a shared mailbox and while the domain moves.
+
+- **`invite`** is `{"email": "ravi@gmail.com"}` or `{"link": true}`. With `link`, the answer has `invitation_link`, only this once. The mailbox gets a random password that nobody knows.
+- **`POST /mailboxes/{id}/invitation`** takes the same, and `lock`. Without it, the present password works until the owner has chosen a new one. With it, the password and all app passwords end at once. An earlier invitation stops working. A shown link is told to the owner, because whoever sees it can open the mailbox; if somebody outside the customer does it, its administrators get an email too.
+- **Fields of a mailbox:** `awaiting_password`; `invitation` with `sent_to` (`null` if it was shown), `expires_at` and `expired`; `recovery` with `email_hint` (`r•••@gmail.com`, never the whole address) and `usable_from`.
+- **Limits:** a customer can send 200 invitations a day and as many more as its plan has mailboxes; one address gets 20 a day from all customers together. Then `409`.
+- **Audit:** `mailbox.invited`, `.invitation_cancelled`, `.password_chosen`, `.password_recovered`, `.recovery_set`, `.recovery_removed` and `customer.password_help_changed`, with hints instead of addresses.
+
+**Without a sign-in.** All are `POST`, so that no token is in an address.
+
+| Endpoint | Notes |
+|---|---|
+| `/mailbox-password/open` | `token`. For whom it is: `address`, `purpose` (`invite`, `reset`), `product`, `webmail_url`, `expires_at`, and `sent_to_hint` if the address of the invitation may help later |
+| `/mailbox-password/set` | `204`. `token`, `password`, and `keep_recovery` to keep that address |
+| `/mailbox-password/forgot` | Always `202`. `address`. Sends a code to the address outside, if there is one that works. Sets a cookie |
+| `/mailbox-password/code` | `address`, `code`, in the same browser. A `token` for the two above |
+| `/mailbox-recovery/request` | Always `202`. `address`. Sends a link **into** the mailbox |
+| `/mailbox-recovery/open` | `token`. `address`, `purpose` (`address`, `confirm`, `undo`), `email_hint` |
+| `/mailbox-recovery/change` | `202`. `token`, `email`. Sends a link to the new address |
+| `/mailbox-recovery/confirm` | `204`. The new address counts, after 7 days if somebody used the mailbox before |
+| `/mailbox-recovery/undo` | `204`. The address from before is back |
+
+A wrong, used or expired link is `422` with `INVALID_LINK`, a code `INVALID_CODE`; the answer never says which. `409`: the mailbox is closed at the moment, or its domain moves; the link stays good.
 
 ### Forwarding addresses
 

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH before AS (\n                   SELECT mailbox_id, email FROM mail.mailbox_recovery\n                   WHERE mailbox_id = $1 AND former_email = $2)\n               UPDATE mail.mailbox_recovery r SET email = r.former_email,\n                   confirmed_at = r.former_confirmed_at, usable_from = now(),\n                   former_email = NULL, former_confirmed_at = NULL\n               FROM before WHERE r.mailbox_id = before.mailbox_id\n               RETURNING before.email AS \"email!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "email!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_recovery",
+            "name": "email"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "242fee5d3bb9be50a117d960b303f42109d4133314b0d2b8e56545f6106a5e86"
+}

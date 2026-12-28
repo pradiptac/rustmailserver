@@ -1,0 +1,95 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id AS \"id!\", m.awaiting_password AS \"awaiting_password!\", m.invited_to,\n                  m.invitation_expires_at,\n                  m.invitation_expires_at <= now() AS \"expired?\",\n                  r.email AS \"email?\", r.usable_from AS \"usable_from?\"\n           FROM mail.mailboxes m LEFT JOIN mail.mailbox_recovery r ON r.mailbox_id = m.id\n           WHERE m.id = ANY ($1)\n             AND (m.awaiting_password OR m.invitation_expires_at IS NOT NULL OR r.email IS NOT NULL)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "awaiting_password!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "awaiting_password"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "invited_to",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "invited_to"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "invitation_expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "invitation_expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "expired?",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "email?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_recovery",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "usable_from?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_recovery",
+            "name": "usable_from"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "cd468d5c23f05032f133d31eae89e7c4ec68113a3f76872877342d14f5c7f405"
+}

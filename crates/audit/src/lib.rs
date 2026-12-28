@@ -65,6 +65,7 @@ actions! {
     CustomerSendingBlocked = "customer.sending_blocked", "admin", "Stopped a customer from sending";
     CustomerSendingAllowed = "customer.sending_allowed", "admin", "Allowed a customer to send again";
     CustomerClosed = "customer.closed", "admin", "Closed a customer";
+    CustomerPasswordHelpChanged = "customer.password_help_changed", "security", "Changed whether owners can replace a forgotten mailbox password";
     CustomerErasureRequested = "customer.erasure_requested", "security", "Asked to erase a customer's data";
     // The database writes it when it is done.
     CustomerErased = "customer.erased", "security", "Erased a customer's data";
@@ -104,6 +105,13 @@ actions! {
     MailboxMailRestored = "mailbox.mail_restored", "admin", "Brought back lost mail from a backup";
     MailboxMailRestoreFailed = "mailbox.mail_restore_failed", "admin", "Could not bring back all lost mail";
     MailboxMembersChanged = "mailbox.members_changed", "security", "Changed who opens a shared mailbox";
+    // Of links for owners of mailboxes. Addresses outside stand there only as a hint.
+    MailboxInvited = "mailbox.invited", "security", "Invited the owner of a mailbox to choose a password";
+    MailboxInvitationCancelled = "mailbox.invitation_cancelled", "security", "Cancelled the invitation to a mailbox";
+    MailboxPasswordChosen = "mailbox.password_chosen", "security", "Owner chose a mailbox password with an invitation";
+    MailboxPasswordRecovered = "mailbox.password_recovered", "security", "Owner replaced a forgotten mailbox password";
+    MailboxRecoverySet = "mailbox.recovery_set", "security", "Owner named an outside address for a mailbox";
+    MailboxRecoveryRemoved = "mailbox.recovery_removed", "security", "Removed the outside address of a mailbox";
     MailboxesImported = "mailbox.imported", "admin", "Created many mailboxes";
     ForwarderCreated = "forwarder.created", "admin", "Created a forwarding address";
     ForwarderChanged = "forwarder.changed", "admin", "Changed a forwarding address";

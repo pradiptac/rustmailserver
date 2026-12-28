@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET invited_to = $2, awaiting_password = awaiting_password OR $4,\n             invitation_expires_at = now() + make_interval(days => $3)\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int4",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a117930dd0770ffdf3db2de3b212bde878710331e38891f006431d35030b45ef"
+}

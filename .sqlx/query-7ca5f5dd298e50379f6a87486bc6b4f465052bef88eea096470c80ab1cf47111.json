@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailbox_links SET used_at = now()\n         WHERE mailbox_id = $1 AND browser_hash = $2 AND used_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7ca5f5dd298e50379f6a87486bc6b4f465052bef88eea096470c80ab1cf47111"
+}

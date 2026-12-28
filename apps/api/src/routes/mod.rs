@@ -22,6 +22,7 @@ mod mail_log;
 mod mail_moves;
 mod mail_names;
 mod mail_nodes;
+mod mailbox_links;
 mod mailboxes;
 mod monitoring;
 mod payments;
@@ -44,7 +45,11 @@ use crate::app::AppState;
 /// In parts: without optimisation each route keeps its place on the stack until the end of
 /// the function, and all in one needed half of what a thread has.
 pub fn router() -> OpenApiRouter<AppState> {
-    people().merge(tenants()).merge(mail()).merge(others())
+    people()
+        .merge(tenants())
+        .merge(mail())
+        .merge(mailbox_links())
+        .merge(others())
 }
 
 fn people() -> OpenApiRouter<AppState> {
@@ -140,6 +145,28 @@ fn mail() -> OpenApiRouter<AppState> {
         .routes(routes!(lists::list, lists::create))
         .routes(routes!(lists::get, lists::change, lists::delete))
         .routes(routes!(lists::members, lists::set_members))
+}
+
+fn mailbox_links() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(
+            mailbox_links::invite,
+            mailbox_links::cancel_invitation
+        ))
+        .routes(routes!(mailbox_links::remove_recovery))
+        .routes(routes!(
+            mailbox_links::password_help,
+            mailbox_links::set_password_help
+        ))
+        .routes(routes!(mailbox_links::open_password))
+        .routes(routes!(mailbox_links::set_password))
+        .routes(routes!(mailbox_links::forgot_password))
+        .routes(routes!(mailbox_links::check_code))
+        .routes(routes!(mailbox_links::request_address))
+        .routes(routes!(mailbox_links::open_address))
+        .routes(routes!(mailbox_links::name_address))
+        .routes(routes!(mailbox_links::confirm_address))
+        .routes(routes!(mailbox_links::undo_address))
 }
 
 fn others() -> OpenApiRouter<AppState> {

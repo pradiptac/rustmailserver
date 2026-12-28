@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET invitation_expires_at = now() WHERE invitation_expires_at > now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "bce03e0d312d14396ee5d265ba5637ae945f6a66bb0d338e05748c8659383650"
+}
