@@ -11,6 +11,7 @@ mod groups;
 mod imports;
 mod lost_mail;
 mod mail;
+mod pairing;
 mod pass_on;
 mod platform;
 mod second;

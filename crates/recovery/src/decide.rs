@@ -14,6 +14,7 @@ use crate::{
     after::{PLATFORM, Run, Server, Step},
     groups::{self, Older},
     mail::{self, Found},
+    pairing::{pair, take_over_names},
     pass_on::Held,
 };
 
@@ -208,7 +209,7 @@ impl AfterRestore {
         // Whether the copy is newer than what the platform knows.
         let platform = Self::platform_is_from(&mut tx, row.id).await?;
         let newer = platform.is_some_and(|back| since.is_none_or(|since| since > back));
-        let mut accounts = self.point_to(&mut tx, row.id, node, &found, newer).await?;
+        let (mut accounts, waiting) = self.point_to(&mut tx, row.id, node, &found, newer).await?;
         // Those that passed its mail on, or would have, also if they have no copy now.
         let from: BTreeSet<String> = held
             .iter()
@@ -259,6 +260,7 @@ impl AfterRestore {
             let domain = mail::one_domain(step.conn(), row.id)
                 .await?
                 .ok_or(RecoveryError::Data("a held domain"))?;
+            take_over_names(&mut step, &domain, node, &accounts, Some(&waiting)).await?;
             groups::take_over_members(&mut step, row.id, node, &accounts).await?;
             let server = Some(Server::Newer);
             mail::forwarders(
@@ -360,7 +362,8 @@ impl AfterRestore {
         .await?;
         for mailbox in replaced {
             let address = mailbox.address;
-            let Some(account) = accounts.iter().find(|a| a.account.address == address) else {
+            let mut accounts = accounts.iter();
+            let Some(account) = accounts.find(|a| a.account.mailbox == Some(mailbox.id)) else {
                 continue;
             };
             mail::shut_out(self.engine(node)?, node, &account.account).await?;
@@ -436,7 +439,7 @@ impl AfterRestore {
         found: &EngineDomain,
         // Then the caller compares the forwarding addresses.
         newer: bool,
-    ) -> Result<Vec<EngineAccount>, RecoveryError> {
+    ) -> Result<(Vec<EngineAccount>, BTreeSet<Uuid>), RecoveryError> {
         let engine = self.engine(node)?;
         let failed = |error| RecoveryError::Mail {
             node: node.to_owned(),
@@ -446,10 +449,11 @@ impl AfterRestore {
             id: found.id.clone(),
             owner_ref: domain,
         };
-        let accounts = engine.describe_accounts(&own).await.map_err(failed)?;
-        let (addresses, ids): (Vec<String>, Vec<String>) = accounts
+        let mut accounts = engine.describe_accounts(&own).await.map_err(failed)?;
+        pair(tx.conn(), domain, &mut accounts).await?;
+        let (mailboxes, ids): (Vec<Uuid>, Vec<String>) = accounts
             .iter()
-            .map(|a| (a.account.address.clone(), a.account.id.clone()))
+            .filter_map(|a| Some((a.account.mailbox?, a.account.id.clone())))
             .unzip();
         sqlx::query!(
             "UPDATE mail.domains SET
@@ -465,23 +469,26 @@ impl AfterRestore {
         )
         .execute(tx.conn())
         .await?;
-        sqlx::query!(
-            "UPDATE mail.mailboxes m SET
+        let changed = sqlx::query!(
+            r#"UPDATE mail.mailboxes m SET
                  engine_id = coalesce(a.id, m.engine_id),
                  missing_since = CASE WHEN a.id IS NULL AND m.engine_id IS NOT NULL
                                       THEN coalesce(m.missing_since, now()) END,
                  revision = m.revision + 1, urgent = true, next_run_at = now(), leased_until = NULL,
                  failures = 0, last_error = NULL
-             FROM mail.mailboxes o JOIN mail.domains d ON d.id = o.domain_id
-             LEFT JOIN unnest($2::text[], $3::text[]) a(address, id)
-                 ON a.address = o.local_part || '@' || d.name
-             WHERE m.id = o.id AND o.domain_id = $1 AND o.status <> 'deleted'",
+             FROM mail.mailboxes o
+             LEFT JOIN unnest($2::uuid[], $3::text[]) a(mailbox, id) ON a.mailbox = o.id
+             WHERE m.id = o.id AND o.domain_id = $1 AND o.status <> 'deleted'
+             RETURNING m.id, (o.applied_revision IS DISTINCT FROM o.revision OR o.unconfirmed)
+                 AS "waited!""#,
             domain,
-            &addresses,
+            &mailboxes,
             &ids
         )
-        .execute(tx.conn())
+        .fetch_all(tx.conn())
         .await?;
+        let waiting = changed.into_iter().filter(|row| row.waited);
+        let waiting = waiting.map(|row| row.id).collect();
         sqlx::query!(
             "UPDATE mail.mail_forwarders SET on_server = NULL, engine_id = NULL,
                  revision = revision + 1, next_run_at = now(), leased_until = NULL, failures = 0,
@@ -492,7 +499,7 @@ impl AfterRestore {
         )
         .execute(tx.conn())
         .await?;
-        Ok(accounts)
+        Ok((accounts, waiting))
     }
 
     /// Gives a domain that only a mail server knows to a customer, with everything in it.
@@ -558,15 +565,15 @@ impl AfterRestore {
             id: found.id.clone(),
             owner_ref: id,
         };
-        let accounts = engine.describe_accounts(&own).await.map_err(failed)?;
+        let mut accounts = engine.describe_accounts(&own).await.map_err(failed)?;
         let end = format!("@{name}");
         let mut forwarders = engine.list_forwarders().await.map_err(failed)?;
         let lists = groups::lists_of(engine).await.map_err(failed)?;
         forwarders.retain(|forwarder| forwarder.address.ends_with(&end));
         record(&mut tx, "domain_taken_over", id, name, Some(node)).await?;
         let mut step = Step::of(tx);
-        for account in &accounts {
-            mail::adopt(&mut step, &domain, node, account).await?;
+        for account in &mut accounts {
+            account.account.mailbox = mail::adopt(&mut step, &domain, node, account).await?;
         }
         groups::take_over_members(&mut step, id, node, &accounts).await?;
         mail::keep_blocks_of_sending(&mut step, id, node, &accounts).await?;

@@ -120,6 +120,11 @@ pub fn sign_ins(events: &[Event], known: &Directory, now: OffsetDateTime) -> BTr
         };
         let at = event.at.to_offset(UtcOffset::UTC).min(now);
         let listener = data.listener_id.as_deref();
+        // That was the platform, which copies its mail for whoever takes over.
+        let internal = listener.is_some_and(|name| name.starts_with("http"));
+        if internal && data.account_id.is_some_and(|id| known.closed.contains(&id)) {
+            continue;
+        }
         let address = data
             .remote_ip
             .map(|ip| ip.to_canonical())

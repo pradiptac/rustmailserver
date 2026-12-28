@@ -243,7 +243,8 @@ async fn look_up(
     let by_text: HashMap<String, u64> = numbers.iter().map(|n| (id_text(*n), *n)).collect();
     let texts: Vec<String> = by_text.keys().cloned().collect();
     let accounts = sqlx::query!(
-        r#"SELECT m.engine_id AS "engine_id!", m.id, m.customer_id, m.domain_id FROM mail.mailboxes m
+        r#"SELECT m.engine_id AS "engine_id!", m.id, m.customer_id, m.domain_id,
+                  m.release_requested_at IS NOT NULL AS "closed!" FROM mail.mailboxes m
            JOIN mail.domains d ON d.id = m.domain_id
            WHERE d.mail_node_id = $1 AND m.engine_id = ANY($2) AND m.status <> 'deleted'"#,
         node,
@@ -251,6 +252,9 @@ async fn look_up(
     )
     .fetch_all(tx.conn())
     .await?;
+    let closed = accounts.iter().filter(|row| row.closed);
+    let closed = closed.filter_map(|row| by_text.get(&row.engine_id).copied());
+    let closed = closed.collect();
     let missing: Vec<String> = texts
         .iter()
         .filter(|text| !accounts.iter().any(|row| row.engine_id == **text))
@@ -334,20 +338,27 @@ async fn look_up(
             asked.2.push(domain.id);
         }
     }
+    let first = events.iter().map(|event| event.at).min();
     // Every row of an address counts: aliases, and names in a second domain. That one follows
     // its main domain also for names that nobody has.
     let found = sqlx::query!(
-        r#"SELECT t.name AS "name!", a.forwarder_id, m.id AS "mailbox?", m.customer_id AS "customer?",
+        r#"SELECT t.name AS "name!",
+                  CASE WHEN mail.holder_before(t.domain, t.local, $4) IS NULL THEN a.forwarder_id END
+                      AS forwarder_id, m.id AS "mailbox?", m.customer_id AS "customer?",
                   m.domain_id AS "domain?"
            FROM unnest($1::text[], $2::text[], $3::uuid[]) AS t (name, local, domain)
            LEFT JOIN mail.addresses a ON a.domain_id = t.domain AND a.local_part = t.local
            LEFT JOIN mail.domains d ON d.id = t.domain AND a.domain_id IS NULL
            LEFT JOIN mail.domains main ON main.id = d.main_domain_id
            LEFT JOIN mail.mailboxes m
-               ON m.id = coalesce(a.mailbox_id, d.catch_all_mailbox_id, main.catch_all_mailbox_id)"#,
+               ON m.id = coalesce(
+                      -- A report can come late. Then somebody else can have the address by now.
+                      mail.holder_before(t.domain, t.local, $4),
+                      a.mailbox_id, d.catch_all_mailbox_id, main.catch_all_mailbox_id)"#,
         &asked.0,
         &asked.1,
-        &asked.2
+        &asked.2,
+        first
     )
     .fetch_all(tx.conn())
     .await?;
@@ -410,6 +421,7 @@ async fn look_up(
         .collect();
     Ok(Directory {
         accounts,
+        closed,
         places,
         left,
         domains,

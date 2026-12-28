@@ -50,6 +50,7 @@ fn known() -> Directory {
             .iter()
             .map(|(n, _, holder)| (*n, holder.clone()))
             .collect(),
+        closed: HashSet::new(),
         places: people
             .into_iter()
             .map(|(_, address, holder)| (address.to_owned(), Place::Mailbox(holder)))

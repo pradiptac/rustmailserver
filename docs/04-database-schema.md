@@ -108,6 +108,8 @@ A change locks the tenant itself first (a reseller `FOR UPDATE`, a customer `FOR
 
 Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 
+`0048_names.sql` (Phase 13): `mail.former_names` has the names that a mailbox had, `until` when, and whether they were given away (`released`) or the address changed (`renamed`). `mail.holder_before()` asks it who had an address at a time. `release_requested_at` and `address_free_at` of `mail.mailboxes` are the two steps of [giving an address away](09-provisioning-workflow.md#another-address).
+
 ## Billing (Phase 6)
 
 `migrations/0012_billing.sql`. The rules behind it are in [13](13-billing.md). A seller is a reseller, or `NULL` for the platform.

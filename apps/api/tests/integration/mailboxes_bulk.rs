@@ -210,6 +210,28 @@ async fn a_reseller_reaches_only_its_own_customers() {
     assert_eq!(outcomes(&bulk(&w, &admins[0], restore).await), ["ok"]);
 }
 
+/// Whose address was given away and is somebody else's now, needs another one, by itself.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_address_that_was_given_away_stops_only_its_own_row() {
+    let (w, _, token, _) = ready().await;
+    let ids = made(&w, &token, &["anna", "ben"]).await;
+    let path = format!("/mailboxes/{}?release_address=true", ids[0]);
+    call(&w, &token, "DELETE", &path, Value::Null)
+        .await
+        .expect(202);
+    w.provision().await;
+    let body = json!({"mailboxes": ids, "action": "suspend"});
+    assert_eq!(outcomes(&bulk(&w, &token, body).await), ["CONFLICT", "ok"]);
+    let successor = made(&w, &token, &["anna"]).await;
+    let body = json!({"mailboxes": ids, "action": "restore"});
+    let results = bulk(&w, &token, body).await;
+    assert_eq!(outcomes(&results), ["ADDRESS_TAKEN", "ok"]);
+    let path = format!("/mailboxes/{}", successor[0]);
+    let shown = call(&w, &token, "GET", &path, Value::Null).await;
+    assert_eq!(shown.data()["status"], "active");
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn size_and_programs_change_within_the_limits() {

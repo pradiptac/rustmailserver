@@ -63,6 +63,8 @@ pub enum Place {
 pub struct Directory {
     /// By the number of the account on the server.
     pub accounts: HashMap<u64, Holder>,
+    /// Of these, the ones whose address was given away. Nobody can sign in to them.
+    pub closed: HashSet<u64>,
     /// By the address as it stands in the reports.
     pub places: HashMap<String, Place>,
     /// Mailboxes of domains that have left this server for another one of ours, by address. It

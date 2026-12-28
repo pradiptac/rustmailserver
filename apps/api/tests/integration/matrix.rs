@@ -509,6 +509,14 @@ fn routes() -> BTreeMap<&'static str, Access> {
             On(Mailbox, "mailboxes:manage", json!({"aliases": ["info"]})),
         ),
         (
+            "POST /api/v1/mailboxes/{id}/address",
+            On(
+                Mailbox,
+                "mailboxes:manage",
+                json!({"address": "new@example.com"}),
+            ),
+        ),
+        (
             "POST /api/v1/mailboxes/{id}/password",
             On(Mailbox, "mailboxes:manage", json!({"password": PASSWORD})),
         ),
@@ -1217,6 +1225,7 @@ const FOR_API_KEYS: &[&str] = &[
     "PATCH /api/v1/mailboxes/{id}",
     "DELETE /api/v1/mailboxes/{id}",
     "PUT /api/v1/mailboxes/{id}/aliases",
+    "POST /api/v1/mailboxes/{id}/address",
     "GET /api/v1/mailboxes/{id}/connection",
     "GET /api/v1/mailboxes/{id}/sending",
     "GET /api/v1/domains/{id}/dmarc",
@@ -2954,6 +2963,16 @@ async fn the_same_requests_work_inside_the_scope() {
                     .unwrap();
             };
             let mut body = body;
+            if route.ends_with("/mailboxes/{id}/address") {
+                let sql = "SELECT 'new@' || d.name FROM mail.mailboxes m
+                           JOIN mail.domains d ON d.id = m.domain_id WHERE m.id = $1";
+                let address: String = sqlx::query_scalar(sql)
+                    .bind(id)
+                    .fetch_one(&w.root)
+                    .await
+                    .unwrap();
+                body["address"] = json!(address);
+            }
             match route.split_once("/domains/{id}/") {
                 Some((method, "main")) => {
                     let other = active_domain(&w, a.customer, scene.mail_node).await;

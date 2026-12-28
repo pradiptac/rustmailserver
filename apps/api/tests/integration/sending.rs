@@ -288,6 +288,36 @@ async fn a_stolen_mailbox_is_blocked_and_its_waiting_mail_cancelled() {
     assert!(!s.w.engine.waiting.lock().unwrap().contains_key(&500));
 }
 
+/// The address of anna went to somebody new. What was sent before is reported late, and does not
+/// count for him.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn late_reports_do_not_count_for_the_next_holder_of_an_address() {
+    let s = Scene::new().await;
+    let path = format!("/mailboxes/{}?release_address=true", s.anna);
+    let reply = s.call(&s.owner, "DELETE", &path, Value::Null).await;
+    reply.expect(202);
+    s.w.provision().await;
+    let new = s.mailbox(ANNA, 1001).await;
+    let now = OffsetDateTime::now_utc();
+    let before = now - Duration::minutes(20);
+    s.report(&[s.sent(before, ANNA, &outside(9), 1)]).await;
+    s.report(&[s.sent(now + Duration::seconds(5), ANNA, &outside(1), 2)])
+        .await;
+    let counted: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT mailbox_id, sum(recipients)::bigint FROM abuse.sending_counts GROUP BY 1 ORDER BY 1",
+    )
+    .fetch_all(&s.w.root)
+    .await
+    .unwrap();
+    let mut expected = [
+        (s.anna.parse::<Uuid>().unwrap(), 9),
+        (new.parse().unwrap(), 1),
+    ];
+    expected.sort_unstable();
+    assert_eq!(counted, expected);
+}
+
 /// Ben shares support@ with others. Whoever stole his password writes as support@.
 #[tokio::test]
 #[ignore = "needs services"]

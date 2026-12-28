@@ -130,7 +130,7 @@ impl Bulk {
         let id = MailboxId::from_uuid(id);
         match self.action {
             BulkAction::Suspend(reason) => mailboxes.suspend(actor, id, reason, client).await,
-            BulkAction::Restore => mailboxes.restore(actor, id, client).await,
+            BulkAction::Restore => mailboxes.restore(actor, id, None, client).await,
             BulkAction::Delete => mailboxes.delete(actor, id, false, client).await,
             BulkAction::Change(change) => {
                 let changes = Changes {

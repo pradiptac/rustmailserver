@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET release_requested_at = now(), address_free_at = now(),\n                     release_waits_for_mail = false,\n                     purge_at = coalesce(purge_at, now() + interval '30 days')\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fa814e49374a3c664e62cb56852d4a072c68c938f9a670f0bd80d1fd3dc19be4"
+}

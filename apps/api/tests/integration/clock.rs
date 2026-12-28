@@ -155,9 +155,16 @@ async fn a_long_pause_looks_like_a_jump_and_a_person_can_end_the_wait() {
 const AHEAD: &[(&str, &str)] = &[
     (
         "UPDATE mail.mailboxes SET next_run_at = {t}, leased_until = {t}, checked_at = {t},
-             sending_blocked_at = {t}, sending_block_rank = 1, purge_at = {t}",
-        "bool_and(next_run_at <= now() AND leased_until IS NULL AND checked_at <= now()
+             sending_blocked_at = {t}, sending_block_rank = 1, purge_at = {t},
+             release_requested_at = {t}, address_free_at = {t}",
+        "bool_and(release_requested_at <= now() AND address_free_at <= now()
+             AND next_run_at <= now() AND leased_until IS NULL AND checked_at <= now()
              AND sending_blocked_at <= now() AND purge_at > now() + interval '1 year') FROM mail.mailboxes",
+    ),
+    (
+        "INSERT INTO mail.former_names (mailbox_id, domain_id, customer_id, local_part, reason, until)
+             SELECT id, domain_id, customer_id, 'before', 'renamed', {t} FROM mail.mailboxes",
+        "bool_and(until <= now()) FROM mail.former_names",
     ),
     (
         "UPDATE mail.domains SET next_run_at = {t}, leased_until = {t}, mailboxes_compared_at = {t}",

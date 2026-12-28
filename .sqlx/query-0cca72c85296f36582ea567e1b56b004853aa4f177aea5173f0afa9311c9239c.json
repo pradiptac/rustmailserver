@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH gone AS (\n             DELETE FROM mail.addresses WHERE mailbox_id = ANY($1)\n             RETURNING mailbox_id, domain_id, customer_id, local_part, alias, mirrored)\n         INSERT INTO mail.former_names\n             (mailbox_id, domain_id, customer_id, local_part, alias, reason)\n         SELECT mailbox_id, domain_id, customer_id, local_part, alias, 'released' FROM gone\n         WHERE NOT mirrored AND mailbox_id = ANY($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0cca72c85296f36582ea567e1b56b004853aa4f177aea5173f0afa9311c9239c"
+}

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes\n             SET purge_at = CASE WHEN $4 THEN purge_at\n                                 ELSE now() + make_interval(days => $2) END,\n                 destroy_at_once = $3 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6290001e40f8c44dc543cdd07b2379428792ba7e3e90972678b51572092a830b"
+}
