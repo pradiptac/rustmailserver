@@ -511,7 +511,7 @@ function NewPassword({ box, changed, close, show }: Part & { close: () => void; 
         changed(
           await api("post", "/api/v1/mailboxes/{id}/password", {
             path: { id: box.id },
-            body: { password, remove_two_step: data.has("remove_two_step") },
+            body: { password, remove_two_step: data.has("remove_two_step"), keep_recovery: data.has("keep_recovery") },
           }),
         );
         if (generated) show(password);
@@ -528,13 +528,19 @@ function NewPassword({ box, changed, close, show }: Part & { close: () => void; 
               hint="For somebody who has lost the phone. Otherwise webmail still asks for the code from the app."
             />
           )}
+          {box.recovery && (
+            <Checkbox
+              name="keep_recovery"
+              label={`Keep ${box.recovery.email_hint} for a forgotten password`}
+              hint="Only if the same person goes on using the mailbox. Otherwise the address is removed, because a code sent there opens the mailbox. One that was added in the last 30 days is always removed: a thief may have added it."
+            />
+          )}
           <Alert tone="warning">
             <p>
               Webmail and all mail programs are signed out within seconds, and app passwords and API keys of this mailbox stop working. The
               new password has to be entered on every device.
             </p>
             {box.invitation && <p>The link that was sent to the owner stops working.</p>}
-            {box.recovery && <p>If the owner has set the address for a forgotten password less than 30 days ago, it is removed. A thief may have set it.</p>}
             <p>The change appears in the audit log with your name. To let the owner choose the password, send a link instead.</p>
           </Alert>
         </>

@@ -9025,6 +9025,12 @@ export interface components {
             address: string;
         };
         NewMailboxPassword: {
+            /**
+             * @description The address outside for a forgotten password goes on helping, if it is older than 30
+             *     days. Without it the address is removed: whoever had the mailbox until now could get a
+             *     code there and be in again.
+             */
+            keep_recovery?: boolean;
             /** Format: password */
             password: string;
             /**

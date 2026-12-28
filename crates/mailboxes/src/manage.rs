@@ -24,7 +24,7 @@ use crate::{
     links::{self, Invitation, Invited, SendTo, check_budget, end_links, note_invitation},
     names::{WaitingMail, lock_domain, not_blocked_for_abuse, release_address, take_address_back},
     password_told,
-    recovery::{drop_young, tell_removed},
+    recovery::{Stays, drop_address, tell_removed},
     shared::{add_members, people},
     told::Post,
 };
@@ -672,6 +672,15 @@ pub(crate) async fn may_remove(
     Ok(())
 }
 
+/// What else happens with a new password from an administrator.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PasswordReset {
+    /// The way back in after losing the phone. Otherwise the two-step sign-in stays.
+    pub remove_two_step: bool,
+    /// The owner is still the same person. Otherwise the address outside goes.
+    pub keep_recovery: bool,
+}
+
 impl Mailboxes {
     pub async fn list(
         &self,
@@ -1181,16 +1190,14 @@ impl Mailboxes {
             .await
     }
 
-    /// Sets a new password. Links and codes for one end, and an address outside that is younger
-    /// than 30 days goes. All mail programs have to sign in again, and app
-    /// passwords end. The two-step sign-in of the owner stays unless
-    /// `remove_two_step`, which is the way back in after losing the phone.
+    /// Sets a new password. Links and codes for one end. All mail programs have to sign in
+    /// again, and app passwords end.
     pub async fn reset_password(
         &self,
         actor: &Identity,
         id: MailboxId,
         password: &SecretString,
-        remove_two_step: bool,
+        options: PasswordReset,
         client: &Client,
     ) -> Result<Mailbox, MailboxError> {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
@@ -1218,17 +1225,26 @@ impl Mailboxes {
              WHERE id = $1",
             id.as_uuid(),
             hash,
-            remove_two_step
+            options.remove_two_step
         )
         .execute(tx.conn())
         .await?;
-        let detail = json!({"address": before.address, "remove_two_step": remove_two_step});
+        let detail = json!({
+            "address": before.address,
+            "remove_two_step": options.remove_two_step,
+        });
         let auth = &self.auth;
-        password_told::tell_customer(tx.conn(), auth, actor, &before, remove_two_step).await?;
+        password_told::tell_customer(tx.conn(), auth, actor, &before, options.remove_two_step)
+            .await?;
         let action = Action::MailboxPasswordReset;
         self.note(&mut tx, actor, &before, client, action, detail)
             .await?;
-        let removed = drop_young(tx.conn(), before.id).await?;
+        let stays = if options.keep_recovery {
+            Stays::Any
+        } else {
+            Stays::Only(None)
+        };
+        let removed = drop_address(tx.conn(), before.id, stays).await?;
         if removed.is_some() {
             self.note_removed(&mut tx, actor, &before, client).await?;
         }
