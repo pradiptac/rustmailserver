@@ -1248,3 +1248,174 @@ async fn a_worker_can_die_anywhere() {
     }
     panic!("the worker never came to its end");
 }
+
+// Who has it ------------------------------------------------------------------------
+
+/// What a refusal says at a field, and that the message says the same.
+#[track_caller]
+fn taken(reply: Reply, field: &str) -> String {
+    let error = reply.expect_error(409, "CONFLICT").body["error"].clone();
+    let text = error["fields"][field].as_str().expect("a text").to_owned();
+    assert_eq!(error["message"], text.as_str());
+    assert_eq!(error["fields"].as_object().unwrap().len(), 1);
+    text
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_refusal_says_who_has_the_address() {
+    let o = office().await;
+    let (w, token) = (&o.w, &o.token);
+    let make = |body: Value| call(w, token, "POST", "/mailboxes", body);
+    let bina = json!({"address": "bina@example.com", "display_name": "Bina Roy",
+                      "aliases": ["b.roy"], "password": PASSWORD});
+    let bina = id_of(make(bina).await.expect(202).data());
+    let team = json!({"address": "team@example.com", "kind": "shared",
+                      "display_name": "Sales team", "members": [o.anna]});
+    make(team).await.expect(202);
+    let all = json!({"address": "all@example.com", "everyone": true});
+    call(w, token, "POST", "/lists", all).await.expect(202);
+    forward(w, token, "way@example.com", &["x@example.org"])
+        .await
+        .expect(202);
+    w.provision().await;
+
+    let refused = async |name: &str| {
+        let address = format!("{name}@example.com");
+        let said = taken(create(w, token, &address).await, "address");
+        // Everything else that can get an address says the same.
+        let list = json!({"address": address, "members": [o.anna]});
+        let list = call(w, token, "POST", "/lists", list).await;
+        assert_eq!(taken(list, "address"), said);
+        let way = forward(w, token, &address, &["x@example.org"]).await;
+        assert_eq!(taken(way, "address"), said);
+        said
+    };
+    let in_a_file = async |name: &str, said: &str| {
+        let address = format!("{name}@example.com");
+        let csv = json!({"csv": format!("address\n{address}\n")});
+        let file = call(w, token, "POST", "/mailboxes/import", csv).await;
+        let file = file.expect(422);
+        assert_eq!(file.body["error"]["fields"]["2.address"], said);
+    };
+    for (name, text) in [
+        ("bina", "bina@example.com is the address of Bina Roy."),
+        ("anna", "anna@example.com belongs to another mailbox."),
+        (
+            "b.roy",
+            "b.roy@example.com is an alias of bina@example.com.",
+        ),
+        (
+            "team",
+            "team@example.com is the address of the shared mailbox Sales team.",
+        ),
+        ("all", "all@example.com is the address of a mailing list."),
+        ("way", "way@example.com is a forwarding address."),
+    ] {
+        assert_eq!(refused(name).await, text);
+        in_a_file(name, text).await;
+    }
+    let said = taken(o.rename(&o.anna, "bina@example.com").await, "address");
+    assert_eq!(said, "bina@example.com is the address of Bina Roy.");
+    let said = taken(o.set_aliases(&o.anna, &["free", "b.roy"]).await, "aliases");
+    assert_eq!(said, "b.roy@example.com is an alias of bina@example.com.");
+    let body = json!({"address": "new@example.com", "password": PASSWORD, "aliases": ["way", "x"]});
+    let said = taken(make(body).await, "aliases");
+    assert_eq!(said, "way@example.com is a forwarding address.");
+
+    // Deleted, with its address.
+    o.delete(&bina, "").await.expect(202);
+    w.provision().await;
+    let said = refused("bina").await;
+    assert_eq!(
+        said,
+        "bina@example.com belongs to a deleted mailbox. To give it to somebody new, open that \
+         mailbox and choose “Use the address again”."
+    );
+    let said = refused("b.roy").await;
+    assert!(said.starts_with("b.roy@example.com is an alias of the deleted mailbox bina@example"));
+    // Being freed, and being destroyed.
+    let freed = "bina@example.com is being freed. This usually takes 15 to 30 minutes.";
+    o.release(&bina).await.expect(202);
+    assert_eq!(refused("bina").await, freed);
+    o.post(&bina, "restore", Value::Null).await.expect(200);
+    o.delete(&bina, "?permanent=true").await.expect(202);
+    assert_eq!(refused("bina").await, freed);
+    w.provision().await;
+    assert_eq!(refused("bina").await, freed);
+    // An old address that rests has no row of its own.
+    o.rename(&o.anna, BERG).await.expect(202);
+    w.provision().await;
+    o.set_aliases(&o.anna, &[]).await.expect(200);
+    let said = refused("anna").await;
+    assert!(said.starts_with("anna@example.com is being freed."));
+}
+
+/// Whoever is no customer of ours, or another one, learns nothing about who has what.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn others_do_not_learn_who_has_an_address() {
+    let o = office().await;
+    let stranger = o.w.tree().await;
+    let token = o.w.sign_in(&stranger.customer_admin).await;
+    let reply = create(&o.w, &token, ANNA).await.expect(422);
+    assert!(!reply.body.to_string().contains("another mailbox"));
+    assert!(reply.body["error"]["fields"]["address"].is_string());
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_mailbox_without_its_address_says_who_has_it_now() {
+    let o = office().await;
+    let w = &o.w;
+    let holder = async || {
+        let shown = o.show(&o.anna).await;
+        let list = call(w, &o.token, "GET", "/mailboxes", Value::Null).await;
+        let list = list.expect(200);
+        let row = list.data().as_array().unwrap().iter();
+        let row = row.clone().find(|row| row["id"] == o.anna.as_str());
+        let row = row.unwrap();
+        for field in ["address_with", "address_taken", "came_from"] {
+            assert_eq!(row[field], shown[field], "{field}");
+        }
+        (
+            shown["address_with"].clone(),
+            shown["address_taken"].clone(),
+        )
+    };
+    let nobody = (Value::Null, json!(false));
+    assert_eq!(holder().await, nobody);
+    o.release(&o.anna).await.expect(202);
+    assert_eq!(holder().await, nobody);
+    w.provision_and_rest().await;
+    assert_eq!(holder().await, nobody);
+
+    let way = forward(w, &o.token, ANNA, &["x@example.org"]).await;
+    let way = id_of(way.expect(202).data());
+    assert_eq!(holder().await, (Value::Null, json!(true)));
+    let path = format!("/forwarders/{way}");
+    call(w, &o.token, "DELETE", &path, Value::Null)
+        .await
+        .expect(204);
+    let way = forward(w, &o.token, ANNA, &["x@example.org"]).await;
+    let said = taken(way, "address");
+    assert!(said.contains("just being deleted"), "{said}");
+    w.provision().await;
+    assert_eq!(holder().await, nobody);
+
+    let body = json!({"address": "bina@example.com", "display_name": "Bina Roy",
+                      "password": PASSWORD, "aliases": ["anna"]});
+    let bina = call(w, &o.token, "POST", "/mailboxes", body).await;
+    let bina = id_of(bina.expect(202).data());
+    let has = json!({"mailbox": bina, "address": "bina@example.com",
+                     "display_name": "Bina Roy", "kind": "person"});
+    assert_eq!(holder().await, (has, json!(true)));
+    let shown = o.show(&bina).await;
+    assert_eq!(shown["address_with"], Value::Null);
+    assert_eq!(shown["address_taken"], false);
+    // The way back names him as well.
+    let reply = o.post(&o.anna, "restore", Value::Null).await;
+    let reply = reply.expect_error(409, "ADDRESS_TAKEN");
+    let said = &reply.body["error"]["fields"]["address"];
+    assert_eq!(*said, "anna@example.com is an alias of bina@example.com.");
+}

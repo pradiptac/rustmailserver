@@ -212,7 +212,7 @@ async fn mailbox_owners(step: &mut Step, since: OffsetDateTime) -> Result<(), Re
         let text = format!(
             "{links} links and codes for owners of mailboxes have ended. {invited} of their \
              invitations have to be sent again, unless the owner has chosen a password since. \
-             {waiting} outside addresses that did not work yet were removed."
+             {waiting} private addresses that did not work yet were removed."
         );
         step.changed(
             "mailbox_links_ended",
@@ -228,7 +228,7 @@ async fn mailbox_owners(step: &mut Step, since: OffsetDateTime) -> Result<(), Re
             .await?;
     if addresses > 0 {
         step.check(format!(
-            "{addresses} mailboxes have an outside address for a forgotten password. One that was \
+            "{addresses} mailboxes have a private address for a forgotten password. One that was \
              changed or removed after {since} is as before. If somebody removed one because the \
              mailbox was stolen, remove it again."
         ));

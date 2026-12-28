@@ -3092,7 +3092,7 @@
           "customers"
         ],
         "summary": "Allow owners to replace a forgotten mailbox password, or not.",
-        "description": "Off, no code is sent and none works any more. The outside addresses stay.",
+        "description": "Off, no code is sent and none works any more. The private addresses stay.",
         "operationId": "put_customers_id_password_help",
         "parameters": [
           {
@@ -8375,7 +8375,7 @@
         "tags": [
           "mailbox owners"
         ],
-        "summary": "Ask for a code to the outside address of a mailbox. The answer is always the same.",
+        "summary": "Ask for a code to the private address of a mailbox. The answer is always the same.",
         "description": "Sets a cookie: the code works only in this browser, for 15 minutes.",
         "operationId": "post_mailbox_password_forgot",
         "requestBody": {
@@ -8513,7 +8513,7 @@
         "tags": [
           "mailbox owners"
         ],
-        "summary": "Name an outside address. It gets a link to confirm it.",
+        "summary": "Add a private address. It gets a link to confirm it.",
         "operationId": "post_mailbox_recovery_change",
         "requestBody": {
           "content": {
@@ -8562,7 +8562,7 @@
         "tags": [
           "mailbox owners"
         ],
-        "summary": "Confirm an outside address. It works after 7 days.",
+        "summary": "Confirm a private address. It works after 7 days, or at once if it worked before.",
         "description": "The address from before and the administrators are told at once.",
         "operationId": "post_mailbox_recovery_confirm",
         "requestBody": {
@@ -8576,7 +8576,15 @@
           "required": true
         },
         "responses": {
-          "204": {},
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailboxRecovery"
+                }
+              }
+            }
+          },
           "409": {
             "content": {
               "application/json": {
@@ -8612,7 +8620,7 @@
         "tags": [
           "mailbox owners"
         ],
-        "summary": "Look at a link about an outside address. Does not use it up.",
+        "summary": "Look at a link about a private address. Does not use it up.",
         "operationId": "post_mailbox_recovery_open",
         "requestBody": {
           "content": {
@@ -8669,7 +8677,7 @@
         "tags": [
           "mailbox owners"
         ],
-        "summary": "Ask for a link into the mailbox, to name an outside address. The answer is always the same.",
+        "summary": "Ask for a link into the mailbox, to add a private address. The answer is always the same.",
         "operationId": "post_mailbox_recovery_request",
         "requestBody": {
           "content": {
@@ -8700,7 +8708,7 @@
         "tags": [
           "mailbox owners"
         ],
-        "summary": "Bring back the outside address from before a change. It works again at once.",
+        "summary": "Bring back the private address from before a change. It works again at once.",
         "operationId": "post_mailbox_recovery_undo",
         "requestBody": {
           "content": {
@@ -9416,7 +9424,7 @@
           {
             "name": "permanent",
             "in": "query",
-            "description": "Destroy it now. This cannot be undone. Its address is free after about 15 minutes.",
+            "description": "Destroy it now. This cannot be undone. Its address is free after 15 to 30 minutes.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -9425,7 +9433,7 @@
           {
             "name": "release_address",
             "in": "query",
-            "description": "Give its address and aliases away, so that others can have them. That usually takes about\n15 minutes, and longer while mail still waits for them. Not with `permanent`.\nAlso for a mailbox that is deleted already.",
+            "description": "Give its address and aliases away, so that others can have them. That usually takes 15\nto 30 minutes, and longer while mail still waits for them. Not with `permanent`.\nAlso for a mailbox that is deleted already.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -9872,7 +9880,7 @@
           "mailboxes"
         ],
         "summary": "Replace the aliases of a mailbox.",
-        "description": "An alias that is taken away is free for others at once. One that was once the address of the\nmailbox is free usually after about 15 minutes, so that nobody gets mail that was on its way to\nits owner. `409` while somebody signs in to a portal with a name that would go.",
+        "description": "An alias that is taken away is free for others at once. One that was once the address of the\nmailbox is free usually after 15 to 30 minutes, so that nobody gets mail that was on its way to\nits owner. `409` while somebody signs in to a portal with a name that would go.",
         "operationId": "put_mailboxes_id_aliases",
         "parameters": [
           {
@@ -10760,7 +10768,7 @@
         "tags": [
           "mailboxes"
         ],
-        "summary": "Remove the outside address of a mailbox.",
+        "summary": "Remove the private address of a mailbox.",
         "description": "The owner can no longer replace a forgotten password with it, and is told.",
         "operationId": "delete_mailboxes_id_recovery",
         "parameters": [
@@ -17564,6 +17572,34 @@
           }
         }
       },
+      "AddressHolder": {
+        "type": "object",
+        "description": "The mailbox that has the address now.",
+        "required": [
+          "mailbox",
+          "address",
+          "kind"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Its own. Another one if the address is only an alias of it."
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MailboxKind"
+          },
+          "mailbox": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "AdjustWallet": {
         "type": "object",
         "required": [
@@ -19263,6 +19299,7 @@
               "address",
               "address_released",
               "address_releasing",
+              "address_taken",
               "aliases",
               "status",
               "access",
@@ -19299,7 +19336,22 @@
               },
               "address_releasing": {
                 "type": "boolean",
-                "description": "They are being given away, and nobody else can have them yet. That takes seconds, or some\nhours while mail for one of them still waits: it goes back to its senders first."
+                "description": "They are being given away, and nobody else can have them yet. That usually takes 15 to 30\nminutes, and some hours while mail for one of them still waits: it goes back to its\nsenders first."
+              },
+              "address_taken": {
+                "type": "boolean",
+                "description": "If `address_released`: nobody new can have the address, because a mailbox, a list or a\nforwarding address has it, or it is just being freed again."
+              },
+              "address_with": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AddressHolder",
+                    "description": "If `address_released`: another mailbox has the address now, also as an alias."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "aliases": {
                 "type": "array",
@@ -19314,6 +19366,17 @@
               "awaiting_password": {
                 "type": "boolean",
                 "description": "The owner has not chosen a password yet, and nobody knows the present one."
+              },
+              "came_from": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CameFrom",
+                    "description": "Of a shared mailbox that got the address of somebody who left. Only while that can be taken\nback, in the mailbox that is named here."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "checked_at": {
                 "type": [
@@ -19454,7 +19517,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/MailboxRecovery",
-                    "description": "The address outside with which the owner can replace a forgotten password."
+                    "description": "The private address with which the owner can replace a forgotten password."
                   },
                   {
                     "type": "null"
@@ -19499,6 +19562,33 @@
                 ],
                 "format": "int64",
                 "description": "At the last check. Absent before the first."
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_MailboxRecovery": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "email_hint",
+              "usable_from"
+            ],
+            "properties": {
+              "email_hint": {
+                "type": "string",
+                "description": "Its first letter and domain."
+              },
+              "usable_from": {
+                "type": "string",
+                "format": "date-time",
+                "description": "In the future after a change, so that the owner can undo one that somebody else made."
               }
             }
           }
@@ -20166,7 +20256,7 @@
             "properties": {
               "enabled": {
                 "type": "boolean",
-                "description": "Owners of mailboxes can replace a forgotten password with a code to their outside\naddress."
+                "description": "Owners of mailboxes can replace a forgotten password with a code to their private\naddress."
               }
             }
           }
@@ -22545,6 +22635,36 @@
           "text": {
             "type": "string",
             "description": "`#rrggbb`, nearly black or white. Contrast at least 4.5:1."
+          }
+        }
+      },
+      "CameFrom": {
+        "type": "object",
+        "description": "The mailbox of the person whose address a shared mailbox got.",
+        "required": [
+          "mailbox",
+          "address",
+          "at"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "What it was."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was handed over."
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mailbox": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -27137,6 +27257,7 @@
                 "address",
                 "address_released",
                 "address_releasing",
+                "address_taken",
                 "aliases",
                 "status",
                 "access",
@@ -27173,7 +27294,22 @@
                 },
                 "address_releasing": {
                   "type": "boolean",
-                  "description": "They are being given away, and nobody else can have them yet. That takes seconds, or some\nhours while mail for one of them still waits: it goes back to its senders first."
+                  "description": "They are being given away, and nobody else can have them yet. That usually takes 15 to 30\nminutes, and some hours while mail for one of them still waits: it goes back to its\nsenders first."
+                },
+                "address_taken": {
+                  "type": "boolean",
+                  "description": "If `address_released`: nobody new can have the address, because a mailbox, a list or a\nforwarding address has it, or it is just being freed again."
+                },
+                "address_with": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AddressHolder",
+                      "description": "If `address_released`: another mailbox has the address now, also as an alias."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "aliases": {
                   "type": "array",
@@ -27188,6 +27324,17 @@
                 "awaiting_password": {
                   "type": "boolean",
                   "description": "The owner has not chosen a password yet, and nobody knows the present one."
+                },
+                "came_from": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/CameFrom",
+                      "description": "Of a shared mailbox that got the address of somebody who left. Only while that can be taken\nback, in the mailbox that is named here."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "checked_at": {
                   "type": [
@@ -27328,7 +27475,7 @@
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/MailboxRecovery",
-                      "description": "The address outside with which the owner can replace a forgotten password."
+                      "description": "The private address with which the owner can replace a forgotten password."
                     },
                     {
                       "type": "null"
@@ -30552,6 +30699,7 @@
           "address",
           "address_released",
           "address_releasing",
+          "address_taken",
           "aliases",
           "status",
           "access",
@@ -30588,7 +30736,22 @@
           },
           "address_releasing": {
             "type": "boolean",
-            "description": "They are being given away, and nobody else can have them yet. That takes seconds, or some\nhours while mail for one of them still waits: it goes back to its senders first."
+            "description": "They are being given away, and nobody else can have them yet. That usually takes 15 to 30\nminutes, and some hours while mail for one of them still waits: it goes back to its\nsenders first."
+          },
+          "address_taken": {
+            "type": "boolean",
+            "description": "If `address_released`: nobody new can have the address, because a mailbox, a list or a\nforwarding address has it, or it is just being freed again."
+          },
+          "address_with": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AddressHolder",
+                "description": "If `address_released`: another mailbox has the address now, also as an alias."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "aliases": {
             "type": "array",
@@ -30603,6 +30766,17 @@
           "awaiting_password": {
             "type": "boolean",
             "description": "The owner has not chosen a password yet, and nobody knows the present one."
+          },
+          "came_from": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CameFrom",
+                "description": "Of a shared mailbox that got the address of somebody who left. Only while that can be taken\nback, in the mailbox that is named here."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "checked_at": {
             "type": [
@@ -30743,7 +30917,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/MailboxRecovery",
-                "description": "The address outside with which the owner can replace a forgotten password."
+                "description": "The private address with which the owner can replace a forgotten password."
               },
               {
                 "type": "null"
@@ -31634,7 +31808,7 @@
         "properties": {
           "keep_recovery": {
             "type": "boolean",
-            "description": "The address outside for a forgotten password goes on helping, if it is older than 30\ndays. Without it the address is removed: whoever had the mailbox until now could get a\ncode there and be in again."
+            "description": "The private address for a forgotten password goes on helping, if it is older than 30\ndays. Without it the address is removed: whoever had the mailbox until now could get a\ncode there and be in again."
           },
           "password": {
             "type": "string",
@@ -32050,7 +32224,7 @@
         "properties": {
           "enabled": {
             "type": "boolean",
-            "description": "Owners of mailboxes can replace a forgotten password with a code to their outside\naddress."
+            "description": "Owners of mailboxes can replace a forgotten password with a code to their private\naddress."
           }
         }
       },

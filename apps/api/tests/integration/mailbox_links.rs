@@ -1,4 +1,4 @@
-//! Invitations, forgotten passwords and addresses outside, mostly as somebody who wants to get
+//! Invitations, forgotten passwords and private addresses, mostly as somebody who wants to get
 //! into the mailbox of somebody else would try them.
 
 use std::{
@@ -23,7 +23,7 @@ const HINT: &str = "r•••@gmail.test";
 const NEW: &str = "harbor-copper-meadow-19";
 const PAGE: &str = "mailbox/password";
 
-/// Anna has a mailbox at example.com, and an outside address that works.
+/// Anna has a mailbox at example.com, and a private address that works.
 struct Office {
     w: World,
     customer: Uuid,
@@ -49,7 +49,7 @@ impl Office {
         office
     }
 
-    /// An outside address that has worked for long.
+    /// A private address that has worked for long.
     async fn give(&self, email: &str) {
         self.sql(&format!(
             "INSERT INTO mail.mailbox_recovery (mailbox_id, customer_id, email, confirmed_at, usable_from)
@@ -160,7 +160,7 @@ impl Office {
         );
         self.guest("mailbox-recovery/confirm", json!({"token": token}))
             .await
-            .expect(204);
+            .expect(200);
         self.w.deliver().await
     }
 }
@@ -242,6 +242,83 @@ fn wrong(code: &str) -> String {
 }
 
 // Invitations ------------------------------------------------------------------------------
+
+/// The administrator that [`Office`] has is "Test User" of the company "C".
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_invitation_says_who_sends_it_and_what_for() {
+    let o = Office::new().await;
+    o.sql("UPDATE customer.customers SET name = 'Roy.example M/s https://evil.test'")
+        .await;
+    o.w.deliver().await;
+    let body = json!({"address": "bina@example.com", "display_name": "Bina Roy",
+                      "invite": {"email": OUTSIDE}});
+    let bina = o.call("POST", "/mailboxes", body).await.expect(202);
+    let bina = id_of(bina.data());
+    let first = to(&o.w.deliver().await, OUTSIDE);
+    assert_eq!(first.subject, "Choose the password for bina@example.com");
+    // Names never become links: this goes to anybody.
+    let company = "Roy. example M/s https: evil. test";
+    for part in [
+        "Hello Bina Roy,\n\n",
+        &format!("{company} has a mailbox for you: bina@example.com\n"),
+        "Test User invites you",
+        &format!("{company} gets its mailboxes from ResellerMail."),
+    ] {
+        assert!(first.text.contains(part), "{part}: {}", first.text);
+    }
+
+    // Again, also with a lock: nobody has had a password yet.
+    let path = format!("/mailboxes/{bina}/invitation");
+    let body = json!({"email": OUTSIDE, "lock": true});
+    let boss = platform(&o.w).await;
+    o.w.deliver().await;
+    call(&o.w, &boss, "POST", &path, body).await.expect(202);
+    let again = to(&o.w.deliver().await, OUTSIDE);
+    assert_eq!(again.subject, first.subject);
+    assert!(!again.text.contains("Test User"), "{}", again.text);
+    let token = link_token(&again, PAGE);
+    let body = json!({"token": token, "password": NEW});
+    o.guest("mailbox-password/set", body).await.expect(204);
+    let sent = o.w.deliver().await;
+    let set = to(&sent, "bina@example.com");
+    assert_eq!(set.subject, "Your password for bina@example.com is set");
+    assert!(!set.text.contains("old password"), "{}", set.text);
+    assert!(!set.text.contains("has a new password"), "{}", set.text);
+    assert!(set.text.contains("If this was not you"));
+
+    // From now on she has one.
+    let ask = async |token: &str, lock: bool| {
+        let body = json!({"email": OUTSIDE, "lock": lock});
+        call(&o.w, token, "POST", &path, body).await.expect(202);
+        about(&o.w.deliver().await, OUTSIDE, "#token=")
+    };
+    let link = ask(&o.token, false).await;
+    assert_eq!(link.subject, "New password for bina@example.com");
+    assert!(link.text.starts_with("Hello Bina Roy,\n\n"));
+    let says = format!(
+        "Your administrator at {company} sent you this link, so that you can choose a new \
+         password for bina@example.com. Until you do, your present password works."
+    );
+    assert!(link.text.contains(&says), "{}", link.text);
+    let link = ask(&boss, true).await;
+    assert!(link.text.contains("The email provider of"), "{}", link.text);
+    assert!(
+        link.text
+            .contains("Your old password does not work any more.")
+    );
+    // It is stopped now, whatever this link does.
+    let link = ask(&o.token, false).await;
+    assert!(
+        link.text
+            .contains("Your old password does not work any more.")
+    );
+    o.set(&link_token(&link, PAGE), NEW).await.expect(204);
+    let sent = o.w.deliver().await;
+    let set = to(&sent, "bina@example.com");
+    assert_eq!(set.subject, "New password for bina@example.com");
+    assert!(set.text.contains("The old password and all app passwords"));
+}
 
 #[tokio::test]
 #[ignore = "needs services"]
@@ -615,7 +692,7 @@ async fn a_shown_link_is_told_to_the_owner_and_the_customer() {
     // Its use says that an administrator knew it.
     o.set(&link, NEW).await.expect(204);
     let sent = o.w.deliver().await;
-    // Also at the address outside, which has gone with that.
+    // Also at the private address, which has gone with that.
     for address in [ANNA, OUTSIDE] {
         about(&sent, address, "had shown, and so knew");
         about(&sent, address, "no longer helps");
@@ -667,10 +744,10 @@ async fn an_invitation_closes_the_mailbox_only_if_asked() {
     o.set(&first, NEW).await.expect_error(422, "INVALID_LINK");
     let sent = o.w.deliver().await;
     let second = link_token(&to(&sent, "ravi@other.test"), PAGE);
-    // The old address outside hears both, and cannot undo it: its owner may have left.
+    // The old private address hears both, and cannot undo it: its owner may have left.
     about(&sent, OUTSIDE, "have stopped working");
     about(&sent, OUTSIDE, "no longer helps");
-    // The mailbox was in use, so a new address outside waits.
+    // The mailbox was in use, so a new private address waits.
     let body = json!({"token": second, "password": NEW, "keep_recovery": true});
     o.guest("mailbox-password/set", body).await.expect(204);
     let sent = o.w.deliver().await;
@@ -1434,7 +1511,7 @@ async fn a_customer_can_turn_the_help_off() {
     o.code().await;
 }
 
-// Addresses outside -----------------------------------------------------------------------------
+// Private addresses -----------------------------------------------------------------------------
 
 #[tokio::test]
 #[ignore = "needs services"]
@@ -1468,9 +1545,10 @@ async fn an_address_outside_is_confirmed_on_both_sides_and_waits() {
         .await
         .expect(200);
     assert_eq!(opened.data()["email_hint"], HINT);
-    o.guest("mailbox-recovery/confirm", body.clone())
+    let confirmed = o
+        .guest("mailbox-recovery/confirm", body.clone())
         .await
-        .expect(204);
+        .expect(200);
     o.guest("mailbox-recovery/confirm", body)
         .await
         .expect_error(422, "INVALID_LINK");
@@ -1485,6 +1563,17 @@ async fn an_address_outside_is_confirmed_on_both_sides_and_waits() {
     assert!(o.w.audited("mailbox.recovery_set", o.anna).await);
     let shown = o.anna().await;
     assert_eq!(shown["recovery"]["email_hint"], HINT);
+    // Whoever confirmed it learns the same as the administrator.
+    assert_eq!(confirmed.data(), &shown["recovery"]);
+    for email in &sent {
+        assert_eq!(email.subject, format!("New private address for {ANNA}"));
+        assert!(
+            email.text.contains("It can be used from "),
+            "{}",
+            email.text
+        );
+        assert!(email.text.contains(" Indian time, and until then"));
+    }
 
     let ask = async || {
         o.sql("DELETE FROM mail.mailbox_links").await;
@@ -1506,7 +1595,7 @@ async fn an_address_outside_is_confirmed_on_both_sides_and_waits() {
     assert_eq!(ask().await, 0);
 }
 
-/// Somebody has left, and named an address outside long ago. A new password from an
+/// Somebody has left, and added a private address long ago. A new password from an
 /// administrator is meant to end that, whichever way it is set.
 #[tokio::test]
 #[ignore = "needs services"]

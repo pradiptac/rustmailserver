@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.display_name AS person, c.name AS company, m.awaiting_password AS stopped,\n                  m.awaiting_password AND m.password_changed_at IS NULL AS \"first!\"\n           FROM mail.mailboxes m JOIN customer.customers c ON c.id = m.customer_id\n           WHERE m.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "person",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "stopped",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "awaiting_password"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "first!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "8fbf30985e3be6389096a2679f2474fbd468db5e4dd880051331003a67aeba7e"
+}

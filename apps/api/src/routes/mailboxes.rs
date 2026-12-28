@@ -214,11 +214,11 @@ pub async fn change(
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct DeleteParams {
-    /// Destroy it now. This cannot be undone. Its address is free after about 15 minutes.
+    /// Destroy it now. This cannot be undone. Its address is free after 15 to 30 minutes.
     #[serde(default)]
     permanent: bool,
-    /// Give its address and aliases away, so that others can have them. That usually takes about
-    /// 15 minutes, and longer while mail still waits for them. Not with `permanent`.
+    /// Give its address and aliases away, so that others can have them. That usually takes 15
+    /// to 30 minutes, and longer while mail still waits for them. Not with `permanent`.
     /// Also for a mailbox that is deleted already.
     #[serde(default)]
     release_address: bool,
@@ -388,7 +388,7 @@ pub struct SetAliases {
 /// Replace the aliases of a mailbox.
 ///
 /// An alias that is taken away is free for others at once. One that was once the address of the
-/// mailbox is free usually after about 15 minutes, so that nobody gets mail that was on its way to
+/// mailbox is free usually after 15 to 30 minutes, so that nobody gets mail that was on its way to
 /// its owner. `409` while somebody signs in to a portal with a name that would go.
 #[utoipa::path(put, path = "/api/v1/mailboxes/{id}/aliases", tag = "mailboxes",
     params(("id" = Uuid, Path)), request_body = SetAliases, security(("access_token" = []), ("api_key" = [])),
@@ -421,7 +421,7 @@ pub struct NewPassword {
     /// lost the phone. Without it, signing in still needs the code.
     #[serde(default)]
     remove_two_step: bool,
-    /// The address outside for a forgotten password goes on helping, if it is older than 30
+    /// The private address for a forgotten password goes on helping, if it is older than 30
     /// days. Without it the address is removed: whoever had the mailbox until now could get a
     /// code there and be in again.
     #[serde(default)]

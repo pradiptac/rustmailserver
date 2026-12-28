@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET password_hash = $2, urgent = true, next_run_at = now(),\n                     -- Nobody loses a password that nobody has had.\n                     password_changed_at = CASE WHEN password_changed_at IS NULL AND $3 THEN NULL\n                                                ELSE now() END\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f477e33e0591935c9348d95e3942a2ad0cce26648fd17d2994efe5b252381838"
+}

@@ -15,6 +15,7 @@ mod contacts;
 mod forwarders;
 mod full;
 mod handover;
+mod holder;
 mod import;
 mod limits;
 mod links;
@@ -27,6 +28,7 @@ mod password_told;
 mod recovery;
 mod shared;
 mod told;
+mod words;
 mod work;
 
 pub use absence::{
@@ -39,6 +41,7 @@ pub use contacts::provide_contacts;
 pub use forwarders::{Forwarder, ForwarderFilter, ForwarderKind, ForwarderStatus, NewForwarder};
 pub use full::{tell_administrators_of_full, warn_full};
 pub use handover::{HandOver, HandedOver, OldMailProblem, OldMailState};
+pub use holder::{AddressHolder, CameFrom};
 pub use import::{Import, ImportResult, ImportedMailbox};
 pub use links::{Invitation, Invited, PasswordLink, SendTo};
 pub use lists::{ChangeList, List, ListMembers, NewList};
@@ -48,7 +51,7 @@ pub use recovery::{RecoveryLink, address_requested, code_requested, tell_recover
 pub use shared::{Member, Members, Membership, Memberships};
 pub use work::{CancelError, Lane, Worker, cancel_mail_of};
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{borrow::Cow, collections::BTreeMap, sync::Arc};
 
 use resellermail_auth::{Auth, AuthError};
 use resellermail_core::{Client, CsvError, CustomerId};
@@ -82,9 +85,16 @@ pub enum MailboxError {
     Forbidden(&'static str),
     #[error("{0}")]
     Conflict(&'static str),
-    /// The address of a deleted mailbox belongs to somebody else by now.
+    /// Somebody of the same customer has an address that was asked for.
+    #[error("{message}")]
+    Taken {
+        field: &'static str,
+        message: String,
+    },
+    /// The address of a deleted mailbox belongs to somebody else by now, in words if it is known
+    /// who that is.
     #[error("somebody else has this address by now")]
-    AddressTaken,
+    AddressTaken(Option<String>),
     /// Closed for the move to another mail server.
     #[error("{0}")]
     Moving(String),
@@ -99,7 +109,7 @@ pub enum MailboxError {
     SignInsNotKnown(Option<Date>),
     /// Rows of an import, as `row.column`.
     #[error("invalid rows")]
-    Rows(BTreeMap<String, &'static str>),
+    Rows(BTreeMap<String, Cow<'static, str>>),
     #[error(transparent)]
     Rbac(#[from] RbacError),
     #[error(transparent)]
@@ -387,11 +397,20 @@ pub struct Mailbox {
     pub address: String,
     /// The address and all aliases belong to nobody or to somebody else now.
     pub address_released: bool,
-    /// They are being given away, and nobody else can have them yet. That takes seconds, or some
-    /// hours while mail for one of them still waits: it goes back to its senders first.
+    /// They are being given away, and nobody else can have them yet. That usually takes 15 to 30
+    /// minutes, and some hours while mail for one of them still waits: it goes back to its
+    /// senders first.
     pub address_releasing: bool,
+    /// If `address_released`: another mailbox has the address now, also as an alias.
+    pub address_with: Option<AddressHolder>,
+    /// If `address_released`: nobody new can have the address, because a mailbox, a list or a
+    /// forwarding address has it, or it is just being freed again.
+    pub address_taken: bool,
     /// Colleagues have its address, in a shared mailbox. It stays closed until that is taken back.
     pub handed_over: Option<HandedOver>,
+    /// Of a shared mailbox that got the address of somebody who left. Only while that can be taken
+    /// back, in the mailbox that is named here.
+    pub came_from: Option<CameFrom>,
     pub display_name: Option<String>,
     /// Further addresses that deliver to this mailbox and can send from it.
     pub aliases: Vec<String>,
@@ -449,7 +468,7 @@ pub struct Mailbox {
     pub awaiting_password: bool,
     /// Until it is used, replaced or cancelled.
     pub invitation: Option<Invitation>,
-    /// The address outside with which the owner can replace a forgotten password.
+    /// The private address with which the owner can replace a forgotten password.
     pub recovery: Option<Recovery>,
 }
 

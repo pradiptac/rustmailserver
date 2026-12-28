@@ -18,6 +18,7 @@ use crate::{
     MailboxError, MailboxKind, MailboxStatus, MailboxUses, Mailboxes, Recovery, SendingBlock,
     absence::{add_absences, states},
     address::{Address, Owner, Place, lock_customer, parse_aliases, place, reserve},
+    holder::{add_holders, taken, taken_for},
     import::generate_password,
     invalid,
     limits::{Limits, wrong_aliases, wrong_quota},
@@ -129,6 +130,9 @@ impl Row {
             address_released: self.address_released,
             address_releasing: self.address_releasing,
             handed_over: self.handed_over.map(|handed_over| handed_over.0),
+            address_with: None,
+            address_taken: false,
+            came_from: None,
             display_name: self.display_name,
             aliases: self.aliases,
             status: MailboxStatus::parse(&self.state)?,
@@ -205,6 +209,7 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, Mailbox
     .into_mailbox(scope.all)?;
     add_absences(tx, std::slice::from_mut(&mut mailbox)).await?;
     add_links(tx, std::slice::from_mut(&mut mailbox)).await?;
+    add_holders(tx, std::slice::from_mut(&mut mailbox)).await?;
     Ok(mailbox)
 }
 
@@ -601,7 +606,7 @@ pub(crate) async fn insert_nameless(
     Ok(id)
 }
 
-/// `None` if the address or an alias is taken; the transaction must then not be
+/// `Err` if the address or an alias is taken; the transaction must then not be
 /// committed.
 pub(crate) async fn insert(
     tx: &mut ScopedTx,
@@ -610,16 +615,14 @@ pub(crate) async fn insert(
     quota_bytes: i64,
     password_hash: Option<&str>,
     source: &Source<'_>,
-) -> Result<Option<MailboxId>, MailboxError> {
+) -> Result<Result<MailboxId, MailboxId>, MailboxError> {
     let id = insert_nameless(tx, place, spec, quota_bytes, password_hash, source).await?;
     let name = std::slice::from_ref(&spec.address.local_part);
     let free = reserve(tx, place, Owner::Mailbox(id.as_uuid()), name).await?
         && reserve(tx, place, Owner::Alias(id.as_uuid()), &spec.aliases).await?;
-    Ok(free.then_some(id))
+    Ok(if free { Ok(id) } else { Err(id) })
 }
 
-pub(crate) const TAKEN: MailboxError =
-    MailboxError::Conflict("This address or one of the aliases is already in use.");
 pub(crate) const KEY_USED: MailboxError =
     MailboxError::Conflict("This Idempotency-Key was already used for another request.");
 
@@ -680,7 +683,7 @@ pub(crate) async fn may_remove(
 pub struct PasswordReset {
     /// The way back in after losing the phone. Otherwise the two-step sign-in stays.
     pub remove_two_step: bool,
-    /// The owner is still the same person. Otherwise the address outside goes.
+    /// The owner is still the same person. Otherwise the private address goes.
     pub keep_recovery: bool,
 }
 
@@ -727,6 +730,7 @@ impl Mailboxes {
             .collect::<Result<Vec<_>, MailboxError>>()?;
         add_absences(&mut tx, &mut items).await?;
         add_links(&mut tx, &mut items).await?;
+        add_holders(&mut tx, &mut items).await?;
         tx.commit().await?;
         Ok(Page {
             items,
@@ -963,9 +967,10 @@ impl Mailboxes {
         let limits = Limits::of(&mut tx, place.customer).await?;
         let quota = limits.quota(spec.quota_bytes).map_err(wrong_quota)?;
         let members = people(&mut tx, place, &new.members).await?;
-        let id = insert(&mut tx, place, &spec, quota, hash.as_deref(), &source)
-            .await?
-            .ok_or(TAKEN)?;
+        let id = match insert(&mut tx, place, &spec, quota, hash.as_deref(), &source).await? {
+            Ok(id) => id,
+            Err(id) => return Err(taken_for(&mut tx, place, &spec, Some(id.as_uuid())).await?),
+        };
         add_members(&mut tx, place, id, &new.members).await?;
         let mailbox = find(&mut tx, id.as_uuid()).await?;
         let mut detail = json!({
@@ -1010,8 +1015,8 @@ impl Mailboxes {
         let addresses: Vec<&str> = to.email().into_iter().collect();
         check_budget(&mut tx, place.customer, limits.invitations(), &addresses).await?;
         let post = Post::of(tx.conn(), self.auth.emails(), place.customer).await?;
-        let link =
-            links::send_invitation(&mut tx, &post, mailbox.id, &mailbox.address, &to).await?;
+        let link = links::send_invitation(&mut tx, &post, actor, mailbox.id, &mailbox.address, &to)
+            .await?;
         tx.commit().await?;
         Ok(Invited { mailbox, link })
     }
@@ -1064,7 +1069,7 @@ impl Mailboxes {
         .fetch_one(tx.conn())
         .await?;
         if taken {
-            return Err(TAKEN);
+            return Err(taken_for(&mut tx, place, spec, None).await?);
         }
         Ok((tx, place, None))
     }
@@ -1169,7 +1174,8 @@ impl Mailboxes {
         .execute(tx.conn())
         .await?;
         if !reserve(&mut tx, place, Owner::Alias(id.as_uuid()), &wanted).await? {
-            return Err(TAKEN);
+            let own = Some(id.as_uuid());
+            return Err(taken(&mut tx, place, "aliases", &wanted, own).await?);
         }
         let after = find(&mut tx, id.as_uuid()).await?;
         if after.aliases == before.aliases {
@@ -1280,7 +1286,7 @@ impl Mailboxes {
         Ok(mailbox)
     }
 
-    /// The address outside went because of a new password.
+    /// The private address went because of a new password.
     pub(crate) async fn note_removed(
         &self,
         tx: &mut ScopedTx,

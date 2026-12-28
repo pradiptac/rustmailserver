@@ -83,7 +83,7 @@ impl Limits {
             return Err(MailboxError::Conflict(
                 "The subscription does not include that many mailboxes. Extra mailboxes or a \
                  larger plan allow more, or delete some. Deleted ones count until they are \
-                 destroyed, and for about 15 minutes more.",
+                 destroyed, and for 15 to 30 minutes more.",
             ));
         }
         Ok(())

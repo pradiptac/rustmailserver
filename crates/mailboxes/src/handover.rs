@@ -511,7 +511,7 @@ impl Mailboxes {
         }
         if handover.password_gone {
             // Nobody knows the password that the copy has left. With the time, it does not count as
-            // a new mailbox, whose owner can name an address outside that works at once.
+            // a new mailbox, whose owner can add a private address that works at once.
             sqlx::query!(
                 "UPDATE mail.mailboxes SET awaiting_password = true,
                      password_changed_at = coalesce(password_changed_at, now())
@@ -582,7 +582,7 @@ impl Mailboxes {
                 "You sign in with your password from before."
             },
             if removed {
-                "\n\nThis address no longer helps when you forget the password. You can name it \
+                "\n\nThis address no longer helps when you forget the password. You can add it \
                  again once you are in the mailbox."
             } else {
                 ""
@@ -596,7 +596,7 @@ impl Mailboxes {
     }
 }
 
-/// Removes the address outside, unless it was good before the hand-over: 30 days old, as for a
+/// Removes the private address, unless it was good before the hand-over: 30 days old, as for a
 /// new password from an administrator. Also when the password is gone, because then only an
 /// administrator lets the person in again. While the clock may be wrong, none counts as old.
 async fn drop_unsafe(

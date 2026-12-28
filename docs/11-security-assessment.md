@@ -318,7 +318,7 @@ What limits the risk: the key works only from our network, and only the provisio
 | A blocked mailbox gets around its block | It cannot be handed over |
 | Colleagues use a link that was sent to the person, or ask for one | All links end with the hand-over. None is sent while it lasts, nor afterwards until the mail server has given the address back: a colleague could name an address of his own with it (tested) |
 | The person also signed in to a portal with this address or an alias, and colleagues get the email for a forgotten portal password | Refused, also for an address that is given away at a deletion, until that person is blocked in the portal or has another sign-in address (tested). A deletion without giving the address away is not refused: then the address is free after 30 days, or at once with a permanent deletion. Whoever unblocks somebody has to look at the address first |
-| The person, or a thief, comes back with the address outside | It opens neither mailbox. After taking back it works only if it was 30 days old before and the password was not replaced (tested) |
+| The person, or a thief, comes back with the private address | It opens neither mailbox. After taking back it works only if it was 30 days old before and the password was not replaced (tested) |
 | The key of the provisioning worker is stolen | No new right: it could set a password before as well |
 
 ## Phase 13: links and passwords for owners
@@ -331,15 +331,15 @@ What limits the risk: the key works only from our network, and only the provisio
 | Somebody finds out which mailboxes exist | Same answer, headers and least time for all addresses (tested) |
 | A thief in a mailbox names an address of his own, to come back | 7 days until it works, three emails about it, a link that undoes it, and a new password from an administrator removes it (tested) |
 | A thief ends the help of the owner by naming another address twice | The link to undo goes to the last address that worked, not to his first one (tested) |
-| A weak address outside opens a portal | No code for a mailbox that gets mail of a portal user, on any way that the platform knows: by addresses, lists, forwarding, a catch-all, also one after the other and in other alphabets (tested) |
+| A weak private address opens a portal | No code for a mailbox that gets mail of a portal user, on any way that the platform knows: by addresses, lists, forwarding, a catch-all, also one after the other and in other alphabets (tested) |
 | An invitation from before a block for abuse opens the mailbox again | Refused; only one that is newer than the block works (tested) |
-| Somebody reads mail with a link after a restore of the database | A restore ends all links. Addresses outside that did not work yet go |
+| Somebody reads mail with a link after a restore of the database | A restore ends all links. Private addresses that did not work yet go |
 | Our emails become spam for somebody | Limits per customer, and 20 invitations a day to one address |
 | Links in logs | They are in the fragment, and all calls are `POST` |
 
-**What stays:** whoever can read the address outside can take over the mailbox, as with every provider; a company can switch this off. Whoever has the password of a mailbox can ask for the link inside it. If the mailbox of a portal user passes its mail on to another mailbox by a filter that its owner made in the webmail, the platform does not know that, and the other mailbox gets codes. Only the key for automatic replies could read such filters, and they can be written in too many ways to be understood reliably. What limits it: everybody with a permission in a portal needs two-step sign-in, which a new password does not remove. An invitation that nobody has accepted yet has none.
+**What stays:** whoever can read the private address can take over the mailbox, as with every provider; a company can switch this off. Whoever has the password of a mailbox can ask for the link inside it. If the mailbox of a portal user passes its mail on to another mailbox by a filter that its owner made in the webmail, the platform does not know that, and the other mailbox gets codes. Only the key for automatic replies could read such filters, and they can be written in too many ways to be understood reliably. What limits it: everybody with a permission in a portal needs two-step sign-in, which a new password does not remove. An invitation that nobody has accepted yet has none.
 
-**A person who has left cannot come back with an address outside:** a new password from an administrator removes it, a locking invitation at once, another one when the next person has chosen a password. Until then the old password works as well. The administrator can keep the address with a tick; that is wrong if the person has left, and the dialog says so.
+**A person who has left cannot come back with a private address:** a new password from an administrator removes it, a locking invitation at once, another one when the next person has chosen a password. Until then the old password works as well. The administrator can keep the address with a tick; that is wrong if the person has left, and the dialog says so.
 
 ## How long records are kept
 
@@ -358,8 +358,8 @@ With a wrong clock everything would look old. So nothing goes because of its age
 | Failed sign-ins at old providers | A hash | 1 day |
 | Emails to users | Who got one, and when. The text goes when it was sent | 1 year |
 | Sessions, refresh tokens, links from emails | Network address, browser, a new email address | 7 days after they ended |
-| Links and codes for owners of mailboxes | Address outside, network that asked | 7 days after they ended |
-| Address outside of a mailbox | An email address | Until it is removed or the mailbox is destroyed. The one before: 8 days after a change |
+| Links and codes for owners of mailboxes | Private address, network that asked | 7 days after they ended |
+| Private address of a mailbox | An email address | Until it is removed or the mailbox is destroyed. The one before: 8 days after a change |
 | API keys | Name, networks | 1 year after they ended |
 | Visits of support | Who, which customer, why | 3 years |
 | Cases of abuse with their notes | Signs and notes | 3 years after they were closed |

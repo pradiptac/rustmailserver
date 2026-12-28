@@ -1,4 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use resellermail_audit::Action;
 use resellermail_auth::AuthError;
@@ -14,6 +17,7 @@ use uuid::Uuid;
 use crate::{
     Entry, MIB, MailboxError, MailboxKind, Mailboxes,
     address::{Place, customers_of, place},
+    holder::who_has,
     invalid,
     limits::{Limits, wrong_quota},
     links::{
@@ -72,11 +76,12 @@ struct Line {
 
 /// Errors by `row.column`, so that everything can be corrected at once.
 #[derive(Default)]
-struct Problems(BTreeMap<String, &'static str>);
+struct Problems(BTreeMap<String, Cow<'static, str>>);
 
 impl Problems {
-    fn add(&mut self, row: usize, column: &str, message: &'static str) {
-        self.0.entry(format!("{row}.{column}")).or_insert(message);
+    fn add(&mut self, row: usize, column: &str, message: impl Into<Cow<'static, str>>) {
+        let cell = self.0.entry(format!("{row}.{column}"));
+        cell.or_insert_with(|| message.into());
     }
     fn check(self) -> Result<(), MailboxError> {
         if self.0.is_empty() {
@@ -232,22 +237,20 @@ async fn taken(
     problems: &mut Problems,
 ) -> Result<(), MailboxError> {
     for (domain, place) in places {
-        let used: BTreeSet<String> = sqlx::query_scalar!(
-            r#"SELECT a.local_part AS "local_part!" FROM mail.addresses a
-               LEFT JOIN mail.mail_forwarders f ON f.id = a.forwarder_id
-               WHERE a.domain_id = $1 AND f.automatic IS NOT TRUE"#,
-            place.domain
-        )
-        .fetch_all(tx.conn())
-        .await?
-        .into_iter()
-        .collect();
-        for line in lines.iter().filter(|l| l.spec.address.domain == *domain) {
-            if used.contains(&line.spec.address.local_part) {
-                problems.add(line.number, "address", "This address is already in use.");
+        let here = || lines.iter().filter(|l| l.spec.address.domain == *domain);
+        let names: Vec<String> = here()
+            .flat_map(|line| {
+                std::iter::once(&line.spec.address.local_part).chain(&line.spec.aliases)
+            })
+            .cloned()
+            .collect();
+        let used = who_has(tx, *place, &names).await?;
+        for line in here() {
+            if let Some(text) = used.get(&line.spec.address.local_part) {
+                problems.add(line.number, "address", text.clone());
             }
-            if line.spec.aliases.iter().any(|name| used.contains(name)) {
-                problems.add(line.number, "aliases", "An alias is already in use.");
+            if let Some(text) = line.spec.aliases.iter().find_map(|name| used.get(name)) {
+                problems.add(line.number, "aliases", text.clone());
             }
         }
     }
@@ -351,7 +354,7 @@ impl Mailboxes {
             // The names were free under the same locks.
             let mailbox = insert(&mut tx, *place, &line.spec, quota, Some(hash), &source)
                 .await?
-                .ok_or(MailboxError::Data("address of an import"))?;
+                .map_err(|_| MailboxError::Data("address of an import"))?;
             if let Some(email) = &line.invite {
                 let to = SendTo::Email(email.clone());
                 match note_invitation(&mut tx, mailbox.as_uuid(), &to, true).await {
@@ -402,7 +405,7 @@ impl Mailboxes {
         check_budget(&mut tx, customer, limits.invitations(), &addresses).await?;
         let post = Post::of(tx.conn(), self.auth.emails(), customer).await?;
         for (mailbox, address, to) in &invited {
-            send_invitation(&mut tx, &post, *mailbox, address, to).await?;
+            send_invitation(&mut tx, &post, actor, *mailbox, address, to).await?;
         }
         tx.commit().await?;
         Ok(ImportResult { import, mailboxes })
@@ -441,7 +444,7 @@ impl Mailboxes {
                 continue;
             }
             if let Some(message) = refused.get(domain) {
-                problems.add(line.number, "address", message);
+                problems.add(line.number, "address", *message);
                 continue;
             }
             match place(&mut tx, domain).await {

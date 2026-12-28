@@ -12,7 +12,7 @@ use axum::{
 use resellermail_api_common::{ApiError, ApiResponse};
 use resellermail_core::{CustomerId, MailboxId};
 use resellermail_crypto::{OpaqueToken, sha256};
-use resellermail_mailboxes::{Invited, Mailbox, PasswordLink, RecoveryLink, SendTo};
+use resellermail_mailboxes::{Invited, Mailbox, PasswordLink, Recovery, RecoveryLink, SendTo};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
@@ -142,7 +142,7 @@ pub async fn cancel_invitation(
     Ok(ApiResponse { data })
 }
 
-/// Remove the outside address of a mailbox.
+/// Remove the private address of a mailbox.
 ///
 /// The owner can no longer replace a forgotten password with it, and is told.
 #[utoipa::path(delete, path = "/api/v1/mailboxes/{id}/recovery", tag = "mailboxes",
@@ -164,7 +164,7 @@ pub async fn remove_recovery(
 
 #[derive(Serialize, Deserialize, ToSchema)]
 pub struct PasswordHelp {
-    /// Owners of mailboxes can replace a forgotten password with a code to their outside
+    /// Owners of mailboxes can replace a forgotten password with a code to their private
     /// address.
     enabled: bool,
 }
@@ -187,7 +187,7 @@ pub async fn password_help(
 
 /// Allow owners to replace a forgotten mailbox password, or not.
 ///
-/// Off, no code is sent and none works any more. The outside addresses stay.
+/// Off, no code is sent and none works any more. The private addresses stay.
 #[utoipa::path(put, path = "/api/v1/customers/{id}/password-help", tag = "customers",
     params(("id" = Uuid, Path)), request_body = PasswordHelp, security(("access_token" = [])),
     responses((status = 200, body = ApiResponse<PasswordHelp>), (status = 403, body = ApiError),
@@ -306,7 +306,7 @@ pub struct WhichMailbox {
     address: String,
 }
 
-/// Ask for a code to the outside address of a mailbox. The answer is always the same.
+/// Ask for a code to the private address of a mailbox. The answer is always the same.
 ///
 /// Sets a cookie: the code works only in this browser, for 15 minutes.
 #[utoipa::path(post, path = "/api/v1/mailbox-password/forgot", tag = "mailbox owners",
@@ -385,7 +385,7 @@ pub async fn check_code(
     .await
 }
 
-/// Ask for a link into the mailbox, to name an outside address. The answer is always the same.
+/// Ask for a link into the mailbox, to add a private address. The answer is always the same.
 #[utoipa::path(post, path = "/api/v1/mailbox-recovery/request", tag = "mailbox owners",
     request_body = WhichMailbox, responses((status = 202), (status = 429, body = ApiError)))]
 pub async fn request_address(
@@ -403,7 +403,7 @@ pub async fn request_address(
     .await
 }
 
-/// Look at a link about an outside address. Does not use it up.
+/// Look at a link about a private address. Does not use it up.
 #[utoipa::path(post, path = "/api/v1/mailbox-recovery/open", tag = "mailbox owners",
     request_body = LinkToken,
     responses((status = 200, body = ApiResponse<RecoveryLink>), (status = 409, body = ApiError),
@@ -429,7 +429,7 @@ pub struct NameAddress {
     email: String,
 }
 
-/// Name an outside address. It gets a link to confirm it.
+/// Add a private address. It gets a link to confirm it.
 #[utoipa::path(post, path = "/api/v1/mailbox-recovery/change", tag = "mailbox owners",
     request_body = NameAddress,
     responses((status = 202), (status = 409, body = ApiError), (status = 422, body = ApiError),
@@ -446,26 +446,26 @@ pub async fn name_address(
     Ok(StatusCode::ACCEPTED)
 }
 
-/// Confirm an outside address. It works after 7 days.
+/// Confirm a private address. It works after 7 days, or at once if it worked before.
 ///
 /// The address from before and the administrators are told at once.
 #[utoipa::path(post, path = "/api/v1/mailbox-recovery/confirm", tag = "mailbox owners",
     request_body = LinkToken,
-    responses((status = 204), (status = 409, body = ApiError), (status = 422, body = ApiError),
+    responses((status = 200, body = ApiResponse<Recovery>), (status = 409, body = ApiError), (status = 422, body = ApiError),
               (status = 429, body = ApiError)))]
 pub async fn confirm_address(
     State(state): State<AppState>,
     ClientInfo(client): ClientInfo,
     Body(body): Body<LinkToken>,
-) -> Result<StatusCode> {
+) -> Result<ApiResponse<Recovery>> {
     let limit = limits::MAILBOX_LINK;
     state.limits.check_ip(limit, client.ip).await?;
     let token = body.token.expose_secret();
-    state.mailboxes.confirm_address(token, &client).await?;
-    Ok(StatusCode::NO_CONTENT)
+    let data = state.mailboxes.confirm_address(token, &client).await?;
+    Ok(ApiResponse { data })
 }
 
-/// Bring back the outside address from before a change. It works again at once.
+/// Bring back the private address from before a change. It works again at once.
 #[utoipa::path(post, path = "/api/v1/mailbox-recovery/undo", tag = "mailbox owners",
     request_body = LinkToken,
     responses((status = 204), (status = 409, body = ApiError), (status = 422, body = ApiError),

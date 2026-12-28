@@ -111,13 +111,13 @@ actions! {
     MailboxMailRestored = "mailbox.mail_restored", "admin", "Brought back lost mail from a backup";
     MailboxMailRestoreFailed = "mailbox.mail_restore_failed", "admin", "Could not bring back all lost mail";
     MailboxMembersChanged = "mailbox.members_changed", "security", "Changed who opens a shared mailbox";
-    // Of links for owners of mailboxes. Addresses outside stand there only as a hint.
+    // Of links for owners of mailboxes. Private addresses stand there only as a hint.
     MailboxInvited = "mailbox.invited", "security", "Invited the owner of a mailbox to choose a password";
     MailboxInvitationCancelled = "mailbox.invitation_cancelled", "security", "Cancelled the invitation to a mailbox";
     MailboxPasswordChosen = "mailbox.password_chosen", "security", "Owner chose a mailbox password with an invitation";
     MailboxPasswordRecovered = "mailbox.password_recovered", "security", "Owner replaced a forgotten mailbox password";
-    MailboxRecoverySet = "mailbox.recovery_set", "security", "Owner named an outside address for a mailbox";
-    MailboxRecoveryRemoved = "mailbox.recovery_removed", "security", "Removed the outside address of a mailbox";
+    MailboxRecoverySet = "mailbox.recovery_set", "security", "Owner added a private address to a mailbox";
+    MailboxRecoveryRemoved = "mailbox.recovery_removed", "security", "Removed the private address of a mailbox";
     MailboxesImported = "mailbox.imported", "admin", "Created many mailboxes";
     ForwarderCreated = "forwarder.created", "admin", "Created a forwarding address";
     ForwarderChanged = "forwarder.changed", "admin", "Changed a forwarding address";

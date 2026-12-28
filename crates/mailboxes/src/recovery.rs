@@ -1,4 +1,4 @@
-//! Help with a forgotten password: an address outside, which the owner names and confirms, and
+//! Help with a forgotten password: a private address, which the owner names and confirms, and
 //! codes that are sent there.
 //!
 //! Anybody can ask for any mailbox. So a request is only written down, and the notification
@@ -29,7 +29,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
-    Entry, Mailbox, MailboxError, Mailboxes,
+    Entry, Mailbox, MailboxError, Mailboxes, Recovery,
     address::Address,
     invalid,
     links::{
@@ -38,6 +38,7 @@ use crate::{
     },
     manage::{find, of_a_person, target},
     told::Post,
+    words::moment,
 };
 
 const CODE_MINUTES: i32 = 15;
@@ -58,8 +59,8 @@ const CONFIRMATIONS: i64 = 5;
 
 const RECOVERY_PAGE: &str = "/mailbox/recovery";
 
-const HERE_AS_WELL: &str = "This address is on this platform as well. Enter one at another \
-                            provider, which works when you cannot sign in here.";
+const HERE_AS_WELL: &str = "This address is on this platform as well. Enter a private address \
+                            at another provider, which works when you cannot sign in here.";
 
 /// What the page behind a link of an address shows.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -133,7 +134,7 @@ pub(crate) async fn usable(
     .await
 }
 
-/// Where the owner reads what happened: in the mailbox, and at the address outside. One that
+/// Where the owner reads what happened: in the mailbox, and at the private address. One that
 /// waits is not told, but the one from before.
 pub(crate) async fn owner_addresses(
     conn: &mut PgConnection,
@@ -182,7 +183,7 @@ pub(crate) async fn could_keep(
     .await
 }
 
-/// Which address outside may stay when an administrator is behind a new password.
+/// Which private address may stay when an administrator is behind a new password.
 #[derive(Clone, Copy)]
 pub(crate) enum Stays<'a> {
     /// The administrator says that the owner is still the same.
@@ -191,7 +192,7 @@ pub(crate) enum Stays<'a> {
     Only(Option<&'a str>),
 }
 
-/// Removes the address outside, because an administrator is behind a new password. Whoever had
+/// Removes the private address, because an administrator is behind a new password. Whoever had
 /// the mailbox until now may have left, and would be in again with a code. What may stay goes
 /// as well if it is younger than 30 days: perhaps somebody else was in the mailbox, who named
 /// it. While the clock may be wrong, nobody knows how old one is, and every address goes.
@@ -227,14 +228,14 @@ pub(crate) async fn tell_removed(
 ) -> Result<(), MailboxError> {
     end_links(tx.conn(), mailbox, &[ADDRESS, CONFIRM, UNDO, CODE, RESET]).await?;
     let text = format!(
-        "The address {} no longer helps with a forgotten password of the mailbox {address}. An \
-         administrator removed it, or gave the mailbox a new password.\n\n\
-         If you still want help with a forgotten password, name an address again:\n\
+        "The private address {} no longer helps with a forgotten password of the mailbox \
+         {address}. An administrator removed it, or gave the mailbox a new password.\n\n\
+         If you still want help with a forgotten password, add a private address again:\n\
          {}{RECOVERY_PAGE}\n",
         hint(removed),
         post.envelope.portal
     );
-    let subject = format!("Outside address of {address} removed");
+    let subject = format!("Private address of {address} removed");
     let own = reads_own_address(tx.conn(), mailbox).await?;
     for to in own.then_some(address).into_iter().chain([removed]) {
         post.send(tx.conn(), to, &subject, text.clone(), None)
@@ -251,17 +252,17 @@ pub(crate) async fn put(
     email: &str,
     at_once: bool,
     client: &Client,
-) -> Result<(), MailboxError> {
+) -> Result<OffsetDateTime, MailboxError> {
     let before = sqlx::query!(
-        r#"SELECT email, confirmed_at, former_email, former_confirmed_at,
+        r#"SELECT email, confirmed_at, former_email, former_confirmed_at, usable_from,
                   usable_from <= now() AS "usable!"
            FROM mail.mailbox_recovery WHERE mailbox_id = $1"#,
         owner.id
     )
     .fetch_optional(tx.conn())
     .await?;
-    if before.as_ref().is_some_and(|before| before.email == email) {
-        return Ok(());
+    if let Some(same) = before.as_ref().filter(|before| before.email == email) {
+        return Ok(same.usable_from);
     }
     // The last one that worked. Changing twice does not make the first one forget.
     let former = before.and_then(|before| {
@@ -275,13 +276,14 @@ pub(crate) async fn put(
     let confirmed_at = former.as_ref().filter(|_| back).map(|(_, at)| *at);
     let former = former.filter(|_| !back);
     let now = at_once || back;
-    sqlx::query!(
+    let usable_from = sqlx::query_scalar!(
         "INSERT INTO mail.mailbox_recovery
              (mailbox_id, customer_id, email, confirmed_at, usable_from, former_email, former_confirmed_at)
          VALUES ($1, $2, $3, coalesce($4, now()), now() + make_interval(days => $5), $6, $7)
          ON CONFLICT (mailbox_id) DO UPDATE SET email = excluded.email,
              confirmed_at = excluded.confirmed_at, usable_from = excluded.usable_from,
-             former_email = excluded.former_email, former_confirmed_at = excluded.former_confirmed_at",
+             former_email = excluded.former_email, former_confirmed_at = excluded.former_confirmed_at
+         RETURNING usable_from",
         owner.id,
         owner.customer,
         email,
@@ -290,22 +292,25 @@ pub(crate) async fn put(
         former.as_ref().map(|(former, _)| former),
         former.as_ref().map(|(_, at)| *at)
     )
-    .execute(tx.conn())
+    .fetch_one(tx.conn())
     .await?;
     end_links(tx.conn(), owner.id, &[UNDO, CODE, RESET, ADDRESS, CONFIRM]).await?;
     let detail = json!({"to": hint(email)});
     record_own(tx.conn(), Action::MailboxRecoverySet, owner, client, detail).await?;
 
     let address = &owner.address;
-    let subject = format!("New outside address for {address}");
+    let subject = format!("New private address for {address}");
     let when = if now {
-        "It can be used from now on."
+        "It can be used from now on.".to_owned()
     } else {
-        "It can be used in 7 days, and until then nobody can replace a forgotten password."
+        format!(
+            "It can be used from {}, and until then nobody can replace a forgotten password.",
+            moment(usable_from)
+        )
     };
     let what = format!(
-        "The address {} was confirmed for the mailbox {address}. Whoever reads the email there can \
-         replace a forgotten password of the mailbox. {when}",
+        "The private address {} was confirmed for the mailbox {address}. Whoever reads the email \
+         there can replace a forgotten password of the mailbox. {when}",
         hint(email)
     );
     let own = format!(
@@ -344,7 +349,7 @@ pub(crate) async fn put(
         post.tell_managers(tx.conn(), &subject, &text, &path)
             .await?;
     }
-    Ok(())
+    Ok(usable_from)
 }
 
 /// How many emails for this purpose went to a mailbox in a day, and whether one more may go to
@@ -501,7 +506,7 @@ pub async fn address_requested(
         // Only for the budget.
         end_links(tx.conn(), mailbox, &[ADDRESS]).await?;
         let text = format!(
-            "You wanted to name an address outside that helps when you forget the password of \
+            "You wanted to add a private address that helps when you forget the password of \
              {address}. That is not possible for this mailbox: somebody signs in to a portal of \
              {} with an address whose mail arrives here, and who gets into the mailbox could get \
              into the portal as well.\n\n\
@@ -511,8 +516,9 @@ pub async fn address_requested(
         (text, None)
     } else {
         let text = format!(
-            "Name an address outside for the mailbox {address}. If you forget the password, we \
-             send a code there. The link works for one hour:\n\
+            "Add a private address to the mailbox {address}: one of your own at another provider, \
+             which you can read without this mailbox. If you forget the password, we send a code \
+             there. The link works for one hour:\n\
              {}{RECOVERY_PAGE}#token={}\n\n\
              If you did not ask for this email, you can ignore it. Nothing changes without the \
              link.\n",
@@ -525,7 +531,7 @@ pub async fn address_requested(
         };
         (text, Some(validity))
     };
-    let subject = "An address for a forgotten password";
+    let subject = "Add a private address for a forgotten password";
     post.send(tx.conn(), address, subject, text, validity).await
 }
 
@@ -568,9 +574,9 @@ pub async fn tell_recovered_passwords(emails: &AccountEmails) -> Result<bool, Ma
     if !told.is_empty() {
         let text = format!(
             "The owners of these mailboxes had forgotten their password and set a new one, with a \
-             code that we sent to the address outside which they had named:\n\n{list}\n\
+             code that we sent to the private address which they had confirmed:\n\n{list}\n\
              You do not have to do anything. If an owner does not know about it, somebody else \
-             did it: then set a new password yourself, and remove the address outside.\n\n\
+             did it: then set a new password yourself, and remove the private address.\n\n\
              This email comes once a day at most. You can turn the help off on the page of your \
              mailboxes:"
         );
@@ -758,14 +764,18 @@ impl Mailboxes {
             minutes: CONFIRM_MINUTES,
             link: Some(link.hash),
         };
-        let subject = format!("Confirm your address for {}", owner.address);
+        let subject = format!("Confirm your private address for {}", owner.address);
         post.send(tx.conn(), &email, &subject, text, Some(validity))
             .await?;
         tx.commit().await?;
         Ok(())
     }
 
-    pub async fn confirm_address(&self, token: &str, client: &Client) -> Result<(), MailboxError> {
+    pub async fn confirm_address(
+        &self,
+        token: &str,
+        client: &Client,
+    ) -> Result<Recovery, MailboxError> {
         let mut tx = self.auth.db().begin_system().await?;
         let (link, owner) = take(tx.conn(), token, &[CONFIRM]).await?;
         may_change(tx.conn(), owner.id, owner.domain, None).await?;
@@ -778,9 +788,12 @@ impl Mailboxes {
             return Err(MailboxError::Conflict(HERE_AS_WELL));
         }
         let post = Post::of(tx.conn(), self.auth.emails(), owner.customer).await?;
-        put(&mut tx, &post, &owner, &email, false, client).await?;
+        let usable_from = put(&mut tx, &post, &owner, &email, false, client).await?;
         tx.commit().await?;
-        Ok(())
+        Ok(Recovery {
+            email_hint: hint(&email),
+            usable_from,
+        })
     }
 
     /// Brings back the address from before, which got this link.
@@ -810,7 +823,7 @@ impl Mailboxes {
         record_own(tx.conn(), action, &owner, client, detail).await?;
         let post = Post::of(tx.conn(), self.auth.emails(), owner.customer).await?;
         let (address, undone) = (&owner.address, hint(&undone));
-        let subject = format!("Change of the outside address of {address} undone");
+        let subject = format!("Change of the private address of {address} undone");
         let text = format!(
             "The address {undone} was removed from the mailbox {address}, and the one from before \
              works again. Whoever reads the email there wanted that: perhaps somebody else could \
@@ -831,7 +844,7 @@ impl Mailboxes {
         Ok(())
     }
 
-    /// Removes the address outside of a mailbox. None is well too.
+    /// Removes the private address of a mailbox. None is well too.
     pub async fn remove_recovery(
         &self,
         actor: &Identity,

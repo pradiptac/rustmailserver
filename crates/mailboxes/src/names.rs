@@ -15,9 +15,10 @@ use uuid::Uuid;
 use crate::{
     Mailbox, MailboxError, Mailboxes,
     address::{Address, Owner, Place, lock_customer, reserve},
+    holder::{holder_of, taken},
     invalid,
     limits::Limits,
-    manage::{TAKEN, find, has_alias, not_deleted, target, touch},
+    manage::{find, has_alias, not_deleted, target, touch},
 };
 
 /// New addresses of a mailbox in 30 days. Each one stays its own, so somebody could collect them.
@@ -172,7 +173,7 @@ pub(crate) async fn take_address_back(
         Some(address) => in_domain(address, domain)?,
         // After a restore the platform can have found it on the mail server without knowing what
         // it was called. Then it has only its closed name.
-        None => Address::parse(&mailbox.address).map_err(|_| MailboxError::AddressTaken)?,
+        None => Address::parse(&mailbox.address).map_err(|_| MailboxError::AddressTaken(None))?,
     };
     let place = Place {
         customer: mailbox.customer,
@@ -180,7 +181,8 @@ pub(crate) async fn take_address_back(
     };
     let name = std::slice::from_ref(&wanted.local_part);
     if !reserve(tx, place, Owner::Mailbox(mailbox.id), name).await? {
-        return Err(MailboxError::AddressTaken);
+        let holder = holder_of(tx, place, &wanted.local_part, mailbox.id).await?;
+        return Err(MailboxError::AddressTaken(holder));
     }
     let aliases = sqlx::query_scalar!(
         "SELECT n.local_part FROM mail.former_names n
@@ -195,7 +197,7 @@ pub(crate) async fn take_address_back(
     .await?;
     // Whoever takes one of them at this moment waits for the lock on the customer.
     if !reserve(tx, place, Owner::Alias(mailbox.id), &aliases).await? {
-        return Err(TAKEN);
+        return Err(taken(tx, place, "aliases", &aliases, Some(mailbox.id)).await?);
     }
     end_release(tx, mailbox.id, Some(&wanted.local_part)).await
 }
@@ -353,7 +355,7 @@ impl Mailboxes {
             }
             let name = std::slice::from_ref(&wanted.local_part);
             if !reserve(&mut tx, place, Owner::Mailbox(id.as_uuid()), name).await? {
-                return Err(TAKEN);
+                return Err(taken(&mut tx, place, "address", name, Some(id.as_uuid())).await?);
             }
         }
         sqlx::query!(

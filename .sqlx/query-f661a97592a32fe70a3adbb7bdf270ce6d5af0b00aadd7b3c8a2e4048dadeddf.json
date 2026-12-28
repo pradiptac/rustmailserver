@@ -1,0 +1,94 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.name AS \"name!\", n.name || '@' || d.name AS \"address!\",\n                  coalesce(a.alias, false) AS \"alias!\",\n                  CASE WHEN m.id IS NOT NULL THEN m.local_part || '@' || d.name END AS mailbox,\n                  m.display_name AS \"display_name?\", coalesce(m.kind = 'shared', false) AS \"shared!\",\n                  coalesce(f.kind = 'list', false) AS \"list!\",\n                  coalesce(m.purge_at IS NOT NULL OR f.status = 'deleting', false) AS \"deleted!\",\n                  a.local_part IS NULL OR coalesce(m.status = 'purging' OR m.destroy_at_once\n                      OR m.purge_at <= now() OR m.release_requested_at IS NOT NULL, false)\n                      AS \"going!\",\n                  EXISTS (SELECT 1 FROM mail.handovers h\n                          WHERE h.mailbox_id = m.id AND h.address_moved_at IS NULL\n                            AND h.undone_at IS NULL) AS \"handing_over!\"\n           FROM unnest($3::text[]) WITH ORDINALITY n (name, position)\n           JOIN mail.domains d ON d.id = $1 AND d.customer_id = $2\n           LEFT JOIN mail.addresses a\n               ON a.domain_id = d.id AND a.customer_id = $2 AND a.local_part = n.name\n           LEFT JOIN mail.mailboxes m ON m.id = a.mailbox_id\n           LEFT JOIN mail.mail_forwarders f ON f.id = a.forwarder_id\n           LEFT JOIN mail.resting_names r\n               ON r.domain_id = d.id AND r.customer_id = $2 AND r.local_part = n.name\n           WHERE (a.local_part IS NOT NULL OR r.local_part IS NOT NULL)\n             AND f.automatic IS NOT TRUE\n             AND coalesce(a.mailbox_id, a.forwarder_id, r.mailbox_id) IS DISTINCT FROM $4\n           ORDER BY n.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "alias!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "mailbox",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "display_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "shared!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "list!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "deleted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "going!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "handing_over!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "TextArray",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      true,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "f661a97592a32fe70a3adbb7bdf270ce6d5af0b00aadd7b3c8a2e4048dadeddf"
+}

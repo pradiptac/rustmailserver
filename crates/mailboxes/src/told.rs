@@ -96,7 +96,7 @@ pub(crate) async fn managers(
         .collect())
 }
 
-/// Emails to people who have a mailbox of a customer, or an address outside for one. In the
+/// Emails to people who have a mailbox of a customer, or a private address for one. In the
 /// transaction of what they are about, and without tenant limits.
 pub(crate) struct Post<'a> {
     pub envelope: Envelope,

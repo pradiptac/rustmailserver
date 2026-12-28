@@ -107,12 +107,13 @@ Three more kinds of people:
 - Create up to 200 mailboxes at once from a CSV file. Missing passwords are made and shown once.
 - Suspend, restore, delete, or change the size and the allowed programs of up to 100 mailboxes at once, with a result for each. New passwords and deleting for good stay one by one.
 - Give a mailbox another address in its domain, up to 3 times in 30 days. Mail, password and folders stay, and the old address goes on as an alias. For shared mailboxes too.
-- Give the address of a deleted mailbox to somebody else without waiting 30 days: a new mailbox, an alias, a list or a forwarding address. It is usually free after about 15 minutes, also when a mailbox is destroyed at once, so that nobody gets mail that was already on its way to the person before. The deleted mailbox can still be restored, with another address if needed.
-- **Somebody leaves:** close the mailbox and give its address and aliases to a new shared mailbox for up to 20 colleagues, in one step. If wanted with a copy of the old mail, in a folder with the name of the person, without junk and trash. That needs a reason, which stays in the audit log. It can be taken back: the person gets the address again, or another one if somebody new has it by now, and the colleagues keep their mailbox under another one. The person is told at the address outside, if there is one. An automatic reply ends.
+- Give the address of a deleted mailbox to somebody else without waiting 30 days: a new mailbox, an alias, a list or a forwarding address. It is usually free after 15 to 30 minutes, also when a mailbox is destroyed at once, so that nobody gets mail that was already on its way to the person before. The deleted mailbox can still be restored, with another address if needed.
+- If an address is taken, the answer says who has it: a person, an alias, a shared mailbox, a list, a forwarding address, or a deleted mailbox that can give it away.
+- **Somebody leaves:** close the mailbox and give its address and aliases to a new shared mailbox for up to 20 colleagues, in one step. If wanted with a copy of the old mail, in a folder with the name of the person, without junk and trash. That needs a reason, which stays in the audit log. It can be taken back: the person gets the address again, or another one if somebody new has it by now, and the colleagues keep their mailbox under another one. The person is told at the private address, if there is one. An automatic reply ends.
 - A deleted mailbox can be restored for 30 days. "Delete for good" does not wait. Only a person deletes a mailbox, never an unpaid bill.
-- Invite the owner of a mailbox to choose the password, by an email to another address or with a link to pass on. The link works once, for 3 days. Nobody else knows the password then. Also as a column in the CSV file.
+- Invite the owner of a mailbox to choose the password, by an email to another address or with a link to pass on. The email names the company and who invites. The link works once, for 3 days. Nobody else knows the password then. Also as a column in the CSV file.
 - See who has not chosen a password yet, send the invitation again, or cancel it.
-- Remove the address outside that an owner set for a forgotten password, or switch this help off for the whole company.
+- Remove the private address that an owner set for a forgotten password, or switch this help off for the whole company.
 - A new password from an administrator, or by an invitation, also removes that address, so that a person who has left does not come back with a code. The administrator can keep it for the same person.
 - Set a new password. This also ends all app passwords. If somebody outside the company does it, the company's administrators get an email.
 - See and remove the app passwords of a mailbox, and remove its two-step sign-in after a lost phone.
@@ -120,7 +121,7 @@ Three more kinds of people:
 - A list of the mailboxes with an automatic reply, also as a CSV file.
 - Allow or forbid for each mailbox: IMAP, POP3, filters from mail programs, and sending. POP3 is off at first.
 - Before a mailbox is full, its owner gets an email at 80% and at 95%, with advice on how to make room; for a shared mailbox its members. The company's administrators get one email a day about full mailboxes.
-- Up to 100 aliases for each mailbox, as many as the plan allows. An alias that is taken away can go to somebody else at once; an old address of the mailbox after about 15 minutes. One with which somebody signs in to a portal cannot be taken away.
+- Up to 100 aliases for each mailbox, as many as the plan allows. An alias that is taken away can go to somebody else at once; an old address of the mailbox after 15 to 30 minutes. One with which somebody signs in to a portal cannot be taken away.
 - Forwarding addresses without a mailbox, to 1 to 5 addresses here or elsewhere. The plan says how many for each domain.
 - The settings for mail programs are shown for each mailbox.
 - A daily comparison with the mail server. A mailbox that is missing there is reported and never replaced by an empty one.
@@ -168,7 +169,7 @@ Three more kinds of people:
 
 - Webmail (Bulwark 1.25.1, unchanged) at one address for the customers of all mail servers, and at an address of its own for each brand.
 - Owners set there: automatic replies, filters, forwarding, their password, app passwords and two-step sign-in.
-- Replace a forgotten password without an administrator, with a code to a confirmed address outside. The link is on the sign-in page of the webmail. The administrators get one email a day about it. Not for mailboxes that also open a portal.
+- Replace a forgotten password without an administrator, with a code to a confirmed private address. The link is on the sign-in page of the webmail. The administrators get one email a day about it. Not for mailboxes that also open a portal.
 - Set or change that address with a link that is sent into the mailbox. A changed one works after 7 days, and until then the old one can take the change back.
 - The webmail also gives access to contacts, calendars and files of the mailbox. Our tests cover mail, automatic replies and sign-in, not these three.
 - An attachment of 20 MB is tested.
