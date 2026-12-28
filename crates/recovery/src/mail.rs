@@ -17,6 +17,7 @@ use crate::{
     after::{NoteKind, Run, Server, Situation, Step, unhurried},
     gone::erase_again,
     groups::{self, ListSettings, Older},
+    handovers,
     pairing::{pair, split, stands_for, take_over_names},
     pass_on::Held,
 };
@@ -876,6 +877,11 @@ impl<'a> Work<'a> {
         let engine = self.all.engine(found.node)?;
         for account in accounts {
             let address = &account.account.address;
+            if step.apply && account.copying {
+                // Whatever the platform knows of the hand-over. A copy opens it again.
+                let closed = engine.close_old_mail(&account.account).await;
+                closed.map_err(|error| Run::unreachable(found.node, error))?;
+            }
             let mut wanted = wanted.iter();
             let Some(wanted) = wanted.find(|m| stands_for(account, m.id, m.name.as_deref())) else {
                 continue;
@@ -1257,6 +1263,7 @@ pub(crate) async fn accounts(
     )
     .execute(step.conn())
     .await?;
+    handovers::follow(step, domain.id, &domain.name, server).await?;
     Ok(replaced)
 }
 

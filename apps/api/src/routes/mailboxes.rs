@@ -2,8 +2,8 @@ use axum::{extract::State, http::StatusCode};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
 use resellermail_core::{CustomerId, DomainId, MailboxId};
 use resellermail_mailboxes::{
-    AppPasswords, ChangeUses, Changes, Import, ImportResult, Mailbox, MailboxError, MailboxFilter,
-    MailboxKind, MailboxStatus, Members, Memberships, NewMailbox,
+    AppPasswords, ChangeUses, Changes, HandOver, Import, ImportResult, Mailbox, MailboxError,
+    MailboxFilter, MailboxKind, MailboxStatus, Members, Memberships, NewMailbox,
 };
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
@@ -273,6 +273,85 @@ pub async fn rename(
     let data = state
         .mailboxes
         .rename(&actor, id, &body.address, &client)
+        .await?;
+    Ok((StatusCode::ACCEPTED, ApiResponse { data }))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[schema(as = HandOverMailbox)]
+pub struct NewHandover {
+    /// 1 to 20 people of the same domain, who open the shared mailbox.
+    members: Vec<Uuid>,
+    /// Whether they get a copy of the old mail, without junk and trash.
+    old_mail: bool,
+    /// 5 to 500 characters, needed with `old_mail`. It stays in the audit log.
+    reason: Option<String>,
+    /// Name of the shared mailbox. Absent: that of the person. Empty: none.
+    display_name: Option<String>,
+}
+
+/// Hand the mailbox of a person over to colleagues.
+///
+/// For somebody who has left. The mailbox is closed and keeps its mail, and a new shared mailbox
+/// gets its address and aliases, so nothing sent to them is lost. If wanted, the old mail is copied
+/// into a folder with the name of the person. `handed_over` says how far that is. The closed mailbox
+/// counts in the subscription until it is deleted.
+#[utoipa::path(post, path = "/api/v1/mailboxes/{id}/handover", tag = "mailboxes",
+    params(("id" = Uuid, Path)), request_body = NewHandover, security(("access_token" = []), ("api_key" = [])),
+    responses((status = 202, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError)))]
+pub async fn hand_over(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<NewHandover>,
+) -> Result<(StatusCode, ApiResponse<Mailbox>)> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
+    let new = HandOver {
+        members: body.members,
+        old_mail: body.old_mail,
+        reason: body.reason,
+        display_name: body.display_name,
+    };
+    let id = MailboxId::from_uuid(id);
+    let data = state.mailboxes.hand_over(&actor, id, &new, &client).await?;
+    Ok((StatusCode::ACCEPTED, ApiResponse { data }))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[schema(as = TakeHandoverBack)]
+pub struct UndoHandover {
+    /// What the shared mailbox is called from now on, in the same domain.
+    address_for_shared: String,
+}
+
+/// Take the hand-over of a mailbox back.
+///
+/// The person gets the address and the aliases back. The shared mailbox stays with all its mail,
+/// under another address. If old mail was copied, nobody knows the password of the person's mailbox
+/// any more, so it needs a new one.
+#[utoipa::path(delete, path = "/api/v1/mailboxes/{id}/handover", tag = "mailboxes",
+    params(("id" = Uuid, Path)), request_body = UndoHandover, security(("access_token" = []), ("api_key" = [])),
+    responses((status = 202, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError)))]
+pub async fn undo_hand_over(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<UndoHandover>,
+) -> Result<(StatusCode, ApiResponse<Mailbox>)> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
+    let id = MailboxId::from_uuid(id);
+    let address = &body.address_for_shared;
+    let mailboxes = &state.mailboxes;
+    let data = mailboxes
+        .undo_hand_over(&actor, id, address, &client)
         .await?;
     Ok((StatusCode::ACCEPTED, ApiResponse { data }))
 }

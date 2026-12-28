@@ -88,6 +88,8 @@ actions! {
     MailboxChanged = "mailbox.changed", "admin", "Changed a mailbox";
     MailboxRenamed = "mailbox.renamed", "admin", "Gave a mailbox another address";
     MailboxAddressReleased = "mailbox.address_released", "admin", "Address of a mailbox is free for others";
+    MailboxHandedOver = "mailbox.handed_over", "admin", "Handed a mailbox over to colleagues";
+    MailboxHandoverUndone = "mailbox.handover_undone", "admin", "Took the hand-over of a mailbox back";
     MailboxPasswordReset = "mailbox.password_reset", "security", "Set a mailbox password";
     MailboxAppPasswordsRevoked = "mailbox.app_passwords_revoked", "security", "Removed the app passwords of a mailbox";
     MailboxSuspended = "mailbox.suspended", "admin", "Suspended a mailbox";

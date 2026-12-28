@@ -35,6 +35,8 @@ use crate::{
 mod recovery_gone;
 #[path = "recovery_groups.rs"]
 mod recovery_groups;
+#[path = "recovery_handover.rs"]
+mod recovery_handover;
 #[path = "recovery_imports.rs"]
 mod recovery_imports;
 #[path = "recovery_moves.rs"]
@@ -55,6 +57,8 @@ struct ServerThen {
     mirrored: BTreeMap<String, Vec<MirroredName>>,
     lookups: Lookups,
     hidden_names: BTreeMap<Uuid, HiddenName>,
+    letters: BTreeMap<String, Vec<(i64, String, String)>>,
+    open: BTreeMap<String, Option<String>>,
 }
 
 impl ServerThen {
@@ -66,6 +70,8 @@ impl ServerThen {
             mirrored: engine.mirrored.lock().unwrap().clone(),
             lookups: engine.lookups.lock().unwrap().clone(),
             hidden_names: engine.hidden_names.lock().unwrap().clone(),
+            letters: engine.letters.lock().unwrap().mail.clone(),
+            open: engine.letters.lock().unwrap().open.clone(),
         }
     }
     fn text(&self) -> String {
@@ -81,6 +87,8 @@ impl ServerThen {
         *engine.mirrored.lock().unwrap() = self.mirrored;
         *engine.lookups.lock().unwrap() = self.lookups;
         *engine.hidden_names.lock().unwrap() = self.hidden_names;
+        engine.letters.lock().unwrap().mail = self.letters;
+        engine.letters.lock().unwrap().open = self.open;
     }
 }
 

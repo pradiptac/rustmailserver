@@ -21,7 +21,7 @@ pub enum ExportError {
 
 /// Each names its columns, so that a new secret does not get in by itself. `$1` is the
 /// customer. Not here: hashes and secrets, and what the platform notes about abuse for itself.
-const PARTS: [(&str, &str); 33] = [
+const PARTS: [(&str, &str); 34] = [
     (
         "customer",
         "SELECT id, name, contact_email, contact_phone, status, suspension_reason,
@@ -100,6 +100,11 @@ const PARTS: [(&str, &str); 33] = [
         "former_names_of_mailboxes",
         "SELECT mailbox_id, domain_id, local_part, alias, reason, until
          FROM mail.former_names WHERE customer_id = $1 ORDER BY mailbox_id, until, local_part",
+    ),
+    (
+        "mailboxes_handed_over",
+        "SELECT mailbox_id, shared_id, requested_at, folder, old_mail, copied, total, finished_at
+         FROM mail.handovers WHERE customer_id = $1 ORDER BY mailbox_id",
     ),
     (
         "forwarding_addresses",

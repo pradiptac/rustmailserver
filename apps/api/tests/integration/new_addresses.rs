@@ -19,15 +19,15 @@ const ANNA: &str = "anna@example.com";
 const BERG: &str = "anna.berg@example.com";
 const OTHER_PASSWORD: &str = "harbor-copper-meadow-19";
 
-struct Office {
-    w: World,
-    customer: Uuid,
-    token: String,
-    domain: String,
-    anna: String,
+pub struct Office {
+    pub w: World,
+    pub customer: Uuid,
+    pub token: String,
+    pub domain: String,
+    pub anna: String,
 }
 
-async fn office() -> Office {
+pub async fn office() -> Office {
     let (w, customer, token, domain) = ready().await;
     let anna = id_of(create(&w, &token, ANNA).await.expect(202).data());
     w.provision().await;
@@ -41,50 +41,53 @@ async fn office() -> Office {
 }
 
 impl Office {
-    async fn post(&self, id: &str, action: &str, body: Value) -> Reply {
+    pub async fn post(&self, id: &str, action: &str, body: Value) -> Reply {
         let path = format!("/mailboxes/{id}/{action}");
         call(&self.w, &self.token, "POST", &path, body).await
     }
-    async fn rename(&self, id: &str, address: &str) -> Reply {
+    pub async fn rename(&self, id: &str, address: &str) -> Reply {
         self.post(id, "address", json!({"address": address})).await
     }
-    async fn delete(&self, id: &str, query: &str) -> Reply {
+    pub async fn delete(&self, id: &str, query: &str) -> Reply {
         let path = format!("/mailboxes/{id}{query}");
         call(&self.w, &self.token, "DELETE", &path, Value::Null).await
     }
-    async fn release(&self, id: &str) -> Reply {
+    pub async fn release(&self, id: &str) -> Reply {
         self.delete(id, "?release_address=true").await
     }
-    async fn set_aliases(&self, id: &str, aliases: &[&str]) -> Reply {
+    pub async fn set_aliases(&self, id: &str, aliases: &[&str]) -> Reply {
         let path = format!("/mailboxes/{id}/aliases");
         let body = json!({"aliases": aliases});
         call(&self.w, &self.token, "PUT", &path, body).await
     }
-    async fn show(&self, id: &str) -> Value {
+    pub async fn show(&self, id: &str) -> Value {
         let path = format!("/mailboxes/{id}");
         let reply = call(&self.w, &self.token, "GET", &path, Value::Null).await;
         reply.expect(200).data().clone()
     }
     /// What the mail server calls it once its address is given away.
-    fn closed(id: &str) -> String {
+    pub fn closed(id: &str) -> String {
         format!("{}@example.com", closed_name(id.parse().unwrap()))
     }
-    async fn count(&self, sql: &str) -> i64 {
+    pub async fn count(&self, sql: &str) -> i64 {
         sqlx::query_scalar(sqlx::AssertSqlSafe(sql.to_owned()))
             .fetch_one(&self.w.root)
             .await
             .unwrap()
     }
     /// As if the worker were due at once, without its lease.
-    async fn due(&self) {
+    pub async fn due(&self) {
         self.w
-            .sql("UPDATE mail.mailboxes SET next_run_at = now(), leased_until = NULL")
+            .sql(
+                "UPDATE mail.mailboxes SET next_run_at = now(), leased_until = NULL;
+                 UPDATE mail.handovers SET next_run_at = now(), leased_until = NULL",
+            )
             .await;
     }
 
     /// Every name that an account has on the mail server is reserved for its mailbox here, or
     /// it is the closed name of that mailbox and opens nothing.
-    async fn nobody_has_the_mail_of_others(&self) {
+    pub async fn nobody_has_the_mail_of_others(&self) {
         let reserved: Vec<(String, Uuid)> = sqlx::query_as(
             "SELECT a.local_part || '@' || d.name, a.mailbox_id FROM mail.addresses a
              JOIN mail.domains d ON d.id = a.domain_id WHERE a.mailbox_id IS NOT NULL",
@@ -110,11 +113,13 @@ impl Office {
     }
 
     /// Runs the worker until it dies after so many polls. `false`: it came to its end.
-    async fn dies_after(&self, polls: usize) -> bool {
+    pub async fn dies_after(&self, polls: usize) -> bool {
         let worker = self.w.mailbox_worker();
         let polls = AtomicUsize::new(polls);
         let work = async {
             while worker.run_once(Lane::Urgent).await.unwrap() {}
+            while worker.run_once(Lane::Mailboxes).await.unwrap() {}
+            while worker.run_once(Lane::OldMail).await.unwrap() {}
             while worker.run_once(Lane::Mailboxes).await.unwrap() {}
         };
         let ended = Dying {

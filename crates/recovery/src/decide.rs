@@ -13,6 +13,7 @@ use crate::{
     AfterRestore, Note, NoteKind, RecoveryError,
     after::{PLATFORM, Run, Server, Step},
     groups::{self, Older},
+    handovers,
     mail::{self, Found},
     pairing::{pair, take_over_names},
     pass_on::Held,
@@ -285,6 +286,13 @@ impl AfterRestore {
             older.lists(&mut step, &forwarders, lists.as_ref()).await?;
             older.catch_all(&mut step, &accounts).await?;
         }
+        let server = if newer {
+            Server::Newer
+        } else {
+            // From an unknown time: then everything is compared.
+            Server::Older(since.unwrap_or(OffsetDateTime::UNIX_EPOCH))
+        };
+        handovers::follow(&mut step, row.id, name, server).await?;
         mail::keep_blocks_of_sending(&mut step, row.id, node, &accounts).await?;
         self.old_passwords(&mut step, row.id, node, since, &accounts)
             .await?;

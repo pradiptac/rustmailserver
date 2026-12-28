@@ -8,6 +8,7 @@ mod items;
 mod keys;
 mod lost;
 mod mail;
+mod old_mail;
 mod rest;
 pub(crate) mod secrets;
 

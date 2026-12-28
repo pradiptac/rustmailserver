@@ -6,7 +6,7 @@
 
 use std::{collections::HashMap, time::Duration};
 
-use reqwest::{StatusCode, header, redirect};
+use reqwest::{RequestBuilder, StatusCode, header, redirect};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -29,11 +29,18 @@ const CONTENT: &[&str] = &[
     "urn:ietf:params:jmap:quota",
 ];
 
+/// Time for large messages.
+const CONTENT_TIMEOUT: Duration = Duration::from_secs(110);
+
+#[derive(Clone)]
 pub(crate) struct JmapClient {
     http: reqwest::Client,
     base_url: String,
+    /// Address of the account whose password `api_key` is. `None`: it is a key.
+    user: Option<String>,
     api_key: SecretString,
     using: &'static [&'static str],
+    timeout: Duration,
 }
 
 #[derive(Deserialize)]
@@ -123,14 +130,13 @@ impl JmapClient {
         Self::build(base_url, api_key, ca_certificate, MANAGEMENT, timeout)
     }
 
-    /// For the content of mailboxes too, with time for large messages.
+    /// For the content of mailboxes too.
     pub fn for_content(
         base_url: &str,
         api_key: SecretString,
         ca_certificate: Option<&[u8]>,
     ) -> Result<Self, MailError> {
-        let timeout = Duration::from_secs(110);
-        Self::build(base_url, api_key, ca_certificate, CONTENT, timeout)
+        Self::build(base_url, api_key, ca_certificate, CONTENT, CONTENT_TIMEOUT)
     }
 
     fn build(
@@ -145,7 +151,6 @@ impl JmapClient {
         // ever sent to the configured mail node.
         let mut builder = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
-            .timeout(timeout)
             .redirect(redirect::Policy::none())
             .no_proxy();
         if let Some(pem) = ca_certificate {
@@ -155,9 +160,32 @@ impl JmapClient {
         Ok(Self {
             http: builder.build().map_err(setup)?,
             base_url: base_url.trim_end_matches('/').to_owned(),
+            user: None,
             api_key,
             using,
+            timeout,
         })
+    }
+
+    /// The same server, for the content of mailboxes, signed in as this account.
+    pub fn signed_in(&self, address: &str, password: SecretString) -> Self {
+        Self {
+            http: self.http.clone(),
+            base_url: self.base_url.clone(),
+            user: Some(address.to_owned()),
+            api_key: password,
+            using: CONTENT,
+            timeout: CONTENT_TIMEOUT,
+        }
+    }
+
+    fn sign(&self, request: RequestBuilder) -> RequestBuilder {
+        let secret = self.api_key.expose_secret();
+        let request = match &self.user {
+            Some(address) => request.basic_auth(address, Some(secret)),
+            None => request.bearer_auth(secret),
+        };
+        request.timeout(self.timeout)
     }
 
     /// Bodies can hold passwords, so neither they nor raw responses are logged.
@@ -185,9 +213,7 @@ impl JmapClient {
             .map(|(id, arguments)| json!([method, arguments, id.to_string()]))
             .collect();
         let response = self
-            .http
-            .post(format!("{}/jmap/", self.base_url))
-            .bearer_auth(self.api_key.expose_secret())
+            .sign(self.http.post(format!("{}/jmap/", self.base_url)))
             .header(header::ACCEPT, "application/json")
             .json(&json!({"using": self.using, "methodCalls": calls}))
             .send()
@@ -238,12 +264,10 @@ impl JmapClient {
     /// `None` if it is gone.
     pub async fn download(&self, account: &str, blob: &str) -> Result<Option<Vec<u8>>, MailError> {
         let response = self
-            .http
-            .get(format!(
+            .sign(self.http.get(format!(
                 "{}/jmap/download/{account}/{blob}/x?accept=application/octet-stream",
                 self.base_url
-            ))
-            .bearer_auth(self.api_key.expose_secret())
+            )))
             .send()
             .await
             .map_err(transport)?;
@@ -268,9 +292,10 @@ impl JmapClient {
             blob_id: String,
         }
         let response = self
-            .http
-            .post(format!("{}/jmap/upload/{account}/", self.base_url))
-            .bearer_auth(self.api_key.expose_secret())
+            .sign(
+                self.http
+                    .post(format!("{}/jmap/upload/{account}/", self.base_url)),
+            )
             .header(header::CONTENT_TYPE, media_type)
             .body(content)
             .send()

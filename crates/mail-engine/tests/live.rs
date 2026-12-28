@@ -493,6 +493,7 @@ async fn domain_and_mailbox_lifecycle() {
             settings: settings.clone(),
             kind: AccountKind::Person,
             member_of: Vec::new(),
+            copying: false,
         };
         assert_eq!(*first, expected);
         let mut found = second.clone();
@@ -1889,5 +1890,327 @@ async fn an_address_changes_and_goes_to_somebody_else() {
     assert!(inbox(&account.address, PASSWORD).is_err());
     assert_eq!(inbox(&ben, NEW_PASSWORD), Ok(1), "the other one stays");
     world.accounts[1] = new;
+    world.remove().await;
+}
+
+/// The mail of one account through JMAP, for the owner of a mailbox.
+struct Mail {
+    user: String,
+    password: &'static str,
+    /// The own account, or that of somebody who shares something.
+    account: String,
+}
+
+impl Mail {
+    async fn of(user: &str, account: &str) -> Self {
+        let (user, account) = (user.to_owned(), account.to_owned());
+        let password = PASSWORD;
+        Self {
+            user,
+            password,
+            account,
+        }
+    }
+
+    async fn call(&self, method: &str, mut arguments: Value) -> Value {
+        arguments["accountId"] = self.account.clone().into();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let request = client
+            .post(format!("{}/jmap/", env("LIVE_MAIL_URL")))
+            .basic_auth(&self.user, Some(self.password));
+        let using = [
+            "urn:ietf:params:jmap:core",
+            "urn:ietf:params:jmap:mail",
+            "urn:stalwart:jmap",
+        ];
+        let body = json!({"using": using, "methodCalls": [[method, arguments, "0"]]});
+        let reply = request.json(&body).send().await.unwrap();
+        let mut reply: Value = reply.json().await.unwrap_or_default();
+        reply["methodResponses"][0][1].take()
+    }
+
+    async fn folder(&self, name: &str, parent: Option<&str>, role: Option<&str>) -> String {
+        let new = json!({"create": {"f": {"name": name, "parentId": parent, "role": role}}});
+        let done = self.call("Mailbox/set", new).await;
+        let id = done["created"]["f"]["id"].as_str();
+        id.unwrap_or_else(|| panic!("{name}: {done}")).to_owned()
+    }
+
+    async fn role(&self, role: &str) -> String {
+        let all = self.call("Mailbox/get", json!({"ids": null})).await;
+        let mut all = all["list"].as_array().unwrap().iter();
+        let found = all.find(|folder| folder["role"] == role).unwrap();
+        found["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Puts a message there that arrived at this second of an hour.
+    async fn put(&self, folder: &str, text: &str, second: usize, keywords: Value) {
+        let url = format!("{}/jmap/upload/{}/", env("LIVE_MAIL_URL"), self.account);
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let body = format!("From: x@example.org\r\nSubject: {text}\r\n\r\n{text}\r\n");
+        let request = client.post(url).basic_auth(&self.user, Some(self.password));
+        let blob: Value = request
+            .body(body)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let at = format!("2025-03-01T10:{:02}:{:02}Z", second / 60, second % 60);
+        let email = json!({"blobId": blob["blobId"], "mailboxIds": {folder: true},
+            "keywords": keywords, "receivedAt": at});
+        let done = self
+            .call("Email/import", json!({"emails": {"m": email}}))
+            .await;
+        assert!(done["created"]["m"]["id"].is_string(), "{text}: {done}");
+    }
+
+    /// Folder with those above it, subject, time and keywords of each message.
+    async fn everything(&self) -> Vec<String> {
+        let folders = self.call("Mailbox/get", json!({"ids": null})).await;
+        let folders = folders["list"].as_array().unwrap().clone();
+        let path = |id: &str| {
+            let mut names = Vec::new();
+            let mut next = Some(id.to_owned());
+            while let Some(id) = next {
+                let folder = folders.iter().find(|one| one["id"] == *id).unwrap();
+                names.insert(0, folder["name"].as_str().unwrap().to_owned());
+                next = folder["parentId"].as_str().map(Into::into);
+            }
+            names.join("/")
+        };
+        let found = self.call("Email/query", json!({"limit": 5000})).await;
+        let properties = ["mailboxIds", "subject", "receivedAt", "keywords"];
+        let wanted = json!({"ids": found["ids"], "properties": properties});
+        let found = self.call("Email/get", wanted).await;
+        let mut all = Vec::new();
+        for message in found["list"].as_array().unwrap() {
+            let mut places: Vec<String> = message["mailboxIds"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(|id| path(id))
+                .collect();
+            places.sort();
+            let mut keywords: Vec<_> = message["keywords"].as_object().unwrap().keys().collect();
+            keywords.sort();
+            let (subject, at) = (&message["subject"], &message["receivedAt"]);
+            all.push(format!("{places:?} {subject} {at} {keywords:?}"));
+        }
+        all.sort();
+        all
+    }
+}
+
+async fn copy_all(session: &dyn OldMail) -> u64 {
+    let (mut after, mut seen) = (None, 0);
+    while let Some(batch) = session.next(after).await.unwrap() {
+        for part in &batch.parts {
+            assert_eq!(session.copy(part).await.unwrap(), Copied::default());
+        }
+        seen += batch.messages;
+        after = Some(batch.until);
+    }
+    seen
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a running Stalwart"]
+async fn old_mail_of_somebody_who_left_goes_to_the_colleagues() {
+    let mut world = Fixture::new(&["ann", "ben"]).await;
+    let own = domain_ref(&world.domain);
+    let engine = &world.engine;
+    let (ann, ben) = (world.accounts[0].clone(), world.accounts[1].clone());
+    let mut groups = Vec::new();
+    for local_part in ["team", "before"] {
+        let request = CreateGroupRequest {
+            domain: own.clone(),
+            local_part: local_part.into(),
+            owner_ref: Uuid::new_v4(),
+            quota_bytes: 10 * MIB,
+        };
+        let group = engine.create_group(request).await.unwrap().value;
+        let open = AccountSettings {
+            display_name: None,
+            quota_bytes: 10 * MIB,
+            aliases: Vec::new(),
+            mirrored: Vec::new(),
+            access: AccountAccess::Full,
+            allowed: AccountUses::ALL,
+        };
+        engine.configure_account(&group, &open).await.unwrap();
+        groups.push(group);
+    }
+    let [team, before] = [groups[0].clone(), groups[1].clone()];
+    let both = [ann.clone(), ben.clone()];
+    engine.set_members(&before, &both).await.unwrap();
+    engine.set_members(&team, &[ben.clone()]).await.unwrap();
+    engine.refresh().await.unwrap();
+
+    // Mail of the person: 450 messages, 260 of them in one second, two the same, in folders that
+    // are deeper than the server allows below another one.
+    let mail = Mail::of(&ann.address, &ann.id).await;
+    let inbox = mail.role("inbox").await;
+    let mut deep = None;
+    for level in 1..=9 {
+        let name = format!("L{level}");
+        deep = Some(mail.folder(&name, deep.as_deref(), None).await);
+    }
+    let deep = deep.unwrap();
+    let work = mail.folder("Work", Some(&inbox), None).await;
+    let mut all = tokio::task::JoinSet::new();
+    let mail = std::sync::Arc::new(mail);
+    for number in 0..450_usize {
+        while all.len() >= 3 {
+            all.join_next().await.unwrap().unwrap();
+        }
+        let (mail, folder) = (mail.clone(), [&inbox, &work, &deep][number % 3].clone());
+        all.spawn(async move {
+            let second = if number < 260 { 100 } else { number };
+            let keywords = json!({"$seen": true, "important": number == 7});
+            let keywords = if number == 7 { keywords } else { json!({}) };
+            mail.put(&folder, &format!("n{number}"), second, keywords)
+                .await;
+        });
+    }
+    while let Some(done) = all.join_next().await {
+        done.unwrap();
+    }
+    for _ in 0..2 {
+        mail.put(&inbox, "twice", 700, json!({})).await;
+    }
+    let trash = mail.role("trash").await;
+    let below = mail.folder("Thrown", Some(&trash), None).await;
+    for (folder, text) in [
+        (mail.role("junk").await, "junk"),
+        (trash, "trash"),
+        (below, "below trash"),
+    ] {
+        mail.put(&folder, text, 701, json!({})).await;
+    }
+    // What others have shared with the person is not the person's.
+    let theirs = Mail::of(&ben.address, &ben.id).await;
+    let shared = theirs.folder("Shared", None, None).await;
+    theirs.put(&shared, "of ben", 702, json!({})).await;
+    let rights = json!({"mayReadItems": true, "mayAddItems": true});
+    let share = json!({"update": {shared: {"shareWith": {ann.id.as_str(): rights}}}});
+    let done = theirs.call("Mailbox/set", share).await;
+    assert!(done["notUpdated"].is_null(), "{done}");
+    let group = Mail::of(&ben.address, &before.id).await;
+    let place = group.role("inbox").await;
+    group.put(&place, "of the others", 703, json!({})).await;
+    let app = app_password(&ann.address, PASSWORD).await;
+    assert!(self::inbox(&ann.address, &app).is_ok());
+
+    // How it has to look there.
+    let mut expected: Vec<String> = mail.everything().await;
+    expected.retain(|one| !one.contains("junk\"") && !one.contains("trash\""));
+    for one in &mut expected {
+        *one = one.replacen("[\"", "[\"Ann/", 1);
+    }
+    expected.sort();
+
+    // Closed, as the platform leaves it.
+    let closed = AccountSettings {
+        display_name: None,
+        quota_bytes: 10 * MIB,
+        aliases: Vec::new(),
+        mirrored: Vec::new(),
+        access: AccountAccess::Refused,
+        allowed: AccountUses::ALL,
+    };
+    engine.configure_account(&ann, &closed).await.unwrap();
+    engine.refresh().await.unwrap();
+    assert_eq!(engine.old_mail_is_encrypted(&ann).await, Ok(false));
+    // The number of another mailbox opens nothing, and neither does a wrong direction.
+    let foreign = AccountRef {
+        mailbox: Some(Uuid::new_v4()),
+        ..ann.clone()
+    };
+    assert!(engine.open_old_mail(&foreign, &team, "Ann").await.is_err());
+    assert!(engine.open_old_mail(&ann, &ben, "Ann").await.is_err());
+    assert!(engine.open_old_mail(&team, &ann, "Ann").await.is_err());
+
+    // Killed in the middle: only the first request went out, and nobody closed the mailbox.
+    let session = engine.open_old_mail(&ann, &team, "Ann").await.unwrap();
+    let count = session.count().await.unwrap();
+    assert_eq!((count.messages, count.unreadable), (452, 0));
+    let batch = session.next(None).await.unwrap().unwrap();
+    assert_eq!(batch.messages, 260, "a second is never split");
+    let sizes: Vec<usize> = batch.parts.iter().map(|part| part.0.len()).collect();
+    assert_eq!(sizes, [200, 60]);
+    session.copy(&batch.parts[0]).await.unwrap();
+    drop(session);
+    let find = async || {
+        let all = engine.describe_accounts(&own).await.unwrap();
+        all.into_iter()
+            .find(|one| one.account.id == ann.id)
+            .unwrap()
+    };
+    let open = find().await;
+    assert!(open.copying, "anybody can see that it is open");
+    assert_eq!(open.settings.access, AccountAccess::Refused);
+    assert_eq!(open.member_of, [team.id.clone()], "no other shared mailbox");
+    // Open for the worker alone.
+    assert!(self::inbox(&ann.address, PASSWORD).is_err());
+    assert!(self::inbox(&ann.address, &app).is_err());
+
+    // Again, from the beginning: what is there does not come twice.
+    let session = engine.open_old_mail(&ann, &team, "Ann").await.unwrap();
+    let batch = session.next(None).await.unwrap().unwrap();
+    assert_eq!((batch.messages, batch.parts.len()), (260, 1));
+    assert_eq!(batch.parts[0].0.len(), 60);
+    assert_eq!(copy_all(&*session).await, 452);
+    assert_eq!(copy_all(&*session).await, 452);
+    assert!(session.used().await.unwrap() > 10_000);
+
+    let copy = Mail::of(&ben.address, &team.id).await;
+    let found = copy.everything().await;
+    assert_eq!(found.len(), 452);
+    assert_eq!(found, expected);
+    // The deepest folder has become one with the one above it.
+    let last = "Ann/L1/L2/L3/L4/L5/L6/L7/L8/L9";
+    assert!(found.iter().any(|one| one.contains(last)), "{:?}", found[0]);
+    assert!(found.iter().any(|one| one.contains(r#""important""#)));
+
+    // Closed for good, also for the worker, and once more after a lost answer.
+    engine.close_old_mail(&ann).await.unwrap();
+    engine.close_old_mail(&ann).await.unwrap();
+    assert!(session.next(None).await.is_err());
+    assert!(session.used().await.is_ok(), "that is with the other key");
+    let after = find().await;
+    assert!(!after.copying);
+    assert_eq!(after.settings.access, AccountAccess::Refused);
+    assert!(after.member_of.is_empty());
+    // Open again with an invitation: the old password and app password are gone, the mail is not.
+    let open = AccountSettings {
+        access: AccountAccess::Full,
+        ..closed.clone()
+    };
+    engine.configure_account(&ann, &open).await.unwrap();
+    assert!(self::inbox(&ann.address, PASSWORD).is_err());
+    assert!(self::inbox(&ann.address, &app).is_err());
+    let password = SecretString::from(PASSWORD);
+    engine
+        .set_password(&ann, &password, TwoStep::Remove)
+        .await
+        .unwrap();
+    assert_eq!(mail.everything().await.len(), 455, "nothing is gone");
+
+    // Mail that the server keeps encrypted.
+    assert_eq!(engine.old_mail_is_encrypted(&ann).await, Ok(false));
+    engine.configure_account(&ann, &closed).await.unwrap();
+    // Normal work turns a mailbox that was left open into a closed one, and back into a usual one.
+    drop(engine.open_old_mail(&ann, &team, "Ann").await.unwrap());
+    engine.configure_account(&ann, &closed).await.unwrap();
+    assert!(!find().await.copying);
+    engine.configure_account(&ann, &open).await.unwrap();
+    assert_eq!(find().await.settings.access, AccountAccess::Full);
+    let engine_password = engine.set_password(&ann, &password, TwoStep::Remove).await;
+    engine_password.unwrap();
+    assert!(self::inbox(&ann.address, PASSWORD).is_ok(), "IMAP again");
+
+    world.accounts.extend([team, before]);
     world.remove().await;
 }

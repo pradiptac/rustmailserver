@@ -19,6 +19,7 @@ mod email_queue;
 mod erasure;
 mod forget;
 mod groups;
+mod handover;
 mod imports;
 mod imports_live;
 mod imports_work;

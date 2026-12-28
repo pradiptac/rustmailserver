@@ -11,12 +11,14 @@ mod aliases;
 mod app_passwords;
 mod contacts;
 mod forwarders;
+mod handover;
 mod import;
 mod limits;
 mod lists;
 mod lost_passwords;
 mod manage;
 mod names;
+mod old_mail;
 mod password_told;
 mod shared;
 mod told;
@@ -26,6 +28,7 @@ pub use aliases::{Alias, AliasFilter};
 pub use app_passwords::{AppPassword, AppPasswordKind, AppPasswords};
 pub use contacts::provide_contacts;
 pub use forwarders::{Forwarder, ForwarderFilter, ForwarderKind, ForwarderStatus, NewForwarder};
+pub use handover::{HandOver, HandedOver, OldMailProblem, OldMailState};
 pub use import::{Import, ImportResult, ImportedMailbox};
 pub use lists::{ChangeList, List, ListMembers, NewList};
 pub use lost_passwords::tell_lost_passwords;
@@ -369,6 +372,8 @@ pub struct Mailbox {
     /// They are being given away, and nobody else can have them yet. That takes seconds, or some
     /// hours while mail for one of them still waits: it goes back to its senders first.
     pub address_releasing: bool,
+    /// Colleagues have its address, in a shared mailbox. It stays closed until that is taken back.
+    pub handed_over: Option<HandedOver>,
     pub display_name: Option<String>,
     /// Further addresses that deliver to this mailbox and can send from it.
     pub aliases: Vec<String>,

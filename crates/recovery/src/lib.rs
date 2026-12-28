@@ -8,6 +8,7 @@ mod clock;
 mod decide;
 mod gone;
 mod groups;
+mod handovers;
 mod imports;
 mod lost_mail;
 mod mail;

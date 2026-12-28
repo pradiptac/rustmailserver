@@ -19,6 +19,8 @@
 //! [`Importer`] adds old mail from other providers, with a key that can add and search mail,
 //! but not open, change or delete it.
 //!
+//! [`OldMail`] copies what is in the closed mailbox of somebody who left into a shared one.
+//!
 //! This crate knows nothing about resellers, customers or billing. Callers
 //! must check ownership before they call it.
 
@@ -27,6 +29,7 @@ mod dns;
 mod engine;
 mod error;
 mod groups;
+mod handover;
 mod importer;
 mod importing;
 mod lost;
@@ -40,6 +43,7 @@ mod unconfirmed;
 pub use dns::DnsRecord;
 pub use engine::*;
 pub use error::MailError;
+pub use handover::*;
 pub use importer::*;
 pub use importing::{ImportNode, StalwartImporters, fit_to_import};
 pub use lost::*;

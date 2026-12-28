@@ -50,7 +50,8 @@ pub(crate) async fn take_over_members(
         let closed = group.settings.access != AccountAccess::Full;
         let there: Vec<String> = on_server
             .iter()
-            .filter(|one| one.member_of.contains(&group.account.id))
+            // Somebody who has left, and whose old mail was copied to here, is no member.
+            .filter(|one| one.member_of.contains(&group.account.id) && !one.copying)
             .map(|one| one.account.id.clone())
             .collect();
         let Some(id) = sqlx::query_scalar!(

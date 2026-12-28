@@ -14,11 +14,11 @@ use serde_json::json;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{AppPassword, MailboxAccess, MailboxError, MailboxKind};
+use crate::{AppPassword, MailboxAccess, MailboxError, MailboxKind, handover::give_to_colleagues};
 
 const DAY: f64 = 24.0 * 3600.0;
 const HOUR: f64 = 3600.0;
-const MINUTE: f64 = 60.0;
+pub(crate) const MINUTE: f64 = 60.0;
 /// Another worker takes over after this time. Longer than any step.
 const LEASE_SECONDS: f64 = 120.0;
 const STEP_TIMEOUT: Duration = Duration::from_secs(90);
@@ -33,6 +33,8 @@ pub enum Lane {
     Mailboxes,
     /// Forwarding addresses, and the daily comparison of whole domains.
     Rest,
+    /// Copies old mail of people who have left. That can take hours.
+    OldMail,
 }
 
 impl Lane {
@@ -42,6 +44,7 @@ impl Lane {
             Self::Urgent => "mailboxes_urgent",
             Self::Mailboxes => "mailboxes",
             Self::Rest => "forwarders",
+            Self::OldMail => "old_mail",
         }
     }
 }
@@ -50,14 +53,14 @@ impl Lane {
 /// asks for. Every step can be repeated.
 #[derive(Clone)]
 pub struct Worker {
-    db: Db,
-    engine: Arc<dyn MailEngine>,
+    pub(crate) db: Db,
+    pub(crate) engine: Arc<dyn MailEngine>,
     /// Name of the mail node that `engine` talks to.
-    node: Arc<str>,
+    pub(crate) node: Arc<str>,
 }
 
 #[derive(Debug, thiserror::Error)]
-enum StepError {
+pub(crate) enum StepError {
     #[error(transparent)]
     Mail(#[from] MailError),
     #[error("the mail server no longer has this mailbox")]
@@ -80,7 +83,7 @@ impl From<sqlx::Error> for StepError {
 }
 
 impl StepError {
-    fn kind(&self) -> &'static str {
+    pub(crate) fn kind(&self) -> &'static str {
         match self {
             Self::Mail(error) => Failure::from(error).as_str(),
             Self::Missing => "missing",
@@ -99,7 +102,7 @@ impl StepError {
 
 /// 10 s, 20 s, 40 s, ... up to one hour. After an outage, whoever has to be
 /// blocked must not be able to send for that long.
-fn backoff(failures: i16, error: &StepError, urgent: bool) -> f64 {
+pub(crate) fn backoff(failures: i16, error: &StepError, urgent: bool) -> f64 {
     let outage = match error {
         StepError::Mail(error) => error.is_retryable(),
         StepError::Timeout => true,
@@ -368,13 +371,14 @@ impl Worker {
             Lane::Urgent => self.run_mailbox(true).await,
             Lane::Mailboxes => self.run_mailbox(false).await,
             Lane::Rest => Ok(self.run_forwarder().await? || self.run_comparison().await?),
+            Lane::OldMail => self.run_old_mail().await,
         }
     }
 
     /// A transaction for a result, if the domain is still where the work happened.
     /// Mail servers use the same numbers, so after a move a late result would
     /// describe something else. Until the end of the transaction nobody can move it.
-    async fn still_here(
+    pub(crate) async fn still_here(
         &self,
         domain: Uuid,
         engine_id: Option<&str>,
@@ -489,6 +493,11 @@ impl Worker {
                             AND (SELECT v.access IN ('full', 'no_sending')
                                  FROM mail.mailbox_details v WHERE v.id = m.id))
                    AND m.status <> 'deleted' AND m.next_run_at <= now()
+                   -- Not while old mail is copied out of it: that work closes it itself. And a
+                   -- shared mailbox comes to the server only with an address.
+                   AND NOT EXISTS (SELECT 1 FROM mail.handovers h
+                                   WHERE h.mailbox_id = m.id AND h.open_there
+                                      OR h.shared_id = m.id AND h.address_moved_at IS NULL)
                    AND (m.leased_until IS NULL OR m.leased_until <= now())
                    AND (m.urgent OR NOT $3)
                  ORDER BY m.server_work DESC, m.next_run_at
@@ -530,9 +539,13 @@ impl Worker {
                         m.next_run_at, m.leased_until AS "leased_until!",
                         m.status = 'purging' AS "purging!",
                         -- While the clock may be wrong, only what a person wants gone at once
-                        -- is destroyed. The rest is looked at again in an hour.
+                        -- is destroyed. The rest is looked at again in an hour. Nothing is
+                        -- destroyed before colleagues have the address and the old mail.
                         CASE WHEN d.moving_since IS NULL THEN greatest(
                              extract(epoch FROM m.purge_at - now())::float8,
+                             (SELECT 60 FROM mail.handovers h WHERE h.mailbox_id = m.id
+                              AND (h.address_moved_at IS NULL OR h.open_there
+                                   OR h.old_mail IN ('waiting', 'copying'))),
                              CASE WHEN NOT m.destroy_at_once AND NOT infrastructure.time_is_sure()
                                   THEN 3600 END) END AS seconds_left
                     FROM mail.mailboxes m
@@ -707,11 +720,15 @@ impl Worker {
             r#"SELECT m.id AS mailbox, m.engine_id AS "id!", m.local_part || '@' || d.name AS "address!",
                       ARRAY(SELECT DISTINCT n.local_part || '@' || d.name FROM mail.former_names n
                             WHERE n.mailbox_id = m.id AND NOT n.alias) AS "former!"
-               FROM mail.mailbox_members s
-               JOIN mail.mailboxes m ON m.id = s.member_id
+               FROM mail.mailboxes m
                JOIN mail.domains d ON d.id = m.domain_id
-               WHERE s.mailbox_id = $1 AND m.state = 'active' AND m.engine_id IS NOT NULL
-                 AND m.release_requested_at IS NULL
+               WHERE m.engine_id IS NOT NULL AND (
+                   m.state = 'active' AND m.release_requested_at IS NULL
+                   AND EXISTS (SELECT 1 FROM mail.mailbox_members s
+                               WHERE s.mailbox_id = $1 AND s.member_id = m.id)
+                   -- For as long as its old mail is copied to here.
+                   OR EXISTS (SELECT 1 FROM mail.handovers h
+                              WHERE h.shared_id = $1 AND h.mailbox_id = m.id AND h.open_there))
                ORDER BY m.id"#,
             mailbox.id
         )
@@ -799,6 +816,7 @@ impl Worker {
         )
         .execute(tx.conn())
         .await?;
+        give_to_colleagues(&mut tx, mailbox.id).await?;
         let resource = ("mailbox", mailbox.id);
         let (customer, address) = (mailbox.customer_id, &mailbox.address);
         let action = Action::MailboxAddressReleased;

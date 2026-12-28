@@ -32,7 +32,6 @@ pub(crate) enum WaitingMail {
     /// address.
     RunsOut,
     /// Whoever takes over the work of this mailbox gets it, and errors about its sent mail.
-    #[expect(dead_code, reason = "for the hand-over of a mailbox to colleagues")]
     GoesToNewHolder,
 }
 
@@ -150,7 +149,7 @@ pub(crate) async fn lock_domain(tx: &mut ScopedTx, domain: Uuid) -> Result<(), s
 }
 
 /// Another address in the same domain.
-fn in_domain(address: &str, domain: &str) -> Result<Address, MailboxError> {
+pub(crate) fn in_domain(address: &str, domain: &str) -> Result<Address, MailboxError> {
     let wanted = Address::parse(address)?;
     if wanted.domain != domain {
         return Err(invalid(

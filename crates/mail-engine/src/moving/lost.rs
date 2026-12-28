@@ -220,7 +220,10 @@ async fn drop_known(
     Ok(())
 }
 
-async fn digests(side: &Side, mut left: &[&Message]) -> Result<HashMap<String, String>, MailError> {
+pub(super) async fn digests(
+    side: &Side,
+    mut left: &[&Message],
+) -> Result<HashMap<String, String>, MailError> {
     let mut digests = HashMap::new();
     while let Some((first, mut rest)) = left.split_first() {
         let (mut blobs, mut bytes) = (vec![first.blob_id.as_str()], first.size);
@@ -238,7 +241,7 @@ async fn digests(side: &Side, mut left: &[&Message]) -> Result<HashMap<String, S
     Ok(digests)
 }
 
-fn flags(message: &Message) -> BTreeMap<String, bool> {
+pub(super) fn flags(message: &Message) -> BTreeMap<String, bool> {
     let mut keywords = message.keywords.clone();
     keywords.retain(|name, _| !DROPPED.contains(&name.as_str()) && !name.starts_with(MOVING));
     keywords
@@ -283,7 +286,7 @@ async fn places(
     Ok(places)
 }
 
-async fn provide_folder(
+pub(super) async fn provide_folder(
     live: &Side,
     there: &mut Vec<Folder>,
     parent: Option<String>,

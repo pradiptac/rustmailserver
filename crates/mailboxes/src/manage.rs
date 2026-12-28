@@ -14,8 +14,8 @@ use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::{
-    ChangeUses, Entry, KEEP_DAYS, MAX_QUOTA, MIN_QUOTA, Mailbox, MailboxAccess, MailboxError,
-    MailboxKind, MailboxStatus, MailboxUses, Mailboxes, SendingBlock,
+    ChangeUses, Entry, HandedOver, KEEP_DAYS, MAX_QUOTA, MIN_QUOTA, Mailbox, MailboxAccess,
+    MailboxError, MailboxKind, MailboxStatus, MailboxUses, Mailboxes, SendingBlock,
     address::{Address, Owner, Place, lock_customer, parse_aliases, place, reserve},
     invalid,
     limits::{Limits, wrong_aliases, wrong_quota},
@@ -98,6 +98,7 @@ struct Row {
     members: Option<i64>,
     address_released: bool,
     address_releasing: bool,
+    handed_over: Option<sqlx::types::Json<HandedOver>>,
 }
 
 impl Row {
@@ -113,6 +114,7 @@ impl Row {
             address: self.address,
             address_released: self.address_released,
             address_releasing: self.address_releasing,
+            handed_over: self.handed_over.map(|handed_over| handed_over.0),
             display_name: self.display_name,
             aliases: self.aliases,
             status: MailboxStatus::parse(&self.state)?,
@@ -164,6 +166,7 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, Mailbox
                two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,
                block_password_changed AS "block_password_changed!", kind AS "kind!", members,
                address_released AS "address_released!", address_releasing AS "address_releasing!",
+               mail.handed_over(id) AS "handed_over: sqlx::types::Json<HandedOver>",
                (SELECT d.moving_since IS NOT NULL FROM mail.domains d
                 WHERE d.id = domain_id) AS "moving!",
                (SELECT c.name FROM customer.customers c
@@ -246,6 +249,7 @@ async fn select(
                two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,
                block_password_changed AS "block_password_changed!", kind AS "kind!", members,
                address_released AS "address_released!", address_releasing AS "address_releasing!",
+               mail.handed_over(id) AS "handed_over: sqlx::types::Json<HandedOver>",
                (SELECT d.moving_since IS NOT NULL FROM mail.domains d
                 WHERE d.id = domain_id) AS "moving!",
                (SELECT c.name FROM customer.customers c
@@ -299,6 +303,7 @@ async fn select(
                two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,
                block_password_changed AS "block_password_changed!", kind AS "kind!", members,
                address_released AS "address_released!", address_releasing AS "address_releasing!",
+               mail.handed_over(id) AS "handed_over: sqlx::types::Json<HandedOver>",
                (SELECT d.moving_since IS NOT NULL FROM mail.domains d
                 WHERE d.id = domain_id) AS "moving!",
                (SELECT c.name FROM customer.customers c
@@ -472,16 +477,15 @@ pub(crate) struct Source<'a> {
     pub position: usize,
 }
 
-/// `None` if the address or an alias is taken; the transaction must then not be
-/// committed.
-pub(crate) async fn insert(
+/// A mailbox without an address yet. The caller sees to that.
+pub(crate) async fn insert_nameless(
     tx: &mut ScopedTx,
     place: Place,
     spec: &Spec,
     quota_bytes: i64,
     password_hash: Option<&str>,
     source: &Source<'_>,
-) -> Result<Option<MailboxId>, MailboxError> {
+) -> Result<MailboxId, MailboxError> {
     let id = MailboxId::new();
     sqlx::query!(
         "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, display_name,
@@ -507,6 +511,20 @@ pub(crate) async fn insert(
     )
     .execute(tx.conn())
     .await?;
+    Ok(id)
+}
+
+/// `None` if the address or an alias is taken; the transaction must then not be
+/// committed.
+pub(crate) async fn insert(
+    tx: &mut ScopedTx,
+    place: Place,
+    spec: &Spec,
+    quota_bytes: i64,
+    password_hash: Option<&str>,
+    source: &Source<'_>,
+) -> Result<Option<MailboxId>, MailboxError> {
+    let id = insert_nameless(tx, place, spec, quota_bytes, password_hash, source).await?;
     let name = std::slice::from_ref(&spec.address.local_part);
     let free = reserve(tx, place, Owner::Mailbox(id.as_uuid()), name).await?
         && reserve(tx, place, Owner::Alias(id.as_uuid()), &spec.aliases).await?;
@@ -548,7 +566,7 @@ pub(crate) async fn touch(
 
 /// What removes an address or mail needs the authority to lift every suspension
 /// that applies to it: of the mailbox, its domain and its customer.
-async fn may_remove(
+pub(crate) async fn may_remove(
     tx: &mut ScopedTx,
     actor: &Identity,
     mailbox: &Mailbox,
@@ -1119,7 +1137,16 @@ impl Mailboxes {
                 return Err(MailboxError::Conflict("This mailbox is being destroyed."));
             }
             MailboxStatus::Deleting => {
-                if before.address_released || before.address_releasing || address.is_some() {
+                if before.handed_over.is_some() {
+                    // The colleagues keep its address, so it only stays closed.
+                    if address.is_some() {
+                        return Err(invalid(
+                            "address",
+                            "This mailbox was handed over. Restore it first, and then take the \
+                             hand-over back.",
+                        ));
+                    }
+                } else if before.address_released || before.address_releasing || address.is_some() {
                     self.refuse_before_move(&mut tx, before.domain).await?;
                     take_address_back(&mut tx, &before, address).await?;
                 }

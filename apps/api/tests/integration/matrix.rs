@@ -516,6 +516,22 @@ fn routes() -> BTreeMap<&'static str, Access> {
             ),
         ),
         (
+            "POST /api/v1/mailboxes/{id}/handover",
+            On(
+                Mailbox,
+                "mailboxes:manage",
+                json!({"members": [Uuid::now_v7()], "old_mail": false}),
+            ),
+        ),
+        (
+            "DELETE /api/v1/mailboxes/{id}/handover",
+            On(
+                Mailbox,
+                "mailboxes:manage",
+                json!({"address_for_shared": "team@example.com"}),
+            ),
+        ),
+        (
             "POST /api/v1/mailboxes/{id}/password",
             On(Mailbox, "mailboxes:manage", json!({"password": PASSWORD})),
         ),

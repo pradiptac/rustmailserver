@@ -221,7 +221,12 @@ pub(crate) async fn busy(
                           WHERE domain_id = ANY($1) AND status <> 'deleted'
                             AND (leased_until > now() OR ($2 AND server_work)))
                OR EXISTS (SELECT 1 FROM imports.mailboxes i JOIN mail.mailboxes m ON m.id = i.mailbox_id
-                          WHERE m.domain_id = ANY($1) AND i.leased_until > now()) AS "busy!""#,
+                          WHERE m.domain_id = ANY($1) AND i.leased_until > now())
+               -- Open for the copy of old mail, or a shared mailbox without an address yet.
+               OR EXISTS (SELECT 1 FROM mail.handovers
+                          WHERE domain_id = ANY($1)
+                            AND (leased_until > now() OR open_there
+                                 OR ($2 AND address_moved_at IS NULL))) AS "busy!""#,
         domains,
         waiting
     )
