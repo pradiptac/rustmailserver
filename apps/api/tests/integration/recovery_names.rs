@@ -23,11 +23,23 @@ impl Lab {
         self.send("DELETE", &path, Value::Null).await;
         self.w.provision().await;
     }
+    /// With a new session: none outlives a restore.
+    async fn again(&self, method: &str, path: &str, body: Value) -> Reply {
+        let boss = platform(&self.w).await;
+        let call = self.w.call(method, &format!("/api/v1{path}")).token(&boss);
+        let call = if body.is_null() {
+            call
+        } else {
+            call.json(body)
+        };
+        call.send().await
+    }
     async fn shows(&self, id: &str) -> Value {
-        let reply = self
-            .send("GET", &format!("/mailboxes/{id}"), Value::Null)
-            .await;
-        reply.data().clone()
+        self.again("GET", &format!("/mailboxes/{id}"), Value::Null)
+            .await
+            .expect(200)
+            .data()
+            .clone()
     }
     /// The account that has the mail of this mailbox, by its mark.
     fn holds(&self, id: &str) -> (String, Account) {
@@ -62,6 +74,10 @@ impl Lab {
                 continue;
             }
             let mark = account.mark.expect("a mark");
+            // Until the worker gives it its address. Nobody else is in its way then.
+            if *address == format!("{}@example.com", closed_name(mark)) {
+                continue;
+            }
             let aliases = account.settings.aliases.iter();
             let aliases = aliases.map(|alias| format!("{alias}@example.com"));
             for name in aliases.chain([address.clone()]) {
@@ -83,7 +99,7 @@ async fn new_addresses_after_the_platform_went_back() {
         ids.insert(name, lab.create(name).await);
     }
     w.provision().await;
-    let platform = PlatformThen::of(w).await;
+    let past = PlatformThen::of(w).await;
     let since = now(w).await;
 
     lab.rename(&ids["anna"], "anna.berg").await;
@@ -112,7 +128,7 @@ async fn new_addresses_after_the_platform_went_back() {
         .map(|id| lab.holds(id).1.id)
         .into();
 
-    platform.comes_back(w).await;
+    past.comes_back(w).await;
     platform_was_restored(w).await;
     let went = Went::back(w, since);
     let (before, server) = (lab.on_platform().await, lab.on_server());
@@ -126,7 +142,7 @@ async fn new_addresses_after_the_platform_went_back() {
 
     let anna = lab.shows(&ids["anna"]).await;
     assert_eq!(anna["address"], "anna.berg@example.com");
-    assert_eq!(anna["aliases"], json!(["anna"]));
+    assert_eq!(anna["aliases"], json!(["anna@example.com"]));
     assert_eq!(
         told.about("anna@", "anna.berg@example.com"),
         NoteKind::Changed
@@ -152,13 +168,11 @@ async fn new_addresses_after_the_platform_went_back() {
     assert_eq!(after, ids_there, "nobody got another account");
 
     // Nobody knows what it was called, so somebody must say what it is called now.
-    let path = format!("/api/v1/mailboxes/{fred}/restore");
-    let call = w.call("POST", &path).token(&lab.boss);
-    let reply = call.send().await;
-    assert_eq!(reply.status.as_u16(), 409, "{}", reply.body);
+    let path = format!("/mailboxes/{fred}/restore");
+    let reply = lab.again("POST", &path, Value::Null).await;
+    reply.expect_error(409, "ADDRESS_TAKEN");
     let body = json!({"address": "frederik@example.com"});
-    lab.send("POST", &format!("/mailboxes/{fred}/restore"), body)
-        .await;
+    lab.again("POST", &path, body).await.expect(200);
     lab.work().await;
     assert_eq!(lab.holds(&fred).0, "frederik@example.com");
     assert_eq!(lab.access("frederik"), Some(AccountAccess::Full));
@@ -174,13 +188,13 @@ async fn an_address_that_was_taken_back_stays() {
     let anna = lab.create("anna").await;
     w.provision().await;
     lab.release(&anna).await;
-    let platform = PlatformThen::of(w).await;
+    let past = PlatformThen::of(w).await;
     let since = now(w).await;
     lab.lift(&anna).await;
     w.provision().await;
     assert_eq!(lab.access("anna"), Some(AccountAccess::Full));
 
-    platform.comes_back(w).await;
+    past.comes_back(w).await;
     platform_was_restored(w).await;
     Went::back(w, since).finish(w).await;
     lab.work().await;
