@@ -58,7 +58,7 @@ Grafana has dashboards for servers, databases, queues, delivery, sign-ins and jo
 
 ## What users notice when a single part fails
 
-Measured with `scripts/test-failover.sh`. All the time people send and read mail, order mailboxes, sign in and invite others, while one part after the other is killed, stopped or hangs. Afterwards every message, mailbox and invitation is counted: **each was there, and once,** unless the table says otherwise. The times are those of a small machine with little mail. Last complete run: 28 and 29 December 2026, version 0.13.0, all parts passed.
+Measured with `scripts/test-failover.sh`. All the time people send and read mail, order mailboxes, sign in and invite others, while one part after the other is killed, stopped or hangs. Afterwards every message, mailbox and invitation is counted: **each was there, and once,** unless the table says otherwise. The times are those of a small machine with little mail. Last complete run: 28 December 2026, version 0.13.0, all parts passed.
 
 | What fails | What users notice | Alarm after | When it is back |
 |---|---|---|---|
