@@ -83,6 +83,8 @@ def program(name, bind, metrics, *args):
                  f"{way}__API_KEY": keys.get(f"{node} {'QUEUE_KEY' if name == API else 'API_KEY'}", "none")}
     if name in (API, WORKER):
         ours["RM__MAILBOXES__ENCRYPTION_KEYS"] = f"m:{base64.b64encode(bytes([2] * 32)).decode()}"
+    if name in (API, WORKER, MOVER) and args != ("migrate",):
+        ours["RM__MAIL_NAMES__ZONE"] = "names.test"
     if name in (API, MOVER):
         ours["RM__EMAILS__ENCRYPTION_KEYS"] = f"a:{base64.b64encode(bytes(32)).decode()}"
     if args == ("migrate",):
@@ -801,6 +803,15 @@ def moved():
     print("\nThe domain moves to the other mail server")
     phone, calendar = Phone(ANNA).begin(), Dav("caldav", ANNA).begin()
     before = (sorted(texts(all_of(phone, "inbox"), "Subject")), calendar.all())
+    # The names in the DNS and how they change are the matter of test-nodes.py.
+    sql("""UPDATE infrastructure.mail_nodes SET ipv4 = CASE name WHEN 'node01' THEN '192.0.2.1' ELSE '192.0.2.2' END::inet;
+        UPDATE infrastructure.mail_zone SET zone = 'names.test', next_run_at = 'infinity';
+        INSERT INTO mail.domain_dns_records (domain_id, customer_id, purpose, name, value, state, checked_at)
+        SELECT d.id, d.customer_id, r.purpose, 'one.test', r.value, 'verified', now() FROM mail.domains d,
+            LATERAL (VALUES ('mx', '10 ' || d.mail_code || '.names.test'), ('spf', 'v=spf1 include:_spf.names.test ~all')) r (purpose, value)
+        WHERE d.name = 'one.test';
+        INSERT INTO infrastructure.mail_names (name, type, domain_id, value, state, next_check_at, publish_at)
+        SELECT mail_code || '.names.test', 'A', id, '192.0.2.1', 'verified', 'infinity', 'infinity' FROM mail.domains WHERE name = 'one.test'""")
     sql(f"""INSERT INTO infrastructure.mail_moves (id, domain_id, customer_id, source_node_id, target_node_id, close_at, short_notice, source_engine_id)
         SELECT uuidv7(), d.id, d.customer_id, d.mail_node_id, n.id, now(), true, d.engine_id
         FROM mail.domains d, infrastructure.mail_nodes n WHERE d.name = 'one.test' AND n.name = 'node02'""")
@@ -853,8 +864,11 @@ if __name__ == "__main__":
         anna, ben, emil = make_mailbox(ANNA, aliases=["info"]), make_mailbox(BEN), make_mailbox(EMIL)
         for address in crowd:
             make_mailbox(address)
+        # Only the parts that are named, to look at one. "closed" lets the company in, so it has to be among them.
+        only_these = sys.argv[1:]
         for part in (calendars_and_contacts, closed, our_keys, both_ways, never_erased, many_phones, devices, blocks, new_name, moved, handed_over, switched_off):
-            part()
+            if not only_these or part.__name__ in only_these:
+                part()
     finally:
         for each in programs.values():
             each.kill()
