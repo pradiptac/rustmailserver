@@ -115,7 +115,10 @@ pub const LIST: Limit = limit("list", 300, 60);
 pub const DOWNLOAD: Limit = limit("download", 120, 60);
 /// Searching by a part of a name, per user: reads whole tables.
 pub const SEARCH: Limit = limit("search", 60, 60);
-/// The figures of the first page, per user: counts whole tables.
+/// The figures of the first page, per user. The bell on every page of a portal needs them
+/// too, so each page that is loaded anew counts.
+pub const FRONT: Limit = limit("front", 120, 60);
+/// Figures over time, per user: add up whole tables.
 pub const SUMMARY: Limit = limit("summary", 60, 60);
 /// Files with the usage of all tenants, per user: read up to 400 days of each.
 pub const EXPORT: Limit = limit("export", 20, 3600);

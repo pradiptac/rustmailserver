@@ -22,7 +22,7 @@ export type Column<R> = {
  * A list from `useList`. On phones each row becomes a card with the headers in
  * front of the values. The roles keep it a table for screen readers there.
  */
-export function DataTable<R extends { id: string }>({ list, columns: wanted, label, empty, selection }: {
+export function DataTable<R extends { id: string }>({ list, columns: wanted, label, empty, selection, bare }: {
   list: {
     rows: R[];
     error: unknown;
@@ -39,6 +39,8 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
   empty: ReactNode;
   /** Rows can be ticked, to do something with several at once. See `useSelection`. */
   selection?: Selection<R> | false;
+  /** Without a frame of its own, inside a `Card` with `flush`. */
+  bare?: boolean;
 }) {
   const columns = wanted.filter((column) => column !== false);
   const body = useRef<HTMLTableSectionElement>(null);
@@ -56,6 +58,7 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
   if (list.loading) return <Loading />;
   if (list.error && list.rows.length === 0) return <LoadError error={list.error} retry={list.reload} />;
   if (list.rows.length === 0) {
+    if (bare) return <p className="px-5 pb-5 text-sm text-muted-foreground">{empty}</p>;
     return (
       <div data-slot="empty" className="flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card px-6 py-12 text-center text-sm text-muted-foreground">
         <span className="grid size-10 place-items-center rounded-lg bg-muted text-foreground">
@@ -68,7 +71,7 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
   return (
     <div className="space-y-4">
       {list.error ? <LoadError error={list.error} retry={list.reload} /> : null}
-      <div className="rounded-xl border bg-card">
+      <div className={bare ? "" : "rounded-xl border bg-card shadow-xs"}>
         {selection && <SelectionBar rows={list.rows} of={selection} />}
         <div
           // Relative, so that what is only read aloud scrolls with it and does not widen the page.
@@ -78,11 +81,11 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
           tabIndex={0}
         >
           <table role="table" className="w-full text-sm max-sm:block">
-            <thead role="rowgroup" className="bg-muted/60 max-sm:sr-only">
+            <thead role="rowgroup" className="max-sm:sr-only">
               <tr role="row">
                 {selection && <th role="columnheader" scope="col" className="w-0 border-b ps-4"><span className="sr-only">Choose</span></th>}
                 {columns.map((column) => (
-                  <th key={column.header} role="columnheader" scope="col" className={`h-10 border-b px-4 font-medium whitespace-nowrap text-muted-foreground ${column.right ? "text-right" : "text-left"}`}>
+                  <th key={column.header} role="columnheader" scope="col" className={`h-11 border-b px-4 font-medium whitespace-nowrap text-muted-foreground ${column.right ? "text-right" : "text-left"}`}>
                     {column.actions ? <span className="sr-only">{column.header}</span> : column.header}
                   </th>
                 ))}
@@ -95,7 +98,7 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
               className={selection ? "max-sm:block [&_:is(a,input,button)]:scroll-mt-20 max-sm:[&_:is(a,input,button)]:scroll-mt-44" : "max-sm:block"}
             >
               {list.rows.map((row) => (
-                <tr key={row.id} role="row" className="border-b transition-colors last:border-0 hover:bg-muted/40 max-sm:block max-sm:px-4 max-sm:py-3">
+                <tr key={row.id} role="row" className="border-b transition-colors last:border-0 hover:bg-accent dark:border-0 dark:even:bg-muted dark:hover:bg-accent dark:max-sm:border-b max-sm:block max-sm:px-4 max-sm:py-3">
                   {selection && <td role="cell" className="w-0 py-3 ps-4 align-middle max-sm:block max-sm:w-auto max-sm:p-0"><SelectionBox row={row} of={selection} /></td>}
                   {columns.map((column, index) => (
                     <td

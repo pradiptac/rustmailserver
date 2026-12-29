@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { RecoveryNotice } from "./app/(app)/backups/recovery";
+import { useAttention } from "./app/(app)/dashboard";
 
 const LINKS = {
   reseller: (id: string) => `/resellers/${id}`,
@@ -65,6 +66,7 @@ const PORTAL: Portal = {
     domains: LINKS.domain,
     mailboxes: LINKS.mailbox,
   },
+  bar: ["/", "/customers", "/domains", "/alarms", "/support", "/mail-nodes"],
   menu: [
     { label: "Dashboard", href: "/", icon: LayoutDashboard },
     {
@@ -154,7 +156,7 @@ function Links({ children }: { children: ReactNode }) {
 
 export function PortalShell({ children }: { children: ReactNode }) {
   return (
-    <Shell portal={PORTAL} above={<RecoveryNotice />}>
+    <Shell portal={PORTAL} attention={useAttention} above={<RecoveryNotice />}>
       <Links>{children}</Links>
     </Shell>
   );

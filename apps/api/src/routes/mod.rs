@@ -242,6 +242,7 @@ fn others() -> OpenApiRouter<AppState> {
         .routes(routes!(support::list, support::open))
         .routes(routes!(support::end))
         .routes(routes!(usage::list))
+        .routes(routes!(usage::total))
         .routes(routes!(usage::export))
         .routes(routes!(usage::customer))
 }

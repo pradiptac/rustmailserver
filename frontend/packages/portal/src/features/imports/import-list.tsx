@@ -71,14 +71,17 @@ export function ImportList({ customer, section, above }: {
   );
 }
 
-export function ImportTable({ list, customers, empty }: {
+export function ImportTable({ list, customers, empty, bare }: {
   list: ComponentProps<typeof DataTable<MailImport>>["list"];
   customers: boolean;
   empty: string;
+  /** Inside a `Card`. */
+  bare?: boolean;
 }) {
   return (
     <DataTable<MailImport>
       list={list}
+      bare={bare}
       label="Imports of old mail"
       empty={empty}
       columns={[

@@ -1,16 +1,18 @@
 "use client";
 
+import { AttentionCard, useSummary, type Attention } from "@resellermail/portal/components/attention";
 import { FirstSteps, type Step } from "@resellermail/portal/components/first-steps";
 import { useMe } from "@resellermail/portal/components/shell";
-import { Card, Figures as Row, Loaded, PageHeader, Screen, Stat, Tasks } from "@resellermail/portal/components/ui";
+import { Board, Card, Change, Figures as Row, Loaded, PageHeader, Stat } from "@resellermail/portal/components/ui";
 import { DataTable } from "@resellermail/portal/components/table";
+import { FullestMailboxes, NewestDomains, StorageCard, SubscriptionRing, useTotalUsage } from "@resellermail/portal/features/dashboard/parts";
 import { TenantState } from "@resellermail/portal/features/tenants/tenant-status";
 import type { Dashboard as Figures } from "@resellermail/portal/lib/api-types";
 import { date, money, number } from "@resellermail/portal/lib/format";
 import { LinkTo } from "@resellermail/portal/lib/links";
 import { may } from "@resellermail/portal/lib/roles";
 import { useApi, useList } from "@resellermail/portal/lib/use-api";
-import { CircleAlert, CircleCheck, CircleX, Globe, Inbox, Repeat, Store, Users, WalletCards } from "lucide-react";
+import { CircleX, Globe, Inbox, Store, TriangleAlert, Users, WalletCards } from "lucide-react";
 
 const some = (count: number, one: string, many: string) => `${number(count)} ${count === 1 ? one : many}`;
 
@@ -51,20 +53,11 @@ function tasks({ domains, subscriptions, wallet }: Figures) {
   ].filter((task) => task != null && task !== false && task.count > 0) as { bad: boolean; href: string; text: string; hint: string }[];
 }
 
-function Attention({ figures }: { figures: Figures }) {
-  const open = tasks(figures);
-  return (
-    <Card title="Needs attention" flush>
-      {open.length === 0 ? (
-        <p className="flex items-center gap-3 px-5 py-3.5 text-sm">
-          <CircleCheck className="size-4.5 shrink-0 text-success-foreground" aria-hidden />
-          Nothing at the moment.
-        </p>
-      ) : (
-        <Tasks items={open.map(({ bad, href, text, hint }) => ({ key: href, href, icon: bad ? CircleX : CircleAlert, tone: bad ? "error" : "warning", title: text, hint }))} />
-      )}
-    </Card>
-  );
+/** For the bell and the dashboard. */
+export function useAttention(figures: Figures | undefined): Attention {
+  const items = (figures ? tasks(figures) : []).map(({ bad, href, text, hint }) =>
+    ({ key: href, href, icon: bad ? CircleX : TriangleAlert, tone: bad ? "error" : "warning", title: text, hint }) as const);
+  return { items, loading: false };
 }
 
 /**
@@ -115,10 +108,11 @@ function NewestCustomers() {
   const me = useMe();
   const list = useList("/api/v1/customers", { limit: 5 });
   return (
-    <Screen title="Newest customers" section>
+    <Card title="Newest customers" flush all={list.rows.length > 0 ? { href: "/customers", label: "View all customers" } : undefined}>
       <DataTable
         // Five are enough here; all of them are under "Customers".
         list={{ ...list, more: null }}
+        bare
         label="Newest customers"
         empty="No customers yet. Create the first one under “Customers”."
         columns={[
@@ -128,14 +122,14 @@ function NewestCustomers() {
           { header: "Status", cell: (row) => <TenantState of={row} /> },
         ]}
       />
-    </Screen>
+    </Card>
   );
 }
 
-// Staff often see four figures, which stand in one row. A place without a figure looks like the card, not like a line.
 export function Dashboard() {
   const me = useMe();
-  const summary = useApi("/api/v1/summary", {}, () => 60_000);
+  const summary = useSummary();
+  const usage = useTotalUsage();
   return (
     <>
       <PageHeader title="Dashboard" />
@@ -144,8 +138,6 @@ export function Dashboard() {
           const { resellers, customers, domains, mailboxes, subscriptions, wallet } = figures;
           return (
             <>
-              {(subscriptions || domains) && <Attention figures={figures} />}
-              <Begin figures={figures} />
               <Row>
                 {wallet && (
                   <Stat
@@ -156,12 +148,29 @@ export function Dashboard() {
                     detail={wallet.credit_limit_minor > 0 ? `${money(Math.max(wallet.balance_minor + wallet.credit_limit_minor, 0))} can be spent, with your credit limit` : "for orders and renewals"}
                   />
                 )}
-                {subscriptions && <Stat label="Subscriptions" icon={Repeat} href="/subscriptions" value={number(subscriptions.active)} detail={`active, ${number(subscriptions.renewals_in_7_days)} renew within 7 days`} />}
                 {customers && <Stat label="Customers" icon={Users} href="/customers" value={number(customers.active)} detail={`active, ${number(customers.new_this_month)} new this month`} />}
-                {resellers && <Stat label="Resellers" icon={Store} href="/resellers" value={number(resellers.active)} detail={`active, ${number(resellers.suspended)} suspended`} />}
-                {domains && <Stat label="Domains" icon={Globe} href="/domains" value={number(domains.active)} detail={`active, ${number(domains.pending + domains.verified)} being set up`} />}
-                {mailboxes && <Stat label="Mailboxes" icon={Inbox} href="/mailboxes" value={number(mailboxes.active)} detail={`active, ${number(mailboxes.suspended)} suspended`} />}
+                {mailboxes && (
+                  <Stat
+                    label="Mailboxes"
+                    icon={Inbox}
+                    href="/mailboxes"
+                    value={number(mailboxes.active)}
+                    detail={usage.days > 0 && usage.first?.mailboxes ? <Change from={usage.first.mailboxes} to={usage.last?.mailboxes} days={usage.days} /> : `active, ${number(mailboxes.suspended)} suspended`}
+                  />
+                )}
+                {resellers ? (
+                  <Stat label="Resellers" icon={Store} href="/resellers" value={number(resellers.active)} detail={`active, ${number(resellers.suspended)} suspended`} />
+                ) : (
+                  domains && <Stat label="Domains" icon={Globe} href="/domains" value={number(domains.active)} detail={`active, ${number(domains.pending + domains.verified)} being set up`} />
+                )}
               </Row>
+              <Begin figures={figures} />
+              <Board side={(subscriptions || domains) && <AttentionCard />}>
+                {subscriptions && <div className="*:h-full md:col-span-3"><SubscriptionRing counts={subscriptions} /></div>}
+                {may(me, "customers:read") && <div className={`*:h-full ${subscriptions ? "md:col-span-3" : "md:col-span-6"}`}><StorageCard of={usage} /></div>}
+                {domains && <div className="*:h-full md:col-span-3"><NewestDomains /></div>}
+                {mailboxes && <div className="*:h-full md:col-span-3"><FullestMailboxes /></div>}
+              </Board>
               {may(me, "customers:read") && <NewestCustomers />}
             </>
           );

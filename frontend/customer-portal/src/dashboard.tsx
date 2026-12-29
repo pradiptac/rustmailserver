@@ -1,30 +1,65 @@
 "use client";
 
+import { AttentionCard, useSummary, type Attention, type AttentionItem } from "@resellermail/portal/components/attention";
 import { FirstSteps, type Step } from "@resellermail/portal/components/first-steps";
 import { ErrorAlert } from "@resellermail/portal/components/form";
+import { Ring } from "@resellermail/portal/components/ring";
 import { useHome, useMe } from "@resellermail/portal/components/shell";
-import { Card, Figures as Row, Loaded, PageHeader, Stat } from "@resellermail/portal/components/ui";
+import { Board, Card, Figures as Row, Limits, Loaded, PageHeader, ShortList, Stat } from "@resellermail/portal/components/ui";
 import { lastDay } from "@resellermail/portal/features/billing/parts";
+import { ImportTable } from "@resellermail/portal/features/imports/import-list";
 import { DomainBadge } from "@resellermail/portal/features/mail/states";
 import type { Domain, OwnSubscription } from "@resellermail/portal/lib/api-types";
 import type { Data } from "@resellermail/portal/lib/api";
 import { bytes, date, number } from "@resellermail/portal/lib/format";
+import { LinkTo } from "@resellermail/portal/lib/links";
 import { may } from "@resellermail/portal/lib/roles";
 import { errorText } from "@resellermail/portal/lib/session";
-import { useApi, useList } from "@resellermail/portal/lib/use-api";
+import { useList } from "@resellermail/portal/lib/use-api";
 import { Alert } from "@resellermail/portal/ui/alert";
 import { buttonLook } from "@resellermail/portal/ui/button";
-import { Progress } from "@resellermail/portal/ui/progress";
-import { ChevronRight, ExternalLink, Globe, HardDrive, Inbox, Repeat } from "lucide-react";
+import { CircleX, ExternalLink, Gauge, Globe, HardDrive, Inbox, Repeat, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 
 type Figures = Data<"/api/v1/summary">;
+type Read = NonNullable<ReturnType<typeof useSummary>["data"]>;
+
+/** For the bell and the dashboard: what stops mail, now or soon. */
+export function useAttention(figures: Read | undefined): Attention {
+  const me = useMe();
+  const domains = useList("/api/v1/domains", may(me, "domains:read") ? { limit: 200 } : null);
+  const boxes = useList("/api/v1/mailboxes", may(me, "mailboxes:read") ? { nearly_full: true, limit: 5 } : null);
+  const status = figures?.subscription?.status;
+  const items: AttentionItem[] = [];
+  const pay = me.direct ? "/subscription" : "/support";
+  if (status === "blocked") items.push({ key: "blocked", tone: "error", icon: CircleX, href: pay, title: "Your mail is blocked", hint: "It goes on as soon as the subscription is paid." });
+  if (status === "grace") items.push({ key: "grace", tone: "warning", icon: TriangleAlert, href: pay, title: "Your subscription is unpaid", hint: "Mail is blocked if that stays so." });
+  for (const domain of domains.rows) {
+    if (works(domain) || domain.status === "deleting") continue;
+    items.push({ key: domain.id, tone: "warning", icon: Globe, href: `/domains/${domain.id}`, title: domain.name, hint: <DomainBadge domain={domain} /> });
+  }
+  for (const box of boxes.rows) {
+    const share = Math.floor(((box.used_bytes ?? 0) / box.quota_bytes) * 100);
+    items.push({
+      key: box.id,
+      tone: share >= 100 ? "error" : "warning",
+      icon: Gauge,
+      href: `/${box.kind === "shared" ? "shared-mailboxes" : "mailboxes"}/${box.id}`,
+      title: box.address,
+      hint: share >= 100 ? "Full: nothing arrives any more" : `${share}% of ${bytes(box.quota_bytes)} used`,
+    });
+  }
+  if (boxes.more) items.push({ key: "more", tone: "warning", icon: Gauge, href: "/reports/nearly-full", title: "More mailboxes are nearly full", hint: "See all of them." });
+  return {
+    items: items.sort((a, b) => Number(b.tone === "error") - Number(a.tone === "error")),
+    loading: domains.loading || boxes.loading,
+  };
+}
 
 export function Dashboard() {
   const me = useMe();
   const { webmail_url } = useHome();
-  // Read again when people come back, for example from paying in another tab.
-  const summary = useApi("/api/v1/summary", {}, () => null);
+  const summary = useSummary();
   const sees = may(me, "domains:read");
   const domains = useList("/api/v1/domains", sees ? { limit: 200 } : null);
   return (
@@ -38,25 +73,36 @@ export function Dashboard() {
       </PageHeader>
       {domains.error ? <ErrorAlert>{errorText(domains.error)}</ErrorAlert> : null}
       <Loaded from={summary}>
-        {(data) => (
-          <>
-            <SubscriptionNote subscription={data.subscription} />
-            {/* Only for those who can do all of it. */}
-            {may(me, "billing:read", "domains:manage", "mailboxes:manage") && !domains.loading && !domains.error && (
-              <Begin figures={data} domains={domains.rows} />
-            )}
-            <Stats figures={data} domains={sees && !domains.loading ? domains.rows : null} />
-            <Attention domains={domains.rows} />
-            {!data.usage && !data.domains && !data.subscription && (
-              <Card title="Nothing to manage yet">
-                <p className="max-w-prose text-sm">
-                  Your account may not look at mailboxes or the subscription. An administrator of {me.tenant_name ?? "your company"} can
-                  allow it, under “Staff”. To read your own mail, open the webmail.
-                </p>
-              </Card>
-            )}
-          </>
-        )}
+        {(data) => {
+          const reads = may(me, "mailboxes:read");
+          const known = sees && !domains.loading ? domains.rows : null;
+          return (
+            <>
+              <SubscriptionNote subscription={data.subscription} />
+              <Stats figures={data} domains={known} />
+              {/* Only for those who can do all of it. */}
+              {may(me, "billing:read", "domains:manage", "mailboxes:manage") && !domains.loading && !domains.error && (
+                <Begin figures={data} domains={domains.rows} />
+              )}
+              {(reads || sees || data.usage || data.subscription) && (
+                <Board side={<AttentionCard />}>
+                  {reads && <div className={`*:h-full ${data.usage ? "md:col-span-3" : "md:col-span-6"}`}><HowFull figures={data} /></div>}
+                  {data.usage && <div className={`*:h-full ${reads ? "md:col-span-3" : "md:col-span-6"}`}><Plan usage={data.usage} /></div>}
+                  {known && <div className="*:h-full md:col-span-6"><Domains rows={known} /></div>}
+                </Board>
+              )}
+              {reads && <OldMail />}
+              {!data.usage && !data.domains && !data.subscription && (
+                <Card title="Nothing to manage yet">
+                  <p className="max-w-prose text-sm">
+                    Your account may not look at mailboxes or the subscription. An administrator of {me.tenant_name ?? "your company"} can
+                    allow it, under “Staff”. To read your own mail, open the webmail.
+                  </p>
+                </Card>
+              )}
+            </>
+          );
+        }}
       </Loaded>
     </>
   );
@@ -82,9 +128,6 @@ function SubscriptionNote({ subscription }: { subscription: OwnSubscription | nu
   return null;
 }
 
-/** Only a picture of the words above it. */
-const Share = ({ of, all }: { of: number; all: number }) => <Progress className="mt-3" value={Math.min(of, all)} max={all} aria-hidden />;
-
 function Stats({ figures, domains }: { figures: Figures; domains: Domain[] | null }) {
   const { usage, subscription } = figures;
   const renews = subscription?.period_end;
@@ -97,7 +140,7 @@ function Stats({ figures, domains }: { figures: Figures; domains: Domain[] | nul
           icon={Inbox}
           href="/mailboxes"
           value={number(usage.mailboxes)}
-          detail={usage.mailboxes_included > 0 ? <>of {number(usage.mailboxes_included)} in the subscription<Share of={usage.mailboxes} all={usage.mailboxes_included} /></> : "No subscription yet"}
+          detail={usage.mailboxes_included > 0 ? `of ${number(usage.mailboxes_included)} in the subscription` : "No subscription yet"}
         />
       )}
       {usage && (
@@ -106,7 +149,7 @@ function Stats({ figures, domains }: { figures: Figures; domains: Domain[] | nul
           icon={HardDrive}
           href="/usage"
           value={bytes(usage.storage_used_bytes)}
-          detail={<>of {bytes(usage.storage_allotted_bytes)} in all mailboxes{usage.storage_allotted_bytes > 0 && <Share of={usage.storage_used_bytes} all={usage.storage_allotted_bytes} />}</>}
+          detail={`of ${bytes(usage.storage_allotted_bytes)} in all mailboxes`}
         />
       )}
       {domains && (
@@ -116,6 +159,7 @@ function Stats({ figures, domains }: { figures: Figures; domains: Domain[] | nul
         <Stat
           label="Subscription"
           icon={Repeat}
+          tone={subscription.status === "blocked" ? "error" : subscription.status === "grace" ? "warning" : "default"}
           href="/subscription"
           value={subscription.plan_name}
           detail={
@@ -131,24 +175,88 @@ function Stats({ figures, domains }: { figures: Figures; domains: Domain[] | nul
   );
 }
 
+/** How full the mailboxes are. A company with more than one page of them sees its storage instead. */
+function HowFull({ figures: { usage } }: { figures: Figures }) {
+  const list = useList("/api/v1/mailboxes", { limit: 200 });
+  const measured = list.rows.filter((box) => typeof box.used_bytes === "number" && box.quota_bytes > 0);
+  const between = (from: number, to: number) =>
+    measured.filter((box) => (box.used_bytes ?? 0) / box.quota_bytes >= from && (box.used_bytes ?? 0) / box.quota_bytes < to).length;
+  const all = { href: "/reports/nearly-full", label: "View nearly full mailboxes" };
+  return (
+    <Card title={list.more ? "Storage" : "How full the mailboxes are"} all={all}>
+      <Loaded from={{ ...list, data: list.whole }}>
+        {() =>
+          list.more && usage ? (
+            <Ring
+              label="Storage of all mailboxes"
+              unit="in all"
+              format={bytes}
+              parts={[
+                { name: "Used", value: usage.storage_used_bytes, slot: 0 },
+                { name: "Free", value: Math.max(usage.storage_allotted_bytes - usage.storage_used_bytes, 0), slot: 4 },
+              ]}
+            />
+          ) : measured.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{list.rows.length === 0 ? "There is no mailbox yet." : "Nothing was measured yet. The first figures come within a day."}</p>
+          ) : (
+            <Ring
+              label="How full the mailboxes are"
+              unit={measured.length === 1 ? "mailbox" : "mailboxes"}
+              parts={[
+                { name: "Under 50%", value: between(0, 0.5) },
+                { name: "50 to 80%", value: between(0.5, 0.8) },
+                { name: "Nearly full", value: between(0.8, 1) },
+                { name: "Full", value: between(1, Infinity) },
+              ]}
+            />
+          )
+        }
+      </Loaded>
+    </Card>
+  );
+}
+
+/** What of the subscription is used. What it does not include is left out. */
+function Plan({ usage }: { usage: NonNullable<Figures["usage"]> }) {
+  const { subscription } = useSummary().data ?? {};
+  const row = (key: string, title: string, used: number, most: number, show: (value: number) => string = number) =>
+    most > 0 ? [{ key, title, used, most, text: `${show(used)} of ${show(most)}`, what: `${title}, used` }] : [];
+  const items = [
+    ...row("mailboxes", "Mailboxes", usage.mailboxes, usage.mailboxes_included),
+    ...row("storage", "Storage", usage.storage_used_bytes, usage.storage_allotted_bytes, bytes),
+    ...row("shared", "Shared mailboxes", usage.shared_mailboxes, usage.shared_mailboxes_included),
+  ];
+  return (
+    <Card title="Your subscription" flush all={subscription ? { href: "/subscription", label: "View subscription" } : undefined}>
+      {items.length > 0 ? <Limits items={items} /> : <ShortList items={[]} empty="There is no subscription yet." />}
+    </Card>
+  );
+}
+
 const works = (domain: Domain) => domain.status === "active" && Boolean(domain.sending_since) && domain.dns_ok !== false;
 
-function Attention({ domains }: { domains: Domain[] }) {
-  const open = domains.filter((domain) => !works(domain) && domain.status !== "deleting");
-  if (open.length === 0) return null;
+function Domains({ rows }: { rows: Domain[] }) {
   return (
-    <Card title="Domains that need attention" flush>
-      <ul className="divide-y text-sm">
-        {open.map((domain) => (
-          <li key={domain.id} className="group relative flex items-center gap-4 px-5 py-3.5 transition-colors hover:bg-accent">
-            <Globe className="size-4 shrink-0 text-muted-foreground max-sm:hidden" aria-hidden />
-            {/* The whole row leads there, but only the name is read aloud as the link. */}
-            <Link href={`/domains/${domain.id}`} className="min-w-0 flex-1 font-medium break-all after:absolute after:inset-0">{domain.name}</Link>
-            <DomainBadge domain={domain} />
-            <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden />
-          </li>
-        ))}
-      </ul>
+    <Card title="Domains" flush all={{ href: "/domains", label: "View all domains" }}>
+      <ShortList
+        empty="No domain yet."
+        items={rows.slice(0, 5).map((domain) => ({
+          key: domain.id,
+          title: <LinkTo to="domain" id={domain.id}>{domain.name}</LinkTo>,
+          state: <DomainBadge domain={domain} />,
+        }))}
+      />
+    </Card>
+  );
+}
+
+/** Only while there is something: most companies bring their mail along once. */
+function OldMail() {
+  const list = useList("/api/v1/imports", { limit: 4 });
+  if (list.rows.length === 0) return null;
+  return (
+    <Card title="Old mail being brought along" flush all={{ href: "/imports", label: "View all imports" }}>
+      <ImportTable bare list={{ ...list, rows: list.rows.slice(0, 4), more: null }} customers={false} empty="" />
     </Card>
   );
 }

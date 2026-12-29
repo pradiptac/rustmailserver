@@ -9,6 +9,7 @@ import {
   Wallet, WalletCards,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { useAttention } from "./app/(app)/dashboard";
 
 const LINKS = {
   reseller: (id: string) => `/resellers/${id}`,
@@ -53,6 +54,7 @@ const PORTAL: Portal = {
     domains: LINKS.domain,
     mailboxes: LINKS.mailbox,
   },
+  bar: ["/", "/customers", "/domains", "/mailboxes", "/wallet"],
   menu: [
     { label: "Dashboard", href: "/", icon: LayoutDashboard },
     {
@@ -124,7 +126,7 @@ const PORTAL: Portal = {
 export function PortalShell({ children }: { children: ReactNode }) {
   return (
     <LinksProvider links={LINKS}>
-      <Shell portal={PORTAL}>{children}</Shell>
+      <Shell portal={PORTAL} attention={useAttention}>{children}</Shell>
     </LinksProvider>
   );
 }

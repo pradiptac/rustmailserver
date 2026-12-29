@@ -515,6 +515,54 @@ impl Tenants {
         items.pop().ok_or(TenantError::NotFound)
     }
 
+    /// Everything in the caller's scope as one sum for each period, oldest first.
+    pub async fn total_usage(
+        &self,
+        actor: &Identity,
+        filter: &UsageFilter,
+    ) -> Result<Vec<UsagePoint>, TenantError> {
+        let mut tx = self.begin(actor, Permission::CustomersRead).await?;
+        let range = Range::check(filter)?;
+        let scope = tx.scope().filter();
+        // As for the single tenants: no plan that suits everybody.
+        sqlx::query!("SET LOCAL plan_cache_mode = force_custom_plan")
+            .execute(tx.conn())
+            .await?;
+        let points = sqlx::query_as!(
+            UsagePoint,
+            r#"WITH customers AS MATERIALIZED (
+                   SELECT c.id FROM customer.customers c
+                   WHERE $1 OR c.id = $3
+                      OR c.reseller_id IN (SELECT descendant_id
+                          FROM reseller.reseller_hierarchy WHERE ancestor_id = $2)
+               ), days AS (
+                   SELECT u.day, date_trunc($4, u.day::timestamp)::date AS period,
+                          sum(u.domains) AS domains, sum(u.mailboxes) AS mailboxes,
+                          sum(u.storage_used_bytes) AS used, sum(u.storage_booked_bytes) AS booked,
+                          sum(u.messages_sent) AS sent
+                   FROM customers c JOIN tenant.usage_daily u ON u.customer_id = c.id
+                   WHERE u.day BETWEEN $5 AND $6
+                   GROUP BY 1
+               )
+               SELECT DISTINCT ON (period) period AS "period!", day AS "day!",
+                      domains::bigint AS "domains!", mailboxes::bigint AS "mailboxes!",
+                      used::bigint AS "storage_used_bytes!",
+                      booked::bigint AS "storage_booked_bytes!",
+                      (sum(sent) OVER (PARTITION BY period))::bigint AS messages_sent
+               FROM days ORDER BY period, day DESC"#,
+            scope.all,
+            scope.reseller,
+            scope.customer,
+            range.by.as_str(),
+            range.from,
+            range.to
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(points)
+    }
+
     /// All tenants in one file.
     pub async fn export_usage(
         &self,

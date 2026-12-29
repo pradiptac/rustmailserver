@@ -343,6 +343,43 @@ async fn everybody_reads_the_sums_of_their_own_tenants() {
 
 #[tokio::test]
 #[ignore = "needs services"]
+async fn the_total_is_the_sum_of_the_scope() {
+    let w = World::new().await;
+    let f = figures(&w).await;
+    let t = &f.tree;
+    let before = f.day - Duration::days(1);
+    day(&w, t.customer, before, [1, 10, 100, 1000], Some(5)).await;
+    day(&w, f.direct, before, [2, 20, 200, 2000], Some(7)).await;
+    let admin = w.user(Home::Platform, "SUPER_ADMIN").await;
+    let sum = |day: Date, n: i32| point(day, day, [n, n * 100, n * 1000, n * 10_000], None);
+    let own = point(before, before, [1, 10, 100, 1000], Some(5));
+    let all = point(before, before, [3, 30, 300, 3000], Some(12));
+    for (user, points) in [
+        (&admin, vec![all, sum(f.day, 31)]),
+        (&t.master_admin, vec![own.clone(), sum(f.day, 15)]),
+        (&t.reseller_admin, vec![own, sum(f.day, 3)]),
+        (&t.sibling_admin, vec![sum(f.day, 4)]),
+    ] {
+        let token = w.sign_in(user).await;
+        let reply = read(&w, &token, "usage/total").await.expect(200);
+        assert_eq!(*reply.data(), Value::Array(points));
+        // Nothing of the scope of others comes in with a parameter that does not exist here.
+        let from = format!("usage/total?from={}", f.day);
+        let reply = read(&w, &token, &from).await.expect(200);
+        assert_eq!(reply.data().as_array().unwrap().len(), 1);
+        let long = format!("usage/total?from={}", f.day - Duration::days(400));
+        read(&w, &token, &long)
+            .await
+            .expect_error(422, "VALIDATION_FAILED");
+    }
+    let customer = w.sign_in(&t.customer_admin).await;
+    read(&w, &customer, "usage/total")
+        .await
+        .expect_error(403, "FORBIDDEN");
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
 async fn a_month_shows_its_last_day_and_all_messages() {
     let w = World::new().await;
     let reseller = w.reseller(None).await;

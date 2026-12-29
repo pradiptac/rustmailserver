@@ -16,6 +16,7 @@ const COLORS = [
   "text-chart-1",
   "text-chart-2",
   "text-chart-3",
+  "text-chart-4",
 ];
 const PATTERNS = [undefined, "7 4", "1 4", "10 4 1 4"];
 const color = (index: number) => COLORS[index % COLORS.length];
@@ -64,6 +65,19 @@ function strokes(values: ChartLine["values"], max: number) {
   return path;
 }
 
+/** What is below a line, for each piece without a gap. */
+function area(values: ChartLine["values"], max: number) {
+  const x = (index: number) => (index / Math.max(values.length - 1, 1)) * 100;
+  let path = "";
+  values.forEach((value, index) => {
+    if (value === null) return;
+    if (missing(values[index - 1])) path += `M${x(index)} 100`;
+    path += `L${x(index)} ${100 - (value / max) * 100}`;
+    if (missing(values[index + 1])) path += `L${x(index)} 100Z`;
+  });
+  return path;
+}
+
 const missing = (value: number | null | undefined) => value === null || value === undefined;
 /** Values with a gap on both sides: a line would not show them. */
 const alone = (values: ChartLine["values"]) =>
@@ -87,8 +101,10 @@ function Key({ index, bars }: { index: number; bars: boolean }) {
  * Shows the values of a moment under the pointer, and with the arrow keys. All
  * of them are in the table below, which is only made when somebody opens it.
  */
-export function Chart({ title, unit, times, lines, kind = "line", max, format = amount, binary = false, latest, empty = "Nothing was measured in this time." }: {
+export function Chart({ title, heading: Heading = "h3", unit, times, lines, kind = "line", max, format = amount, binary = false, latest, empty = "Nothing was measured in this time." }: {
   title: string;
+  /** `h2` if the chart is a part of the page by itself. */
+  heading?: "h2" | "h3";
   /** In words, below the title. Not needed if `format` says it. */
   unit?: string;
   /** Moments, or days such as `2026-12-23`. */
@@ -146,7 +162,7 @@ export function Chart({ title, unit, times, lines, kind = "line", max, format = 
     <figure aria-labelledby={id} className="min-w-0 space-y-3">
       <figcaption className="flex flex-wrap items-baseline justify-between gap-x-4">
         <div>
-          <h3 id={id} className="font-medium">{title}</h3>
+          <Heading id={id} className="font-semibold tracking-tight">{title}</Heading>
           {unit && <p className="text-sm text-muted-foreground">{unit}</p>}
         </div>
         {latest && all.length === 1 && all[0] && measured.length > 0 && (
@@ -171,7 +187,7 @@ export function Chart({ title, unit, times, lines, kind = "line", max, format = 
             </ul>
           )}
           <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs text-muted-foreground">
-            <div className="flex h-32 flex-col justify-between text-right tabular-nums" aria-hidden>
+            <div className="flex h-40 flex-col justify-between text-right tabular-nums" aria-hidden>
               {[height, height / 2, 0].map((value) => <span key={value} className="-my-2 whitespace-nowrap">{format(value)}</span>)}
             </div>
             <div
@@ -182,7 +198,7 @@ export function Chart({ title, unit, times, lines, kind = "line", max, format = 
               aria-valuemax={end}
               aria-valuenow={now ?? end}
               aria-valuetext={said(now ?? end)}
-              className="relative h-32 touch-pan-y rounded-xs focus-visible:outline-offset-4"
+              className="relative h-40 touch-pan-y rounded-xs focus-visible:outline-offset-4"
               onPointerMove={point}
               onPointerDown={point}
               onPointerLeave={(event) => event.pointerType !== "touch" && setAt(null)}
@@ -215,6 +231,8 @@ export function Chart({ title, unit, times, lines, kind = "line", max, format = 
                 })}
                 {!bars && (
                   <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="overflow-visible">
+                    {/* Only below the first line: two areas on each other would be a third colour. */}
+                    {all[0] && <path d={area(all[0].values, height)} className={`${color(0)} opacity-8`} fill="currentColor" />}
                     {all.map((line, index) => (
                       <path
                         key={nameOf(line)}

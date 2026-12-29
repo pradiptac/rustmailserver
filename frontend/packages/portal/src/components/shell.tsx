@@ -1,11 +1,11 @@
 "use client";
 
-import { ChevronDown, LogOut, Menu as MenuIcon, MonitorSmartphone, Scale, ShieldCheck, User, UserPen, X } from "lucide-react";
+import { ChevronsUpDown, LogOut, Menu as MenuIcon, MonitorSmartphone, Scale, ShieldCheck, UserPen, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { MyBrand } from "../lib/api-types";
-import { closedPage, itemsOf, menuFor, searchFor, type Portal } from "../lib/portal";
+import { barFor, closedPage, currentItem, itemsOf, menuFor, searchFor, type Portal } from "../lib/portal";
 import { ROLES } from "../lib/roles";
 import { useSupport, viewer, type Viewer } from "../lib/support";
 import { call, errorText, mfaSetupNeeded, restore, signOut, useSessionState, type Me } from "../lib/session";
@@ -14,14 +14,17 @@ import { cn } from "../ui/cn";
 import { Dialog, SheetPopup } from "../ui/dialog";
 import { Menu as Dropdown, menuItemLook, MenuPopup } from "../ui/dropdown-menu";
 import { Spinner } from "../ui/spinner";
+import { AttentionBell, AttentionProvider, type AttentionHook } from "./attention";
 import { AuthLayout } from "./auth-layout";
-import { BrandMark } from "./brand";
+import { Bar } from "./bar";
+import { BrandMark, useBrand } from "./brand";
 import { useKeptFocus } from "./focus";
 import { Footer } from "./footer";
 import { Forbidden } from "./forbidden";
 import { ErrorAlert } from "./form";
 import { Menu } from "./menu";
 import { Notices } from "./notice";
+import { Avatar } from "./person";
 import { SearchBox } from "./search";
 import { Loading } from "./ui";
 import { SupportBanner, useSupportEnd } from "./support-banner";
@@ -48,21 +51,31 @@ const ACCOUNT = [
   { href: "/licences", label: "Licences", icon: Scale },
 ];
 
-function AccountMenu({ me, leave }: { me: Me; leave: () => void }) {
+/** What belongs to the person: at the top on every screen, and at the bottom of the menu on the left. */
+function AccountMenu({ me, leave, place }: { me: Me; leave: () => void; place: "header" | "menu" }) {
+  const company = me.tenant_name ?? "Platform";
   return (
     <Dropdown.Root modal={false}>
-      <Dropdown.Trigger className={cn(buttonLook({ variant: "ghost" }), "ml-auto min-w-0 shrink px-1.5")}>
-        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-secondary text-secondary-foreground">
-          <User aria-hidden />
-        </span>
-        <span className="truncate max-sm:sr-only">{me.display_name}</span>
-        <ChevronDown className="opacity-60" aria-hidden />
-      </Dropdown.Trigger>
-      <MenuPopup>
+      {place === "header" ? (
+        <Dropdown.Trigger className="shrink-0 rounded-full transition-shadow hover:ring-3 hover:ring-primary/25 aria-expanded:ring-3 aria-expanded:ring-primary/25">
+          <Avatar name={me.display_name} />
+          <span className="sr-only">{me.display_name}, own account</span>
+        </Dropdown.Trigger>
+      ) : (
+        <Dropdown.Trigger className="flex w-full min-w-0 items-center gap-3 rounded-lg p-2 text-left transition-colors hover:bg-sidebar-accent/60 aria-expanded:bg-sidebar-accent/60">
+          <Avatar name={me.display_name} className="size-10" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold">{me.display_name}</span>
+            <span className="block truncate text-sm text-muted-foreground">{me.tenant_name ?? ROLES[me.role]}</span>
+          </span>
+          <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        </Dropdown.Trigger>
+      )}
+      <MenuPopup {...(place === "menu" && { side: "top", align: "start" })}>
         <div className="mb-1.5 border-b px-2.5 pt-1.5 pb-3 text-sm">
-          <p className="truncate font-medium">{me.tenant_name ?? "Platform"}</p>
+          <p className="truncate font-medium">{me.display_name}</p>
           <p className="truncate text-muted-foreground">{me.email}</p>
-          <p className="text-muted-foreground">{ROLES[me.role]}</p>
+          <p className="truncate text-muted-foreground">{ROLES[me.role]}, {company}</p>
         </div>
         {ACCOUNT.map(({ href, label, icon: Icon }) => (
           <Dropdown.LinkItem key={href} closeOnClick render={<Link href={href} />} className={menuItemLook}>
@@ -86,16 +99,20 @@ function AccountMenu({ me, leave }: { me: Me; leave: () => void }) {
  */
 export function Shell({
   portal,
+  attention,
   above,
   children,
 }: {
   portal: Portal;
+  /** What needs the person, for the bell and the dashboard. */
+  attention: AttentionHook;
   /** What everybody has to see first, on every page. */
   above?: ReactNode;
   children: ReactNode;
 }) {
   const session = useSessionState();
   const router = useRouter();
+  const { name } = useBrand();
   const pathname = usePathname();
   const [person, setMe] = useState<Me | null>(null);
   const { opened, leaving } = useSupport();
@@ -178,22 +195,27 @@ export function Shell({
   const places = searchFor(portal, me);
   const closed = closedPage(portal, me, home, pathname);
   const mark = <BrandMark badge={portal.badge} href="/" />;
+  const bar = barFor(portal, entries);
   return (
     <MeContext value={{ me, set: setMe, home }}>
+      <AttentionProvider find={attention}>
       <a href="#content" className={cn(buttonLook({ size: "sm" }), "sr-only z-30 focus:not-sr-only focus:absolute focus:m-2 focus:px-3")}>
         Skip to content
       </a>
+      <Dialog.Root open={drawer === pathname} onOpenChange={(open) => setDrawer(open ? pathname : null)}>
       <div className="min-h-dvh lg:flex">
-        <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r bg-sidebar lg:flex">
-          <div className="px-5 py-4">{mark}</div>
+        <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r bg-sidebar lg:flex">
+          <div className="flex min-h-18 items-center px-5 py-3">{mark}</div>
           <Menu entries={entries} pathname={pathname} name="menu" />
+          <div className="mx-3 border-t py-3">
+            <AccountMenu me={me} leave={leave} place="menu" />
+          </div>
         </aside>
         <div className="flex min-h-dvh min-w-0 flex-1 flex-col">
           <div className={`sticky top-0 z-20 ${opened ? "[@media(max-height:30rem)]:static" : ""}`}>
             {opened && <SupportBanner opened={opened} />}
-            <header className="flex h-14 items-center gap-2 border-b bg-card/90 px-4 backdrop-blur sm:gap-3 sm:px-8">
-              <Dialog.Root open={drawer === pathname} onOpenChange={(open) => setDrawer(open ? pathname : null)}>
-                <Dialog.Trigger aria-label="Open menu" className={cn(buttonLook({ variant: "ghost", size: "icon" }), "-ml-2 size-9 lg:hidden")}>
+            <header className="flex h-14 items-center gap-1 border-b bg-sidebar/95 px-4 backdrop-blur sm:gap-2 sm:px-6 lg:h-18 lg:px-8">
+                <Dialog.Trigger aria-label="Open menu" className={cn(buttonLook({ variant: "ghost", size: "icon" }), "-ml-2 size-9 pointer-coarse:size-10 lg:hidden")}>
                   <MenuIcon className="size-5" aria-hidden />
                 </Dialog.Trigger>
                 <SheetPopup aria-label="Menu" className="lg:hidden">
@@ -205,19 +227,25 @@ export function Shell({
                   </div>
                   <Menu entries={entries} pathname={pathname} name="menu-phone" />
                 </SheetPopup>
-              </Dialog.Root>
+              <Link href="/" className="mr-auto min-w-0 truncate rounded-xs text-base font-semibold tracking-tight lg:hidden">{name}</Link>
               <SearchBox places={places} pages={itemsOf(entries)} />
-              <AccountMenu me={me} leave={leave} />
+              <AttentionBell />
+              <span className="ml-1 flex lg:ml-2">
+                <AccountMenu me={me} leave={leave} place="header" />
+              </span>
             </header>
           </div>
-          <main id="content" className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-6 sm:px-8 sm:py-8">
+          <main id="content" className="mx-auto w-full max-w-7xl flex-1 space-y-5 px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
             {error && <ErrorAlert>{error}</ErrorAlert>}
             {above}
             <Notices>{closed ? leaving ? <Loading /> : <Forbidden page={closed} me={me} support={portal.support} /> : children}</Notices>
           </main>
           <Footer changes={portal.changes} />
+          <Bar items={bar} current={currentItem(entries, pathname)} />
         </div>
       </div>
+      </Dialog.Root>
+      </AttentionProvider>
     </MeContext>
   );
 }

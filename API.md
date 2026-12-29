@@ -2,7 +2,7 @@
 
 <!-- Written by scripts/api-md.py. Do not change it by hand: run scripts/api-types.sh. -->
 
-Version 0.13.0, 240 operations. The API describes itself at `/api/v1/openapi.json`, and this page is made from that. Rules and reasons are in [docs/05](docs/05-api-specification.md), what the product can do is in [FEATURES.md](FEATURES.md).
+Version 0.13.0, 241 operations. The API describes itself at `/api/v1/openapi.json`, and this page is made from that. Rules and reasons are in [docs/05](docs/05-api-specification.md), what the product can do is in [FEATURES.md](FEATURES.md).
 
 ## How it works
 
@@ -26,7 +26,7 @@ Version 0.13.0, 240 operations. The API describes itself at `/api/v1/openapi.jso
 - [Lists](#lists) (7)
 - [Old mail from another provider](#old-mail-from-another-provider) (21)
 - [Where is my email, and sign-ins](#where-is-my-email-and-sign-ins) (3)
-- [Usage and limits](#usage-and-limits) (3)
+- [Usage and limits](#usage-and-limits) (4)
 - [Plans, prices, subscriptions, tax documents](#plans-prices-subscriptions-tax-documents) (24)
 - [Wallets](#wallets) (7)
 - [Payments](#payments) (6)
@@ -1738,6 +1738,21 @@ A name that a spreadsheet would run as a formula gets an apostrophe in front.
   - `reseller`: uuid; Only this reseller, or the customers directly under it
 - **Answer:** `200` `text/csv`
 - **Refusals:** `403`, `404`, `422`, `429`
+
+### `GET /api/v1/usage/total`
+
+The sum of everything in your scope, one entry for each day or month, oldest first.
+
+For the change since a day and for a chart, without reading the pages of all tenants.
+Periods without a record are missing.
+
+- **Access:** session or API key
+- **Query:**
+  - `from`: date; The first day, in Indian time. 30 days or 12 months before the end if absent
+  - `to`: date; The last day, today if absent. At most 400 days with the first one
+  - `by`: `day`, `month`
+- **Answer:** `200` list of [UsagePoint](#usagepoint)
+- **Refusals:** `403`, `422`, `429`
 
 ## Plans, prices, subscriptions, tax documents
 

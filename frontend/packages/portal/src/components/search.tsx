@@ -7,6 +7,8 @@ import { api } from "../lib/api";
 import type { SearchHits } from "../lib/api-types";
 import type { MenuItem, SearchPlaces } from "../lib/portal";
 import { errorText } from "../lib/session";
+import { buttonLook } from "../ui/button";
+import { cn } from "../ui/cn";
 import { Dialog, DialogPopup } from "../ui/dialog";
 
 const KINDS = [
@@ -197,11 +199,15 @@ export function SearchBox({ places, pages }: { places?: SearchPlaces; pages: rea
       <Dialog.Trigger
         data-slot="search"
         aria-keyshortcuts="Control+K Meta+K"
-        className="flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 overflow-hidden rounded-lg border border-input bg-card px-3 text-sm text-muted-foreground transition-colors hover:bg-muted sm:max-w-sm dark:bg-input/25"
+        // On phones only the icon: the name of the portal needs the room.
+        className={cn(
+          buttonLook({ variant: "ghost", size: "icon" }),
+          "size-9 overflow-hidden rounded-full pointer-coarse:size-10 sm:flex sm:w-full sm:max-w-xs sm:min-w-0 sm:shrink sm:justify-start sm:gap-3 sm:rounded-lg sm:bg-muted sm:px-3.5 sm:font-normal sm:text-muted-foreground sm:hover:border-input lg:mr-auto lg:h-10 lg:max-w-md",
+        )}
       >
-        <Search className="size-4 shrink-0" aria-hidden />
-        Search<span className="sr-only">{label.slice("Search".length)}</span>
-        <kbd className="ml-auto rounded border bg-muted px-1.5 font-sans text-xs max-sm:hidden">Ctrl K</kbd>
+        <Search className="size-5 shrink-0 sm:size-4.5" aria-hidden />
+        <span className="truncate max-sm:sr-only">{label}…</span>
+        <kbd className="ml-auto shrink-0 rounded border bg-card px-1.5 font-sans text-xs leading-5 max-sm:hidden">Ctrl K</kbd>
       </Dialog.Trigger>
       <DialogPopup className="top-4 max-w-xl translate-y-0 overflow-hidden sm:top-[12vh]">
         <Dialog.Title className="sr-only">Search</Dialog.Title>

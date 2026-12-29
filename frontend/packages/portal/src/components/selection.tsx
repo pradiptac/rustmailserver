@@ -32,7 +32,7 @@ export function SelectionBar<R extends { id: string }>({ rows, of }: { rows: rea
   const hidden = of.chosen.size - shown;
   const full = of.chosen.size >= of.most;
   return (
-    <div data-slot="selection" className="sticky top-14 z-10 flex min-h-13 flex-wrap items-center gap-x-5 gap-y-2 rounded-t-xl border-b bg-card px-4 py-2 text-sm">
+    <div data-slot="selection" className="sticky top-14 z-10 lg:top-18 flex min-h-13 flex-wrap items-center gap-x-5 gap-y-2 rounded-t-xl border-b bg-card px-4 py-2 text-sm">
       <label className="flex min-h-8 cursor-pointer items-center gap-3">
         <CheckboxInput
           checked={shown === rows.length}

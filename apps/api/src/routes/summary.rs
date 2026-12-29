@@ -83,7 +83,7 @@ pub async fn get(
     SignedIn(actor): SignedIn,
 ) -> Result<ApiResponse<Dashboard>> {
     let who = actor.user_id.to_string();
-    state.limits.check(limits::SUMMARY, &who).await?;
+    state.limits.check(limits::FRONT, &who).await?;
     let (mail_nodes, mail_moves, mail_names) = if actor.has(Permission::MailNodesRead) {
         let problems = state.domains.mail_name_problems(&actor).await?;
         (

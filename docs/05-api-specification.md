@@ -49,7 +49,7 @@ Both need a complete session; API keys are refused.
 - **`subscriptions.renewals_in_7_days`** is a number without an amount: prices, tax and ordered changes of each one would have to be worked out.
 - **Months** begin at midnight in India. `payments_this_month` has what was used for its purpose, before refunds.
 - **`GET /search?q=`** (2 to 200 characters) returns up to 5 `resellers`, `customers`, `domains` and `mailboxes`: first those that begin with the text, then the newest. A list is empty as well without the permission.
-- **Limits per user:** 60 a minute each. The search shares its limit with lists that have a search text.
+- **Limits per user:** 120 summaries and 60 searches a minute. The search shares its limit with lists that have a search text.
 
 ### Own data
 
@@ -284,6 +284,7 @@ A list needs at least one member or destination (`422`). It counts as a forwardi
 | Endpoint | Notes |
 |---|---|
 | `GET /usage` | `from`, `to` (at most 400 days), `by` (`day`, `month`), `of` (`customers`, `resellers`), `reseller`. A month shows its last recorded day, and the sum of the messages sent |
+| `GET /usage/total` | `from`, `to`, `by`. One sum of everything in the scope for each day or month, for the charts and changes of a dashboard. The lists give at most 50 tenants at once |
 | `GET /usage/export` | The same as CSV, at most 100,000 lines. A name that a spreadsheet would run as a formula gets an apostrophe in front |
 | `GET /customers/{id}/usage` | One customer, also a closed one |
 

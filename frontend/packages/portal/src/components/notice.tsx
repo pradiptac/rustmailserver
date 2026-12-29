@@ -75,7 +75,7 @@ export function Notices({ children }: { children: ReactNode }) {
     <SayContext value={say}>
       {children}
       <p role="status" className="sr-only">{progress}</p>
-      <div role="status" data-slot="notices" className="pointer-events-none fixed inset-x-4 bottom-4 z-60 flex justify-center sm:justify-end">
+      <div role="status" data-slot="notices" className="pointer-events-none fixed inset-x-4 bottom-20 z-60 lg:bottom-4 [@media(max-height:30rem)]:bottom-4 flex justify-center sm:justify-end">
         {shown && (
           <div key={shown.id} className="pointer-events-auto flex max-w-sm animate-in items-start gap-3 rounded-xl border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-lg fade-in-0 slide-in-from-bottom-2">
             <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
