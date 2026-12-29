@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT credentials AS \"all!: sqlx::types::Json<Vec<AppPassword>>\"\n               FROM mail.mailboxes WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "all!: sqlx::types::Json<Vec<AppPassword>>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "credentials"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9ff5f688164a9a8ea72fbbc02de903ec85bb751d529e6a5b30a6ae24a8c750e4"
+}

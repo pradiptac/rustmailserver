@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.mailbox_recovery_codes (mailbox_id, customer_id, code_hash)\n             SELECT $1, $2, hash FROM unnest($3::bytea[]) hash",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "ByteaArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6f4a89ba937e547bd1b9af3d05be737bc1b5793bee7309da2c544f867d4f29a0"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.mailbox_security AS s (mailbox_id, customer_id, place_until)\n             VALUES ($1, $2, now() + make_interval(secs => $3))\n             ON CONFLICT (mailbox_id) DO UPDATE SET place_until = excluded.place_until\n             WHERE s.place_until IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c07b0543cb6f1e50356a9a576d1169a4690ba7eab7b1df13495d8a173de80a50"
+}

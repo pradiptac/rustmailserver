@@ -1,0 +1,72 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT max(r.mailbox_two_step_days) AS two_step_days,\n                  coalesce(max(r.mailbox_networks)::text[], '{}') AS \"networks!\",\n                  count(m.id) AS \"people!\",\n                  count(m.id) FILTER (WHERE m.two_step) AS \"set_up!\",\n                  count(m.id) FILTER (WHERE m.two_step IS NOT TRUE AND NOT m.two_step_locked\n                                      AND NOT m.two_step_exempt) AS \"missing!\",\n                  count(m.id) FILTER (WHERE m.two_step IS NOT TRUE AND m.two_step_locked) AS \"locked!\",\n                  count(m.id) FILTER (WHERE m.two_step IS NOT TRUE AND NOT m.two_step_locked\n                                      AND m.two_step_exempt) AS \"exempt!\",\n                  count(m.id) FILTER (WHERE m.networks_exempt) AS \"networks_exempt!\"\n           FROM (SELECT $1::uuid AS id) c\n           LEFT JOIN customer.sign_in_rules r ON r.customer_id = c.id\n           LEFT JOIN mail.mailboxes m ON m.customer_id = c.id AND m.kind = 'person'\n               AND m.status <> 'deleted' AND m.purge_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "two_step_days",
+        "type_info": "Int2",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "networks!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "people!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "set_up!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "missing!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "locked!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "exempt!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "networks_exempt!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "20b94d0ce3b39d6ec3157379a069b2143ef9681a977fc3fa6ee5e3888b46dde9"
+}

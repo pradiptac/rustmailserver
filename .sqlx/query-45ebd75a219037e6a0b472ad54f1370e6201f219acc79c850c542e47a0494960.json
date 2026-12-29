@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.mailbox_security AS s (mailbox_id, customer_id, step, step_id,\n                   sealed_secret, password_hash, new_password, step_until)\n               VALUES ($1, $2, 'shown', $3, $4, $5, $6, now() + make_interval(mins => $7))\n               ON CONFLICT (mailbox_id) DO UPDATE SET step = 'shown', step_id = excluded.step_id,\n                   sealed_secret = excluded.sealed_secret, password_hash = excluded.password_hash,\n                   new_password = excluded.new_password, step_until = excluded.step_until\n               WHERE s.step IS NULL OR s.step = 'shown'\n               RETURNING step_until AS \"until!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "until!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_security",
+            "name": "step_until"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Bytea",
+        "Text",
+        "Bool",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "45ebd75a219037e6a0b472ad54f1370e6201f219acc79c850c542e47a0494960"
+}

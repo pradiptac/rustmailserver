@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE customer.sign_in_rules SET mailbox_start_told = true, mailbox_summary_at = now()\n         WHERE customer_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b70aba9fbf46b75c208eb60d2af8b8ae857cdeba578dba3923453d08019452ba"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailbox_security SET made = $2\n             WHERE mailbox_id = $1 AND place_open AND place_until > now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "639d1b95d692c73d8257a133e97646119d1c15779a2944912216b0d1c3ff9cb6"
+}

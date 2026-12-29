@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailbox_security SET place_until = now()\n                 WHERE mailbox_id = $1 AND place_until > now() AND made IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "12f2814a4037749416f8abd97935e637dc96c23b949ccae8f583fefbabb04ba3"
+}
