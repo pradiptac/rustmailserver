@@ -92,6 +92,7 @@ impl Mailbox {
             locked: false,
             networks: Vec::new(),
             programs_only: false,
+            active_sync: false,
             app_password_place: false,
         };
         engine.configure_account(&account, &settings).await.unwrap();
@@ -386,6 +387,7 @@ async fn a_shared_mailbox_takes_old_mail_too() {
         locked: false,
         networks: Vec::new(),
         programs_only: false,
+        active_sync: false,
         app_password_place: false,
     };
     engine.configure_account(&account, &settings).await.unwrap();

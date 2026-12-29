@@ -152,14 +152,30 @@ def call(node, method, arguments):
     return json.loads(text)["methodResponses"][0][1]
 
 
-def webmail_says(address, password, method, arguments):
+def webmail_does(address, password, method, arguments):
+    """Whether it did it, or at least would for other values."""
+    said = webmail_says(address, password, method, arguments, whole=True)
+    refused = [one["type"] for part in ("notCreated", "notUpdated", "notDestroyed") for one in (said[1].get(part) or {}).values()]
+    return said[0] == method and not (refused and set(refused) == {"forbidden"})
+
+
+def make_id(address):
+    local, domain = address.split("@")
+    return sql(f"SELECT m.id FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id WHERE m.local_part = '{local}' AND d.name = '{domain}'")
+
+
+def webmail_says(address, password, method, arguments, whole=False):
     """What the interface of the webmail answers: the name of the method, or an error."""
     account = next(one["id"] for one in call("node01", "x:Account/get", {"ids": None})["list"] if one.get("emailAddress") == address)
     body = {"using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission",
-                      "urn:ietf:params:jmap:vacationresponse", "urn:ietf:params:jmap:sieve"],
+                      "urn:ietf:params:jmap:vacationresponse", "urn:ietf:params:jmap:sieve", "urn:ietf:params:jmap:calendars",
+                      "urn:ietf:params:jmap:contacts", "urn:ietf:params:jmap:filenode", "urn:ietf:params:jmap:principals", "urn:stalwart:jmap"],
             "methodCalls": [[method, {"accountId": account, **arguments}, "0"]]}
     status, _, text = visit(WEBMAIL, "POST", "/jmap/", (address, password), json.dumps(body), headers={"Content-Type": "application/json"})
-    return json.loads(text)["methodResponses"][0][0] if status == 200 else str(status)
+    if status != 200:
+        return (str(status), {}) if whole else str(status)
+    said = json.loads(text)["methodResponses"][0]
+    return said if whole else said[0]
 
 
 def mail_server(node, small):
@@ -738,29 +754,127 @@ def devices():
     phone.keys["inbox"] = "0"
     check("with the right password it comes back, as we say", isinstance(phone.begin(), Phone))
 
-    made = ask("POST", "/mailbox-security/app-passwords", {"password": PASSWORD, "description": "iPhone of Anna"}, cookie=cookie)
-    own = Phone(ANNA, made["password"])
-    # Open, see "Phones with ActiveSync" in docs/11: the mail server shows a phone only what its
-    # password may read by JMAP, and an app password may read nothing there. These two fail until
-    # that is decided.
-    check("a password for one phone", own.begin().send(BEN, "with its own password"), "sent")
-    check("it finds its folders with it", sorted(own.places), ["calendar", "contacts", "inbox", "sent"])
-    if "contacts" in own.places:
-        own.sync("contacts", [("Contacts:FileAs", "Zoe"), ("Contacts:FirstName", "Zoe"), ("Contacts:Email1Address", "zoe@example.org")])
-        until("it writes as well", lambda: "Zoe" in str(Dav("carddav", ANNA).begin().all()))
-    # Else it would lead round the two-step sign-in.
-    for name, more in (("Mailbox/get", {"ids": None}), ("Email/query", {}), ("Email/get", {"ids": []}), ("Identity/get", {"ids": None}),
-                       ("EmailSubmission/set", {"create": {}}), ("VacationResponse/set", {"update": {}}), ("SieveScript/set", {"create": {}})):
-        check(f"but not in the webmail: {name}", webmail_says(ANNA, made["password"], name, more) != name)
-    ask("DELETE", f"/mailbox-security/app-passwords/{made['id']}", cookie=cookie)
-    until("without it that phone is out", lambda: own.status() == 401, 20)
-    check("and the others are not", Phone(ANNA).status(), 200)
-
     link = ask("POST", "/mailbox-security/phone-profile", cookie=cookie)["url"]
     status, headers, text = request(f"http://{HOST}:8000", "GET", urllib.parse.urlsplit(link).path)
     check("the profile for an iPhone", (status, headers["content-type"], PASSWORD in text.decode()), (200, "application/x-apple-aspen-config", False))
     parts = re.findall(r"<string>(com\.apple\.\w+[\w.]*)</string>", text.decode())
     check("mail, calendar and contacts", sorted(set(parts)), ["com.apple.caldav.account", "com.apple.carddav.account", "com.apple.mail.managed"])
+
+
+def page_of(address, code=None):
+    _, headers = ask("POST", "/mailbox-security/open", {"address": address, "password": PASSWORD, **({"code": code} if code else {})}, cookie="")
+    return headers["set-cookie"].split(";")[0]
+
+
+def sieve(address, password):
+    """What the server says to a program that wants to change filters."""
+    with socket.create_connection((MAIL["node01"], 4190), 10) as plain:
+        plain.recv(4000)
+        plain.sendall(b"STARTTLS\r\n")
+        plain.recv(4000)
+        with ssl._create_unverified_context().wrap_socket(plain) as line:
+            line.settimeout(3)
+            line.sendall(b'AUTHENTICATE "PLAIN" "' + base64.b64encode(f"\0{address}\0{password}".encode()) + b'"\r\n')
+            said = b""
+            try:
+                while not re.search(rb"^(OK|NO|BYE) (?!.*STARTTLS)", said.split(b"\r\n")[-2] if said.count(b"\r\n") > 1 else said):
+                    more = line.recv(4000)
+                    if not more:
+                        break
+                    said += more
+            except TimeoutError:
+                pass
+            return said.decode()
+
+
+# What somebody who has the app password of a phone must not be able to do.
+CLOSED_TO_PHONES = [
+    ("Email/query", {}), ("Email/set", {"create": {"n": {}}}), ("Email/import", {"emails": {}}), ("Mailbox/set", {"create": {"n": {"name": "x"}}}),
+    ("Identity/get", {"ids": None}), ("Identity/set", {"create": {"n": {}}}), ("EmailSubmission/set", {"create": {"n": {}}}),
+    ("VacationResponse/get", {"ids": None}), ("VacationResponse/set", {"update": {"singleton": {"isEnabled": True}}}),
+    ("SieveScript/get", {"ids": None}), ("SieveScript/set", {"create": {"n": {}}}), ("Calendar/set", {"create": {"n": {"name": "x"}}}),
+    ("AddressBook/set", {"create": {"n": {"name": "x"}}}), ("FileNode/get", {"ids": None}), ("Principal/get", {"ids": None}),
+    *((f"x:{name}/get", {"ids": None}) for name in ("Account", "AppPassword", "ApiKey", "AccountSettings", "MailRule", "MaskedEmail", "PublicKey")),
+    *((f"x:{name}/set", {"create": {"n": {"description": "x"}}, "update": {"singleton": {"description": "x"}}})
+      for name in ("Account", "AccountPassword", "AppPassword", "ApiKey", "AccountSettings", "MailRule", "MaskedEmail", "PublicKey", "BlockedSender", "SafeSender")),
+]
+
+
+def app_passwords():
+    print("\nAn app password for a phone")
+    twice, late = crowd[2], crowd[3]
+    # Two-step sign-in, as its owner has it. How he gets it is the matter of other tests.
+    secret = base64.b32encode(os.urandom(20)).decode()
+    account = next(one for one in call("node01", "x:Account/get", {"ids": None})["list"] if one.get("emailAddress") == twice)
+    slot = next(slot for slot, one in account["credentials"].items() if one["@type"] == "Password")
+    done = call("node01", "x:Account/set", {"update": {account["id"]: {f"credentials/{slot}/otpUrl":
+        f"otpauth://totp/x:y?secret={secret}&issuer=x&algorithm=SHA1&digits=6&period=30"}}})
+    check("two-step sign-in is on", list(done.get("updated") or {}), [account["id"]])
+    until("the password alone is not enough", lambda: Phone(twice).status() == 401)
+    cookie = page_of(twice, totp(secret))
+    new = lambda description, **more: {"password": PASSWORD, "description": description, **more}
+    made = ask("POST", "/mailbox-security/app-passwords", new("Phone", active_sync=True, code=totp(secret)), cookie=cookie)
+    usual = ask("POST", "/mailbox-security/app-passwords", new("Laptop", code=totp(secret)), cookie=cookie)
+    check("only one is for Exchange", sorted((one["description"], one["active_sync"]) for one in usual["state"]["app_passwords"]), [("Laptop", False), ("Phone", True)])
+
+    def does_everything(address, password):
+        """Mail, calendar and contacts, both ways, with nothing but this password."""
+        phone = Phone(address, password).begin()
+        check("it finds its folders", sorted(phone.places), ["calendar", "contacts", "inbox", "sent"])
+        check("it sends", phone.send(BEN, f"by the phone of {address}"), "sent")
+        until("and there is a copy", lambda: f"by the phone of {address}" in texts(all_of(phone, "sent"), "Subject"))
+        letter(BEN, address, "for the phone")
+        until("it gets mail", lambda: "for the phone" in texts(phone.sync("inbox"), "Subject"))
+        phone.sync("calendar", [("Calendar:AllDayEvent", "0"), ("Calendar:BusyStatus", "2"), ("Calendar:EndTime", "20270106T110000Z"),
+                                ("Calendar:Subject", "Dentist"), ("Calendar:StartTime", "20270106T100000Z")])
+        phone.sync("contacts", [("Contacts:FileAs", "Zoe"), ("Contacts:FirstName", "Zoe"), ("Contacts:Email1Address", "zoe@example.org")])
+        calendar, contacts = Dav("caldav", address, password).begin(), Dav("carddav", address, password).begin()
+        until("its event and its contact arrive", lambda: "Dentist" in calendar.all() and "Zoe" in str(contacts.all()))
+        calendar.put("two.ics", "Lunch")
+        contacts.put("two.vcf", "Doris")
+        until("others come to it", lambda: "Lunch" in texts(phone.sync("calendar"), "Subject") and "Doris" in str(phone.sync("contacts")))
+        return phone
+    phone = does_everything(twice, made["password"])
+    check("the usual one shows a phone nothing", Phone(twice, usual["password"]).begin().places, {})
+
+    opened = [name for name, more in CLOSED_TO_PHONES if webmail_does(twice, made["password"], name, more)]
+    check("it changes no filter, reply, password or setting", opened, [])
+    check("the usual one nothing at all", [name for name in ("Mailbox/get", "Email/get", "ContactCard/get") if webmail_does(twice, usual["password"], name, {"ids": []})], [])
+    check("not by ManageSieve either", ("OK" in sieve(twice, made["password"]).split("\r\n")[-2][:3], "OK" in sieve(twice, usual["password"]).split("\r\n")[-2][:3]), (False, True))
+    out = Phone(twice, made["password"], device=phone.device)
+    out.policy = phone.policy
+    reply = out.ask("Settings", ("Settings:Settings", [("Settings:Oof", [("Settings:Set", [("Settings:OofState", "1")])])]))
+    check("nor the automatic reply from the phone", "1" in texts(reply, "Status")[1:], False)
+    for code in (None, totp(secret)):
+        body = {"address": twice, "password": made["password"], **({"code": code} if code else {})}
+        ask("POST", "/mailbox-security/open", body, cookie="", status=401)
+        body = {"type": "authCode", "accountName": twice, "accountSecret": made["password"], "consent": True, **({"mfaToken": code} if code else {}),
+                "query": "response_type=code&client_id=resellermail-owners&redirect_uri=http%3A%2F%2F127.0.0.1%2Fresellermail%2Fapp-password&state=-"}
+        said = json.loads(request(f"http://{MAIL['node01']}:8080", "POST", "/api/auth", body=json.dumps(body), headers={"Content-Type": "application/json"})[2])
+        check("it signs in neither to the page of owners nor to the webmail", said.get("type"), "failure")
+
+    # What is more than IMAP goes with ActiveSync, and the rest of the password goes on.
+    reads = lambda: webmail_does(twice, made["password"], "Email/get", {"ids": []})
+    mine = make_id(twice)
+    check("it reads by JMAP", reads())
+    change(mine, allowed={"active_sync": False})
+    until("not without ActiveSync for the mailbox", lambda: not reads())
+    check("calendar and contacts go on", isinstance(Dav("caldav", twice, made["password"]).begin(), Dav))
+    change(mine, allowed={"active_sync": True})
+    until("and again", reads)
+    company(one, False)
+    until("not without ActiveSync for the company", lambda: not reads())
+    company(one, True)
+    until("and again", lambda: reads() and phone.status() == 200)
+    ask("DELETE", f"/mailbox-security/app-passwords/{made['id']}", cookie=page_of(twice, totp(secret)))
+    until("without it that phone is out", lambda: phone.status() == 401, 20)
+
+    made = ask("POST", "/mailbox-security/app-passwords", new("Phone", active_sync=True), cookie=page_of(late))
+    rule(one, "mailboxes", two_step_days=3, networks=[])
+    sql(f"UPDATE mail.mailboxes SET two_step_due_at = now() - interval '1 minute', next_run_at = now() WHERE id = '{make_id(late)}'")
+    until("whose time is over, is locked", lambda: Phone(late).status() == 401)
+    does_everything(late, made["password"])
+    rule(one, "mailboxes", two_step_days=None, networks=[])
 
 
 def blocks():
@@ -866,7 +980,7 @@ if __name__ == "__main__":
             make_mailbox(address)
         # Only the parts that are named, to look at one. "closed" lets the company in, so it has to be among them.
         only_these = sys.argv[1:]
-        for part in (calendars_and_contacts, closed, our_keys, both_ways, never_erased, many_phones, devices, blocks, new_name, moved, handed_over, switched_off):
+        for part in (calendars_and_contacts, closed, our_keys, both_ways, never_erased, many_phones, devices, app_passwords, blocks, new_name, moved, handed_over, switched_off):
             if not only_these or part.__name__ in only_these:
                 part()
     finally:

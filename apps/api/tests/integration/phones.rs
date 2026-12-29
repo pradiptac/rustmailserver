@@ -111,6 +111,13 @@ fn text_of(reply: &Reply) -> String {
 }
 
 impl Owner<'_> {
+    async fn make(&self, body: Value) -> Reply {
+        let call = self
+            .w
+            .call("POST", "/api/v1/mailbox-security/app-passwords");
+        let call = call.from(self.ip).header("cookie", &self.cookie).json(body);
+        self.w.while_working(call.send()).await
+    }
     async fn send(&self, method: &str, path: &str) -> Reply {
         let path = format!("/api/v1/mailbox-security{path}");
         let call = self.w.call(method, &path).from(self.ip);
@@ -502,4 +509,54 @@ async fn the_gateway_learns_every_name_of_a_mailbox() {
             .iter()
             .all(|(_, main)| main == "anna.k@company.example")
     );
+}
+
+/// Only a password that was made for ActiveSync works there, and it has more rights only while
+/// all three switches are on.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_app_password_for_exchange_follows_the_switches() {
+    let o = Office::new().await;
+    o.w.provision().await;
+    let owner = o.owner().await;
+    let ask = |more: Value| {
+        let mut body = json!({"password": PASSWORD, "description": "Phone"});
+        body.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        body
+    };
+    let exchange = || ask(json!({"active_sync": true}));
+    // The company has not switched it on.
+    owner.make(exchange()).await.expect_error(409, "CONFLICT");
+    assert!(o.w.engine.account(ANNA).unwrap().credentials.is_empty());
+    o.company(true).await.expect(200);
+    o.w.provision_later().await;
+    o.own(json!({"active_sync": false})).await;
+    owner.make(exchange()).await.expect_error(409, "CONFLICT");
+    o.own(json!({"active_sync": true})).await;
+
+    let made = owner.make(exchange()).await.expect(201);
+    assert_eq!(
+        made.data()["state"]["app_passwords"][0]["active_sync"],
+        true
+    );
+    let usual = owner.make(ask(json!({}))).await.expect(201);
+    let shown = usual.data()["state"]["app_passwords"].as_array().unwrap();
+    let kinds: Vec<&Value> = shown.iter().map(|one| &one["active_sync"]).collect();
+    assert_eq!(kinds, [&json!(true), &json!(false)]);
+    let on = || o.w.engine.account(ANNA).unwrap().settings.active_sync;
+    o.w.provision().await;
+    assert!(on());
+
+    // The switch of the company reaches a mailbox with such a password at once.
+    o.company(false).await.expect(200);
+    o.w.provision().await;
+    assert!(!on());
+    o.company(true).await.expect(200);
+    o.w.provision().await;
+    assert!(on());
+    o.own(json!({"active_sync": false})).await;
+    o.w.provision().await;
+    assert!(!on());
 }

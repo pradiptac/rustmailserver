@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET next_run_at = now(), urgent = true\n           WHERE ($1::uuid IS NULL OR customer_id = $1) AND status = 'active'\n             AND credentials @> '[{\"active_sync\": true}]'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2a609f844ef477025bf491985ce14c53129bc2cdb16bc36af2e9b2f51ecb3f8b"
+}

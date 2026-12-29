@@ -1892,6 +1892,7 @@ fn owner_adds(w: &World, description: &str) {
         description: description.into(),
         created_at: time::OffsetDateTime::from_unix_timestamp(1_800_000_000).ok(),
         expires_at: None,
+        active_sync: false,
     });
 }
 

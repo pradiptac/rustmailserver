@@ -24266,6 +24266,10 @@
           "description"
         ],
         "properties": {
+          "active_sync": {
+            "type": "boolean",
+            "description": "Made for a phone with ActiveSync (\"Exchange\"). Others do not work there."
+          },
           "created_at": {
             "type": [
               "string",
@@ -38409,6 +38413,10 @@
           "password"
         ],
         "properties": {
+          "active_sync": {
+            "type": "boolean",
+            "description": "For a phone with ActiveSync (\"Exchange\"): only such an app password works there. It also\nworks for mail, calendar and contacts, but not for filters. 409 if the mailbox may not\nuse ActiveSync."
+          },
           "code": {
             "type": [
               "string",

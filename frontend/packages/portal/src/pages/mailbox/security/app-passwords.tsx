@@ -73,17 +73,19 @@ export function AppPasswords(props: Part) {
   );
 }
 
-export function Make({ state, expired, title = "Make an app password", hint, name, back, done }: Part & {
+export function Make({ state, expired, title = "Make an app password", hint, name, exchange = false, back, done }: Part & {
   title?: string;
   hint?: ReactNode;
   /** What stands there at first as the place where it is used. */
   name?: string;
+  /** For an account of the kind "Exchange": no other app password works there. */
+  exchange?: boolean;
   back: () => void;
   done: (made: CreatedAppPassword) => void | Promise<void>;
 }) {
   const { onSubmit, pending, fields, message } = useSubmit(async (data) => {
     const days = Number(text(data, "days")) || null;
-    await done(await within(expired, () => ownerCall<CreatedAppPassword>("POST", "/app-passwords", { description: text(data, "description").trim(), days, ...proofOf(data) })));
+    await done(await within(expired, () => ownerCall<CreatedAppPassword>("POST", "/app-passwords", { description: text(data, "description").trim(), days, active_sync: exchange, ...proofOf(data) })));
   });
   return (
     <Step title={title} hint={hint} back={pending ? undefined : back}>
@@ -106,6 +108,8 @@ export function Make({ state, expired, title = "Make an app password", hint, nam
 function Made({ made, done }: { made: CreatedAppPassword; done: () => void }) {
   const { mail_server: server, may_use: use, phones } = made.state;
   const mail = use.imap || use.pop3;
+  // This one does not work for Exchange. "Set up a phone" makes one that does.
+  const others = { ...phones, active_sync: null };
   const { onSubmit, pending } = useSubmit(async () => done());
   return (
     <Step title="Your app password" hint="Enter it now on the phone or in the program. You will not see it again.">
@@ -113,10 +117,10 @@ function Made({ made, done }: { made: CreatedAppPassword; done: () => void }) {
       <CopyValue label="App password" value={made.password} hint="Where a password is asked for, enter this one and not that of your mailbox." />
       <div className="space-y-2">
         <h2 className="text-sm font-medium">Where do I type it?</h2>
-        {phonesCan(phones) && (
+        {phonesCan(others) && (
           <>
-            <Disclosure name="where" title="iPhone or iPad" className="text-sm"><IphoneByHand phones={phones} named /></Disclosure>
-            <Disclosure name="where" title="Android phone" className="text-sm"><AndroidByHand phones={phones} named /></Disclosure>
+            <Disclosure name="where" title="iPhone or iPad" className="text-sm"><IphoneByHand phones={others} named /></Disclosure>
+            <Disclosure name="where" title="Android phone" className="text-sm"><AndroidByHand phones={others} named /></Disclosure>
           </>
         )}
         {mail && (

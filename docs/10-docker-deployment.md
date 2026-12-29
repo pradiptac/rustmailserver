@@ -278,8 +278,6 @@ It also needs the addresses of the portals above.
 
 ### Phones with ActiveSync
 
-**Not ready for customers:** it does not work with an app password, so not with two-step sign-in either. See the open point in [docs/11](11-security-assessment.md).
-
 Off by default. The protocol belongs to Microsoft: **ask a lawyer before you switch it on.** Mail, calendar and contacts work on phones without it, and the page of the owner makes a profile for iPhones.
 
 1. Write `ACTIVE_SYNC=on` into `.env`, then `scripts/deploy.sh apply`. It gives the mail server its settings again, with new keys and a restart of less than a minute. A second mail server needs `scripts/add-node.sh` once more, as after an upgrade. In development: `scripts/dev-up.sh`.

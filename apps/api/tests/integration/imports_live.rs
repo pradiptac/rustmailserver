@@ -75,6 +75,7 @@ impl Owner {
             locked: false,
             networks: Vec::new(),
             programs_only: false,
+            active_sync: false,
             app_password_place: false,
         };
         let done = self
