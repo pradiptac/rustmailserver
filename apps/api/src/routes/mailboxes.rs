@@ -586,7 +586,7 @@ pub async fn connection(
 
 /// App passwords and API keys of a mailbox, as the mail server last had them.
 ///
-/// The owner makes them in the webmail; their secrets are shown only there and
+/// The owner makes them on the page of owners; their secrets are shown only there and
 /// only once. If the last check is older than a minute, this request asks for a
 /// new one: `checking` is then true, and the list is current a few seconds later.
 #[utoipa::path(get, path = "/api/v1/mailboxes/{id}/app-passwords", tag = "mailboxes",

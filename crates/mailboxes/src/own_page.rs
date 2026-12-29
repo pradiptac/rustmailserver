@@ -130,6 +130,8 @@ pub struct MailboxSecurity {
     /// The name of the brand.
     pub product: String,
     pub webmail_url: String,
+    /// What a mail program needs as the name of the server, with an app password.
+    pub mail_server: Option<String>,
     pub two_step: bool,
     /// The company asks for two-step sign-in.
     pub asked: bool,
@@ -660,6 +662,12 @@ impl OwnPage {
         let more = sqlx::query!(
             r#"SELECT v.allow_imap AS "imap!", v.allow_pop3 AS "pop3!", v.allow_sending AS "sending!",
                       v.allow_dav AS "dav!", v.allow_active_sync AS "active_sync!",
+                      (SELECT coalesce(
+                           (SELECT h.name FROM infrastructure.mail_names h
+                            WHERE h.domain_id = d.id AND h.works_since IS NOT NULL
+                              AND h.value IS NOT NULL LIMIT 1), n.hostname)
+                       FROM mail.domains d JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
+                       WHERE d.id = m.domain_id) AS mail_server,
                       m.credentials AS "app_passwords!: sqlx::types::Json<Vec<AppPassword>>",
                       (SELECT count(*) FROM mail.mailbox_recovery_codes c
                        WHERE c.mailbox_id = m.id AND c.used_at IS NULL) AS "codes!",
@@ -699,6 +707,7 @@ impl OwnPage {
             display_name: found.display_name,
             product: post.envelope.product,
             webmail_url: post.envelope.webmail,
+            mail_server: more.mail_server,
         })
     }
 

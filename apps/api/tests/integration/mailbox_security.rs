@@ -233,6 +233,11 @@ async fn nobody_learns_whether_there_is_such_a_mailbox() {
     o.w.provision().await;
     let state = inside.signs_in().await;
     assert_eq!(state["networks_limited"], true);
+    // The same as administrators see for this mailbox.
+    let path = format!("/mailboxes/{}/connection", o.anna);
+    let shown = o.call("GET", &path, Value::Null).await.expect(200);
+    assert_eq!(state["mail_server"], shown.data()["servers"][0]["host"]);
+    assert!(state["mail_server"].is_string());
     // The address of the visitor goes along, never ours.
     let calls = o.w.engine.calls.lock().unwrap().clone();
     assert!(

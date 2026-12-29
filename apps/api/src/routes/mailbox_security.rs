@@ -408,7 +408,7 @@ pub struct ConfirmTwoStep {
 }
 
 #[derive(Serialize, ToSchema)]
-pub struct RecoveryCodes {
+pub struct MailboxRecoveryCodes {
     /// Each opens the page once if the phone is gone. Shown only now.
     recovery_codes: Vec<String>,
     state: MailboxSecurity,
@@ -419,8 +419,8 @@ async fn with_codes(
     session: &Session,
     client: &resellermail_core::Client,
     codes: Vec<SecretString>,
-) -> Result<ApiResponse<RecoveryCodes>> {
-    let data = RecoveryCodes {
+) -> Result<ApiResponse<MailboxRecoveryCodes>> {
+    let data = MailboxRecoveryCodes {
         recovery_codes: codes
             .iter()
             .map(|code| code.expose_secret().to_owned())
@@ -435,7 +435,7 @@ async fn with_codes(
 /// All other sign-ins with the password end. App passwords stay, unless the password is new.
 #[utoipa::path(post, path = "/api/v1/mailbox-security/two-step/confirm", tag = "mailbox owners",
     request_body = ConfirmTwoStep,
-    responses((status = 200, body = ApiResponse<RecoveryCodes>), (status = 401, body = ApiError),
+    responses((status = 200, body = ApiResponse<MailboxRecoveryCodes>), (status = 401, body = ApiError),
               (status = 409, body = ApiError), (status = 422, body = ApiError),
               (status = 429, body = ApiError)))]
 pub async fn confirm(
@@ -443,7 +443,7 @@ pub async fn confirm(
     ClientInfo(client): ClientInfo,
     headers: HeaderMap,
     Body(body): Body<ConfirmTwoStep>,
-) -> Result<ApiResponse<RecoveryCodes>> {
+) -> Result<ApiResponse<MailboxRecoveryCodes>> {
     let session = owner_with_password(&state, &headers).await?;
     let page = &state.own_page;
     let codes = page.confirm_two_step(&session, &body.code, &client).await?;
@@ -475,7 +475,7 @@ pub async fn remove(
 /// Make new recovery codes of a mailbox. The old ones stop working.
 #[utoipa::path(post, path = "/api/v1/mailbox-security/recovery-codes", tag = "mailbox owners",
     request_body = OwnerProof,
-    responses((status = 200, body = ApiResponse<RecoveryCodes>), (status = 401, body = ApiError),
+    responses((status = 200, body = ApiResponse<MailboxRecoveryCodes>), (status = 401, body = ApiError),
               (status = 403, body = ApiError), (status = 409, body = ApiError),
               (status = 429, body = ApiError), (status = 503, body = ApiError)))]
 pub async fn renew_codes(
@@ -483,7 +483,7 @@ pub async fn renew_codes(
     ClientInfo(client): ClientInfo,
     headers: HeaderMap,
     Body(body): Body<OwnerProof>,
-) -> Result<ApiResponse<RecoveryCodes>> {
+) -> Result<ApiResponse<MailboxRecoveryCodes>> {
     let session = owner_with_password(&state, &headers).await?;
     let page = &state.own_page;
     let proof = body.into();
