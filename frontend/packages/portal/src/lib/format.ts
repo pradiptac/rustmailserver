@@ -57,6 +57,19 @@ export const words = (value: string) => {
   return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
+/** One address is written without the `/32` that only technicians know. */
+export const network = (value: string) => value.replace(/^(\d+\.\d+\.\d+\.\d+)\/32$|^([\da-f:]+)\/128$/i, "$1$2");
+
+const countries = new Intl.DisplayNames("en", { type: "region" });
+/** `IN` becomes India. A code that nobody knows stays as it is. */
+export function country(code: string) {
+  try {
+    return countries.of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
 /** Asha Verma becomes AV; the letters of any script. */
 export function initials(name: string) {
   const words = name.trim().split(/\s+/).filter(Boolean);

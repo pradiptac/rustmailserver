@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { actionsFor, actionText } from "../src/features/security/actions.ts";
 import { brandColors } from "../src/lib/brand-colors.ts";
-import { ago, bytes, date, initials, money, paise, words } from "../src/lib/format.ts";
+import { ago, bytes, country, date, initials, money, network, paise, words } from "../src/lib/format.ts";
 import { messagesIn, periodsIn, rangeOf } from "../src/lib/periods.ts";
 import { barFor, type MenuItem } from "../src/lib/portal.ts";
 import { safeNext } from "../src/lib/next-page.ts";
@@ -144,4 +144,9 @@ test("the bar of phones has the first four pages that a person may see", () => {
   // The menu holds only what the person may see; the next ones move up, also out of a section.
   const icon = {} as MenuItem["icon"];
   assert.deepEqual(bar(item("/"), { label: "Mail", icon, items: [item("/b"), item("/d")] }, item("/x")), ["/", "/b", "/d"]);
+});
+
+test("one address is written without the size of its network, and countries have names", () => {
+  assert.deepEqual(["203.0.113.7/32", "203.0.113.0/24", "2001:db8::1/128", "2001:db8::/48"].map(network), ["203.0.113.7", "203.0.113.0/24", "2001:db8::1", "2001:db8::/48"]);
+  assert.deepEqual(["IN", "??"].map(country), ["India", "??"]);
 });

@@ -37,7 +37,7 @@ import {
   type Within,
 } from "./parts";
 import { PasswordShown, type Shown } from "./password-shown";
-import { MailboxBadge, ReplyBadge } from "./states";
+import { MailboxBadge, ReplyBadge, TwoStepBadge } from "./states";
 
 export const MAILBOX_STATUS = [
   ["active", "Active"],
@@ -51,7 +51,13 @@ export const MAILBOX_STATUS = [
 const ONLY = [
   ["awaiting_password", "Waiting for the owner"],
   ["absence", "With an automatic reply"],
+  ["two-step-on", "With two-step sign-in"],
+  ["two-step-missing", "Without two-step sign-in"],
+  ["two-step-locked", "Waiting for two-step sign-in"],
+  ["two-step-exempt", "Exempt from two-step sign-in"],
 ] as const;
+export type TwoStepOnly = Extract<(typeof ONLY)[number][0], `two-step-${string}`>;
+const TWO_STEP = { "two-step-on": "on", "two-step-missing": "missing", "two-step-locked": "locked", "two-step-exempt": "exempt" } as const satisfies Record<TwoStepOnly, string>;
 
 export function MailboxList({ customer, reseller, domain, section }: Within) {
   const own = useIsCustomer();
@@ -75,6 +81,7 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
     status: filters.choice(state, MAILBOX_STATUS.map(([value]) => value)),
     awaiting_password: only === "awaiting_password" || undefined,
     absence: only === "absence" || undefined,
+    two_step: only && only in TWO_STEP ? TWO_STEP[only as TwoStepOnly] : undefined,
   };
   const list = useList(
     "/api/v1/mailboxes",
@@ -134,6 +141,7 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
           { header: "Name", cell: (row) => row.display_name || "–" },
           !own && !customer && { header: "Customer", cell: (row) => <LinkTo to="customer" id={row.customer}>{row.customer_name}</LinkTo> },
           { header: "Storage", cell: (row) => <Storage box={row} /> },
+          { header: "Two-step sign-in", cell: (row) => <TwoStepBadge box={row} /> },
           { header: "Status", cell: (row) => <span className="flex flex-wrap gap-1.5"><MailboxBadge box={row} /><ReplyBadge box={row} /></span> },
         ]}
         empty={
@@ -256,7 +264,7 @@ function CreateMailbox({ customer, domain, address: start, close, created }: New
             <Disclosure title="More settings" className="rounded-lg bg-transparent">
               <div className="space-y-5">
                 <Field label="Aliases" name="aliases" placeholder="info orders" hint="Further names in the same domain, separated by spaces. Their mail arrives in this mailbox." error={fields.aliases} />
-                <AllowedFields allowed={{ imap: true, pop3: false, manage_sieve: true, sending: true }} />
+                <AllowedFields allowed={{ imap: true, pop3: false, manage_sieve: true, dav: true, sending: true }} />
               </div>
             </Disclosure>
           </>

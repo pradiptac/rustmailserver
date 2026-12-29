@@ -3,6 +3,7 @@
 // answer is compared with the description of the API. It speaks for the email server as well.
 import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { signInRoutes } from "./mock-sign-in.mjs";
 import { wrongAnswer, wrongRequest } from "./shape.mjs";
 
 const GIB = 1024 ** 3;
@@ -47,8 +48,8 @@ export async function mockApi(port, portals, problems) {
   function add(local, more = {}) {
     const box = {
       id: randomUUID(), kind: "person", customer: CUSTOMER, customer_name: "Northwind Traders", domain: DOMAIN_ID, address: `${local}@${DOMAIN}`,
-      display_name: null, aliases: [], status: "active", access: "full", allowed: { imap: true, pop3: false, manage_sieve: true, sending: true },
-      domain_suspended: false, moving: false, quota_bytes: GIB, used_bytes: null, checked_at: null, created_at: at(), two_step: false, purge_at: null,
+      display_name: null, aliases: [], status: "active", access: "full", allowed: { imap: true, pop3: false, manage_sieve: true, dav: true, sending: true },
+      domain_suspended: false, moving: false, quota_bytes: GIB, used_bytes: null, checked_at: null, created_at: at(), two_step: "off", two_step_due_at: null, two_step_exempt: false, two_step_locked: false, networks_exempt: false, purge_at: null,
       suspension_reason: null, awaiting_password: false, address_released: false, address_releasing: false, invitation: null, recovery: null,
       handed_over: null, absence: null, address_with: null, address_taken: false, came_from: null, busy: 0, members: null, people: [], ...more,
     };
@@ -66,7 +67,7 @@ export async function mockApi(port, portals, problems) {
       came_from: old ? { mailbox: old.id, address: old.address, display_name: old.display_name, at: old.handed_over.at } : null,
     };
   };
-  const shown = ({ busy, people, reply, outside, password, ...box }) => ({ ...box, ...now(box), pending: Date.now() < busy });
+  const shown = ({ busy, people, reply, outside, password, own, reminded, ...box }) => ({ ...box, ...now(box), pending: Date.now() < busy });
   const later = (box) => Object.assign(box, { busy: Date.now() + 1200 });
   /** The words of the API for an address that somebody has. */
   const taken = (address) => {
@@ -122,7 +123,9 @@ export async function mockApi(port, portals, problems) {
     for (const [token, { box: of }] of links) if (of === box) links.delete(token);
     later(box);
   }
-  const change = (box, { display_name, quota_bytes, allowed }) => {
+  const change = (box, { display_name, quota_bytes, allowed, two_step_exempt, networks_exempt }) => {
+    if (two_step_exempt !== undefined) Object.assign(box, { two_step_exempt, two_step_locked: false, two_step_due_at: null });
+    if (networks_exempt !== undefined) Object.assign(box, { networks_exempt });
     if (quota_bytes > 5 * GIB) throw new Refused(422, "VALIDATION_FAILED", "The plan allows 5 GB for each mailbox.", { quota_bytes: "The plan allows 5 GB for each mailbox." });
     if (display_name !== undefined) box.display_name = display_name || null;
     if (quota_bytes) box.quota_bytes = quota_bytes;
@@ -141,6 +144,12 @@ export async function mockApi(port, portals, problems) {
         Object.assign(box, { address: wanted, address_released: false });
       }
       Object.assign(box, { status: "active", suspension_reason: null, access: "full", purge_at: null });
+    },
+    remind(box) {
+      if (box.two_step === "on") throw conflict("It has two-step sign-in already.");
+      if (!box.two_step_due_at && !box.two_step_locked) throw conflict("Nobody asks for two-step sign-in of this mailbox.");
+      if (box.reminded) throw conflict("The owner was reminded in the last 24 hours.");
+      box.reminded = true;
     },
     delete(box) {
       Object.assign(box, { status: "deleting", access: "blocked", purge_at: at(30 * DAY) });
@@ -167,6 +176,7 @@ export async function mockApi(port, portals, problems) {
       const wanted = (box) =>
         (!query.kind || box.kind === query.kind) && (!query.status || box.status === query.status) && (!query.search || box.address.includes(query.search.toLowerCase()))
         && (query.awaiting_password !== "true" || box.awaiting_password) && (query.absence !== "true" || box.absence?.enabled) && (!query.import || box.import === query.import)
+        && (!query.two_step || { on: box.two_step === "on", locked: box.two_step_locked, exempt: box.two_step_exempt, missing: box.kind === "person" && box.two_step !== "on" && !box.two_step_locked && !box.two_step_exempt }[query.two_step])
         && (query.nearly_full !== "true" || (box.used_bytes ?? 0) >= 0.8 * box.quota_bytes);
       const all = boxes.filter(wanted);
       const from = query.cursor ? all.findIndex(({ id }) => id === query.cursor) + 1 : 0;
@@ -229,7 +239,7 @@ export async function mockApi(port, portals, problems) {
     },
     [`GET ${M}/imports/{id}`]: (_, [id]) => [200, imports.get(id)],
     [`GET ${M}/{id}`]: (_, [id]) => [200, shown(one(id))],
-    [`PATCH ${M}/{id}`]: (body, [id]) => (change(one(id), body), [200, shown(one(id))]),
+    [`PATCH ${M}/{id}`]: (body, [id], _, who) => ((body.two_step_exempt || body.networks_exempt) && signIn.confirm(who, body), change(one(id), body), [200, shown(one(id))]),
     [`DELETE ${M}/{id}`](_, [id], query) {
       const box = one(id);
       if (query.permanent === "true") {
@@ -246,7 +256,7 @@ export async function mockApi(port, portals, problems) {
     },
     [`POST ${M}/{id}/restore`]: (body, [id]) => (act.restore(one(id), body?.address), [200, shown(later(one(id)))]),
     [`POST ${M}/{id}/suspend`]: ({ reason }, [id]) => (act.suspend(one(id), reason), [202, shown(later(one(id)))]),
-    [`POST ${M}/{id}/password`]: ({ password, keep_recovery }, [id]) => (strong(password), setPassword(person(id)), keep_recovery || Object.assign(one(id), { recovery: null, outside: null }), [202, shown(one(id))]),
+    [`POST ${M}/{id}/password`]: ({ password, keep_recovery, confirm }, [id], _, who) => (strong(password), signIn.confirm(who, { confirm }), setPassword(person(id)), keep_recovery || Object.assign(one(id), { recovery: null, outside: null }), [202, shown(one(id))]),
     [`PUT ${M}/{id}/aliases`]({ aliases }, [id]) {
       const wanted = aliases.map((name) => (name.includes("@") ? name : `${name}@${DOMAIN}`));
       for (const alias of wanted) free(alias, one(id), "CONFLICT", "aliases");
@@ -259,7 +269,8 @@ export async function mockApi(port, portals, problems) {
       Object.assign(later(box), { aliases: [box.address, ...box.aliases.filter((alias) => alias !== wanted)], address: wanted });
       return [202, shown(box)];
     },
-    [`POST ${M}/{id}/invitation`]({ lock, keep_recovery, ...way }, [id]) {
+    [`POST ${M}/{id}/invitation`]({ lock, keep_recovery, confirm, ...way }, [id], _, who) {
+      signIn.confirm(who, { confirm });
       const box = person(id);
       if (box.status !== "active") throw conflict("Restore the mailbox first.");
       const more = invite(box, way);
@@ -296,7 +307,8 @@ export async function mockApi(port, portals, problems) {
       box.absence = null;
       return [202, replyOf(box)];
     },
-    [`POST ${M}/{id}/handover`]({ members, old_mail, reason, display_name }, [id]) {
+    [`POST ${M}/{id}/handover`]({ members, old_mail, reason, display_name, confirm }, [id], _, who) {
+      if (old_mail) signIn.confirm(who, { confirm });
       const box = person(id);
       if (members.length < 1 || members.length > 20) throw invalid({ members: "Choose 1 to 20 people." });
       if (old_mail && !reason) throw invalid({ reason: "Say why the old mail is needed." });
@@ -324,7 +336,7 @@ export async function mockApi(port, portals, problems) {
     [`PUT ${M}/{id}/members`]: ({ members }, [id]) => (Object.assign(later(one(id)), { people: members, members: members.length }), [200, membersOf(one(id))]),
     [`GET ${M}/{id}/memberships`]: (_, [id]) => [200, { shared: boxes.filter((box) => box.people.includes(id)).map((box) => ({ id: box.id, address: box.address })), lists: [], catch_all: null }],
     [`GET ${M}/{id}/connection`]: (_, [id]) => [200, { username: one(id).address, webmail_url: "http://mail.bluewave.localhost:8090", servers: [["imap", 993], ["smtp", 465]].map(([protocol, port]) => ({ protocol, host: "mail.bluewave.localhost", port, encryption: "tls" })) }],
-    [`GET ${M}/{id}/app-passwords`]: () => [200, { items: [], checking: false, revoking: false, checked_at: at(), two_step: false }],
+    [`GET ${M}/{id}/app-passwords`]: () => [200, { items: [], checking: false, revoking: false, checked_at: at() }],
     [`GET ${M}/{id}/sending`]: () => [200, { hours: [], days: [] }],
 
     "GET /api/v1/customers/{id}/password-help": () => [200, { enabled: help }],
@@ -351,7 +363,7 @@ export async function mockApi(port, portals, problems) {
     }],
     "GET /api/v1/me": (_, __, ___, who) => {
       const { name, role, kind, id, permissions } = PEOPLE[who];
-      return [200, { id: randomUUID(), email: ACCOUNTS[who].email, display_name: name, role, permissions, tenant: { kind, id: id ?? null }, tenant_name: kind === "customer" ? "Northwind Traders" : kind === "reseller" ? "Bluewave Hosting" : null, direct: kind === "platform" ? null : false, mfa_enabled: false, mfa_required: false, stage: "active" }];
+      return [200, { id: randomUUID(), email: ACCOUNTS[who].email, display_name: name, role, permissions, tenant: { kind, id: id ?? null }, tenant_name: kind === "customer" ? "Northwind Traders" : kind === "reseller" ? "Bluewave Hosting" : null, direct: kind === "platform" ? null : false, mfa_enabled: signIn.world.second.has(who), mfa_required: false, stage: "active", two_step_required_from: signIn.world.required_from }];
     },
     "GET /api/v1/me/brand": (_, __, ___, who) => [200, { ...look, portal_url: portals[PEOPLE[who].kind], webmail_url: "http://mail.bluewave.localhost:8090" }],
     "GET /api/v1/me/tenant": () => [200, { id: CUSTOMER, kind: "customer", name: "Northwind Traders", direct: false, contact_email: "neha@portal.test", contact_phone: null }],
@@ -360,13 +372,17 @@ export async function mockApi(port, portals, problems) {
     "POST /api/v1/auth/login": ({ email, password }) => {
       const who = Object.keys(ACCOUNTS).find((name) => ACCOUNTS[name].email === email && ACCOUNTS[name].password === password);
       if (!who) throw new Refused(401, "INVALID_CREDENTIALS", "Email or password is wrong.");
+      near(who);
       return [200, { access_token: who, expires_in: 900, stage: "active" }, null, `rm_refresh=${who}; Path=/api/v1/auth; HttpOnly`];
     },
     "POST /api/v1/auth/refresh": (_, __, ___, ____, cookies) => {
       const who = /rm_refresh=(\w+)/.exec(cookies)?.[1];
       if (!who) throw new Refused(401, "UNAUTHENTICATED", "Your session has ended.");
+      near(who);
       return [200, { access_token: who, expires_in: 900, stage: "active" }];
     },
+
+    "POST /api/v1/auth/logout": () => [204, undefined, null, "rm_refresh=; Path=/api/v1/auth; Max-Age=0"],
 
     "POST /api/v1/mailbox-password/open"({ token }) {
       const { box, purpose, email, expires } = opened(token, "invite", "reset");
@@ -426,9 +442,14 @@ export async function mockApi(port, portals, problems) {
     },
   };
   const look = { name: "Bluewave Mail", logo_url: null, colors: { color: "#0f6d8c", text_color: "#ffffff", light: { color: "#0f6d8c", text: "#ffffff" }, dark: { color: "#4fb3d1", text: "#06212b" } } };
-  const table = Object.entries(routes).map(([name, run]) => {
+  const signIn = signInRoutes({ boxes, one, person, link, opened, links, mail, hint, shown, later, strong, holder, at, Refused, conflict, invalid, PEOPLE, ACCOUNTS, brand: look, WEBMAIL: "http://mail.bluewave.localhost:8090", CUSTOMER });
+  /** People of a company with a rule about networks, who are somewhere else now. */
+  const near = (who) => {
+    if (signIn.world.elsewhere.has(who)) throw new Refused(401, "NETWORK_NOT_ALLOWED", "Your company allows signing in only from certain networks, and you are in another one. Ask your administrator.");
+  };
+  const table = Object.entries({ ...routes, ...signIn.routes }).map(([name, run]) => {
     const [method, path] = name.split(" ");
-    return { method, run, fixed: !path.includes("{"), pattern: new RegExp(`^${path.replaceAll("{id}", "([^/]+)")}$`) };
+    return { method, run, fixed: !path.includes("{"), pattern: new RegExp(`^${path.replaceAll(/\{\w+\}/g, "([^/]+)")}$`) };
   }).toSorted((a, b) => b.fixed - a.fixed);
 
   // Somebody to choose from, and one of each state.
@@ -475,7 +496,8 @@ export async function mockApi(port, portals, problems) {
         throw missing();
       }
       problems.push(...wrongRequest(request.method, url.pathname, body));
-      if (!who && !/\/(auth|brand|mailbox-password|mailbox-recovery)/.test(url.pathname)) throw new Refused(401, "UNAUTHENTICATED", "Sign in first.");
+      if (!who && !/\/(auth|brand|mailbox-password|mailbox-recovery|mailbox-security)/.test(url.pathname)) throw new Refused(401, "UNAUTHENTICATED", "Sign in first.");
+      if (who && !url.pathname.endsWith("/auth/logout")) near(who);
       const [status, data, more, cookie] = route.run(body, route.pattern.exec(url.pathname).slice(1), query, who, request.headers.cookie ?? "");
       const answer = data === undefined ? undefined : { data, ...more };
       problems.push(...wrongAnswer(request.method, url.pathname, status, answer));
@@ -486,5 +508,5 @@ export async function mockApi(port, portals, problems) {
     }
   });
   await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
-  return server;
+  return Object.assign(server, { signIn, boxes });
 }

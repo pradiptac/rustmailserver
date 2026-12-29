@@ -5,7 +5,7 @@ import { LinksProvider, type PortalLinks } from "@resellermail/portal/lib/links"
 import type { Portal } from "@resellermail/portal/lib/portal";
 import {
   AtSign, BriefcaseBusiness, Building, ChartColumn, FileText, Forward, Globe, Headset, Inbox, KeyRound, LayoutDashboard, LifeBuoy,
-  ListTree, Mail, MailPlus, MessagesSquare, Package, Palette, ReceiptIndianRupee, Repeat, ScrollText, Settings, ShieldAlert, ShoppingCart, Store, Tag, UserCog, Users,
+  ListTree, Mail, MailPlus, MessagesSquare, Package, Palette, ReceiptIndianRupee, Repeat, ScrollText, Settings, ShieldAlert, ShieldCheck, ShoppingCart, Store, Tag, UserCog, Users,
   Wallet, WalletCards,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -109,6 +109,7 @@ const PORTAL: Portal = {
         // The API gives it to administrators only, which no permission says.
         { label: "Company", href: "/company", icon: BriefcaseBusiness, when: (me) => me.role !== "RESELLER_STAFF" },
         { label: "Support contact", href: "/support-contact", icon: Headset, needs: ["branding:manage"] },
+        { label: "Sign-in rules", href: "/sign-in-rules", icon: ShieldCheck, needs: ["users:read"] },
         { label: "API keys", href: "/api-keys", icon: KeyRound, needs: ["api-keys:manage"] },
         { label: "Audit log", href: "/audit-log", icon: ScrollText, needs: ["audit:read"] },
       ],

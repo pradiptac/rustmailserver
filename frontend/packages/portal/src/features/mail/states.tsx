@@ -1,5 +1,6 @@
 import { Badge, type Tone } from "../../components/ui";
 import type { Domain, Mailbox, SuspensionReason } from "../../lib/api-types";
+import { date } from "../../lib/format";
 import { Alert } from "../../ui/alert";
 import { away } from "./days";
 
@@ -31,6 +32,7 @@ function mailboxState(box: Mailbox): Look {
   if (box.domain_suspended) return ["error", "Domain suspended"];
   if (box.access === "blocked" || box.access === "refused") return ["error", "Blocked"];
   if (box.password_lost_at) return ["error", "Needs a new password"];
+  if (box.two_step_locked) return ["error", "Waits for two-step sign-in"];
   if (box.sending_block || box.customer_sending_blocked_at) return ["error", "Sending blocked"];
   if (box.moving) return ["info", "Being moved"];
   if (box.status === "provisioning") return ["info", "Being created"];
@@ -45,6 +47,15 @@ function mailboxState(box: Mailbox): Look {
 export function MailboxBadge({ box }: { box: Mailbox }) {
   const [tone, text] = mailboxState(box);
   return <Badge tone={tone}>{text}</Badge>;
+}
+
+/** Whether a mailbox is opened with a code from a phone, for lists. */
+export function TwoStepBadge({ box }: { box: Mailbox }) {
+  if (box.two_step === "on") return <Badge tone="success">On</Badge>;
+  if (box.two_step_exempt) return <Badge tone="neutral">Exempt</Badge>;
+  if (box.two_step_locked) return <Badge tone="error">Not set up</Badge>;
+  if (box.two_step_due_at) return <Badge tone="warning">Until {date(box.two_step_due_at)}</Badge>;
+  return <Badge tone="neutral">{box.two_step === "off" ? "Off" : "Not known yet"}</Badge>;
 }
 
 /** That the person is away, next to the state of the mailbox. Nothing without an automatic reply. */

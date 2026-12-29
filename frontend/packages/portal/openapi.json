@@ -1111,7 +1111,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "End the current session.",
+        "summary": "End the current session. Works from every network.",
         "operationId": "post_auth_logout",
         "responses": {
           "204": {},
@@ -9072,6 +9072,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "two_step",
+            "in": "query",
+            "description": "Mailboxes of people by two-step sign-in. `missing`: neither set up, nor locked, nor exempt.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TwoStepFilter"
+            }
           }
         ],
         "responses": {
@@ -9195,7 +9204,7 @@
         "tags": [
           "mailboxes"
         ],
-        "summary": "Suspend, restore, delete or change up to 100 mailboxes.",
+        "summary": "Suspend, restore, delete, change or remind up to 100 mailboxes.",
         "description": "Each mailbox stands alone: what fails for one is done for the others, and `results` says so\nfor each. The checks are those of the same action for one mailbox, and each counts as one\nchange in the hourly limit. Deleted mailboxes can be restored for 30 days; deleting for good\nis only possible one by one. After a deletion of several, the administrators of the customer\nget an email.",
         "operationId": "post_mailboxes_bulk",
         "requestBody": {
@@ -9357,6 +9366,15 @@
             "required": false,
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "two_step",
+            "in": "query",
+            "description": "Mailboxes of people by two-step sign-in. `missing`: neither set up, nor locked, nor exempt.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TwoStepFilter"
             }
           }
         ],
@@ -10162,7 +10180,7 @@
           "mailboxes"
         ],
         "summary": "App passwords and API keys of a mailbox, as the mail server last had them.",
-        "description": "The owner makes them in the webmail; their secrets are shown only there and\nonly once. If the last check is older than a minute, this request asks for a\nnew one: `checking` is then true, and the list is current a few seconds later.",
+        "description": "The owner makes them on the page of owners; their secrets are shown only there and\nonly once. If the last check is older than a minute, this request asks for a\nnew one: `checking` is then true, and the list is current a few seconds later.",
         "operationId": "get_mailboxes_id_app_passwords",
         "parameters": [
           {
@@ -17425,6 +17443,1497 @@
           }
         }
       }
+    },
+    "/api/v1/customers/{id}/sign-in-rules/portal": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "How the people of a customer sign in to the portal.",
+        "operationId": "get_customers_id_sign_in_rules_portal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PortalRules"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Require two-step sign-in or certain networks from the people of a customer.",
+        "description": "Works at once, also for open sessions and API keys. Never for people above the customer.\nNeeds an administrator of the customer, or somebody above it.",
+        "operationId": "put_customers_id_sign_in_rules_portal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPortalRules"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PortalRules"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/resellers/{id}/sign-in-rules/portal": {
+      "get": {
+        "tags": [
+          "resellers"
+        ],
+        "summary": "How the people of a reseller sign in to the portal.",
+        "description": "Its customers and the resellers below it have rules of their own.",
+        "operationId": "get_resellers_id_sign_in_rules_portal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PortalRules"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "resellers"
+        ],
+        "summary": "Require two-step sign-in or certain networks from the people of a reseller.",
+        "description": "Works at once, also for open sessions and API keys. Never for people above the reseller.\nNeeds an administrator of the reseller, or somebody above it.",
+        "operationId": "put_resellers_id_sign_in_rules_portal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPortalRules"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PortalRules"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{id}/sign-in-rules/countries": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Whether people are told about sign-ins from a new country.",
+        "operationId": "get_customers_id_sign_in_rules_countries",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CountryWarnings"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Tell people about sign-ins from a new country, or not.",
+        "operationId": "put_customers_id_sign_in_rules_countries",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeCountryWarnings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CountryWarnings"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{id}/sign-in-rules/mailboxes": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "How the owners of the mailboxes of a customer sign in, and how far they are.",
+        "operationId": "get_customers_id_sign_in_rules_mailboxes",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailboxSignInRules"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Change how the owners of the mailboxes of a customer sign in.",
+        "description": "When the time for two-step sign-in is over, the password alone opens nothing until the owner\nhas set it up. Mail arrives, and app passwords from before go on working.",
+        "operationId": "put_customers_id_sign_in_rules_mailboxes",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeSignInRules"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailboxSignInRules"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{id}/sign-in-rules/mailboxes/preview": {
+      "post": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Who signed in from outside a list of networks in the last 30 days.",
+        "description": "Changes nothing. Ask before you save the list: these people could not open their mailboxes\nany more. Without `mail-log:read` the answer has only numbers.",
+        "operationId": "post_customers_id_sign_in_rules_mailboxes_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewNetworks"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_NetworksPreview"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mailbox-security": {
+      "get": {
+        "tags": [
+          "mailbox owners"
+        ],
+        "summary": "How the mailbox of the owner is opened.",
+        "operationId": "get_mailbox_security",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailboxSecurity"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mailbox-security/app-passwords": {
+      "post": {
+        "tags": [
+          "mailbox owners"
+        ],
+        "summary": "Make an app password for a phone or a mail program. Takes some seconds.",
+        "operationId": "post_mailbox_security_app_passwords",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAppPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CreatedAppPassword"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "mailbox owners"
+        ],
+        "summary": "Remove all app passwords of a mailbox.",
+        "operationId": "delete_mailbox_security_app_passwords",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailboxSecurity"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mailbox-security/app-passwords/{app_password}": {
+      "delete": {
+        "tags": [
+          "mailbox owners"
+        ],
+        "summary": "Remove one app password of a mailbox.",
+        "operationId": "delete_mailbox_security_app_passwords_app_password",
+        "parameters": [
+          {
+            "name": "app_password",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailboxSecurity"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mailbox-security/close": {
+      "post": {
+        "tags": [
+          "mailbox owners"
+        ],
+        "summary": "Sign out of the page of owners.",
+        "operationId": "post_mailbox_security_close",
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/v1/mailbox-security/link": {
+      "post": {
+        "tags": [
+          "mailbox owners"
+        ],
+        "summary": "Look at a link to the page of owners. Does not use it up.",
+        "operationId": "post_mailbox_security_link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SecurityLink"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mailbox-security/open": {
+      "post": {
+        "tags": [
+          "mailbox owners"
+        ],
+        "summary": "Sign in to the page of owners.",
+        "description": "Sets a cookie for 15 minutes. `MFA_REQUIRED`: the password is right, and a code or a recovery\ncode is missing. Everything else that is wrong gives the same answer, whether there is such a\nmailbox or not.",
+        "operationId": "post_mailbox_security_open",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenMailbox"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailboxSecurity"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mailbox-security/password": {
+      "post": {
+        "tags": [
+          "mailbox owners"
+        ],
+        "summary": "Change the password of a mailbox as its owner.",
+        "description": "All other sign-ins and all app passwords end; two-step sign-in stays.",
+        "operationId": "post_mailbox_security_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewOwnPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailboxSecurity"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mailbox-security/recovery-codes": {
+      "post": {
+        "tags": [
+          "mailbox owners"
+        ],
+        "summary": "Make new recovery codes of a mailbox. The old ones stop working.",
+        "operationId": "post_mailbox_security_recovery_codes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailboxRecoveryCodes"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mailbox-security/two-step/begin": {
+      "post": {
+        "tags": [
+          "mailbox owners"
+        ],
+        "summary": "Begin to set up two-step sign-in of a mailbox. Changes nothing before `confirm`.",
+        "operationId": "post_mailbox_security_two_step_begin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BeginTwoStep"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TwoStepToSetUp"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mailbox-security/two-step/confirm": {
+      "post": {
+        "tags": [
+          "mailbox owners"
+        ],
+        "summary": "Turn two-step sign-in of a mailbox on, with the first code of the app.",
+        "description": "All other sign-ins with the password end. App passwords stay, unless the password is new.",
+        "operationId": "post_mailbox_security_two_step_confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmTwoStep"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailboxRecoveryCodes"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mailbox-security/two-step/link": {
+      "post": {
+        "tags": [
+          "mailbox owners"
+        ],
+        "summary": "Send the owner the link that is needed before two-step sign-in is set up.",
+        "description": "To the private address, or into the mailbox where there is none. It works once, for one hour,\ntogether with the password.",
+        "operationId": "post_mailbox_security_two_step_link",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SentTo"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mailbox-security/two-step/remove": {
+      "post": {
+        "tags": [
+          "mailbox owners"
+        ],
+        "summary": "Turn two-step sign-in of a mailbox off. Not while the company asks for it.",
+        "operationId": "post_mailbox_security_two_step_remove",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailboxSecurity"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mailboxes/{id}/two-step/link": {
+      "post": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "Make a link with which the owner of a mailbox sets up two-step sign-in.",
+        "description": "For somebody whose mailbox waits, or whose phone is gone. The link works once and for 24\nhours, and only together with the password of the mailbox; earlier ones stop working. The\nowner is told.",
+        "operationId": "post_mailboxes_id_two_step_link",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSecurityLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LinkedMailbox"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -19647,6 +21156,9 @@
               "status",
               "access",
               "allowed",
+              "two_step_exempt",
+              "two_step_locked",
+              "networks_exempt",
               "domain_suspended",
               "moving",
               "pending",
@@ -19832,6 +21344,10 @@
                 "type": "boolean",
                 "description": "The domain is closed for up to an hour while it is moved to another server.\nNobody can sign in, and all changes except suspending answer 409."
               },
+              "networks_exempt": {
+                "type": "boolean",
+                "description": "Can be opened from everywhere, whatever networks the company allows."
+              },
               "password_lost_at": {
                 "type": [
                   "string",
@@ -19892,11 +21408,31 @@
                 ]
               },
               "two_step": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TwoStepState",
+                    "description": "Signing in also needs a code from an app, as the owner has set up. Known\nfrom the last check. Absent for a shared mailbox."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "two_step_due_at": {
                 "type": [
-                  "boolean",
+                  "string",
                   "null"
                 ],
-                "description": "Signing in also needs a code from an app, as the owner has set up. Known\nfrom the last check, absent before the first."
+                "format": "date-time",
+                "description": "The company asks for it, and until then the owner has time. Absent: nobody asks."
+              },
+              "two_step_exempt": {
+                "type": "boolean",
+                "description": "An administrator decided that this one does not need it."
+              },
+              "two_step_locked": {
+                "type": "boolean",
+                "description": "That time is over: the password alone opens nothing until the owner has set it up. Mail\narrives, and app passwords that were there before go on."
               },
               "used_bytes": {
                 "type": [
@@ -20202,7 +21738,7 @@
               },
               "mfa_required": {
                 "type": "boolean",
-                "description": "Whether the role or a personal permission requires two-step sign-in."
+                "description": "Whether the role, a personal permission or the company requires two-step sign-in."
               },
               "permissions": {
                 "type": "array",
@@ -20225,6 +21761,14 @@
                   "null"
                 ],
                 "description": "Absent for the platform."
+              },
+              "two_step_required_from": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "The company will require two-step sign-in from this time on. Absent before it asks and\nafter the time has come."
               }
             }
           }
@@ -22035,6 +23579,14 @@
                 "type": "string",
                 "format": "uuid"
               },
+              "last_sign_in_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "The last complete sign-in to a portal. Absent if there was none."
+              },
               "mfa_enabled": {
                 "type": "boolean"
               },
@@ -22458,6 +24010,10 @@
             ],
             "format": "date-time",
             "description": "Absent if it does not expire."
+          },
+          "id": {
+            "type": "string",
+            "description": "To remove this one."
           },
           "kind": {
             "$ref": "#/components/schemas/AppPasswordKind"
@@ -23400,12 +24956,30 @@
               }
             ]
           },
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Needed to turn one of the two exemptions\non, unless you entered it in the last ten minutes. An API key cannot turn them on."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "display_name": {
             "type": [
               "string",
               "null"
             ],
             "description": "Empty to remove it."
+          },
+          "networks_exempt": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "It can be opened from everywhere, whatever networks the company allows."
           },
           "quota_bytes": {
             "type": [
@@ -23414,6 +24988,13 @@
             ],
             "format": "int64",
             "description": "Not below what the mailbox already holds."
+          },
+          "two_step_exempt": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Its owner does not need two-step sign-in, whatever the company asks for: a scanner, for\nexample, that only knows a password. Off again, the owner has the whole time once more."
           }
         }
       },
@@ -25271,6 +26852,7 @@
         "enum": [
           "VALIDATION_FAILED",
           "UNAUTHENTICATED",
+          "NETWORK_NOT_ALLOWED",
           "INVALID_CREDENTIALS",
           "INVALID_CODE",
           "INVALID_LINK",
@@ -27796,6 +29378,9 @@
                 "status",
                 "access",
                 "allowed",
+                "two_step_exempt",
+                "two_step_locked",
+                "networks_exempt",
                 "domain_suspended",
                 "moving",
                 "pending",
@@ -27981,6 +29566,10 @@
                   "type": "boolean",
                   "description": "The domain is closed for up to an hour while it is moved to another server.\nNobody can sign in, and all changes except suspending answer 409."
                 },
+                "networks_exempt": {
+                  "type": "boolean",
+                  "description": "Can be opened from everywhere, whatever networks the company allows."
+                },
                 "password_lost_at": {
                   "type": [
                     "string",
@@ -28041,11 +29630,31 @@
                   ]
                 },
                 "two_step": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/TwoStepState",
+                      "description": "Signing in also needs a code from an app, as the owner has set up. Known\nfrom the last check. Absent for a shared mailbox."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "two_step_due_at": {
                   "type": [
-                    "boolean",
+                    "string",
                     "null"
                   ],
-                  "description": "Signing in also needs a code from an app, as the owner has set up. Known\nfrom the last check, absent before the first."
+                  "format": "date-time",
+                  "description": "The company asks for it, and until then the owner has time. Absent: nobody asks."
+                },
+                "two_step_exempt": {
+                  "type": "boolean",
+                  "description": "An administrator decided that this one does not need it."
+                },
+                "two_step_locked": {
+                  "type": "boolean",
+                  "description": "That time is over: the password alone opens nothing until the owner has set it up. Mail\narrives, and app passwords that were there before go on."
                 },
                 "used_bytes": {
                   "type": [
@@ -29248,6 +30857,14 @@
                 "id": {
                   "type": "string",
                   "format": "uuid"
+                },
+                "last_sign_in_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "The last complete sign-in to a portal. Absent if there was none."
                 },
                 "mfa_enabled": {
                   "type": "boolean"
@@ -31245,6 +32862,9 @@
           "status",
           "access",
           "allowed",
+          "two_step_exempt",
+          "two_step_locked",
+          "networks_exempt",
           "domain_suspended",
           "moving",
           "pending",
@@ -31430,6 +33050,10 @@
             "type": "boolean",
             "description": "The domain is closed for up to an hour while it is moved to another server.\nNobody can sign in, and all changes except suspending answer 409."
           },
+          "networks_exempt": {
+            "type": "boolean",
+            "description": "Can be opened from everywhere, whatever networks the company allows."
+          },
           "password_lost_at": {
             "type": [
               "string",
@@ -31490,11 +33114,31 @@
             ]
           },
           "two_step": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TwoStepState",
+                "description": "Signing in also needs a code from an app, as the owner has set up. Known\nfrom the last check. Absent for a shared mailbox."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "two_step_due_at": {
             "type": [
-              "boolean",
+              "string",
               "null"
             ],
-            "description": "Signing in also needs a code from an app, as the owner has set up. Known\nfrom the last check, absent before the first."
+            "format": "date-time",
+            "description": "The company asks for it, and until then the owner has time. Absent: nobody asks."
+          },
+          "two_step_exempt": {
+            "type": "boolean",
+            "description": "An administrator decided that this one does not need it."
+          },
+          "two_step_locked": {
+            "type": "boolean",
+            "description": "That time is over: the password alone opens nothing until the owner has set it up. Mail\narrives, and app passwords that were there before go on."
           },
           "used_bytes": {
             "type": [
@@ -32042,7 +33686,8 @@
           "suspend",
           "restore",
           "delete",
-          "change"
+          "change",
+          "remind"
         ]
       },
       "ManyMailboxesDone": {
@@ -32096,7 +33741,7 @@
           },
           "mfa_required": {
             "type": "boolean",
-            "description": "Whether the role or a personal permission requires two-step sign-in."
+            "description": "Whether the role, a personal permission or the company requires two-step sign-in."
           },
           "permissions": {
             "type": "array",
@@ -32119,6 +33764,14 @@
               "null"
             ],
             "description": "Absent for the platform."
+          },
+          "two_step_required_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The company will require two-step sign-in from this time on. Absent before it asks and\nafter the time has come."
           }
         }
       },
@@ -35654,6 +37307,14 @@
             "type": "string",
             "format": "uuid"
           },
+          "last_sign_in_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The last complete sign-in to a portal. Absent if there was none."
+          },
           "mfa_enabled": {
             "type": "boolean"
           },
@@ -35849,6 +37510,1517 @@
           "address": {
             "type": "string",
             "description": "Of the mailbox."
+          }
+        }
+      },
+      "ApiResponse_PortalRules": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "two_step",
+              "networks",
+              "people",
+              "without_two_step",
+              "your_address",
+              "covers_you"
+            ],
+            "properties": {
+              "covers_you": {
+                "type": "boolean",
+                "description": "Whether your address is in one of the networks, or there are none."
+              },
+              "networks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "People and API keys of the company work only from these. Empty: from everywhere."
+              },
+              "people": {
+                "type": "integer",
+                "format": "int64",
+                "description": "How many people of the company can sign in."
+              },
+              "two_step": {
+                "$ref": "#/components/schemas/TwoStep"
+              },
+              "without_two_step": {
+                "type": "integer",
+                "format": "int64",
+                "description": "So many of them have not set up two-step sign-in."
+              },
+              "your_address": {
+                "type": "string",
+                "description": "Where you are now."
+              }
+            }
+          }
+        }
+      },
+      "Confirm": {
+        "type": "object",
+        "description": "Who is signed in proves it again.",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Six digits from your app, or a recovery code. Needed if you have two-step sign-in."
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "description": "Your own password."
+          }
+        },
+        "additionalProperties": false
+      },
+      "OnlyConfirm": {
+        "type": "object",
+        "description": "The body of a route that had none before. Other keys are ignored, as the whole body was.",
+        "properties": {
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PortalRules": {
+        "type": "object",
+        "required": [
+          "two_step",
+          "networks",
+          "people",
+          "without_two_step",
+          "your_address",
+          "covers_you"
+        ],
+        "properties": {
+          "covers_you": {
+            "type": "boolean",
+            "description": "Whether your address is in one of the networks, or there are none."
+          },
+          "networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "People and API keys of the company work only from these. Empty: from everywhere."
+          },
+          "people": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many people of the company can sign in."
+          },
+          "two_step": {
+            "$ref": "#/components/schemas/TwoStep"
+          },
+          "without_two_step": {
+            "type": "integer",
+            "format": "int64",
+            "description": "So many of them have not set up two-step sign-in."
+          },
+          "your_address": {
+            "type": "string",
+            "description": "Where you are now."
+          }
+        }
+      },
+      "SetPortalRules": {
+        "type": "object",
+        "required": [
+          "two_step",
+          "networks"
+        ],
+        "properties": {
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last\ntime."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "At most 20 networks or addresses, with yours unless you are above the company. Empty:\nfrom everywhere."
+          },
+          "two_step": {
+            "$ref": "#/components/schemas/TwoStep"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TwoStep": {
+        "oneOf": [
+          {
+            "type": "string",
+            "description": "Each person decides. Some roles need it anyway.",
+            "enum": [
+              "optional"
+            ]
+          },
+          {
+            "type": "object",
+            "description": "Everybody needs it from this time on, at most 30 days ahead. A time in the past means now.",
+            "required": [
+              "required_from"
+            ],
+            "properties": {
+              "required_from": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Everybody needs it from this time on, at most 30 days ahead. A time in the past means now."
+              }
+            }
+          }
+        ]
+      },
+      "ApiResponse_CountryWarnings": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "warnings"
+            ],
+            "properties": {
+              "country_source": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CountrySource",
+                    "description": "Absent: this platform has no list of countries, so nobody is warned."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "warnings": {
+                "type": "boolean",
+                "description": "Owners of mailboxes, administrators and people with an account get an email when\nsomebody signs in from a country that is new for them."
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_CreatedAppPassword": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "password",
+              "address",
+              "state"
+            ],
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "password": {
+                "type": "string",
+                "description": "Shown only now. Programs use it with the address of the mailbox."
+              },
+              "state": {
+                "$ref": "#/components/schemas/MailboxSecurity"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_LinkedMailbox": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Mailbox"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "security_link": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Only if you asked for the link, and only in this answer."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "ApiResponse_MailboxRecoveryCodes": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "recovery_codes",
+              "state"
+            ],
+            "properties": {
+              "recovery_codes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Each opens the page once if the phone is gone. Shown only now."
+              },
+              "state": {
+                "$ref": "#/components/schemas/MailboxSecurity"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_MailboxSecurity": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "address",
+              "product",
+              "webmail_url",
+              "two_step",
+              "asked",
+              "locked",
+              "recovering",
+              "proof",
+              "recovery_codes_left",
+              "networks_limited",
+              "app_passwords",
+              "app_passwords_allowed",
+              "may_use",
+              "pending",
+              "ends_at"
+            ],
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "app_passwords": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AppPassword"
+                }
+              },
+              "app_passwords_allowed": {
+                "type": "boolean",
+                "description": "`false`: two-step sign-in has to be set up first."
+              },
+              "asked": {
+                "type": "boolean",
+                "description": "The company asks for two-step sign-in."
+              },
+              "display_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "due_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "ends_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "locked": {
+                "type": "boolean",
+                "description": "That time is over: the password alone opens nothing until it is set up."
+              },
+              "mail_server": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What a mail program needs as the name of the server, with an app password."
+              },
+              "may_use": {
+                "$ref": "#/components/schemas/MayUse"
+              },
+              "networks_limited": {
+                "type": "boolean",
+                "description": "The mailbox can be opened only from the networks of the company."
+              },
+              "pending": {
+                "type": "boolean",
+                "description": "The mail server does not have the last change yet."
+              },
+              "product": {
+                "type": "string",
+                "description": "The name of the brand."
+              },
+              "proof": {
+                "$ref": "#/components/schemas/ProofNeeded"
+              },
+              "recovering": {
+                "type": "boolean",
+                "description": "Came with a recovery code: a new set-up and a new password are all that is possible."
+              },
+              "recovery_codes_left": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "recovery_hint": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Of the private address that works now."
+              },
+              "two_step": {
+                "type": "boolean"
+              },
+              "webmail_url": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_MailboxSignInRules": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "What a company asks of the owners of its mailboxes, and how far they are.",
+            "required": [
+              "networks",
+              "people",
+              "set_up",
+              "missing",
+              "locked",
+              "exempt",
+              "networks_exempt"
+            ],
+            "properties": {
+              "exempt": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "locked": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The time is over, and the mailbox waits for its owner."
+              },
+              "missing": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "networks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The only networks from which the mailboxes can be opened. Empty: from everywhere."
+              },
+              "networks_exempt": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "people": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Mailboxes of people: the sum of the next four."
+              },
+              "set_up": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "two_step_days": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "Days that each owner has to set up two-step sign-in. Absent: it is not asked for."
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_NetworksPreview": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "networks",
+              "your_address",
+              "covers_you",
+              "days",
+              "mailboxes_limited",
+              "mailboxes_outside"
+            ],
+            "properties": {
+              "country_source": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CountrySource",
+                    "description": "To be shown wherever a country is. Absent: this platform has no list of countries."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "covers_you": {
+                "type": "boolean"
+              },
+              "days": {
+                "type": "integer",
+                "format": "int32",
+                "description": "So many days the mail log was looked at: 30, or fewer if it is not kept for so long.",
+                "minimum": 0
+              },
+              "mailboxes_limited": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Mailboxes that the list would hold for."
+              },
+              "mailboxes_outside": {
+                "type": "integer",
+                "format": "int64",
+                "description": "How many of them were opened from outside the list in these days."
+              },
+              "networks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "As they would be stored."
+              },
+              "sign_ins": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "$ref": "#/components/schemas/OutsideSignIn"
+                },
+                "description": "Newest first, at most 200: one for each mailbox, way and network. Absent without the\nright to see the mail log."
+              },
+              "total": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "How many there are. Absent as well."
+              },
+              "your_address": {
+                "type": "string",
+                "description": "From where you are asking."
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_SecurityLink": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "What the page behind a link shows before the password is asked for.",
+            "required": [
+              "address",
+              "product",
+              "expires_at"
+            ],
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "product": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_SentTo": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "to"
+            ],
+            "properties": {
+              "hint": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Of the private address."
+              },
+              "to": {
+                "$ref": "#/components/schemas/ProofNeeded",
+                "description": "`private` or `mailbox`."
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_TwoStepToSetUp": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "secret",
+              "url",
+              "expires_at"
+            ],
+            "properties": {
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "secret": {
+                "type": "string",
+                "description": "For typing into the app by hand."
+              },
+              "url": {
+                "type": "string",
+                "description": "`otpauth://` address for the QR code."
+              }
+            }
+          }
+        }
+      },
+      "BeginTwoStep": {
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the present app of the owner, if there is one and no link was used."
+          },
+          "new_password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "password",
+            "description": "Needed after a recovery code, and only then."
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "description": "The present one, once more."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChangeCountryWarnings": {
+        "type": "object",
+        "required": [
+          "warnings"
+        ],
+        "properties": {
+          "warnings": {
+            "type": "boolean"
+          },
+          "confirm": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last time."
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChangeSignInRules": {
+        "type": "object",
+        "required": [
+          "networks"
+        ],
+        "properties": {
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last\ntime."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Addresses or networks such as `203.0.113.0/24`, at most 20. Mailboxes can be opened only\nfrom there, also with app passwords. Empty: from everywhere."
+          },
+          "two_step_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Ask owners for two-step sign-in, and give each 3 to 30 days for it. Absent or `null`: do\nnot ask. Then every mailbox that waits opens again."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ConfirmTwoStep": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "From the app that was just set up."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CountrySource": {
+        "type": "object",
+        "description": "The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country is shown.",
+        "required": [
+          "text",
+          "url",
+          "date"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "The day of the list."
+          },
+          "text": {
+            "type": "string",
+            "example": "IP Geolocation by DB-IP"
+          },
+          "url": {
+            "type": "string",
+            "example": "https://db-ip.com"
+          }
+        }
+      },
+      "CountryWarnings": {
+        "type": "object",
+        "required": [
+          "warnings"
+        ],
+        "properties": {
+          "country_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CountrySource",
+                "description": "Absent: this platform has no list of countries, so nobody is warned."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "type": "boolean",
+            "description": "Owners of mailboxes, administrators and people with an account get an email when\nsomebody signs in from a country that is new for them."
+          }
+        }
+      },
+      "CreateAppPassword": {
+        "type": "object",
+        "required": [
+          "description",
+          "password"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the app of the owner, with two-step sign-in."
+          },
+          "days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 to 3650. Absent: it does not expire.",
+            "minimum": 0
+          },
+          "description": {
+            "type": "string",
+            "description": "1 to 60 letters, for example the phone it is for."
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "description": "The present one, once more."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreatedAppPassword": {
+        "type": "object",
+        "required": [
+          "id",
+          "password",
+          "address",
+          "state"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "description": "Shown only now. Programs use it with the address of the mailbox."
+          },
+          "state": {
+            "$ref": "#/components/schemas/MailboxSecurity"
+          }
+        }
+      },
+      "LinkedMailbox": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Mailbox"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "security_link": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Only if you asked for the link, and only in this answer."
+              }
+            }
+          }
+        ]
+      },
+      "MailboxRecoveryCodes": {
+        "type": "object",
+        "required": [
+          "recovery_codes",
+          "state"
+        ],
+        "properties": {
+          "recovery_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Each opens the page once if the phone is gone. Shown only now."
+          },
+          "state": {
+            "$ref": "#/components/schemas/MailboxSecurity"
+          }
+        }
+      },
+      "MailboxSecurity": {
+        "type": "object",
+        "required": [
+          "address",
+          "product",
+          "webmail_url",
+          "two_step",
+          "asked",
+          "locked",
+          "recovering",
+          "proof",
+          "recovery_codes_left",
+          "networks_limited",
+          "app_passwords",
+          "app_passwords_allowed",
+          "may_use",
+          "pending",
+          "ends_at"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "app_passwords": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppPassword"
+            }
+          },
+          "app_passwords_allowed": {
+            "type": "boolean",
+            "description": "`false`: two-step sign-in has to be set up first."
+          },
+          "asked": {
+            "type": "boolean",
+            "description": "The company asks for two-step sign-in."
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "due_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "locked": {
+            "type": "boolean",
+            "description": "That time is over: the password alone opens nothing until it is set up."
+          },
+          "mail_server": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What a mail program needs as the name of the server, with an app password."
+          },
+          "may_use": {
+            "$ref": "#/components/schemas/MayUse"
+          },
+          "networks_limited": {
+            "type": "boolean",
+            "description": "The mailbox can be opened only from the networks of the company."
+          },
+          "pending": {
+            "type": "boolean",
+            "description": "The mail server does not have the last change yet."
+          },
+          "product": {
+            "type": "string",
+            "description": "The name of the brand."
+          },
+          "proof": {
+            "$ref": "#/components/schemas/ProofNeeded"
+          },
+          "recovering": {
+            "type": "boolean",
+            "description": "Came with a recovery code: a new set-up and a new password are all that is possible."
+          },
+          "recovery_codes_left": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recovery_hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Of the private address that works now."
+          },
+          "two_step": {
+            "type": "boolean"
+          },
+          "webmail_url": {
+            "type": "string"
+          }
+        }
+      },
+      "MailboxSignInRules": {
+        "type": "object",
+        "description": "What a company asks of the owners of its mailboxes, and how far they are.",
+        "required": [
+          "networks",
+          "people",
+          "set_up",
+          "missing",
+          "locked",
+          "exempt",
+          "networks_exempt"
+        ],
+        "properties": {
+          "exempt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "locked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The time is over, and the mailbox waits for its owner."
+          },
+          "missing": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The only networks from which the mailboxes can be opened. Empty: from everywhere."
+          },
+          "networks_exempt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "people": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Mailboxes of people: the sum of the next four."
+          },
+          "set_up": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "two_step_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Days that each owner has to set up two-step sign-in. Absent: it is not asked for."
+          }
+        }
+      },
+      "MayUse": {
+        "type": "object",
+        "required": [
+          "imap",
+          "pop3",
+          "sending",
+          "dav",
+          "active_sync"
+        ],
+        "properties": {
+          "active_sync": {
+            "type": "boolean"
+          },
+          "dav": {
+            "type": "boolean"
+          },
+          "imap": {
+            "type": "boolean"
+          },
+          "pop3": {
+            "type": "boolean"
+          },
+          "sending": {
+            "type": "boolean"
+          }
+        }
+      },
+      "NetworksPreview": {
+        "type": "object",
+        "required": [
+          "networks",
+          "your_address",
+          "covers_you",
+          "days",
+          "mailboxes_limited",
+          "mailboxes_outside"
+        ],
+        "properties": {
+          "country_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CountrySource",
+                "description": "To be shown wherever a country is. Absent: this platform has no list of countries."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "covers_you": {
+            "type": "boolean"
+          },
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "So many days the mail log was looked at: 30, or fewer if it is not kept for so long.",
+            "minimum": 0
+          },
+          "mailboxes_limited": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Mailboxes that the list would hold for."
+          },
+          "mailboxes_outside": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many of them were opened from outside the list in these days."
+          },
+          "networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "As they would be stored."
+          },
+          "sign_ins": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/OutsideSignIn"
+            },
+            "description": "Newest first, at most 200: one for each mailbox, way and network. Absent without the\nright to see the mail log."
+          },
+          "total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many there are. Absent as well."
+          },
+          "your_address": {
+            "type": "string",
+            "description": "From where you are asking."
+          }
+        }
+      },
+      "NewOwnPassword": {
+        "type": "object",
+        "required": [
+          "password",
+          "new_password"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the app of the owner, with two-step sign-in."
+          },
+          "new_password": {
+            "type": "string",
+            "format": "password"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "description": "The present one."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewSecurityLink": {
+        "type": "object",
+        "properties": {
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last\ntime."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An address that the owner can read already, not one of this mailbox."
+          },
+          "link": {
+            "type": "boolean",
+            "description": "`true`: the answer has the link, once, and you pass it on."
+          }
+        },
+        "additionalProperties": false
+      },
+      "OpenMailbox": {
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Of the mailbox. Not with `token`."
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the app of the owner."
+          },
+          "password": {
+            "type": "string",
+            "format": "password"
+          },
+          "recovery_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Instead of the code, once each. Then only a new set-up is possible."
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From a link, behind `#token=`. It is used up."
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsideSignIn": {
+        "type": "object",
+        "description": "Somebody who signed in from outside the list.",
+        "required": [
+          "mailbox",
+          "address",
+          "way",
+          "network",
+          "last_address",
+          "last_at"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Two letters. Absent if it is not known."
+          },
+          "last_address": {
+            "type": "string"
+          },
+          "last_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "mailbox": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "network": {
+            "type": "string",
+            "description": "The network around the address: mobile phones change the rest all the time."
+          },
+          "way": {
+            "type": "string",
+            "enum": [
+              "webmail",
+              "imap",
+              "pop3",
+              "sending",
+              "other"
+            ]
+          }
+        }
+      },
+      "OwnSessions": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "country_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CountrySource",
+                "description": "To be shown wherever a country is. Absent: this platform has no list of countries."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionInfo"
+            }
+          }
+        }
+      },
+      "OwnSignIns": {
+        "type": "object",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "country_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CountrySource",
+                "description": "To be shown wherever a country is. Absent: this platform has no list of countries."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LoginRecord"
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
+      "OwnerProof": {
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the present app of the owner, with two-step sign-in."
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "description": "The present one, once more."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PreviewNetworks": {
+        "type": "object",
+        "required": [
+          "networks"
+        ],
+        "properties": {
+          "networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "At most 20 addresses or networks. Empty: from everywhere."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProofNeeded": {
+        "type": "string",
+        "description": "What the owner has to show besides the password before two-step sign-in is set up.",
+        "enum": [
+          "none",
+          "code",
+          "private",
+          "mailbox",
+          "administrator"
+        ]
+      },
+      "SecurityLink": {
+        "type": "object",
+        "description": "What the page behind a link shows before the password is asked for.",
+        "required": [
+          "address",
+          "product",
+          "expires_at"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "product": {
+            "type": "string"
+          }
+        }
+      },
+      "SeenCountry": {
+        "type": "object",
+        "required": [
+          "country",
+          "first_at",
+          "last_at"
+        ],
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "Two letters."
+          },
+          "first_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Up to an hour late."
+          }
+        }
+      },
+      "SentTo": {
+        "type": "object",
+        "required": [
+          "to"
+        ],
+        "properties": {
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Of the private address."
+          },
+          "to": {
+            "$ref": "#/components/schemas/ProofNeeded",
+            "description": "`private` or `mailbox`."
+          }
+        }
+      },
+      "TwoStepFilter": {
+        "type": "string",
+        "description": "Mailboxes of people, by their two-step sign-in.",
+        "enum": [
+          "on",
+          "missing",
+          "locked",
+          "exempt"
+        ]
+      },
+      "TwoStepState": {
+        "type": "string",
+        "description": "Whether the owner of a mailbox has set up two-step sign-in.",
+        "enum": [
+          "on",
+          "off",
+          "unknown"
+        ]
+      },
+      "TwoStepToSetUp": {
+        "type": "object",
+        "required": [
+          "secret",
+          "url",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "secret": {
+            "type": "string",
+            "description": "For typing into the app by hand."
+          },
+          "url": {
+            "type": "string",
+            "description": "`otpauth://` address for the QR code."
           }
         }
       }

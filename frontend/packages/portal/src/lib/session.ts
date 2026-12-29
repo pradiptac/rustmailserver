@@ -3,32 +3,27 @@
 import { useSyncExternalStore } from "react";
 
 import type { Me, SignIn, SupportGrant } from "./api-types";
+import { confirmed } from "./confirm";
+import { ApiFailure, codeOf } from "./failure";
 import { closeCustomer, forgetSupport, grantFor, subscribe, type Opened } from "./support";
 
 export type { Me, SignIn };
 
-/** An error answer of the API, with text that can be shown. */
-export class ApiFailure extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-    readonly fields: Record<string, string> = {},
-    /** Seconds until another attempt makes sense, if the API said so. */
-    readonly retryAfter: number | null = null,
-  ) {
-    super(message);
-  }
-}
+export { ApiFailure };
 
-/** `mfa-setup`: signed in, but first a second factor has to be set up. */
-type State = "unknown" | "signed-in" | "mfa-setup" | "signed-out";
+/**
+ * `mfa-setup`: signed in, but first a second factor has to be set up. `elsewhere`: signed in, but
+ * the company does not allow the portal from this network. The session goes on where it does.
+ */
+type State = "unknown" | "signed-in" | "mfa-setup" | "elsewhere" | "signed-out";
 type Token = { value: string; expiresAt: number; mfaSetup: boolean };
 
 // The access token lives only in memory. The refresh token is in a cookie that
 // scripts cannot read.
 let token: Token | null = null;
 let state: State = "unknown";
+/** What the API says about the network, for the page that then stands there. */
+let refusal = "";
 const listeners = new Set<() => void>();
 const channel =
   typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("resellermail-session");
@@ -66,6 +61,20 @@ export function signedIn(result: SignIn) {
 export function mfaSetupNeeded() {
   if (token && !token.mfaSetup) set({ ...token, mfaSetup: true });
 }
+
+/** Not told to other tabs: they ask the API themselves, and another network may be back by then. */
+function refusedHere(message: string) {
+  if (state === "elsewhere") return;
+  refusal = message;
+  state = "elsewhere";
+  shownLists.clear();
+  for (const listener of listeners) listener();
+}
+export const refusedText = () => refusal;
+/** Whether "Sign out" can work: after a reload in a network that is not allowed there is no token for it. */
+export const canSignOut = () => token !== null;
+/** To the sign-in, with the session as it is. */
+export const anotherAccount = () => set(null);
 
 export function useSessionState(): State {
   return useSyncExternalStore(
@@ -163,6 +172,11 @@ export async function publicCall<T = undefined>(path: string, body: unknown, acc
   return (await send("POST", path, body, access)).data as T;
 }
 
+/** For the page of owners of mailboxes, who have a session of their own in a cookie. */
+export async function ownerCall<T = undefined>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown) {
+  return (await send(method, `/api/v1/mailbox-security${path}`, body)).data as T;
+}
+
 const usable = (candidate: Token | null, refused?: string): candidate is Token =>
   candidate !== null && candidate.value !== refused && candidate.expiresAt > Date.now();
 
@@ -179,6 +193,7 @@ async function accessToken(refused?: string): Promise<string | null> {
       signedIn(result);
       return result.access_token;
     } catch (error) {
+      if (codeOf(error) === "NETWORK_NOT_ALLOWED") throw noticed(error);
       if (error instanceof ApiFailure && (error.status === 401 || error.status === 403)) {
         set(null);
         return null;
@@ -201,7 +216,7 @@ async function signedInDo<T>(attempt: (access: string) => Promise<T>): Promise<T
   try {
     return await attempt(access);
   } catch (error) {
-    if (!failedWith(error, "UNAUTHENTICATED")) throw noticed(error);
+    if (codeOf(error) !== "UNAUTHENTICATED") throw noticed(error);
   }
   const renewed = await accessToken(access);
   if (!renewed) throw expired();
@@ -212,9 +227,16 @@ async function signedInDo<T>(attempt: (access: string) => Promise<T>): Promise<T
   }
 }
 
-/** The whole answer: `data`, and `page` for lists. Pages use `api.ts` instead. */
+/**
+ * The whole answer: `data`, and `page` for lists. Pages use `api.ts` instead. What the API wants
+ * the own password for is asked here, so no screen has to think of it.
+ */
 export const answerOf = (method: string, path: string, body?: unknown, extra?: Extra) =>
-  signedInDo(async (access) => answerIn(await fetchedFor(method, path, body, access, extra)));
+  confirmed((confirm) =>
+    signedInDo(async (access) =>
+      answerIn(await fetchedFor(method, path, confirm ? { ...(body as object | undefined), confirm } : body, access, extra)),
+    ),
+  );
 
 export async function call<T = undefined>(method: string, path: string, body?: unknown) {
   return (await answerOf(method, path, body)).data as T;
@@ -232,12 +254,10 @@ export async function download(path: string) {
   setTimeout(() => URL.revokeObjectURL(address), 60_000);
 }
 
-const failedWith = (error: unknown, code: string) =>
-  error instanceof ApiFailure && error.code === code;
-
-/** Someone got a permission that needs a second factor while they were signed in. */
+/** The company, or a new permission, asks for something while people are signed in. */
 function noticed(error: unknown) {
-  if (failedWith(error, "MFA_REQUIRED")) mfaSetupNeeded();
+  if (codeOf(error) === "MFA_REQUIRED") mfaSetupNeeded();
+  if (codeOf(error) === "NETWORK_NOT_ALLOWED") refusedHere(errorText(error));
   return error;
 }
 

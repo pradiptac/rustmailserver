@@ -11,7 +11,7 @@ import { api } from "../../lib/api";
 import type { Mailbox } from "../../lib/api-types";
 import { dateTime } from "../../lib/format";
 import { Button } from "../../ui/button";
-import { Choice, CopyValue, PasswordChoice, Webmail, useIsCustomer } from "./parts";
+import { Choice, CopyValue, OwnerPage, PasswordChoice, useIsCustomer } from "./parts";
 
 type Way = "email" | "link" | "password";
 /** How long an invitation can be used, as the API has it. */
@@ -102,7 +102,7 @@ export function OwnerAccess({ box, changed, readOnly }: Part & { readOnly: boole
           </div>
         ) : (
           <p>
-            The owner has a password and can change it in <Webmail />. If it is forgotten, send a link for a new one: then nobody but the owner
+            The owner has a password and can change it on the page <OwnerPage />. If it is forgotten, send a link for a new one: then nobody but the owner
             knows it.
           </p>
         )}

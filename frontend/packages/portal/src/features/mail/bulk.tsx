@@ -1,6 +1,6 @@
 "use client";
 
-import { CirclePause, CirclePlay, Pencil, Trash2, type LucideIcon } from "lucide-react";
+import { BellRing, CirclePause, CirclePlay, Pencil, Trash2, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Dialog, DialogActions, FormDialog } from "../../components/dialog";
 import { Field, Select, text } from "../../components/form";
@@ -25,7 +25,7 @@ type Rows = Data<"/api/v1/mailboxes/bulk", "post">["results"];
 export type Outcome = { action: ManyMailboxesAction; rows: Rows };
 
 const mailboxes = (count: number) => (count === 1 ? "1 mailbox" : `${number(count)} mailboxes`);
-const DONE: Record<ManyMailboxesAction, string> = { suspend: "suspended", restore: "restored", delete: "deleted", change: "changed" };
+const DONE: Record<ManyMailboxesAction, string> = { suspend: "suspended", restore: "restored", delete: "deleted", change: "changed", remind: "reminded" };
 
 /** What can be done with the chosen mailboxes. Each stands alone: one that is refused stops no other. */
 export function BulkActions({ chosen, choose, changed, show, shared }: {
@@ -66,11 +66,13 @@ export function BulkActions({ chosen, choose, changed, show, shared }: {
   return (
     <>
       {button("change", "Change", Pencil)}
+      {!shared && boxes.some(waitsForTwoStep) && button("remind", "Remind of two-step sign-in", BellRing)}
       {button("suspend", "Suspend", CirclePause)}
       {button("restore", "Restore", CirclePlay)}
       {button("delete", "Delete", Trash2)}
       <Button size="sm" variant="ghost" onClick={() => choose([])}>Choose none</Button>
       {open === "change" && <ChangeMany {...dialog} />}
+      {open === "remind" && <RemindMany {...dialog} />}
       {open === "suspend" && <SuspendMany {...dialog} />}
       {open === "restore" && <RestoreMany {...dialog} />}
       {open === "delete" && <DeleteMany {...dialog} />}
@@ -113,6 +115,19 @@ function SuspendMany({ boxes, close, run }: Many) {
     </SuspendDialog>
   );
 }
+
+const waitsForTwoStep = (box: Mailbox) => box.two_step !== "on" && !box.two_step_exempt && Boolean(box.two_step_due_at);
+
+function RemindMany({ boxes, close, run }: Many) {
+  return (
+    <FormDialog title={`Remind ${boxes.length === 1 ? "1 owner" : `${number(boxes.length)} owners`}?`} submit="Send the reminder" close={close} action={() => run({ action: "remind" })}>
+      <Which boxes={boxes} />
+      <p>{REMINDER}</p>
+    </FormDialog>
+  );
+}
+export const REMINDER =
+  "Each owner gets an email in the mailbox, and at the private address if there is one. It says until when two-step sign-in has to be set up, and where. Nobody gets more than one a day.";
 
 function RestoreMany({ boxes, close, run, shared }: Many) {
   return (
@@ -199,7 +214,7 @@ function ChangeMany({ boxes, close, run, shared }: Many) {
   );
 }
 
-export function BulkResults({ action, rows, close }: Outcome & { close: () => void }) {
+export function BulkResults({ action, rows, close, chosen = true }: Outcome & { close: () => void; /** They are still ticked in a list. */ chosen?: boolean }) {
   const done = rows.filter((row) => row.ok).length;
   const line = (row: Rows[number], result: ReactNode) => (
     <tr key={row.mailbox}>
@@ -209,7 +224,7 @@ export function BulkResults({ action, rows, close }: Outcome & { close: () => vo
   );
   return (
     <Dialog title={done === 0 ? "Nothing was done" : `${number(done)} of ${mailboxes(rows.length)} ${done === 1 ? "was" : "were"} ${DONE[action]}`} close={close}>
-      <p>{number(rows.length - done)} did not work. {rows.length - done === 1 ? "It is" : "They are"} still chosen, so that you can try again.</p>
+      <p>{number(rows.length - done)} did not work.{chosen && ` ${rows.length - done === 1 ? "It is" : "They are"} still chosen, so that you can try again.`}</p>
       <div className="max-h-80 overflow-auto rounded-lg border" role="region" aria-label="Results" tabIndex={0}>
         <table className={TABLE}>
           <thead><tr><th scope="col">Mailbox</th><th scope="col">Result</th></tr></thead>

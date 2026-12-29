@@ -11,6 +11,7 @@ import { DataTable, FilterBar, SearchFilter, SelectFilter } from "../../componen
 import { Badge, Loaded, Screen, StatusBadge } from "../../components/ui";
 import { api } from "../../lib/api";
 import type { GrantableRole, Me, Role } from "../../lib/api-types";
+import { date } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
 import { may, ROLES } from "../../lib/roles";
 import { useApi, useList } from "../../lib/use-api";
@@ -140,6 +141,7 @@ export function StaffList({ scope, section }: { scope?: Scope; section?: boolean
           },
           { header: "Role", cell: (row) => ROLES[row.role] },
           { header: "Two-step sign-in", cell: (row) => (row.mfa_enabled ? <Badge tone="success">On</Badge> : <Badge>Off</Badge>) },
+          { header: "Last sign-in", cell: (row) => <span className="whitespace-nowrap tabular-nums">{row.last_sign_in_at ? date(row.last_sign_in_at) : "Never"}</span> },
           { header: "Status", cell: (row) => <StatusBadge value={row.status} map={USER_STATUS} /> },
         ]}
       />

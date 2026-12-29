@@ -10,7 +10,7 @@ import { Button } from "../../ui/button";
 import { Title } from "../title";
 
 /** Pages for owners of mailboxes. They have no account in the portal, so nothing here leads there. */
-export const OWNER = { forgot: "/mailbox/forgot", recovery: "/mailbox/recovery" };
+export const OWNER = { forgot: "/mailbox/forgot", recovery: "/mailbox/recovery", security: "/mailbox/security" };
 
 /** Asks the API what a link is for, before anything is done with it. */
 export function Opened<T>({ token, endpoint, title, help, children }: {
@@ -75,4 +75,5 @@ export function WithLink({ title, help, children }: { title: string; help: React
 }
 
 export const ForgotLink = () => <Link href={OWNER.forgot} className="link">Forgot your password?</Link>;
+export const SecurityPageLink = ({ children }: { children: ReactNode }) => <Link href={OWNER.security} className="link">{children}</Link>;
 export const RecoveryLink = ({ children }: { children: ReactNode }) => <Link href={OWNER.recovery} className="link">{children}</Link>;

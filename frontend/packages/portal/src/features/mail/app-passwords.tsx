@@ -8,7 +8,7 @@ import type { Mailbox } from "../../lib/api-types";
 import { date, dateTime } from "../../lib/format";
 import { useApi } from "../../lib/use-api";
 import { Button } from "../../ui/button";
-import { Webmail } from "./parts";
+import { OwnerPage } from "./parts";
 
 /** What opens the mailbox besides its password, as the mail server had it at the last check. */
 export function AppPasswords({ box, changed }: { box: Mailbox; changed: (box: Mailbox) => void }) {
@@ -21,7 +21,7 @@ export function AppPasswords({ box, changed }: { box: Mailbox; changed: (box: Ma
       title="App passwords"
       hint={
         <>
-          The owner makes them in <Webmail />, one for each mail program. Each opens the whole mailbox and works without the code of the
+          The owner makes them on the page <OwnerPage />, one for each mail program or phone. Each opens the whole mailbox and works without the code of the
           two-step sign-in.
         </>
       }
@@ -77,7 +77,7 @@ export function AppPasswords({ box, changed }: { box: Mailbox; changed: (box: Ma
           }}
         >
           <p>
-            The mail programs that use them are signed out within seconds. The owner can make new ones in <Webmail />. The password of the
+            The mail programs that use them are signed out within seconds. The owner can make new ones on the page “Security of my mailbox”. The password of the
             mailbox stays as it is: if somebody else may know it, set a new one instead, which revokes these as well.
           </p>
         </FormDialog>

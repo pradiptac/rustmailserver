@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { FormDialog, SecretDialog } from "../components/dialog";
+import { CountrySource, From } from "../components/country";
 import { Field, SubmitButton, ErrorAlert, text, useSubmit } from "../components/form";
 import { useNotice } from "../components/notice";
 import { useMe, useSetMe } from "../components/shell";
@@ -143,6 +144,9 @@ function TwoStep() {
   );
 }
 
+/** Where the word of the API says too little. */
+const OUTCOMES: Record<string, string> = { wrong_network: "Right password, network not allowed" };
+
 function History() {
   const list = useList("/api/v1/me/login-history");
   return (
@@ -154,11 +158,12 @@ function History() {
         empty="No sign-ins yet."
         columns={[
           { header: "Time", cell: (row) => <span className="whitespace-nowrap tabular-nums">{dateTime(row.created_at)}</span> },
-          { header: "Result", cell: (row) => words(row.outcome) },
+          { header: "Result", cell: (row) => OUTCOMES[row.outcome] ?? words(row.outcome) },
           { header: "Device", cell: (row) => device(row.user_agent) },
-          { header: "Address", cell: (row) => row.ip },
+          { header: "Address", cell: (row) => <From address={row.ip} code={row.country} /> },
         ]}
       />
+      <CountrySource source={list.around?.country_source} />
     </section>
   );
 }

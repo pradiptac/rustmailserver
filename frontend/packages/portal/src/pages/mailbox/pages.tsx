@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ForgotMailboxPassword } from "./forgot";
 import { ChooseMailboxPassword } from "./password";
+import { MailboxSecurityPage } from "./security/page";
 import { ConfirmRecovery, RecoveryAddress, UndoRecovery } from "./recovery";
 
 /*
@@ -22,3 +23,6 @@ export const ConfirmPage = () => <ConfirmRecovery />;
 
 export const undoMetadata: Metadata = { title: "Take the change back" };
 export const UndoPage = () => <UndoRecovery />;
+
+export const securityMetadata: Metadata = { title: "Security of my mailbox" };
+export const SecurityPage = () => <MailboxSecurityPage />;

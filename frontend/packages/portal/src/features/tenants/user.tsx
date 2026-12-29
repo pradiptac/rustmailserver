@@ -10,7 +10,7 @@ import { Tabs } from "../../components/tabs";
 import { Badge, Card, DetailHeader, DetailPage, gone, Loaded, StatusBadge } from "../../components/ui";
 import { api } from "../../lib/api";
 import type { Permission, Role, User } from "../../lib/api-types";
-import { date } from "../../lib/format";
+import { date, dateTime } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
 import { may, outranks, ROLES } from "../../lib/roles";
 import { useApi } from "../../lib/use-api";
@@ -221,6 +221,7 @@ export function UserDetails({ id }: { id: string }) {
             </LinkTo>
           )],
           ["Two-step sign-in", data.mfa_enabled ? <Badge key="mfa" tone="success">On</Badge> : <Badge key="mfa">Off</Badge>],
+          ["Last sign-in", data.last_sign_in_at ? dateTime(data.last_sign_in_at) : "Never"],
           ["Invited", date(data.created_at)],
       ]} />
       {data.id === me.id && <Alert>This is you. Your name, password and sessions are in the menu at the top right.</Alert>}

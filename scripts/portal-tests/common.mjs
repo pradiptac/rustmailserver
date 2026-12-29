@@ -128,8 +128,27 @@ export async function open(portal) {
     return page;
   };
 
+  /**
+   * Where the API wants the own password once more, it gets it, so that no test has to know which
+   * of its steps is the first one. The window that asks for it has a test of its own, sign-in-rules.mjs.
+   */
+  const confirms = async (context, name) => {
+    await context.exposeFunction("ownProof", async (code) => ({ password: accounts()[name].password, ...(code ? { code: await freshCode(name) } : {}) }));
+    await context.addInitScript(() => {
+      const plain = window.fetch;
+      window.fetch = async (where, how) => {
+        const response = await plain(where, how);
+        if (response.status !== 403) return response;
+        const { error } = await response.clone().json().catch(() => ({}));
+        if (error?.code !== "CONFIRMATION_NEEDED") return response;
+        const body = { ...(how.body ? JSON.parse(how.body) : {}), confirm: await window.ownProof(Boolean(error.fields?.code)) };
+        return plain(where, { ...how, headers: { ...how.headers, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      };
+    });
+  };
+
   /** A signed-in page. The session is kept between runs, because codes are scarce. */
-  async function as(name, { size = { width: 1280, height: 844 }, scheme = "light" } = {}) {
+  async function as(name, { size = { width: 1280, height: 844 }, scheme = "light", asked = false } = {}) {
     mkdirSync(STATES, { recursive: true });
     const file = path.join(STATES, `${name}-${new URL(portal).host.replace(":", "-")}.json`);
     const context = await browser.newContext({
@@ -138,6 +157,8 @@ export async function open(portal) {
       reducedMotion: "reduce",
       storageState: existsSync(file) ? file : undefined,
     });
+    // `asked`: the test answers the window itself.
+    if (!asked) await confirms(context, name);
     const page = watch(await context.newPage());
     await page.goto(portal);
     const inside = page.locator("#content");

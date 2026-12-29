@@ -176,8 +176,10 @@ export function ConfirmSetup({
 }
 
 export function CodeList({ codes }: { codes: string[] }) {
+  // Those of a mailbox are longer, and a code that is broken in two is hard to write down.
+  const long = codes.some((code) => code.length > 12);
   return (
-    <ul className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-lg border bg-muted/60 p-4 text-center font-mono text-sm">
+    <ul className={`grid ${long ? "sm:grid-cols-2" : "grid-cols-2"} gap-x-4 gap-y-1.5 rounded-lg border bg-muted/60 p-4 text-center font-mono text-sm`}>
       {codes.map((code) => <li key={code}>{code}</li>)}
     </ul>
   );

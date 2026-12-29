@@ -29,6 +29,7 @@ import {
   ReceiptIndianRupee,
   Repeat,
   ScrollText,
+  ShieldCheck,
   UserCog,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -103,6 +104,8 @@ const PORTAL: Portal = {
       items: [
         { label: "Company", href: "/company", icon: BriefcaseBusiness, when: (me) => me.role === "CUSTOMER_ADMIN" },
         { label: "Staff", href: "/staff", icon: UserCog, needs: ["users:read"] },
+        // One half needs a right to mailboxes, the other one to people.
+        { label: "Sign-in rules", href: "/sign-in-rules", icon: ShieldCheck, when: (me) => me.permissions.includes("mailboxes:read") || me.permissions.includes("users:read") },
         { label: "API keys", href: "/api-keys", icon: KeyRound, needs: ["api-keys:manage"] },
       ],
     },

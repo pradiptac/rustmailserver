@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { CANCELLED, codeOf } from "../lib/failure";
 import { ApiFailure, errorText } from "../lib/session";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -137,6 +138,8 @@ export function useSubmit(action: (data: FormData) => Promise<unknown>) {
     try {
       await action(new FormData(form));
     } catch (failure) {
+      // Nothing was sent, and the form is as it was.
+      if (codeOf(failure) === CANCELLED) return;
       // On the page at once, so that the form can be searched for it.
       flushSync(() => setError(failure));
       if (!(failure instanceof ApiFailure)) return;

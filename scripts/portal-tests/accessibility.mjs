@@ -36,7 +36,7 @@ const CONTRAST = { runOnly: { type: "rule", values: ["color-contrast"] } };
 const LOOKS = [["light", 1280, ALL], ["dark", 1280, CONTRAST], ["dark", 390, ALL], ["light", 390, CONTRAST]];
 const ACCOUNT = ["/account", "/account/security", "/account/sessions"];
 /** For owners of mailboxes, who have no account. Only the customer portal has them; users.mjs looks at what comes after. */
-const OF_OWNERS = ["/mailbox/password", "/mailbox/password#token=x", "/mailbox/forgot", "/mailbox/recovery", "/mailbox/recovery/confirm#token=x", "/mailbox/recovery/undo#token=x"];
+const OF_OWNERS = ["/mailbox/password", "/mailbox/password#token=x", "/mailbox/forgot", "/mailbox/recovery", "/mailbox/recovery/confirm#token=x", "/mailbox/recovery/undo#token=x", "/mailbox/security", "/mailbox/security#token=x"];
 const NOBODY = "00000000-0000-7000-8000-000000000000";
 /** Buttons that open a dialog. Others may act at once, so they are never pressed. */
 const OPENERS = new RegExp(`^(${[

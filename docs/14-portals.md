@@ -146,12 +146,23 @@ These screens are the same in all three portals.
 
 ## Pages for owners of mailboxes
 
-Owners have no account in the portal. The webmail and our emails lead them to `/mailbox/password`, `/mailbox/forgot`, `/mailbox/recovery`, `/mailbox/recovery/confirm` and `/mailbox/recovery/undo` of the customer portal, in the look of the brand (`pages/mailbox`).
+Owners have no account in the portal. The webmail and our emails lead them to `/mailbox/password`, `/mailbox/forgot`, `/mailbox/recovery`, `/mailbox/recovery/confirm`, `/mailbox/recovery/undo` and `/mailbox/security` of the customer portal, in the look of the brand (`pages/mailbox`).
 
 - **The token** is in the fragment, which browsers send to nobody. `useLinkToken()` takes it out of the address at once and keeps it only in memory, so after a reload people open the email again. The step with the code stays for 15 minutes after a reload, because phones load a page again after a look at the email: `sessionStorage` keeps the address and the time, never the code. Only the calls about this link contain it. `/mailbox/*` has `Referrer-Policy: no-referrer`.
 - **Opening a page changes nothing.** Confirming and taking back need a button, because programs that check emails open links.
 - **The same words for every address:** whether a mailbox exists, or has a private address for a forgotten password, is never said.
 - **Nothing leads to the sign-in** of the portal, which is not theirs. A link that does not work says what to do instead.
+
+- **"Security of my mailbox"** (`pages/mailbox/security`): two-step sign-in, app passwords and the password. It has a session of its own, 15 minutes in a cookie that scripts cannot read; `ownerCall()` in `lib/session.ts` speaks to it, and `expired` leads back to the sign-in with a word about why. One thing at a time: `Step` replaces what was there, gives its heading the focus, and a mailbox that waits shows nothing but the way out. What the owner has to prove first is `proof` of the API: a link, a code, or the administrator. Nobody can scan the screen of a phone with the same phone, so there is also a button that opens the app. Recovery codes and app passwords exist only in memory; the browser asks before it leaves the codes.
+
+## Signing in
+
+- **"Confirm it is you":** some changes need the own password once more (403 `CONFIRMATION_NEEDED`). No screen has to know which: `answerOf()` in `lib/session.ts` sends each request through `confirmed()` (`lib/confirm.ts`). It asks, sends the same request again with `confirm`, and gives the screen only the last answer. The window opens above the one that has sent the request (`ConfirmPlace` in each `Dialog` and in the page), so that the focus stays inside and Escape closes only the top one. Cancel ends the request with `CANCELLED`, which `useSubmit` does not show: the form is as it was.
+- **"Sign-in rules"** (`features/security/sign-in-rules.tsx`): a page for a company and for the staff of a reseller, and a tab on the page of a customer or reseller for those above. The two parts, mailboxes and portal, need different rights. Before networks for mailboxes are saved, the window shows who would be locked out. That is a second step of the same window, and there is no way around it.
+- **Another network:** 401 `NETWORK_NOT_ALLOWED` is the session state `elsewhere`. It closes the open portal in this tab, not in the others, and keeps the sign-in: back in the office people go on with "Try again".
+- **Countries** come from a list whose licence asks for its name with a link. Whoever shows a country also shows `CountrySource` (`components/country.tsx`). Without a list the API gives no source, and nothing about countries is offered.
+- **"Waits for two-step sign-in"** is the state of a mailbox whose time is over. "Locked" is not used on screens, because mail still arrives.
+- **Test:** `MOCK=yes node scripts/portal-tests/sign-in-rules.mjs [folder for pictures]`, always against the made-up API. The other tests of the portals answer the window by themselves (`confirms()` in `common.mjs`).
 
 ## Bring old mail
 
