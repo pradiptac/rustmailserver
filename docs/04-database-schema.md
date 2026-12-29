@@ -209,7 +209,9 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 |---|---|
 | `deliveries` | One row for one recipient **and one customer**. Mail between two customers makes two rows, and neither says anything about recipients of the other. `received` never has the answer of a server; the database refuses it. `received` with `other_server` was passed on to the new mail server of the domain, which has its own row; nobody is shown it. One partition for each day |
 | `sign_ins` | Per mailbox, day, way, address and result: how often, first and last time. At most 50 addresses with wrong passwords a day, the others are one row. By day |
-| `last_sign_ins` | One time for each mailbox and way. Stays as long as the mailbox |
+| `last_sign_ins` | One time for each mailbox and way, and the one before it (`0058`), for a success that the mail server takes back. Stays as long as the mailbox |
+| `sign_in_countries` (`0058`) | From which countries each mailbox was opened: first and last time, no address. `new_at` is when it was new, or came back after half a year. `judged` and `warn_*` are the work of the warnings. One year after the last sign-in |
+| `wrong_networks` (`0058`) | How often a mailbox was refused because of the networks of the company, in the hour that began at `since`. Gone 30 days after the last one |
 | `unknown_recipients` | Mail to names that nobody has, at most 200 a day for each domain. By day |
 | `lists_written_to`, `unproven`, `batches` | Working memory of two days: which list a connection wrote to, what happened to mail before its sender was proven, which reports were taken in |
 | `servers`, `gaps` | Since when each mail server reports, and when it did not |

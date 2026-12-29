@@ -572,6 +572,22 @@ fn routes() -> BTreeMap<&'static str, Access> {
             "PUT /api/v1/customers/{id}/password-help",
             On(Customer, "mailboxes:manage", json!({"enabled": false})),
         ),
+        (
+            "POST /api/v1/customers/{id}/sign-in-rules/mailboxes/preview",
+            On(
+                Customer,
+                "mailboxes:manage",
+                json!({"networks": ["203.0.113.0/24"]}),
+            ),
+        ),
+        (
+            "GET /api/v1/customers/{id}/sign-in-rules/countries",
+            On(Customer, "mailboxes:read", none.clone()),
+        ),
+        (
+            "PUT /api/v1/customers/{id}/sign-in-rules/countries",
+            On(Customer, "mailboxes:manage", json!({"warnings": false})),
+        ),
         // The link or the code is the proof.
         ("POST /api/v1/mailbox-password/open", Public),
         ("POST /api/v1/mailbox-password/set", Public),
@@ -1257,6 +1273,8 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/customers/{id}",
     "GET /api/v1/customers/{id}/usage",
     "GET /api/v1/customers/{id}/password-help",
+    "POST /api/v1/customers/{id}/sign-in-rules/mailboxes/preview",
+    "GET /api/v1/customers/{id}/sign-in-rules/countries",
     "GET /api/v1/usage",
     "GET /api/v1/usage/export",
     "GET /api/v1/mailboxes/export",

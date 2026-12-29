@@ -75,6 +75,10 @@ pub struct AppState {
     pub support_grants_per_day: u32,
 }
 
+fn mail_log(auth: &Auth, days: u16) -> MailLog {
+    MailLog::new(auth.db().clone(), days, auth.countries().clone())
+}
+
 impl AppState {
     /// `platform_hosts`: names the platform uses, besides those of the portals.
     pub fn new<'a>(
@@ -101,7 +105,7 @@ impl AppState {
             abuse: Abuse::new(Arc::clone(&auth)),
             brands: Brands::new(Arc::clone(&auth), reserved),
             backups: Backups::new(auth.db().clone()),
-            mail_log: MailLog::new(auth.db().clone(), MAIL_LOG_DAYS),
+            mail_log: mail_log(&auth, MAIL_LOG_DAYS),
             domains,
             nodes,
             auth,
@@ -121,7 +125,7 @@ impl AppState {
     /// For how many days the usage worker keeps the mail log.
     #[must_use]
     pub fn with_mail_log_days(mut self, days: u16) -> Self {
-        self.mail_log = MailLog::new(self.auth.db().clone(), days);
+        self.mail_log = mail_log(&self.auth, days);
         self
     }
 

@@ -4,13 +4,14 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use resellermail_abuse::Detector;
+use resellermail_countries::Countries;
 use resellermail_crypto::Sealer;
 use resellermail_dns::{DnsSettings, NearResolver, Resolver};
 use resellermail_mail_engine::{MailQueue, MailReports, StalwartQueue, StalwartReports};
 use resellermail_monitoring_worker::{
     Pace, abuse,
     certificates::{Server, keep_looking},
-    hooks,
+    hooks, learn_countries,
     portals::{self, Proxy},
     work,
 };
@@ -87,14 +88,16 @@ async fn main() -> anyhow::Result<()> {
             },
             lists: settings.abuse.blocklists(),
         };
+        let countries = Countries::load(&settings.countries.directory);
         let inbox = hooks::alerts::Inbox::new(db.clone());
-        let mut routes = hooks::mail_log::router(&db, secrets.clone())
+        let mut routes = hooks::mail_log::router(&db, &countries, secrets.clone())
             .merge(hooks::mail_events::router(&db, secrets));
         if let Some(secret) = settings.monitoring.alerts_secret.clone() {
             routes = routes.merge(hooks::alerts::router(inbox.clone(), secret));
         } else {
             tracing::warn!("no secret of the Alertmanager, so there is no history of alarms");
         }
+        let known = db.clone();
         Ok(Parts {
             routes,
             ..Parts::jobs(async move {
@@ -104,6 +107,7 @@ async fn main() -> anyhow::Result<()> {
                     () = keep_looking(db, servers) => Ok(()),
                     () = portals::keep_looking(proxy) => Ok(()),
                     () = inbox.keep_storing() => Ok(()),
+                    () = learn_countries(known, countries) => Ok(()),
                 }
             })
         })

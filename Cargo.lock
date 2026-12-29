@@ -3462,6 +3462,7 @@ dependencies = [
  "resellermail-brands",
  "resellermail-config",
  "resellermail-core",
+ "resellermail-countries",
  "resellermail-crypto",
  "resellermail-database",
  "resellermail-dns",
@@ -3547,6 +3548,7 @@ dependencies = [
  "resellermail-audit",
  "resellermail-config",
  "resellermail-core",
+ "resellermail-countries",
  "resellermail-crypto",
  "resellermail-notifications",
  "resellermail-rbac",
@@ -3649,6 +3651,19 @@ dependencies = [
  "csv",
  "serde",
  "thiserror",
+ "uuid",
+]
+
+[[package]]
+name = "resellermail-countries"
+version = "0.13.0"
+dependencies = [
+ "ipnetwork",
+ "serde",
+ "thiserror",
+ "time",
+ "tracing",
+ "utoipa",
  "uuid",
 ]
 
@@ -3813,6 +3828,7 @@ dependencies = [
  "proptest",
  "resellermail-audit",
  "resellermail-core",
+ "resellermail-countries",
  "resellermail-crypto",
  "resellermail-mail-engine",
  "resellermail-metrics",
@@ -3887,6 +3903,7 @@ dependencies = [
  "resellermail-auth",
  "resellermail-config",
  "resellermail-core",
+ "resellermail-countries",
  "resellermail-crypto",
  "resellermail-domains",
  "resellermail-mail-engine",
@@ -3945,6 +3962,7 @@ dependencies = [
  "base64 0.23.1",
  "resellermail-abuse",
  "resellermail-config",
+ "resellermail-countries",
  "resellermail-crypto",
  "resellermail-dns",
  "resellermail-mail-engine",

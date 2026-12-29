@@ -190,6 +190,7 @@ case "$*" in
   *promtool*) cat "$W/site/firing" ;;
   "inspect "*RestartPolicy*) cat "$W/site/ended" ;;
   "inspect "*) cat "$W/site/containers" ;;
+  "compose exec -T api test -s /usr/local/share/resellermail/countries/"*) test -s "$W/site/countries" ;;
   *) exit 1 ;;
 esac
 SH
@@ -248,6 +249,7 @@ EOF
   echo "node01-rsa-1._domainkey.good.test=$key" >keys
   printf 'postgres\napi\nprometheus\nalertmanager\n' | tee services >running
   echo 600 >limit
+  echo list >countries
   # A job at the start that has done its work.
   echo job >>services
   echo 'job no 0' >ended
@@ -382,6 +384,7 @@ broken "no 587" mail "Port 587 of $AT does not answer" faults closed-587
 broken "outgoing port closed" mail "Outgoing port 25 is closed" zone 's/^(foreign.*) mail.*/\1 closed.good.test/; $a closed.good.test\tA\t127.10.0.9'
 broken "no way to old mail" mail "LOOK Outgoing port 993 seems closed" zone 's/^(imap.foreign.*)127.*/\1127.10.0.9/'
 
+broken "no list of countries" containers "LOOK The list of countries is missing" rm countries
 broken "old certificate" certificates "ends in 4 days" faults cert-old
 broken "certificate for another name" certificates "mail.good.test" faults cert-name
 broken "unknown authority" certificates "authority" faults cert-unknown

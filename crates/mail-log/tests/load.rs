@@ -7,6 +7,7 @@
 use std::time::Instant;
 
 use resellermail_core::{Client, CustomerId, PageRequest, SessionId, UserId};
+use resellermail_countries::Countries;
 use resellermail_mail_engine::id_text;
 use resellermail_mail_log::{MailLog, Period, Search, take};
 use resellermail_rbac::{Access, Credential, Db, Identity, Permission, Role, Stage, Tenant};
@@ -201,7 +202,7 @@ async fn thirty_days_of_ten_thousand_mailboxes() {
     let options = options.options([("statement_timeout", "5s"), ("jit", "off")]);
     let pool = PgPool::connect_with(options).await.unwrap();
     let db = Db::new(pool);
-    let log = MailLog::new(db.clone(), 30);
+    let log = MailLog::new(db.clone(), 30, Countries::none());
     let user = id_of(&root, "user").await;
     let big = person(user, id_of(&root, "c0").await);
     let small = person(user, id_of(&root, "c100").await);
@@ -302,7 +303,9 @@ async fn thirty_days_of_ten_thousand_mailboxes() {
     for call in 0..60 {
         let body = second(call);
         let start = Instant::now();
-        let taken = take(&db, "node01", &body).await.unwrap();
+        let taken = take(&db, &Countries::none(), "node01", &body)
+            .await
+            .unwrap();
         let ms = start.elapsed().as_millis();
         assert_eq!((taken.events, taken.rows), (800, 200), "{call}");
         (longest, all) = (longest.max(ms), all + ms);

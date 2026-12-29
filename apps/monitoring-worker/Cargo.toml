@@ -15,6 +15,7 @@ async-trait.workspace = true
 axum.workspace = true
 resellermail-abuse.workspace = true
 resellermail-config.workspace = true
+resellermail-countries.workspace = true
 resellermail-crypto.workspace = true
 resellermail-dns.workspace = true
 resellermail-mail-engine.workspace = true

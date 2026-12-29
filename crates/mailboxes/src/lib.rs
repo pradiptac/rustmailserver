@@ -23,6 +23,7 @@ mod lists;
 mod lost_passwords;
 mod manage;
 mod names;
+pub mod networks;
 mod old_mail;
 mod own_page;
 mod own_work;
@@ -30,6 +31,7 @@ mod password_told;
 mod recovery;
 mod shared;
 mod sign_in_rules;
+mod sign_in_warnings;
 mod told;
 mod words;
 mod work;
@@ -59,6 +61,7 @@ pub use shared::{Member, Members, Membership, Memberships};
 pub use sign_in_rules::{
     MailboxSignInRules, remind_owners_of_two_step, tell_administrators_of_two_step,
 };
+pub use sign_in_warnings::warn_about_sign_ins;
 pub use work::{CancelError, Lane, Worker, cancel_mail_of};
 
 use std::{borrow::Cow, collections::BTreeMap, sync::Arc};

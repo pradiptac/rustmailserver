@@ -808,7 +808,7 @@ impl Mailboxes {
     }
 
     /// Each customer reads who has looked at the sign-ins of its mailboxes.
-    async fn note_sign_ins(
+    pub(crate) async fn note_sign_ins(
         &self,
         tx: &mut ScopedTx,
         actor: &Identity,

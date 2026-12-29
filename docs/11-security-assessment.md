@@ -366,6 +366,8 @@ With a wrong clock everything would look old. So nothing goes because of its age
 | Figures of sending, networks of sign-ins | Per mailbox and hour | 30 days |
 | Mail log: who wrote to whom and when, whether it arrived, sign-ins with network address | Per message and recipient. Never subject or content | 30 days (`RM__MAIL_LOG__DAYS`), and as long as the backups |
 | Last sign-in of a mailbox | A time for each way | As long as the mailbox |
+| Countries from which a mailbox was opened | Country, first and last time. No address | 1 year after the last sign-in from there |
+| Mailbox refused because of its network | How often in the last hour, no address | As long as the mail log |
 | Figures of DMARC reports | Per domain and day | 90 days |
 | Storage per mailbox | Per day | 90 days, and gone with the mailbox |
 | Hand-over of a mailbox | Name of the folder, numbers. The reason is in the audit log | As long as the closed mailbox |
@@ -385,6 +387,19 @@ With a wrong clock everything would look old. So nothing goes because of its age
 It shows with whom somebody writes, so an employer or a reseller could use it to watch people. Therefore: a permission of its own, an entry in the audit log for each look, one complete address at a time for everybody but the customer, no export, never the subject.
 
 **How long it is kept** is a setting: `MAIL_LOG_DAYS` in `.env`, for the API and the usage worker, 7 to 180 days, 30 if absent. A longer time begins with what is there; a shorter one deletes within an hour. **For India:** the directions of CERT-In of April 2022 ask providers to keep logs of their systems for 180 days. Whether these are such logs, and what the privacy law (DPDP Act) says against keeping them that long, **must be decided by a lawyer before launch.** Customers have to be told about the log in the privacy notice.
+
+### Countries of sign-ins
+
+A country says little, but a stolen password is mostly used from another one. So people are told about a new one, and nothing is ever blocked because of it.
+
+- **Who is told:** the owner of the mailbox, in the mailbox and at the confirmed private address, because a thief can delete the first one; the administrators in one summary a day. Whoever signs in to a portal from a new country gets an email about it. At most one a day each, also with two workers or after a crash. The emails have the country, the time and the way, and never an address: those are for people with the right to the mail log.
+- **When not:** in the first 14 days of a mailbox; if at least three colleagues have used their mailboxes from there for more than 14 days, and within half a year; if the country is not known; if the sign-in was more than a week ago when we learned of it; while the time is not sure. Three thieves on one day do not make a country normal for the others.
+- **After half a year** without a sign-in from there, a country is new again.
+- **At an upgrade** the countries are taken from the mail log, so that it does not begin with a flood.
+- **What it cannot see:** a thief in the same country, a thief who was there in the first 14 days, and one with a VPN. The country is a guess of [DB-IP](https://db-ip.com). Mobile networks and VPNs can be wrong, and the emails say so.
+- **A company can switch it off** for its mailboxes and its people. That is in the audit log, and its administrators get an email if somebody from above did it.
+
+**Programs in a wrong network.** If a company allows only certain networks, a phone at home goes on trying with the right password. After 20 refusals within an hour the owner and the administrators get one email a day. Otherwise the mail server could block the address of the home, or nobody would notice that somebody else knows the password.
 
 ## Accepted for now
 

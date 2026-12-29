@@ -7,6 +7,7 @@ use std::{
 };
 
 use ipnetwork::IpNetwork;
+use resellermail_countries::Countries;
 use resellermail_crypto::sha256;
 use resellermail_mail_engine::{HiddenName, id_text};
 use resellermail_metrics::Counters;
@@ -19,6 +20,7 @@ use crate::{
     fate::{Fate, Reason, State, Why},
     make_days,
     people::{self, Count, Key, MOST_ADDRESSES, SignInResult, Unknown},
+    refused, seen,
     story::{
         Direction, Directory, Holder, List, Named, Place, Row, STEPS, Story, queue_id_of, time_of,
     },
@@ -65,7 +67,12 @@ pub struct Taken {
 }
 
 /// Takes one batch in one transaction, and the batches of one mail server one after another.
-pub async fn take(db: &Db, node: &str, body: &[u8]) -> Result<Taken, IngestError> {
+pub async fn take(
+    db: &Db,
+    countries: &Countries,
+    node: &str,
+    body: &[u8],
+) -> Result<Taken, IngestError> {
     let events = event::read(body).ok_or(IngestError::Format)?;
     let days = days(&events);
     let now = OffsetDateTime::now_utc();
@@ -118,9 +125,16 @@ pub async fn take(db: &Db, node: &str, body: &[u8]) -> Result<Taken, IngestError
         .filter(|event| event.at > now - OLDEST)
         .cloned()
         .collect();
-    let mut sign_ins = people::sign_ins(&recent, &known, now);
+    let people::SignIns {
+        counts: mut sign_ins,
+        taken_back,
+        wrong_networks,
+    } = people::sign_ins(&recent, &known, now);
     sign_ins.retain(|key, _| writable.contains(&key.day));
     let added = sign_ins.len();
+    refused::take_back(&mut tx, countries, taken_back).await?;
+    refused::count(&mut tx, wrong_networks).await?;
+    seen::note(&mut tx, seen::of(countries, &sign_ins)).await?;
     store_sign_ins(&mut tx, sign_ins).await?;
     let mut unknown = people::unknown(&recent, &known, now);
     unknown.retain(|key, _| writable.contains(&key.day));
@@ -882,7 +896,8 @@ async fn store_sign_ins(
          SELECT mailbox, way, customer, max(at)
          FROM unnest($1::uuid[], $2::text[], $3::uuid[], $4::timestamptz[]) AS t (mailbox, way, customer, at)
          GROUP BY 1, 2, 3 ORDER BY 1, 2
-         ON CONFLICT (mailbox_id, way) DO UPDATE SET at = excluded.at, customer_id = excluded.customer_id
+         ON CONFLICT (mailbox_id, way) DO UPDATE SET at = excluded.at, customer_id = excluded.customer_id,
+             before_at = CASE WHEN l.at > now() THEN l.before_at ELSE l.at END
              WHERE l.at < excluded.at - interval '5 minutes' OR l.at > now()",
         &good().map(|(key, _)| key.mailbox).collect::<Vec<_>>(),
         &good().map(|(key, _)| key.way.as_str().to_owned()).collect::<Vec<_>>(),

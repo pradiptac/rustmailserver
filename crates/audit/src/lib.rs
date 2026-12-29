@@ -166,6 +166,7 @@ actions! {
     CreditNoteIssued = "credit_note.issued", "admin", "Issued a credit note";
     ApiKeyCreated = "api_key.created", "security", "Created an API key";
     ApiKeyRevoked = "api_key.revoked", "security", "Revoked an API key";
+    SignInCountriesChanged = "sign_in_rules.countries_changed", "security", "Changed the warnings about sign-ins from a new country";
     // The database writes the second one as well, when a session or a customer ends.
     SupportOpened = "support.opened", "security", "Support opened the customer to look at it";
     SupportEnded = "support.ended", "security", "Support stopped looking at the customer";

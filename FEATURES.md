@@ -68,6 +68,7 @@ Three more kinds of people:
 - After 5 wrong passwords or codes, waiting times grow. Nobody is locked out for good.
 - Each person sees their open sessions and last sign-ins, and can end one session or all. A session ends after 90 days at the latest, or after 30 days without use.
 - A new sign-in address counts only after the link sent to it was used, within 24 hours. The old address is told.
+- An email when somebody signs in to your account from a country that is new for it, at most one a day. A company can switch this off.
 - Administrators can block a user, end their sessions and reset a lost second factor.
 - Audit log: who changed what, when and from which address. It is kept for 3 years.
 - Customers are separated twice: in the program and again in the database.
@@ -222,12 +223,14 @@ Three more kinds of people:
 | Report | What it shows | Limits |
 |---|---|---|
 | Find an email | What became of each message: arrived, delayed, refused | Kept for 30 days; 7 to 180 can be set. Never subject or content. Without an address, 7 days at a time |
-| Sign-ins | Last sign-in of a mailbox, and sign-ins by day, way and address | As long as the mail log |
+| Sign-ins | Last sign-in of a mailbox, and sign-ins by day, way, address and country; also those refused because of the network. From which countries within a year | As long as the mail log. The country is a guess of DB-IP |
 | Nearly full | Mailboxes that are 80% full or more | |
 | Unused mailboxes | Mailboxes that nobody has opened since a chosen day | Only as far back as sign-ins are known |
 | Unknown addresses | Mail that was refused because nobody has the address | 200 addresses |
 | Usage | Domains, mailboxes and storage by day or month | For resellers and the platform. At most 400 days at a time |
 
+- Warnings by email: a mailbox is opened from a country that is new for it, or a program keeps trying from a network that the company does not allow. To the owner, also at the private address, and to the administrators; at most one a day. Not in the first 14 days of a mailbox. A company can switch those about countries off. Nothing is blocked.
+- Before a company limits the networks of its mailboxes, a preview says who would be kept out.
 - Every search for emails and sign-ins is noted in the customer's audit log.
 - Where the mail log has a gap, the report says so.
 - As CSV files: mailboxes, customers, audit log and usage, at most 100,000 lines each. There is no file of the mail log.
@@ -322,7 +325,7 @@ An accountant has to confirm the tax documents, and a lawyer the licences and ho
 **Missing**
 
 - **Everyday work:** administrators cannot set forwarding inside a mailbox.
-- **Sign-in:** two-step sign-in cannot be required for all users of a company. No limit to certain networks, no warning about a new country, no sign-in with a company account (SAML, Active Directory).
+- **Sign-in:** two-step sign-in cannot be required for all users of a company. No limit to certain networks, no sign-in with a company account (SAML, Active Directory).
 - **Phones:** no ActiveSync and no app of our own. Phones use IMAP or the webmail.
 - **Rules for a whole company:** no disclaimers, copies of all mail, blocked senders or attachments, and no virus scanner.
 - **Address book:** no list of all colleagues.
