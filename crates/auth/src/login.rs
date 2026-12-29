@@ -1,8 +1,10 @@
+use std::net::IpAddr;
+
 use ipnetwork::IpNetwork;
 use resellermail_audit::Action;
 use resellermail_core::{Client, SessionId, UserId};
 use resellermail_crypto::{OpaqueToken, sha256};
-use resellermail_rbac::{Identity, Role, Stage, SystemTx, Tenant, mfa_required};
+use resellermail_rbac::{Identity, RbacError, Role, Stage, SystemTx, Tenant, mfa_required};
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -56,8 +58,12 @@ impl Auth {
                            WHERE p.user_id = u.id) AS "personal_permissions!",
                    EXISTS (SELECT 1 FROM identity.login_history h
                            WHERE h.user_id = u.id AND h.ip = $2 AND h.outcome = 'success'
-                             AND h.created_at > now() - interval '30 days') AS "known_ip!"
+                             AND h.created_at > now() - interval '30 days') AS "known_ip!",
+                   coalesce(rules.two_step_from <= now(), false) AS "company_requires_mfa!",
+                   coalesce(cardinality(rules.networks) = 0 OR $2 <<= ANY(rules.networks), true)
+                       AS "network_allowed!"
             FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id
+            LEFT JOIN LATERAL identity.portal_rules(u.reseller_id, u.customer_id) rules ON true
             WHERE u.email = $1
             "#,
             email,
@@ -96,6 +102,11 @@ impl Auth {
             self.record_login(user_id, "not_active", client).await?;
             return Err(AuthError::InvalidCredentials);
         }
+        // Only after the right password: nobody else learns that the company has such a rule.
+        if !found.network_allowed {
+            self.record_login(user_id, "wrong_network", client).await?;
+            return Err(RbacError::NetworkNotAllowed.into());
+        }
         let new_hash = if verified.outdated {
             Some(self.hasher.hash(password).await?)
         } else {
@@ -111,7 +122,11 @@ impl Auth {
         };
         let stage = if found.mfa {
             Stage::MfaPending
-        } else if mfa_required(user.role, found.personal_permissions) {
+        } else if mfa_required(
+            user.role,
+            found.personal_permissions,
+            found.company_requires_mfa,
+        ) {
             Stage::MfaSetup
         } else {
             Stage::Active
@@ -278,6 +293,12 @@ impl Auth {
         if updated.rows_affected() == 0 {
             return Err(AuthError::SessionEnded);
         }
+        sqlx::query!(
+            "UPDATE identity.users SET last_sign_in_at = now() WHERE id = $1",
+            user.id.as_uuid()
+        )
+        .execute(tx.conn())
+        .await?;
         let refresh = new_refresh_token(tx.conn(), session).await?;
         let new_country = self.new_country(tx.conn(), user.id, client.ip).await?;
         let who = Some(user.id.as_uuid());
@@ -315,7 +336,10 @@ impl Auth {
                    u.status = 'active' AND identity.tenant_active(u.reseller_id, u.customer_id)
                        AS "may_sign_in!",
                    t.used_at IS NOT NULL
-                       AND t.used_at < now() - make_interval(secs => $2) AS "reused!"
+                       AND t.used_at < now() - make_interval(secs => $2) AS "reused!",
+                   coalesce((SELECT cardinality(r.networks) = 0 OR $3 <<= ANY(r.networks)
+                             FROM identity.portal_rules(u.reseller_id, u.customer_id) r), true)
+                       AS "network_allowed!"
             FROM identity.refresh_tokens t
             JOIN identity.user_sessions s ON s.id = t.session_id
             JOIN identity.users u ON u.id = s.user_id
@@ -325,7 +349,8 @@ impl Auth {
             FOR UPDATE OF s
             "#,
             &hash[..],
-            f64::from(REUSE_GRACE_SECONDS)
+            f64::from(REUSE_GRACE_SECONDS),
+            IpNetwork::from(client.ip)
         )
         .fetch_optional(tx.conn())
         .await?
@@ -361,6 +386,10 @@ impl Auth {
         if !row.may_sign_in {
             return Err(AuthError::SessionEnded);
         }
+        // The token stays unused, for when the person is back in an allowed network.
+        if !row.network_allowed {
+            return Err(RbacError::NetworkNotAllowed.into());
+        }
         sqlx::query!(
             "UPDATE identity.refresh_tokens SET used_at = now()
              WHERE token_hash = $1 AND used_at IS NULL",
@@ -385,7 +414,7 @@ impl Auth {
         .await?;
         let refresh = new_refresh_token(tx.conn(), session).await?;
         tx.commit().await?;
-        let identity = Identity::load(&self.db, user.id, session)
+        let identity = Identity::load(&self.db, user.id, session, Some(client.ip))
             .await?
             .ok_or(AuthError::SessionEnded)?;
         Ok(LoginResult {
@@ -398,11 +427,16 @@ impl Auth {
     }
 
     /// The user behind an access token, or `None` if it does not count any more.
-    pub async fn authenticate(&self, access_token: &str) -> Result<Option<Identity>, AuthError> {
+    /// `ip` as in [`Identity::load`].
+    pub async fn authenticate(
+        &self,
+        access_token: &str,
+        ip: Option<IpAddr>,
+    ) -> Result<Option<Identity>, AuthError> {
         let Some((user, session)) = self.jwt.verify(access_token) else {
             return Ok(None);
         };
-        Ok(Identity::load(&self.db, user, session).await?)
+        Ok(Identity::load(&self.db, user, session, ip).await?)
     }
 
     pub(crate) async fn record_login(

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE customer.sign_in_rules r SET portal_two_step_from = new.starts,\n                 portal_networks = $3, updated_at = now(),\n                 portal_reminded = CASE WHEN r.portal_two_step_from = new.starts\n                                        THEN r.portal_reminded END\n             FROM (SELECT CASE WHEN $2 > now() THEN $2\n                               WHEN $2 IS NOT NULL THEN least(portal_two_step_from, now()) END AS starts\n                   FROM customer.sign_in_rules WHERE customer_id = $1) new\n             WHERE r.customer_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "CidrArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b7b3d61598ad4d6a4e6ef7aaf00ba48a1202881931c035d08b7b6a2c4ccb7b03"
+}

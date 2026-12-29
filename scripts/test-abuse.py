@@ -269,6 +269,7 @@ def main(customer):
     ok("delayed mail of the thief was cancelled, that of others left in time")
 
     call("DELETE", f"/mailboxes/{ids[anna]}/sending-block", status=409)
+    confirm_all()
     call("POST", f"/mailboxes/{ids[anna]}/password", {"password": OTHER}, 202)
     settled(ids[anna])
     expect("sending with the new password", send(anna, f"x@{OUTSIDE}", "no", OTHER), False)

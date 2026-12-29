@@ -41,7 +41,7 @@ impl World {
             .await
             .unwrap();
         let token = &signed_in.tokens.access;
-        let identity = auth.authenticate(token).await.unwrap().unwrap();
+        let identity = auth.authenticate(token, None).await.unwrap().unwrap();
         auth.verify_mfa(&identity, code, &self.client())
             .await
             .is_ok()
@@ -124,7 +124,7 @@ async fn a_key_of_two_step_sign_in_can_be_replaced_and_destroyed() {
     );
     assert!(w.lets_in(&only_new, user, &code(secret, 1)).await);
     // The setup that had begun goes on.
-    let identity = both.authenticate(token).await.unwrap().unwrap();
+    let identity = both.authenticate(token, None).await.unwrap().unwrap();
     let finished = only_new
         .confirm_mfa_setup(&identity, &code(&pending, 0), &w.client())
         .await;

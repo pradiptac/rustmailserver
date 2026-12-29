@@ -133,7 +133,8 @@ fn valid_permissions(
     Ok(permissions)
 }
 
-fn valid_networks(networks: &[String]) -> Result<Vec<IpNetwork>, AuthError> {
+/// In one form, each once. A field `networks` is what an error names.
+pub fn valid_networks(networks: &[String]) -> Result<Vec<IpNetwork>, AuthError> {
     if networks.len() > MAX_NETWORKS {
         return Err(invalid("networks", "Enter at most 20 networks."));
     }

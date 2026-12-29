@@ -29,6 +29,7 @@ mod mailboxes_bulk;
 mod monitoring;
 mod payments;
 mod plans;
+mod portal_rules;
 mod prices;
 mod resellers;
 mod sign_in_countries;
@@ -222,6 +223,7 @@ fn others() -> OpenApiRouter<AppState> {
         .merge(mail_log::router())
         .merge(webhooks::router())
         .merge(brands::router())
+        .merge(portal_rules::router())
         .merge(imports::router())
         .routes(routes!(plans::list, plans::create))
         .routes(routes!(plans::get, plans::change))

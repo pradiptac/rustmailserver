@@ -52,6 +52,7 @@ actions! {
     UserMfaReset = "user.mfa_reset", "admin", "Reset two-step sign-in";
     UserSessionsEnded = "user.sessions_ended", "admin", "Ended all sessions of a person";
     UserPermissionsChanged = "user.permissions_changed", "admin", "Changed permissions";
+    PortalRulesChanged = "sign_in_rules.portal_changed", "security", "Changed the rules for signing in to the portal";
     UserInvitationCancelled = "user.invitation_cancelled", "admin", "Cancelled an invitation";
     ResellerCreated = "reseller.created", "admin", "Created a reseller";
     ResellerChanged = "reseller.changed", "admin", "Changed a reseller";

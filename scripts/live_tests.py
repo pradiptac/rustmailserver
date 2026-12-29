@@ -33,6 +33,12 @@ def sql(text):
     return compose("exec", "-T", "postgres", *psql, text).strip()
 
 
+def confirm_all():
+    """As if everybody who is signed in had just entered the own password again. The tests of
+    the API ask for it; these are about something else."""
+    sql("UPDATE identity.user_sessions SET confirmed_at = now() WHERE revoked_at IS NULL")
+
+
 def ok(text):
     print(f"ok    {text}", flush=True)
 

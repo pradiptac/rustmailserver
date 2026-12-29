@@ -13,7 +13,7 @@ use utoipa::ToSchema;
 use crate::{
     app::AppState,
     error::Result,
-    extract::{AnySession, Body, ClientInfo},
+    extract::{AnyPlace, AnySession, Body, ClientInfo},
     limits,
 };
 
@@ -168,12 +168,12 @@ pub async fn refresh(
     Ok(signed_in(result.tokens, result.stage))
 }
 
-/// End the current session.
+/// End the current session. Works from every network.
 #[utoipa::path(post, path = "/api/v1/auth/logout", tag = "auth", security(("access_token" = [])),
     responses((status = 204), (status = 401, body = ApiError)))]
 pub async fn logout(
     State(state): State<AppState>,
-    AnySession(identity): AnySession,
+    AnyPlace(identity): AnyPlace,
     ClientInfo(client): ClientInfo,
 ) -> Result<impl IntoResponse> {
     state.auth.logout(&identity, &client).await?;

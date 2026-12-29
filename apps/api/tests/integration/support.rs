@@ -232,7 +232,7 @@ async fn the_policies_show_support_staff_names_and_their_own_access() {
     // A handler that forgets everything still cannot write.
     let grant = w.opened(&token, a.customer).await;
     let (token, grant) = grant.split_once('#').unwrap();
-    let identity = w.auth.authenticate(token).await.unwrap().unwrap();
+    let identity = w.auth.authenticate(token, None).await.unwrap().unwrap();
     let names = identity.scope();
     let inside = identity
         .opened(w.auth.db(), grant.parse().unwrap())

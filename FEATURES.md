@@ -66,7 +66,11 @@ Three more kinds of people:
 - Accounts are made by invitation only. An invitation works for 3 days and can be sent again or cancelled.
 - Passwords have 12 to 128 characters; ones that are easy to guess are refused. Only a hash is stored.
 - Forgotten password by email. The link works once, for 30 minutes.
-- Two-step sign-in with an app, and 10 recovery codes. It is required for platform administrators, support agents, master resellers and staff with extra permissions; for others it is a choice.
+- Two-step sign-in with an app, and 10 recovery codes. It is required for platform administrators, support agents, master resellers and staff with extra permissions; for others it is a choice, unless their company asks for it.
+- A company can require two-step sign-in from all its people in the portal, from a day at most 30 days ahead. Whoever has none gets an email seven days and one day before.
+- A company can limit the portal and its API keys to certain networks. Nobody can shut themselves out with that, and whoever is above the company can always help.
+- Changing roles, permissions, passwords of mailboxes and rules for signing in needs the own password again, and a code with two-step sign-in. It counts for ten minutes.
+- The last sign-in of each person is shown.
 - After 5 wrong passwords or codes, waiting times grow. Nobody is locked out for good.
 - Each person sees their open sessions and last sign-ins, and can end one session or all. A session ends after 90 days at the latest, or after 30 days without use.
 - A new sign-in address counts only after the link sent to it was used, within 24 hours. The old address is told.

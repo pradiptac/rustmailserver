@@ -71,6 +71,7 @@ fn routes() -> BTreeMap<&'static str, Access> {
     let none = Value::Null;
     let name = json!({"name": "Changed"});
     let reason = json!({"reason": "admin"});
+    let no_rules = json!({"two_step": "optional", "networks": []});
     BTreeMap::from([
         ("GET /health/live", Public),
         ("GET /health/ready", Public),
@@ -245,6 +246,22 @@ fn routes() -> BTreeMap<&'static str, Access> {
         (
             "POST /api/v1/customers/{id}/move",
             On(Customer, "customers:manage", json!({"reseller": "{home}"})),
+        ),
+        (
+            "GET /api/v1/customers/{id}/sign-in-rules/portal",
+            On(Customer, "users:read", none.clone()),
+        ),
+        (
+            "PUT /api/v1/customers/{id}/sign-in-rules/portal",
+            On(Customer, "users:manage", no_rules.clone()),
+        ),
+        (
+            "GET /api/v1/resellers/{id}/sign-in-rules/portal",
+            On(Reseller, "users:read", none.clone()),
+        ),
+        (
+            "PUT /api/v1/resellers/{id}/sign-in-rules/portal",
+            On(Reseller, "users:manage", no_rules),
         ),
         ("GET /api/v1/mail-names", Permission),
         ("GET /api/v1/service-alerts", Permission),
@@ -1182,6 +1199,9 @@ fn any_body(route: &str) -> Value {
     if route == "PUT /api/v1/customers/{id}/sign-in-rules/mailboxes" {
         return json!({"two_step_days": null, "networks": []});
     }
+    if route.ends_with("/sign-in-rules/portal") {
+        return json!({"two_step": "optional", "networks": []});
+    }
     let mut body = json!({"email": "a@example.com", "password": PASSWORD, "current_password": PASSWORD,
            "code": "000000", "token": "x", "display_name": "A", "role": "CUSTOMER_STAFF",
            "permissions": [], "kind": "reseller", "name": "A", "color": "#123456", "reason": "admin", "reseller": null,
@@ -1505,6 +1525,7 @@ const FOR_OPENED: &[&str] = &[
     "GET /api/v1/summary",
     "GET /api/v1/search",
     "GET /api/v1/customers/{id}",
+    "GET /api/v1/customers/{id}/sign-in-rules/portal",
     "GET /api/v1/users",
     "GET /api/v1/users/{id}",
     "GET /api/v1/users/{id}/permissions",
@@ -1629,6 +1650,8 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'case event ' || t::text FROM abuse.case_events t
          UNION ALL SELECT 'forwarder ' || t::text FROM mail.mail_forwarders t
          UNION ALL SELECT 'member ' || t::text FROM mail.mailbox_members t
+         UNION ALL SELECT 'rules ' || t::text FROM customer.sign_in_rules t
+         UNION ALL SELECT 'rules ' || t::text FROM reseller.sign_in_rules t
          UNION ALL SELECT 'absence ' || t::text FROM mail.mailbox_absences t
          UNION ALL SELECT 'list member ' || t::text FROM mail.list_members t
          UNION ALL SELECT 'address ' || t::text FROM mail.addresses t

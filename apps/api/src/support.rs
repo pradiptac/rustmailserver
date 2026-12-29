@@ -57,6 +57,7 @@ fn route(method: &Method, path: &str) -> Option<Route> {
             | "/users/{id}/permissions"
             | "/audit-logs"
             | "/domains"
+            | "/customers/{id}/sign-in-rules/portal"
             | "/domains/{id}"
             | "/domains/{id}/dmarc"
             | "/domains/{id}/unknown-recipients"

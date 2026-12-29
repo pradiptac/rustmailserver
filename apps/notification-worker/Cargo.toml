@@ -16,5 +16,6 @@ resellermail-mailboxes.workspace = true
 resellermail-notifications.workspace = true
 resellermail-rbac.workspace = true
 resellermail-runtime.workspace = true
+resellermail-users.workspace = true
 tokio.workspace = true
 tracing.workspace = true

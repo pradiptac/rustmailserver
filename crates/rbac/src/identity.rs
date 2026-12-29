@@ -1,7 +1,10 @@
 use std::net::IpAddr;
 
 use resellermail_core::{ApiKeyId, SessionId, UserId};
-use sqlx::{PgConnection, types::ipnetwork::IpNetwork};
+use sqlx::{
+    PgConnection,
+    types::{ipnetwork::IpNetwork, time::OffsetDateTime},
+};
 
 use crate::{Db, ForSupport, Permission, RbacError, Role, Scope, Tenant};
 
@@ -37,10 +40,10 @@ impl Credential {
     }
 }
 
-/// Two-step sign-in is mandatory for some roles, and for everyone who was
-/// given permissions of their own.
-pub const fn mfa_required(role: Role, personal_permissions: bool) -> bool {
-    role.mfa_required() || personal_permissions
+/// Two-step sign-in is mandatory for some roles, for everyone who was given permissions of
+/// their own, and if the company asks for it.
+pub const fn mfa_required(role: Role, personal_permissions: bool, company: bool) -> bool {
+    role.mfa_required() || personal_permissions || company
 }
 
 /// How much of their tenant a user reaches in this request.
@@ -79,20 +82,27 @@ pub struct Identity {
     /// Absent for the platform.
     pub direct: Option<bool>,
     pub mfa_enabled: bool,
+    /// From when on the company asks its people for two-step sign-in.
+    pub company_two_step_from: Option<OffsetDateTime>,
+    /// Whether that time has come, by the clock of the database.
+    pub company_requires_mfa: bool,
     pub access: Access,
 }
 
 impl Identity {
     /// Reads session, user, role and tenant. `None` if the session ended or
     /// the user or any tenant above them is blocked. Runs on every request, so
-    /// all of these take effect at once.
+    /// all of these take effect at once. [`RbacError::NetworkNotAllowed`] if the company does
+    /// not allow this address. Without an address nobody asks where the request is from: only
+    /// for signing out.
     pub async fn load(
         db: &Db,
         user: UserId,
         session: SessionId,
+        ip: Option<IpAddr>,
     ) -> Result<Option<Self>, RbacError> {
         let mut tx = db.begin_system().await?;
-        let identity = Self::read(tx.conn(), user, Credential::Session(session)).await?;
+        let identity = Self::read(tx.conn(), user, Credential::Session(session), ip).await?;
         tx.commit().await?;
         Ok(identity)
     }
@@ -132,9 +142,10 @@ impl Identity {
         let credential = Credential::ApiKey(id);
         // Also refuses a user who still has to set up a second factor, and one
         // who could not revoke the key any more.
-        let identity = Self::read(tx.conn(), user, credential)
-            .await?
-            .filter(|identity| identity.has(Permission::ApiKeysManage));
+        let identity = match Self::read(tx.conn(), user, credential, Some(ip)).await {
+            Err(RbacError::NetworkNotAllowed) => None,
+            read => read?.filter(|identity| identity.has(Permission::ApiKeysManage)),
+        };
         let Some(mut identity) = identity else {
             return Ok(Some((id, None)));
         };
@@ -160,6 +171,7 @@ impl Identity {
         conn: &mut PgConnection,
         user: UserId,
         credential: Credential,
+        ip: Option<IpAddr>,
     ) -> Result<Option<Self>, RbacError> {
         let session = credential.session();
         let row = sqlx::query!(
@@ -180,21 +192,31 @@ impl Identity {
                             (SELECT c.reseller_id IS NULL FROM customer.customers c
                              WHERE c.id = u.customer_id)) AS direct,
                    EXISTS (SELECT 1 FROM identity.mfa_settings m
-                           WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!"
+                           WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!",
+                   rules.two_step_from AS "two_step_from?",
+                   coalesce(rules.two_step_from <= now(), false) AS "company_requires_mfa!",
+                   $3::inet IS NULL
+                       OR coalesce(cardinality(rules.networks) = 0 OR $3 <<= ANY(rules.networks), true)
+                       AS "network_allowed!"
             FROM identity.users u
             JOIN identity.user_roles ur ON ur.user_id = u.id
             LEFT JOIN identity.user_sessions s ON s.id = $1 AND s.user_id = u.id
                 AND s.revoked_at IS NULL AND s.expires_at > now()
+            LEFT JOIN LATERAL identity.portal_rules(u.reseller_id, u.customer_id) rules ON true
             WHERE u.id = $2 AND ($1::uuid IS NULL OR s.id IS NOT NULL)
               AND u.status = 'active'
               AND identity.tenant_active(u.reseller_id, u.customer_id)
             "#,
             session.map(SessionId::as_uuid),
             user.as_uuid(),
+            ip.map(IpNetwork::from)
         )
         .fetch_optional(conn)
         .await?;
         let Some(row) = row else { return Ok(None) };
+        if !row.network_allowed {
+            return Err(RbacError::NetworkNotAllowed);
+        }
         let stage = match row.stage.as_str() {
             "active" => Stage::Active,
             "mfa_setup" => Stage::MfaSetup,
@@ -220,6 +242,8 @@ impl Identity {
             tenant_name: row.tenant_name,
             direct: row.direct,
             mfa_enabled: row.mfa_enabled,
+            company_two_step_from: row.two_step_from,
+            company_requires_mfa: row.company_requires_mfa,
             access: Access::Full,
         };
         if identity.role == Role::SupportAgent {
@@ -240,7 +264,11 @@ impl Identity {
     }
 
     pub const fn mfa_required(&self) -> bool {
-        mfa_required(self.role, self.personal_permissions)
+        mfa_required(
+            self.role,
+            self.personal_permissions,
+            self.company_requires_mfa,
+        )
     }
 
     pub const fn scope(&self) -> Scope {

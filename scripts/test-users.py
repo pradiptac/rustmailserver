@@ -187,6 +187,11 @@ def ask(method, path, body=None, token=None, status=None):
         sys.exit(f"{method} {path}: {error.code} {error.read()[:500]}")
 
 
+def confirm_all():
+    """As if everybody who is signed in had just entered the own password again."""
+    sql("UPDATE identity.user_sessions SET confirmed_at = now() WHERE revoked_at IS NULL")
+
+
 def administrator():
     email = "users@platform.test"
     link = run("resellermail-api", "create-admin", email)
@@ -404,6 +409,7 @@ def hand_over():
 
     kill_worker()
     body = {"members": [ben, carl], "old_mail": True, "reason": "Open orders of customers"}
+    confirm_all()
     handed = ask("POST", f"/mailboxes/{anna}/handover", body, token)["handed_over"]
     check("the hand-over is accepted", (handed["address"], handed["old_mail"]), (address, "waiting"))
     # The server takes 100 letters an hour of a mailbox.
@@ -470,6 +476,7 @@ def hand_over():
     settled(handed["to"])
     settled(anna)
     check("her old password opens nothing", signs_in(address), False)
+    confirm_all()
     ask("POST", f"/mailboxes/{anna}/password", {"password": ANOTHER}, token)
     until("a new one does", lambda: signs_in(address, ANOTHER))
     own = folders(address, ANOTHER)
@@ -493,6 +500,7 @@ def encrypted():
     check("it is encrypted", bool(done.get("updated")))
     owner.put([(owner.roles()["inbox"], "secret of Eva", 100, False)])
     body = {"members": [fred], "old_mail": True, "reason": "Open orders of customers"}
+    confirm_all()
     ask("POST", f"/mailboxes/{eva}/handover", body, token)
     state = lambda: mailbox(eva)["handed_over"]
     until("the copy ends", lambda: state()["old_mail"] in ("done", "failed"), 60)
