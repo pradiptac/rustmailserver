@@ -5,17 +5,13 @@
 //   MOCK=yes  against a made-up API and portals of its own (users/mock.mjs), after `pnpm build`.
 //             It also shows states that are hard to reach, and looks at every screen with axe.
 //   ONLY=invite,forgot,recovery,bulk,reply,names,handover,window,file,help,others   runs some parts
-import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { looks, pretend } from "./users/stage.mjs";
 
 const root = path.join(import.meta.dirname, "../..");
 const folder = process.argv[2];
 const MOCK = process.env.MOCK === "yes";
 const PORT = Number(process.env.PORTS ?? 3310);
-const ends = [];
 const portals = MOCK
   ? { customer: `http://bluewave.localhost:${PORT}`, reseller: `http://localhost:${PORT + 1}`, platform: `http://localhost:${PORT + 2}` }
   : {
@@ -24,34 +20,11 @@ const portals = MOCK
       platform: process.env.ADMIN ?? "http://localhost:3000",
     };
 const lies = [];
-if (MOCK) await pretend();
+// The made-up API, and the three portals in front of it.
+if (MOCK) await pretend(PORT, portals, lies);
 // Reads where everything is when it is loaded.
 const { API, accounts, assert, fits, latestEmail, open, settled, step, unique, WINDOW } = await import("./common.mjs");
 const { sql } = await import("./signs.mjs");
-
-/** The made-up API, and the three portals in front of it. */
-async function pretend() {
-  const { ACCOUNTS, mockApi } = await import("./users/mock.mjs");
-  const api = await mockApi(PORT + 9, portals, lies);
-  const place = mkdtempSync(path.join(tmpdir(), "users-"));
-  writeFileSync(path.join(place, "accounts.json"), JSON.stringify(ACCOUNTS));
-  Object.assign(process.env, { API: `http://127.0.0.1:${PORT + 9}`, MAILPIT: `http://127.0.0.1:${PORT + 9}`, DEMO_ACCOUNTS: path.join(place, "accounts.json"), TMPDIR: place });
-  ends.push(() => api.close(), () => rmSync(place, { recursive: true, force: true }));
-  for (const [index, name] of ["customer", "reseller", "admin"].entries()) {
-    const here = path.join(root, `frontend/${name}-portal`);
-    const next = createRequire(path.join(here, "package.json")).resolve("next/dist/bin/next");
-    const portal = spawn(process.execPath, [next, "start", "-p", String(PORT + index), "-H", "127.0.0.1"], { cwd: here, env: { ...process.env, API_BASE_URL: process.env.API }, stdio: "ignore" });
-    ends.push(() => portal.kill());
-  }
-  for (const address of [0, 1, 2].map((index) => `http://127.0.0.1:${PORT + index}/healthz`)) {
-    for (let i = 0; !(await fetch(address).then(({ ok }) => ok, () => false)); i++) {
-      if (i > 100) throw new Error(`${address} does not start. Was "pnpm build" run?`);
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
-  }
-}
-const end = () => ends.splice(0).forEach((one) => one());
-process.on("exit", end);
 
 const wantedParts = process.env.ONLY?.split(",");
 const wanted = (name) => !wantedParts || wantedParts.includes(name);
@@ -142,41 +115,8 @@ async function visitor() {
   return { guest, leave: () => (guests.delete(guest), context.close()) };
 }
 
-// --- looks ---
-const axe = MOCK && readFileSync(createRequire(path.join(root, "frontend/package.json")).resolve("axe-core/axe.min.js"), "utf8");
-const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"];
-const found = new Map();
-let checks = 0;
-/** Pictures at three widths in both themes, and axe with the made-up API. */
-async function look(name, on = page) {
-  if (!folder && !axe) return;
-  const before = on.viewportSize();
-  for (const [scheme, width] of [["light", 1440], ["dark", 1440], ["light", 768], ["dark", 768], ["light", 390], ["dark", 390]]) {
-    await on.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
-    await on.setViewportSize({ width, height: 900 });
-    // Colours fade to the new theme, on a busy machine a little later.
-    await on.waitForTimeout(350);
-    await on.waitForFunction(() => document.getAnimations().every((one) => !(one instanceof CSSTransition) || one.playState !== "running"));
-    const over = await on.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    assert.equal(over, 0, `${name} scrolls sideways at ${width} px`);
-    if (axe) {
-      if (!(await on.evaluate(() => "axe" in window))) await on.evaluate(axe);
-      const inside = (await on.locator(WINDOW).count()) ? { include: [[WINDOW]] } : null;
-      const { violations } = await on.evaluate(([context, tags]) =>
-        window.axe.run(context ?? document, { runOnly: { type: "tag", values: tags }, rules: { "target-size": { enabled: true } }, resultTypes: ["violations"] }), [inside, TAGS]);
-      checks += 1;
-      for (const { id, help, nodes } of violations) for (const { html, failureSummary } of nodes) {
-        found.set(`${id} ${html.slice(0, 160)}`, `${name} (${scheme}, ${width}): ${help}\n  ${html.slice(0, 300)}\n  ${failureSummary}`);
-      }
-    }
-    if (folder) {
-      mkdirSync(folder, { recursive: true });
-      await on.screenshot({ path: path.join(folder, `${name}-${width}-${scheme}.png`), fullPage: !(await on.locator(WINDOW).count()) });
-    }
-  }
-  await on.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-  await on.setViewportSize(before);
-}
+const { axe, found, look: lookAt, checks } = looks({ folder, check: MOCK, WINDOW });
+const look = (name, on = page) => lookAt(name, on);
 const failed = [];
 async function part(name, run) {
   if (!wanted(name)) return;
@@ -966,8 +906,7 @@ await clean();
 await close();
 await customer.finish();
 for (const text of found.values()) console.error(`\n${text}`);
-if (axe) console.log(`${found.size} violations of WCAG 2.2 A or AA in ${checks} checks`);
+if (axe) console.log(`${found.size} violations of WCAG 2.2 A or AA in ${checks()} checks`);
 assert.deepEqual([...new Set(lies)], [], "the made-up API and the portals speak as the description says");
 if (failed.length > 0) console.error(`FAILED: ${failed.join(", ")}`);
-end();
 process.exit(failed.length > 0 || found.size > 0 ? 1 : 0);
