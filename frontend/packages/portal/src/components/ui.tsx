@@ -269,7 +269,7 @@ export function Board({ side, children }: { side: ReactNode; children: ReactNode
   return (
     <div className={`grid gap-3 sm:gap-5 ${side ? "xl:grid-cols-[minmax(0,1fr)_19rem]" : ""}`}>
       {/* First, because on a phone it comes before the charts. */}
-      {side && <div className="grid min-w-0 gap-3 sm:gap-5 xl:order-last">{side}</div>}
+      {side && <div className="grid min-w-0 gap-3 sm:gap-5 xl:order-last xl:has-[>:nth-child(2)]:grid-rows-[1fr_auto]">{side}</div>}
       <div className="grid min-w-0 content-start gap-3 sm:gap-5 md:grid-cols-6">{children}</div>
     </div>
   );

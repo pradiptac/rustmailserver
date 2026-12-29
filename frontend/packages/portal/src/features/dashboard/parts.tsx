@@ -4,7 +4,8 @@ import { Chart } from "../../components/chart";
 import { Ring } from "../../components/ring";
 import { useMe } from "../../components/shell";
 import { DataTable } from "../../components/table";
-import { Card, Limits, Loaded, LoadError, Loading, ShortList, StatusBadge } from "../../components/ui";
+import { Card, Change, Limits, Loaded, LoadError, Loading, ShortList, Stat, StatusBadge } from "../../components/ui";
+import { HardDrive } from "lucide-react";
 import type { SubscriptionCounts, UsagePoint } from "../../lib/api-types";
 import { bytes, date } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
@@ -33,6 +34,20 @@ export function useTotalUsage(wanted = true) {
     /** Between them: fewer than 29 on a young platform, and the text says how many. */
     days: first && last ? Math.round((Date.parse(last.day) - Date.parse(first.day)) / DAY) : 0,
   };
+}
+
+/** Value and change are both from the record of the days. The other figures count now, and count other things. */
+export function BookedStorage({ of: { first, last, days } }: { of: ReturnType<typeof useTotalUsage> }) {
+  if (!last || !first?.storage_booked_bytes || days < 1) return null;
+  return (
+    <Stat
+      label="Booked storage"
+      icon={HardDrive}
+      href="/usage"
+      value={bytes(last.storage_booked_bytes)}
+      detail={<Change from={first.storage_booked_bytes} to={last.storage_booked_bytes} days={days} />}
+    />
+  );
 }
 
 export function StorageCard({ of }: { of: ReturnType<typeof useTotalUsage> }) {

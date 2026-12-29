@@ -68,7 +68,7 @@ The shared parts do this; a new screen gets it by using them.
 
 Figures first, then `Board`: charts and short lists, with "Needs attention" beside them, on phones before them. At the end a table with the newest entries. Each part asks only for what the person may read, and is not there otherwise.
 
-- **A change in percent** (`Change`) stands only where the API says what was before. On a young platform it names the days that are known: "in 4 days".
+- **A change in percent** (`Change`) stands only where the API says what was before. The figure next to it is from the same record: "Mailboxes" counts active ones now, the days count what the plans count, so a change does not belong there. On a young platform it names the days that are known: "in 4 days".
 - **`GET /usage/total`** gives the days of everything in the scope for these changes and for "Storage". Customers have no history of single days ([07](07-authorization.md)), so their dashboard has no line chart: a ring shows how full the mailboxes are, and with more than 200 of them the storage.
 - **Mail in 7 days** in the admin portal comes from the monitoring. Without Prometheus the storage takes its place.
 - **"View all"** at the end of a short list leads to the page with all of them.

@@ -3,9 +3,9 @@
 import { AttentionCard, useSummary, type Attention } from "@resellermail/portal/components/attention";
 import { FirstSteps, type Step } from "@resellermail/portal/components/first-steps";
 import { useMe } from "@resellermail/portal/components/shell";
-import { Board, Card, Change, Figures as Row, Loaded, PageHeader, Stat } from "@resellermail/portal/components/ui";
+import { Board, Card, Figures as Row, Loaded, PageHeader, Stat } from "@resellermail/portal/components/ui";
 import { DataTable } from "@resellermail/portal/components/table";
-import { FullestMailboxes, NewestDomains, StorageCard, SubscriptionRing, useTotalUsage } from "@resellermail/portal/features/dashboard/parts";
+import { BookedStorage, FullestMailboxes, NewestDomains, StorageCard, SubscriptionRing, useTotalUsage } from "@resellermail/portal/features/dashboard/parts";
 import { TenantState } from "@resellermail/portal/features/tenants/tenant-status";
 import type { Dashboard as Figures } from "@resellermail/portal/lib/api-types";
 import { date, money, number } from "@resellermail/portal/lib/format";
@@ -155,7 +155,7 @@ export function Dashboard() {
                     icon={Inbox}
                     href="/mailboxes"
                     value={number(mailboxes.active)}
-                    detail={usage.days > 0 && usage.first?.mailboxes ? <Change from={usage.first.mailboxes} to={usage.last?.mailboxes} days={usage.days} /> : `active, ${number(mailboxes.suspended)} suspended`}
+                    detail={`active, ${number(mailboxes.suspended)} suspended`}
                   />
                 )}
                 {resellers ? (
@@ -165,7 +165,7 @@ export function Dashboard() {
                 )}
               </Row>
               <Begin figures={figures} />
-              <Board side={(subscriptions || domains) && <AttentionCard />}>
+              <Board side={(subscriptions || domains) && <><AttentionCard /><BookedStorage of={usage} /></>}>
                 {subscriptions && <div className="*:h-full md:col-span-3"><SubscriptionRing counts={subscriptions} /></div>}
                 {may(me, "customers:read") && <div className={`*:h-full ${subscriptions ? "md:col-span-3" : "md:col-span-6"}`}><StorageCard of={usage} /></div>}
                 {domains && <div className="*:h-full md:col-span-3"><NewestDomains /></div>}

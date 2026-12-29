@@ -3,9 +3,9 @@
 import { AttentionCard, useSummary, type Attention } from "@resellermail/portal/components/attention";
 import { Chart } from "@resellermail/portal/components/chart";
 import { useMe } from "@resellermail/portal/components/shell";
-import { Board, Card, Change, Figures, Limits, Loaded, Loading, PageHeader, ShortList, Stat, StatusBadge } from "@resellermail/portal/components/ui";
+import { Board, Card, Figures, Limits, Loaded, Loading, PageHeader, ShortList, Stat, StatusBadge } from "@resellermail/portal/components/ui";
 import { REQUEST_STATUS } from "@resellermail/portal/features/billing/parts";
-import { NewestDomains, NewestSubscriptions, StorageCard, SubscriptionRing, useTotalUsage } from "@resellermail/portal/features/dashboard/parts";
+import { BookedStorage, NewestDomains, NewestSubscriptions, StorageCard, SubscriptionRing, useTotalUsage } from "@resellermail/portal/features/dashboard/parts";
 import type { Dashboard as Summary } from "@resellermail/portal/lib/api-types";
 import { bytes, date, money, number } from "@resellermail/portal/lib/format";
 import { LinkTo } from "@resellermail/portal/lib/links";
@@ -172,13 +172,13 @@ export function Dashboard() {
                     icon={Inbox}
                     href="/mailboxes"
                     value={number(mailboxes.active)}
-                    detail={usage.days > 0 && usage.first?.mailboxes ? <Change from={usage.first.mailboxes} to={usage.last?.mailboxes} days={usage.days} /> : `active, ${number(mailboxes.suspended)} suspended`}
+                    detail={`active, ${number(mailboxes.suspended)} suspended`}
                   />
                 )}
                 {payments && <Stat label="Online payments this month" icon={CreditCard} href="/payments" value={money(payments.amount_minor)} detail={some(payments.count, "payment", "payments")} />}
                 {support && nodes && <Stat label="Mail servers" icon={HardDrive} href="/mail-nodes" value={`${number(nodes.up)} of ${number(nodes.up + nodes.down + nodes.unknown)}`} detail={`running${nodes.maintenance > 0 ? `, ${number(nodes.maintenance)} in maintenance` : ""}`} />}
               </Figures>
-              <Board side={<AttentionCard />}>
+              <Board side={<><AttentionCard /><BookedStorage of={usage} /></>}>
                 {subscriptions && <div className="*:h-full md:col-span-3"><SubscriptionRing counts={subscriptions} /></div>}
                 {may(me, "monitoring:read") && <div className={`*:h-full ${subscriptions ? "md:col-span-3" : "md:col-span-6"}`}><MailFlow usage={usage} /></div>}
                 {nodes && <div className={`*:h-full ${reads ? "md:col-span-2" : "md:col-span-6"}`}><MailServers moves={moves} /></div>}
