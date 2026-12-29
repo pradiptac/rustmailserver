@@ -2,7 +2,7 @@
 
 <!-- Written by scripts/api-md.py. Do not change it by hand: run scripts/api-types.sh. -->
 
-Version 0.13.0, 264 operations. The API describes itself at `/api/v1/openapi.json`, and this page is made from that. Rules and reasons are in [docs/05](docs/05-api-specification.md), what the product can do is in [FEATURES.md](FEATURES.md).
+Version 0.13.0, 272 operations. The API describes itself at `/api/v1/openapi.json`, and this page is made from that. Rules and reasons are in [docs/05](docs/05-api-specification.md), what the product can do is in [FEATURES.md](FEATURES.md).
 
 ## How it works
 
@@ -18,10 +18,10 @@ Version 0.13.0, 264 operations. The API describes itself at `/api/v1/openapi.jso
 - [Users](#users) (14)
 - [API keys](#api-keys) (3)
 - [Resellers](#resellers) (9)
-- [Customers](#customers) (19)
+- [Customers](#customers) (21)
 - [Domains](#domains) (15)
-- [Mailboxes](#mailboxes) (31)
-- [Owners of mailboxes, without a sign-in](#owners-of-mailboxes-without-a-sign-in) (22)
+- [Mailboxes](#mailboxes) (33)
+- [Owners of mailboxes, without a sign-in](#owners-of-mailboxes-without-a-sign-in) (26)
 - [Forwarders](#forwarders) (5)
 - [Lists](#lists) (7)
 - [Old mail from another provider](#old-mail-from-another-provider) (21)
@@ -714,6 +714,27 @@ any more. Without `mail-log:read` the answer has only numbers.
 - **Answer:** `200` [NetworksPreview](#networkspreview)
 - **Refusals:** `403`, `404`, `422`
 
+### `GET /api/v1/customers/{id}/sign-in-rules/phones`
+
+Whether the phones of a customer may synchronize by ActiveSync.
+
+- **Access:** session or API key
+- **Answer:** `200` [PhoneRules](#phonerules)
+- **Refusals:** `403`, `404`
+
+### `PUT /api/v1/customers/{id}/sign-in-rules/phones`
+
+Change whether the phones of a customer may synchronize by ActiveSync.
+
+Each mailbox has a switch of its own, `allowed.active_sync`, which is on at first. A phone
+that synchronizes is refused within seconds after this is off; IMAP, calendar and contacts go
+on.
+
+- **Access:** session
+- **Body:** [ChangePhoneRules](#changephonerules)
+- **Answer:** `200` [PhoneRules](#phonerules)
+- **Refusals:** `403`, `404`, `409`
+
 ### `GET /api/v1/customers/{id}/sign-in-rules/portal`
 
 How the people of a customer sign in to the portal.
@@ -1259,6 +1280,29 @@ mail that is already there.
 - **Answer:** `202` [Mailbox](#mailbox)
 - **Refusals:** `403`, `404`, `409`, `422`
 
+### `GET /api/v1/mailboxes/{id}/phones`
+
+Phones that synchronize a mailbox by ActiveSync, as the mail server last had them.
+
+If the last check is older than a minute, this request asks for a new one: `checking` is then
+true, and the list is current a few seconds later.
+
+- **Access:** session or API key
+- **Answer:** `200` [Phones](#phones)
+- **Refusals:** `403`, `404`, `409`
+
+### `DELETE /api/v1/mailboxes/{id}/phones/{phone}`
+
+Remove a phone from a mailbox.
+
+It gets nothing more, and what it has stays on it: nothing is erased. While its app password
+is right it comes back by itself, so the owner removes that as well, or `allowed.active_sync`
+is turned off.
+
+- **Access:** session or API key
+- **Answer:** `202` [Phones](#phones)
+- **Refusals:** `403`, `404`, `409`
+
 ### `DELETE /api/v1/mailboxes/{id}/recovery`
 
 Remove the private address of a mailbox.
@@ -1355,6 +1399,14 @@ Choose the password of a mailbox with a link. App passwords end, two-step sign-i
 - **Body:** [ChosenPassword](#chosenpassword)
 - **Answer:** `204` no content
 - **Refusals:** `409`, `422`, `429`
+
+### `GET /api/v1/mailbox-phone-profile/{token}`
+
+Get the settings of a mailbox for an iPhone, from the link in the QR code.
+
+- **Access:** without signing in
+- **Answer:** `200` `application/x-apple-aspen-config`
+- **Refusals:** `404`, `429`
 
 ### `POST /api/v1/mailbox-recovery/change`
 
@@ -1475,6 +1527,34 @@ All other sign-ins and all app passwords end; two-step sign-in stays.
 - **Body:** [NewOwnPassword](#newownpassword)
 - **Answer:** `200` [MailboxSecurity](#mailboxsecurity)
 - **Refusals:** `401`, `403`, `409`, `422`, `429`, `503`
+
+### `POST /api/v1/mailbox-security/phone-profile`
+
+Make the settings of a mailbox for an iPhone: mail, calendar and contacts, as far as they are
+allowed. Never with a password, for which the iPhone asks.
+
+- **Access:** without signing in
+- **Answer:** `201` [PhoneProfile](#phoneprofile)
+- **Refusals:** `401`, `409`, `429`
+
+### `GET /api/v1/mailbox-security/phones`
+
+Phones that synchronize the mailbox of the owner by ActiveSync.
+
+- **Access:** without signing in
+- **Answer:** `200` [Phones](#phones)
+- **Refusals:** `401`, `429`
+
+### `DELETE /api/v1/mailbox-security/phones/{phone}`
+
+Remove a phone from the mailbox of the owner.
+
+Nothing is erased on it. It comes back by itself while its app password is right: remove that
+as well.
+
+- **Access:** without signing in
+- **Answer:** `202` [Phones](#phones)
+- **Refusals:** `401`, `404`, `409`, `429`
 
 ### `POST /api/v1/mailbox-security/recovery-codes`
 
@@ -3524,6 +3604,7 @@ Absent fields stay as they are; of a new mailbox, all but `pop3` are on.
 
 | Field | Type | Notes |
 |---|---|---|
+| `active_sync` | boolean or null | Phones that synchronize by ActiveSync; optional |
 | `dav` | boolean or null | Calendar and contacts for phones and other programs; optional |
 | `imap` | boolean or null | Reading with mail programs; optional |
 | `manage_sieve` | boolean or null | Editing filters from mail programs; optional |
@@ -3556,6 +3637,13 @@ Absent fields stay as they are; of a new mailbox, all but `pop3` are on.
 |---|---|---|
 | `current_password` | password |  |
 | `password` | password |  |
+
+### ChangePhoneRules
+
+| Field | Type | Notes |
+|---|---|---|
+| `active_sync` | boolean | Can be turned on only while the platform offers it, and off at any time |
+| `confirm` | [Confirm](#confirm) or null | optional |
 
 ### ChangePlan
 
@@ -3685,6 +3773,7 @@ Who is signed in proves it again.
 
 | Field | Type | Notes |
 |---|---|---|
+| `phones` | [PhoneSettings](#phonesettings) | What a phone needs besides, or instead. What is absent is switched off, or not offered |
 | `servers` | list of [MailServer](#mailserver) | Whether each of them is allowed says `allowed` of the mailbox. Of several with the same protocol the first is the better one. The host is the permanent name of the domain if there is one, else its mail server |
 | `username` | string | The user name for all of them |
 | `webmail_url` | string | With the brand that the customer sees |
@@ -4344,6 +4433,7 @@ Where the link for the owner goes: exactly one of the two.
 
 | Field | Type | Notes |
 |---|---|---|
+| `confirm` | [Confirm](#confirm) or null | optional |
 | `display_name` | string |  |
 | `email` | string |  |
 | `role` | [Role](#role) |  |
@@ -5170,6 +5260,7 @@ Of a mailbox whose owner is to choose the password.
 | `may_use` | [MayUse](#mayuse) |  |
 | `networks_limited` | boolean | The mailbox can be opened only from the networks of the company |
 | `pending` | boolean | The mail server does not have the last change yet |
+| `phones` | [PhoneSettings](#phonesettings) | What a phone needs, with an app password of its own |
 | `product` | string | The name of the brand |
 | `proof` | [ProofNeeded](#proofneeded) |  |
 | `recovering` | boolean | Came with a recovery code: a new set-up and a new password are all that is possible |
@@ -5230,6 +5321,7 @@ applies as well: whatever one of the two forbids is forbidden.
 
 | Field | Type | Notes |
 |---|---|---|
+| `active_sync` | boolean | Phones that synchronize by ActiveSync. Works only while the platform offers it and the company allows it as well |
 | `dav` | boolean | Calendar and contacts for phones and other programs. Webmail does not need it |
 | `imap` | boolean | Reading with mail programs. Webmail does not need it |
 | `manage_sieve` | boolean | Editing filters from mail programs. Webmail does not need it |
@@ -5290,7 +5382,7 @@ An address without a mailbox. Mail to it goes to all members.
 
 | Field | Type | Notes |
 |---|---|---|
-| `active_sync` | boolean |  |
+| `active_sync` | boolean | All three switches: of the platform, the company and the mailbox |
 | `dav` | boolean |  |
 | `imap` | boolean |  |
 | `pop3` | boolean |  |
@@ -5733,6 +5825,91 @@ meant for. Refunds are not taken off.
 ### Permission
 
 `users:read`, `users:manage`, `users:support`, `audit:read`, `resellers:read`, `resellers:manage`, `customers:read`, `customers:manage`, `domains:read`, `domains:manage`, `mailboxes:read`, `mailboxes:manage`, `mail-nodes:read`, `mail-nodes:manage`, `mail-queue:manage`, `monitoring:read`, `billing:read`, `billing:manage`, `plans:manage`, `wallets:manage`, `api-keys:manage`, `branding:manage`, `abuse:read`, `abuse:manage`, `support:access`, `backups:read`, `mail-log:read`
+
+### Phone
+
+One that has signed in to a mailbox by ActiveSync.
+
+| Field | Type | Notes |
+|---|---|---|
+| `device_id` | string | The beginning and the end of the number that it shows in its settings |
+| `first_seen_at` | date-time or null | optional |
+| `id` | string | To remove this one |
+| `last_seen_at` | date-time or null | optional |
+| `name` | string | What it says about itself, for example `iPhone`. May be empty |
+| `removing` | boolean | About to go |
+
+### PhoneActiveSync
+
+| Field | Type | Notes |
+|---|---|---|
+| `domain` | string | Always empty. Many phones have a field for it |
+| `server` | string |  |
+| `username` | string |  |
+
+### PhoneDav
+
+For CalDAV or CardDAV.
+
+| Field | Type | Notes |
+|---|---|---|
+| `server` | string | For programs that ask for the name of a server |
+| `url` | string | For programs that ask for an address |
+| `username` | string |  |
+
+### PhoneMail
+
+| Field | Type | Notes |
+|---|---|---|
+| `imap` | [PhoneMailServer](#phonemailserver) or null | optional |
+| `smtp` | [PhoneMailServer](#phonemailserver) or null | optional |
+
+### PhoneMailServer
+
+| Field | Type | Notes |
+|---|---|---|
+| `port` | integer | Encrypted from the first byte (SSL/TLS); at least 0 |
+| `server` | string |  |
+
+### PhoneProfile
+
+| Field | Type | Notes |
+|---|---|---|
+| `expires_at` | date-time |  |
+| `url` | string | Show it as a QR code. It works for ten minutes; a new one ends the one before |
+
+### PhoneRules
+
+Whether the phones of a company may use ActiveSync.
+
+| Field | Type | Notes |
+|---|---|---|
+| `active_sync` | boolean | The switch of the company |
+| `allowed` | integer | Those whose own switch is on |
+| `offered` | boolean | That of the platform, which only its operator turns on. Without it nothing below works |
+| `people` | integer | Mailboxes of people |
+| `server` | string or null | What people enter on the phone. Absent while it is not offered; optional |
+
+### PhoneSettings
+
+What a phone needs. What is absent is switched off.
+
+| Field | Type | Notes |
+|---|---|---|
+| `active_sync` | [PhoneActiveSync](#phoneactivesync) or null | optional |
+| `calendars` | [PhoneDav](#phonedav) or null | optional |
+| `contacts` | [PhoneDav](#phonedav) or null | optional |
+| `mail` | [PhoneMail](#phonemail) |  |
+| `username` | string |  |
+
+### Phones
+
+| Field | Type | Notes |
+|---|---|---|
+| `active_sync` | boolean | Whether phones can sign in to this mailbox now: all three switches are on |
+| `checked_at` | date-time or null | When the mail server had these. Absent before the first check; optional |
+| `checking` | boolean | A newer check is on its way. Ask again in a few seconds |
+| `items` | list of [Phone](#phone) |  |
 
 ### Plan
 
