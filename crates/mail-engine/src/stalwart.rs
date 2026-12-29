@@ -65,6 +65,51 @@ const EMAIL_RECEIVE: &str = "emailReceive";
 const IMAP: &str = "imapAuthenticate";
 const POP3: &str = "pop3Authenticate";
 const MANAGE_SIEVE: &str = "sieveAuthenticate";
+/// Everything by CalDAV, CardDAV and WebDAV; there is no single permission for signing in.
+const DAV: [&str; 42] = [
+    "davCalAcl",
+    "davCalCopy",
+    "davCalDelete",
+    "davCalFreeBusyQuery",
+    "davCalGet",
+    "davCalLock",
+    "davCalMkCol",
+    "davCalMove",
+    "davCalMultiGet",
+    "davCalPropFind",
+    "davCalPropPatch",
+    "davCalPut",
+    "davCalQuery",
+    "davCardAcl",
+    "davCardCopy",
+    "davCardDelete",
+    "davCardGet",
+    "davCardLock",
+    "davCardMkCol",
+    "davCardMove",
+    "davCardMultiGet",
+    "davCardPropFind",
+    "davCardPropPatch",
+    "davCardPut",
+    "davCardQuery",
+    "davExpandProperty",
+    "davFileAcl",
+    "davFileCopy",
+    "davFileDelete",
+    "davFileGet",
+    "davFileLock",
+    "davFileMkCol",
+    "davFileMove",
+    "davFilePropFind",
+    "davFilePropPatch",
+    "davFilePut",
+    "davPrincipalAcl",
+    "davPrincipalList",
+    "davPrincipalMatch",
+    "davPrincipalSearch",
+    "davPrincipalSearchPropSet",
+    "davSyncCollection",
+];
 /// The other ways to send mail with a text of one's own to anybody. The server does
 /// not ask for [`EMAIL_SEND`] there: invitations to events, invitations to polls, and
 /// the mail of open polls and booking pages.
@@ -85,7 +130,7 @@ const COPYING: [&str; 7] = [
     "jmapBlobGet",
     "jmapEmailImport",
 ];
-/// The permissions that the platform decides about, with [`INVITATIONS`].
+/// The permissions that the platform decides about, with [`INVITATIONS`] and [`DAV`].
 const MANAGED: [&str; 6] = [
     AUTHENTICATE,
     EMAIL_SEND,
@@ -376,12 +421,13 @@ impl Permissions {
             imap: on(IMAP),
             pop3: on(POP3),
             manage_sieve: on(MANAGE_SIEVE),
+            dav: on(DAV[0]),
             sending: on(EMAIL_SEND),
         };
         (access, allowed)
     }
 
-    /// Changes only the permissions in [`MANAGED`] and [`INVITATIONS`], and keeps
+    /// Changes only the permissions in [`MANAGED`], [`INVITATIONS`] and [`DAV`], and keeps
     /// any other customisation of the account.
     pub fn with_access(self, access: AccountAccess, allowed: AccountUses) -> Self {
         if self.is_copying() {
@@ -407,7 +453,10 @@ impl Permissions {
         if blocked.contains(&EMAIL_SEND) {
             blocked.extend(INVITATIONS);
         }
-        self.disabling(&[&MANAGED[..], &INVITATIONS].concat(), &blocked)
+        if !allowed.dav {
+            blocked.extend(DAV);
+        }
+        self.disabling(&[&MANAGED[..], &INVITATIONS, &DAV].concat(), &blocked)
     }
 
     /// Of the permissions in `decided`, exactly those in `disabled` are off.
@@ -499,6 +548,8 @@ impl EngineAccount {
                 mirrored,
                 access,
                 allowed,
+                locked: false,
+                networks: Vec::new(),
             },
             owner_ref,
             kind: if raw.is_group() {
@@ -1882,6 +1933,16 @@ mod tests {
         let changed = open.with_access(Full, no_programs);
         assert_eq!(blocked(&changed), [POP3, MANAGE_SIEVE]);
         assert_eq!(changed.with_access(Full, ALL), Permissions::Inherit);
+    }
+
+    #[test]
+    fn calendars_of_phones_are_a_switch_of_their_own() {
+        let allowed = AccountUses { dav: false, ..ALL };
+        let closed = Permissions::Inherit.with_access(Full, allowed);
+        assert_eq!(blocked(&closed).len(), DAV.len());
+        assert!(blocked(&closed).iter().all(|name| name.starts_with("dav")));
+        assert_eq!(closed.access(), (Full, allowed));
+        assert_eq!(closed.with_access(Full, ALL), Permissions::Inherit);
     }
 
     #[test]

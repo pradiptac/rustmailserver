@@ -116,7 +116,7 @@ async fn a_shared_mailbox_is_opened_by_its_members_only() {
     assert_eq!(shown["members"], 1);
     assert_eq!(
         shown["allowed"],
-        json!({"imap": true, "pop3": false, "manage_sieve": false, "sending": true})
+        json!({"imap": true, "pop3": false, "manage_sieve": false, "dav": true, "sending": true})
     );
     assert_eq!(o.can_open(), ["anna@example.com"]);
     let account = o.w.engine.account(SUPPORT).unwrap();

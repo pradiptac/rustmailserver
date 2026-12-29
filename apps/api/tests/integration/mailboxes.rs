@@ -1808,7 +1808,8 @@ async fn a_password_from_outside_is_told_to_the_customer() {
 async fn uses_can_be_switched_off_and_on() {
     let (w, _, token, anna) = with_anna().await;
     let path = format!("/mailboxes/{anna}");
-    let new = json!({"imap": true, "pop3": false, "manage_sieve": true, "sending": true});
+    let new =
+        json!({"imap": true, "pop3": false, "manage_sieve": true, "dav": true, "sending": true});
     assert_eq!(show(&w, &token, &anna).await["allowed"], new);
     let used = || w.engine.account(ANNA).unwrap().settings.allowed;
     let default = AccountUses {
@@ -1821,7 +1822,8 @@ async fn uses_can_be_switched_off_and_on() {
     let body = json!({"allowed": {"sending": false}});
     let reply = call(&w, &token, "PATCH", &path, body.clone()).await;
     let changed = reply.expect(200).data().clone();
-    let off = json!({"imap": true, "pop3": false, "manage_sieve": true, "sending": false});
+    let off =
+        json!({"imap": true, "pop3": false, "manage_sieve": true, "dav": true, "sending": false});
     assert_eq!(
         (&changed["allowed"], &changed["pending"]),
         (&off, &json!(true))
@@ -1879,7 +1881,8 @@ async fn uses_can_be_switched_off_and_on() {
     let ben = call(&w, &token, "POST", "/mailboxes", body)
         .await
         .expect(202);
-    let all = json!({"imap": true, "pop3": true, "manage_sieve": true, "sending": true});
+    let all =
+        json!({"imap": true, "pop3": true, "manage_sieve": true, "dav": true, "sending": true});
     assert_eq!(ben.data()["allowed"], all);
     let body = json!({"allowed": {"webmail": false}});
     call(&w, &token, "PATCH", &path, body).await.expect(422);

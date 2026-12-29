@@ -274,6 +274,8 @@ pub struct MailboxUses {
     pub pop3: bool,
     /// Editing filters from mail programs. Webmail does not need it.
     pub manage_sieve: bool,
+    /// Calendar and contacts for phones and other programs. Webmail does not need it.
+    pub dav: bool,
     /// From mail programs and from webmail.
     pub sending: bool,
 }
@@ -285,6 +287,7 @@ impl MailboxUses {
         imap: true,
         pop3: false,
         manage_sieve: true,
+        dav: true,
         sending: true,
     };
 
@@ -293,6 +296,7 @@ impl MailboxUses {
         imap: true,
         pop3: false,
         manage_sieve: false,
+        dav: true,
         sending: true,
     };
 
@@ -301,6 +305,7 @@ impl MailboxUses {
             imap: change.imap.unwrap_or(self.imap),
             pop3: change.pop3.unwrap_or(self.pop3),
             manage_sieve: change.manage_sieve.unwrap_or(self.manage_sieve),
+            dav: change.dav.unwrap_or(self.dav),
             sending: change.sending.unwrap_or(self.sending),
         }
     }
@@ -310,6 +315,7 @@ impl MailboxUses {
         (other.imap && !self.imap)
             || (other.pop3 && !self.pop3)
             || (other.manage_sieve && !self.manage_sieve)
+            || (other.dav && !self.dav)
             || (other.sending && !self.sending)
     }
 }
@@ -320,6 +326,7 @@ impl From<MailboxUses> for AccountUses {
             imap: uses.imap,
             pop3: uses.pop3,
             manage_sieve: uses.manage_sieve,
+            dav: uses.dav,
             sending: uses.sending,
         }
     }
@@ -336,6 +343,8 @@ pub struct ChangeUses {
     pub pop3: Option<bool>,
     /// Editing filters from mail programs.
     pub manage_sieve: Option<bool>,
+    /// Calendar and contacts for phones and other programs.
+    pub dav: Option<bool>,
     /// From mail programs and from webmail.
     pub sending: Option<bool>,
 }
@@ -347,7 +356,10 @@ impl ChangeUses {
 
     /// Of a shared mailbox nothing else can change.
     pub(crate) const fn only_sending(self) -> bool {
-        self.imap.is_none() && self.pop3.is_none() && self.manage_sieve.is_none()
+        self.imap.is_none()
+            && self.pop3.is_none()
+            && self.manage_sieve.is_none()
+            && self.dav.is_none()
     }
 }
 

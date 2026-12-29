@@ -707,6 +707,8 @@ const LEFT_ALONE: &[(&str, &str)] = &[
     ("mail.program_dns_records", "checked_at"),
     ("reseller.brand_blocks", "blocked_at"),
     ("reseller.brands", "updated_at"),
+    ("reseller.sign_in_rules", "updated_at"),
+    ("customer.sign_in_rules", "updated_at"),
     ("reseller.reseller_wallets", "updated_at"),
     ("reseller.resellers", "created_at updated_at"),
     ("reseller.subdomains", "created_at"),

@@ -132,6 +132,8 @@ async fn object_errors_inside_http_200_are_reported() {
         mirrored: Vec::new(),
         access: AccountAccess::Full,
         allowed: AccountUses::ALL,
+        locked: false,
+        networks: Vec::new(),
     };
     let error = engine(&server)
         .configure_account(&bob, &settings)
@@ -353,6 +355,8 @@ fn plain(access: AccountAccess, aliases: &[&str]) -> AccountSettings {
         mirrored: Vec::new(),
         access,
         allowed: AccountUses::ALL,
+        locked: false,
+        networks: Vec::new(),
     }
 }
 

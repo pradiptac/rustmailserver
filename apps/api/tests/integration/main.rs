@@ -53,6 +53,7 @@ mod second_domains;
 mod sending;
 mod servers;
 mod sign_in;
+mod sign_in_rules;
 mod staff;
 mod subscriptions;
 mod support;

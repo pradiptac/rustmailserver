@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, display_name,\n             quota_bytes, status, engine_id, suspension_reason, suspension_rank,\n             allow_imap, allow_pop3, allow_manage_sieve, kind, release_requested_at,\n             address_free_at, purge_at, allow_dav)\n         VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, CASE WHEN $8 THEN 'admin' END,\n             CASE WHEN $8 THEN $9::smallint END, $10, $11, $12, $13, CASE WHEN $14 THEN now() END,\n             CASE WHEN $14 THEN now() END, CASE WHEN $14 THEN now() + interval '30 days' END, $15)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Bool",
+        "Int2",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Text",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ee0c3e90b36d494db2b76cd815c049d4c5a72fb2122f9eb8472508d945d500ef"
+}

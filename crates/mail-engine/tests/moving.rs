@@ -462,6 +462,8 @@ fn settings(aliases: &[&str]) -> AccountSettings {
         mirrored: Vec::new(),
         access: AccountAccess::Blocked,
         allowed: AccountUses::ALL,
+        locked: false,
+        networks: Vec::new(),
     }
 }
 

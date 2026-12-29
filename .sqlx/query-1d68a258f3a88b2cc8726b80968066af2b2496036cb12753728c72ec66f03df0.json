@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET display_name = $2,\n             quota_bytes = CASE WHEN $3::bigint > 0 THEN $3 ELSE quota_bytes END,\n             allow_imap = $4, allow_pop3 = $5, allow_manage_sieve = $6, allow_sending = $7,\n             allow_dav = $8\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1d68a258f3a88b2cc8726b80968066af2b2496036cb12753728c72ec66f03df0"
+}

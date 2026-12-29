@@ -72,6 +72,8 @@ impl Owner {
             mirrored: vec![],
             access: AccountAccess::Full,
             allowed: AccountUses::ALL,
+            locked: false,
+            networks: Vec::new(),
         };
         let done = self
             .engine

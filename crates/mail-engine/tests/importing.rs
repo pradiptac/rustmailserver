@@ -89,6 +89,8 @@ impl Mailbox {
             mirrored: vec![],
             access: AccountAccess::Full,
             allowed: AccountUses::ALL,
+            locked: false,
+            networks: Vec::new(),
         };
         engine.configure_account(&account, &settings).await.unwrap();
         Self {
@@ -379,6 +381,8 @@ async fn a_shared_mailbox_takes_old_mail_too() {
         mirrored: vec![],
         access: AccountAccess::Full,
         allowed: AccountUses::ALL,
+        locked: false,
+        networks: Vec::new(),
     };
     engine.configure_account(&account, &settings).await.unwrap();
     let mailbox = Mailbox {

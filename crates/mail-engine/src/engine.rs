@@ -120,6 +120,11 @@ pub struct AccountSettings {
     pub mirrored: Vec<MirroredName>,
     pub access: AccountAccess,
     pub allowed: AccountUses,
+    /// The password alone opens nothing, because its owner has not set up two-step sign-in in
+    /// time. App passwords go on.
+    pub locked: bool,
+    /// From where it can be opened, as networks. Empty: from everywhere.
+    pub networks: Vec<String>,
 }
 
 /// What an account may be used for while [`AccountAccess`] is open. The two are
@@ -131,6 +136,9 @@ pub struct AccountUses {
     pub pop3: bool,
     /// Editing filters from mail programs. Webmail does it without.
     pub manage_sieve: bool,
+    /// Calendar and contacts for phones and other programs, by CalDAV and CardDAV, and files
+    /// by WebDAV. Webmail does without.
+    pub dav: bool,
     /// From mail programs and from webmail.
     pub sending: bool,
 }
@@ -140,6 +148,7 @@ impl AccountUses {
         imap: true,
         pop3: true,
         manage_sieve: true,
+        dav: true,
         sending: true,
     };
 }

@@ -49,6 +49,8 @@ async fn main() -> anyhow::Result<()> {
         mirrored: Vec::new(),
         access: AccountAccess::Full,
         allowed: AccountUses::ALL,
+        locked: false,
+        networks: Vec::new(),
     };
     engine.configure_account(&account.value, &settings).await?;
     println!(

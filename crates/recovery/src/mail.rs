@@ -88,6 +88,7 @@ struct Mailbox {
     imap: bool,
     pop3: bool,
     manage_sieve: bool,
+    dav: bool,
     sending: bool,
     sending_blocked: bool,
     /// Its address was given away.
@@ -1160,7 +1161,7 @@ async fn mailboxes(step: &mut Step, domain: Uuid) -> Result<Vec<Mailbox>, sqlx::
                m.password_hash IS NOT NULL AS "new_password!",
                CASE WHEN m.password_changed_at > m.password_lost_at THEN NULL
                     ELSE m.password_lost_at END AS password_lost_at, m.allow_imap AS imap,
-               m.allow_pop3 AS pop3, m.allow_manage_sieve AS manage_sieve,
+               m.allow_pop3 AS pop3, m.allow_manage_sieve AS manage_sieve, m.allow_dav AS dav,
                m.allow_sending AS sending, m.sending_blocked_at IS NOT NULL AS "sending_blocked!",
                m.release_requested_at IS NOT NULL AS "released!"
            FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id
@@ -1601,12 +1602,19 @@ async fn take_over(
     let allowed = settings.allowed;
     // Off for many reasons, but on for one only.
     let sending = mailbox.sending || allowed.sending;
-    let uses = (allowed.imap, allowed.pop3, allowed.manage_sieve, sending);
+    let uses = (
+        allowed.imap,
+        allowed.pop3,
+        allowed.manage_sieve,
+        allowed.dav,
+        sending,
+    );
     if uses
         != (
             mailbox.imap,
             mailbox.pop3,
             mailbox.manage_sieve,
+            mailbox.dav,
             mailbox.sending,
         )
     {
@@ -1618,7 +1626,8 @@ async fn take_over(
     sqlx::query!(
         "UPDATE mail.mailboxes SET display_name = $2,
              quota_bytes = CASE WHEN $3::bigint > 0 THEN $3 ELSE quota_bytes END,
-             allow_imap = $4, allow_pop3 = $5, allow_manage_sieve = $6, allow_sending = $7
+             allow_imap = $4, allow_pop3 = $5, allow_manage_sieve = $6, allow_sending = $7,
+             allow_dav = $8
          WHERE id = $1",
         mailbox.id,
         settings.display_name,
@@ -1626,7 +1635,8 @@ async fn take_over(
         allowed.imap,
         allowed.pop3,
         allowed.manage_sieve,
-        sending
+        sending,
+        allowed.dav
     )
     .execute(step.conn())
     .await?;
@@ -1936,10 +1946,10 @@ pub(crate) async fn adopt(
         "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, display_name,
              quota_bytes, status, engine_id, suspension_reason, suspension_rank,
              allow_imap, allow_pop3, allow_manage_sieve, kind, release_requested_at,
-             address_free_at, purge_at)
+             address_free_at, purge_at, allow_dav)
          VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, CASE WHEN $8 THEN 'admin' END,
              CASE WHEN $8 THEN $9::smallint END, $10, $11, $12, $13, CASE WHEN $14 THEN now() END,
-             CASE WHEN $14 THEN now() END, CASE WHEN $14 THEN now() + interval '30 days' END)",
+             CASE WHEN $14 THEN now() END, CASE WHEN $14 THEN now() + interval '30 days' END, $15)",
         id,
         domain.customer,
         domain.id,
@@ -1957,7 +1967,8 @@ pub(crate) async fn adopt(
         } else {
             "person"
         },
-        given_away
+        given_away,
+        settings.allowed.dav
     )
     .execute(step.conn())
     .await?;

@@ -21,7 +21,7 @@ pub enum ExportError {
 
 /// Each names its columns, so that a new secret does not get in by itself. `$1` is the
 /// customer. Not here: hashes and secrets, and what the platform notes about abuse for itself.
-const PARTS: [(&str, &str); 38] = [
+const PARTS: [(&str, &str); 39] = [
     (
         "customer",
         "SELECT id, name, contact_email, contact_phone, status, suspension_reason,
@@ -48,6 +48,12 @@ const PARTS: [(&str, &str); 38] = [
                 (SELECT m.confirmed_at FROM identity.mfa_settings m
                  WHERE m.user_id = u.id) AS two_step_since
          FROM identity.users u WHERE u.customer_id = $1 ORDER BY u.id",
+    ),
+    (
+        "rules_for_signing_in",
+        "SELECT portal_two_step_from, portal_networks, mailbox_two_step_days, mailbox_networks,
+                active_sync, updated_at
+         FROM customer.sign_in_rules WHERE customer_id = $1",
     ),
     (
         "sessions",
@@ -90,6 +96,7 @@ const PARTS: [(&str, &str); 38] = [
         "mailboxes",
         "SELECT m.id, m.kind, m.domain_id, m.local_part, m.display_name, m.status, m.suspension_reason,
                 m.quota_bytes, m.used_bytes, m.allow_imap, m.allow_pop3, m.allow_manage_sieve,
+                m.allow_dav, m.allow_active_sync, m.two_step_due_at, m.two_step_exempt, m.two_step_locked, m.networks_exempt,
                 m.allow_sending, m.two_step, m.sending_blocked_at, m.password_changed_at,
                 m.awaiting_password, m.invited_to, m.invitation_expires_at,
                 m.created_at, m.deleted_at,

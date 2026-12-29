@@ -150,6 +150,7 @@ struct Claimed {
     allow_imap: bool,
     allow_pop3: bool,
     allow_manage_sieve: bool,
+    allow_dav: bool,
     allow_sending: bool,
     /// None: the domain is not on the mail server, which should not happen.
     domain_engine_id: Option<String>,
@@ -234,8 +235,11 @@ impl Claimed {
                 imap: self.allow_imap,
                 pop3: self.allow_pop3,
                 manage_sieve: self.allow_manage_sieve,
+                dav: self.allow_dav,
                 sending: self.allow_sending,
             },
+            locked: false,
+            networks: Vec::new(),
         }
     }
 }
@@ -564,7 +568,7 @@ impl Worker {
                               WHERE a.mailbox_id = m.id AND a.alias ORDER BY 1) AS "aliases!",
                         CASE WHEN d.moving_since IS NOT NULL AND v.access IN ('full', 'no_sending')
                              THEN 'blocked' ELSE v.access END AS "access!", d.engine_id AS "domain_engine_id?", m.engine_id,
-                        m.allow_imap, m.allow_pop3, m.allow_manage_sieve, m.allow_sending,
+                        m.allow_imap, m.allow_pop3, m.allow_manage_sieve, m.allow_dav, m.allow_sending,
                         m.password_hash, m.remove_two_step, m.revoke_requested_at,
                         m.cancel_mail_requested_at, m.revision, m.server_work, m.urgent, m.failures,
                         $3::boolean AS "unconfirmed!",

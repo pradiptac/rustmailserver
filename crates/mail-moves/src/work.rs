@@ -1148,7 +1148,7 @@ impl Worker {
                             b.local_part, f.local_part) || '@' || d.name AS "address!",
                    b.display_name, b.quota_bytes AS "quota_bytes?",
                    b.allow_imap AS "allow_imap?", b.allow_pop3 AS "allow_pop3?",
-                   b.allow_manage_sieve AS "allow_manage_sieve?",
+                   b.allow_manage_sieve AS "allow_manage_sieve?", b.allow_dav AS "allow_dav?",
                    b.allow_sending AS "allow_sending?",
                    ARRAY(SELECT a.local_part FROM mail.addresses a
                          WHERE a.mailbox_id = b.id AND a.alias ORDER BY 1) AS "aliases!",
@@ -1233,8 +1233,11 @@ impl Worker {
                         imap: row.allow_imap.unwrap_or(false),
                         pop3: row.allow_pop3.unwrap_or(false),
                         manage_sieve: row.allow_manage_sieve.unwrap_or(false),
+                        dav: row.allow_dav.unwrap_or(false),
                         sending: row.allow_sending.unwrap_or(false),
                     },
+                    locked: false,
+                    networks: Vec::new(),
                 };
                 if row.shared {
                     MoveWhat::Shared(settings)

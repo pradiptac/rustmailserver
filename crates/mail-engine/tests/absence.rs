@@ -123,6 +123,8 @@ impl Mailbox {
             mirrored: vec![],
             access,
             allowed: AccountUses::ALL,
+            locked: false,
+            networks: Vec::new(),
         };
         engine
             .configure_account(&self.as_ref(), &settings)

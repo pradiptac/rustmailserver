@@ -103,6 +103,7 @@ struct Row {
     allow_imap: bool,
     allow_pop3: bool,
     allow_manage_sieve: bool,
+    allow_dav: bool,
     allow_sending: bool,
     two_step: Option<bool>,
     sending_blocked_at: Option<OffsetDateTime>,
@@ -141,6 +142,7 @@ impl Row {
                 imap: self.allow_imap,
                 pop3: self.allow_pop3,
                 manage_sieve: self.allow_manage_sieve,
+                dav: self.allow_dav,
                 sending: self.allow_sending,
             },
             sending_block: self
@@ -184,7 +186,8 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, Mailbox
                created_at AS "created_at!", server_work AS "server_work!", last_error,
                domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!",
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
-               allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
+               allow_manage_sieve AS "allow_manage_sieve!", allow_dav AS "allow_dav!",
+               allow_sending AS "allow_sending!",
                two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,
                block_password_changed AS "block_password_changed!", kind AS "kind!", members,
                address_released AS "address_released!", address_releasing AS "address_releasing!",
@@ -308,7 +311,8 @@ async fn select(
                created_at AS "created_at!", server_work AS "server_work!", last_error,
                domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!",
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
-               allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
+               allow_manage_sieve AS "allow_manage_sieve!", allow_dav AS "allow_dav!",
+               allow_sending AS "allow_sending!",
                two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,
                block_password_changed AS "block_password_changed!", kind AS "kind!", members,
                address_released AS "address_released!", address_releasing AS "address_releasing!",
@@ -367,7 +371,8 @@ async fn select(
                created_at AS "created_at!", server_work AS "server_work!", last_error,
                domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!",
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
-               allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
+               allow_manage_sieve AS "allow_manage_sieve!", allow_dav AS "allow_dav!",
+               allow_sending AS "allow_sending!",
                two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,
                block_password_changed AS "block_password_changed!", kind AS "kind!", members,
                address_released AS "address_released!", address_releasing AS "address_releasing!",
@@ -582,9 +587,9 @@ pub(crate) async fn insert_nameless(
     sqlx::query!(
         "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, display_name,
              quota_bytes, password_hash, import_id, request_key, next_run_at,
-             allow_imap, allow_pop3, allow_manage_sieve, allow_sending, kind)
+             allow_imap, allow_pop3, allow_manage_sieve, allow_sending, kind, allow_dav)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + make_interval(secs => $10),
-             $11, $12, $13, $14, $15)",
+             $11, $12, $13, $14, $15, $16)",
         id.as_uuid(),
         place.customer,
         place.domain,
@@ -599,7 +604,8 @@ pub(crate) async fn insert_nameless(
         spec.allowed.pop3,
         spec.allowed.manage_sieve,
         spec.allowed.sending,
-        spec.kind.as_str()
+        spec.kind.as_str(),
+        spec.allowed.dav
     )
     .execute(tx.conn())
     .await?;
@@ -1117,7 +1123,8 @@ impl Mailboxes {
         }
         sqlx::query!(
             "UPDATE mail.mailboxes SET display_name = $2, quota_bytes = $3, allow_imap = $4,
-                 allow_pop3 = $5, allow_manage_sieve = $6, allow_sending = $7
+                 allow_pop3 = $5, allow_manage_sieve = $6, allow_sending = $7,
+                 allow_dav = $8
              WHERE id = $1",
             id.as_uuid(),
             name,
@@ -1125,7 +1132,8 @@ impl Mailboxes {
             allowed.imap,
             allowed.pop3,
             allowed.manage_sieve,
-            allowed.sending
+            allowed.sending,
+            allowed.dav
         )
         .execute(tx.conn())
         .await?;

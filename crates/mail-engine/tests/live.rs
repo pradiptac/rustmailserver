@@ -423,6 +423,8 @@ async fn domain_and_mailbox_lifecycle() {
         mirrored: Vec::new(),
         access: AccountAccess::Full,
         allowed: AccountUses::ALL,
+        locked: false,
+        networks: Vec::new(),
     };
     let alice_account = engine.create_account(account("alice")).await.unwrap().value;
     engine
@@ -468,6 +470,8 @@ async fn domain_and_mailbox_lifecycle() {
             sending: false,
             ..AccountUses::ALL
         },
+        locked: false,
+        networks: Vec::new(),
     };
     for access in [
         AccountAccess::Blocked,
@@ -778,6 +782,8 @@ async fn shared_mailbox_lifecycle() {
         mirrored: Vec::new(),
         access: AccountAccess::Full,
         allowed: AccountUses::ALL,
+        locked: false,
+        networks: Vec::new(),
     };
     let mut people = Vec::new();
     for person in ["anna", "ben", "eve"] {
@@ -1066,6 +1072,8 @@ impl Fixture {
                 mirrored: Vec::new(),
                 access: AccountAccess::Full,
                 allowed: AccountUses::ALL,
+                locked: false,
+                networks: Vec::new(),
             };
             engine.configure_account(&account, &open).await.unwrap();
             accounts.push(account);
@@ -1398,6 +1406,8 @@ async fn a_mailbox_reaches_100_recipients_an_hour() {
         mirrored: Vec::new(),
         access: AccountAccess::Full,
         allowed: AccountUses::ALL,
+        locked: false,
+        networks: Vec::new(),
     };
     let engine = &world.engine;
     engine
@@ -1426,6 +1436,8 @@ async fn uses_and_app_passwords_of_a_mailbox() {
             mirrored: Vec::new(),
             access,
             allowed,
+            locked: false,
+            networks: Vec::new(),
         };
         engine.configure_account(account, &settings).await.unwrap()
     };
@@ -1606,6 +1618,8 @@ async fn a_mailbox_that_may_not_send_invites_nobody() {
                 sending,
                 ..AccountUses::ALL
             },
+            locked: false,
+            networks: Vec::new(),
         };
         let account = &world.accounts[0];
         let configure = world.engine.configure_account(account, &settings);
@@ -1677,6 +1691,8 @@ async fn second_domain_catch_all_and_lists_of_the_rules() {
         mirrored: vec![there("anna"), there("info")],
         access: AccountAccess::Full,
         allowed: AccountUses::ALL,
+        locked: false,
+        networks: Vec::new(),
     };
     let wrong = DomainRef {
         id: other.id.clone(),
@@ -1804,6 +1820,8 @@ async fn an_address_changes_and_goes_to_somebody_else() {
         mirrored: Vec::new(),
         access: AccountAccess::Full,
         allowed: AccountUses::ALL,
+        locked: false,
+        networks: Vec::new(),
     };
     let engine = &world.engine;
     engine.configure_account(&account, &settings).await.unwrap();
@@ -2036,6 +2054,8 @@ async fn a_transfer_that_began_before_reaches_no_new_holder() {
         mirrored: Vec::new(),
         access,
         allowed: AccountUses::ALL,
+        locked: false,
+        networks: Vec::new(),
     };
     let domain = world.domain.name.clone();
     for account in &mut world.accounts[1..] {
@@ -2240,6 +2260,8 @@ async fn old_mail_of_somebody_who_left_goes_to_the_colleagues() {
             mirrored: Vec::new(),
             access: AccountAccess::Full,
             allowed: AccountUses::ALL,
+            locked: false,
+            networks: Vec::new(),
         };
         engine.configure_account(&group, &open).await.unwrap();
         groups.push(group);
@@ -2324,6 +2346,8 @@ async fn old_mail_of_somebody_who_left_goes_to_the_colleagues() {
         mirrored: Vec::new(),
         access: AccountAccess::Refused,
         allowed: AccountUses::ALL,
+        locked: false,
+        networks: Vec::new(),
     };
     engine.configure_account(&ann, &closed).await.unwrap();
     engine.refresh().await.unwrap();
