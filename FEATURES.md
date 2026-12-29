@@ -171,6 +171,7 @@ Three more kinds of people:
 - Owners set there: automatic replies, filters, forwarding, their password, app passwords and two-step sign-in.
 - Replace a forgotten password without an administrator, with a code to a confirmed private address. The link is on the sign-in page of the webmail. The administrators get one email a day about it. Not for mailboxes that also open a portal.
 - Set or change that address with a link that is sent into the mailbox. A changed one works after 7 days, and until then the old one can take the change back.
+- Nobody sees when somebody else is busy, not even colleagues, unless that person shares the calendar.
 - The webmail also gives access to contacts, calendars and files of the mailbox. Our tests cover mail, automatic replies and sign-in, not these three.
 - An attachment of 20 MB is tested.
 - Mail programs: IMAP on port 993, POP3 on 995, sending on 465 and 587, filters on 4190. All encrypted.

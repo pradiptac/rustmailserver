@@ -956,7 +956,11 @@ def webmail():
     # As in crates/auth/src/password.rs. The default is 8, for passwords that people
     # set in the webmail; the platform sends hashes and checks them itself.
     call("x:Authentication/set", {"update": {"singleton": {"minPasswordLength": 12}}})
+    # The Community version takes all its domains for one company: whoever has a mailbox could
+    # ask when somebody of another customer is busy. A calendar that is shared stays readable.
+    call("x:Calendar/set", {"update": {"singleton": {"shareFreeBusy": False}}})
     print("the webmail can sign people in, and wants passwords of 12 characters")
+    print("nobody sees when others are busy")
 
 
 def metrics():

@@ -2,6 +2,12 @@
 
 The version is in `Cargo.toml`. The API, the workers and the portals show the same number. The middle number is the development phase; the last one is raised with every release within a phase.
 
+## 0.14.0 (in work)
+
+**Repaired**
+
+- Whoever had a mailbox could ask the mail server when somebody else is busy, also at another customer. It told only the times, no titles. This is closed; colleagues who want to see each other's times share their calendar.
+
 ## 0.13.0
 
 Everyday work with users: people help themselves with passwords, and an administrator can deal with many mailboxes, new names and somebody who leaves.

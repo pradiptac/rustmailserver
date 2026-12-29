@@ -1515,6 +1515,7 @@ async fn jmap(user: &str, method: &str, arguments: Value) -> Value {
     let using = [
         "urn:ietf:params:jmap:core",
         "urn:ietf:params:jmap:calendars",
+        "urn:ietf:params:jmap:principals:availability",
         "urn:stalwart:jmap",
     ];
     let request = request.json(&json!({"using": using, "methodCalls": [[method, arguments, "0"]]}));
@@ -1615,6 +1616,35 @@ async fn a_mailbox_that_may_not_send_invites_nobody() {
     settle();
     assert!(arrived_outside(&guest("after")).await.is_empty());
     world.remove().await;
+}
+
+/// The mail server cannot tell the customers of the Community version apart. Whoever knows
+/// the short number of a mailbox could ask when a person of another company is busy.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a running Stalwart; use scripts/test-live.sh"]
+async fn nobody_sees_when_another_customer_is_busy() {
+    let ours = Fixture::new(&["anna"]).await;
+    let theirs = Fixture::new(&["ben"]).await;
+    let (anna, ben) = (ours.address("anna"), theirs.address("ben"));
+    let calendars = jmap(&ben, "Calendar/get", json!({"ids": null})).await;
+    let calendar = calendars["list"][0]["id"].as_str().unwrap();
+    let event = json!({
+        "@type": "Event", "calendarIds": {calendar: true}, "title": "Merger",
+        "start": "2037-03-01T09:00:00", "timeZone": "Etc/UTC", "duration": "PT1H",
+    });
+    let event = jmap(&ben, "CalendarEvent/set", json!({"create": {"new": event}})).await;
+    assert!(event["created"]["new"].is_object(), "{event}");
+    let busy = json!({
+        "id": theirs.accounts[0].id.as_str(), "showDetails": true,
+        "utcStart": "2037-03-01T00:00:00Z", "utcEnd": "2037-03-02T00:00:00Z",
+    });
+    // The question is right: Ben sees his own hour.
+    let own = jmap(&ben, "Principal/getAvailability", busy.clone()).await;
+    let seen = jmap(&anna, "Principal/getAvailability", busy).await;
+    ours.remove().await;
+    theirs.remove().await;
+    assert_eq!(own["list"].as_array().map(Vec::len), Some(1), "{own}");
+    assert_eq!(seen["type"], "forbidden", "{seen}");
 }
 
 /// Names in a second domain, mail to unknown names and what the rules read. The mail itself

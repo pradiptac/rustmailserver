@@ -301,6 +301,8 @@ An update of Stalwart's spam rules adds and changes rules by name and deletes no
 
 The JMAP endpoint serves mail and management. All 140 `x:*` objects of this version were tried as a mail user: only things of the own mailbox answer (password, app passwords, rules, masked addresses, calendar settings and the like), everything else is `forbidden`. Other mailboxes are `accountNotFound`, and names of others cannot be searched. `scripts/test-webmail.mjs` keeps the important ones.
 
+**Busy times are closed.** `Principal/getAvailability` takes the number of any mailbox, and numbers are short and consecutive. The Community version takes all domains for one company, so it told everybody when somebody of another customer was busy (only the times). `x:Calendar.shareFreeBusy` is therefore off, for all mail servers and also within a company: the server has no setting per domain. A calendar that its owner shares stays readable. The live test asks across two customers.
+
 People with two-step sign-in get OAuth tokens instead: `sw1.<random>.<address>`. The client for this, `resellermail-webmail`, may only reach mail, contacts, calendars and files.
 
 How it is set up and updated: [10](10-docker-deployment.md#webmail).
