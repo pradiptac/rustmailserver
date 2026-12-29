@@ -8,7 +8,7 @@ use axum::{
 };
 use resellermail_api_common::ApiError;
 use resellermail_audit::{Category, ExportError};
-use resellermail_mailboxes::{MailboxFilter, MailboxKind, MailboxStatus};
+use resellermail_mailboxes::{MailboxFilter, MailboxKind, MailboxStatus, TwoStepFilter};
 use resellermail_rbac::{Permission, RbacError};
 use resellermail_tenants::{CustomerFilter, TenantError, TenantStatus};
 use serde::Deserialize;
@@ -67,6 +67,8 @@ pub struct MailboxFileParams {
     absence: Option<bool>,
     /// Only those whose owner has not chosen a password yet.
     awaiting_password: Option<bool>,
+    /// Mailboxes of people by two-step sign-in. `missing`: neither set up, nor locked, nor exempt.
+    two_step: Option<TwoStepFilter>,
 }
 
 /// Mailboxes in your scope as a CSV file of at most 100,000 lines.
@@ -99,6 +101,7 @@ pub async fn mailboxes(
         unused_since: params.unused_since,
         absence: params.absence.unwrap_or_default(),
         awaiting_password: params.awaiting_password.unwrap_or_default(),
+        two_step: params.two_step,
     };
     let file = state.mailboxes.export(&actor, &filter, &client).await?;
     // Several of them lie in one folder.

@@ -25,9 +25,12 @@ mod manage;
 mod names;
 pub mod networks;
 mod old_mail;
+mod own_page;
+mod own_work;
 mod password_told;
 mod recovery;
 mod shared;
+mod sign_in_rules;
 mod sign_in_warnings;
 mod told;
 mod words;
@@ -48,9 +51,16 @@ pub use import::{Import, ImportResult, ImportedMailbox};
 pub use links::{Invitation, Invited, PasswordLink, SendTo};
 pub use lists::{ChangeList, List, ListMembers, NewList};
 pub use lost_passwords::tell_lost_passwords;
-pub use manage::{Changes, MailboxFilter, NewMailbox, PasswordReset};
+pub use manage::{Changes, MailboxFilter, NewMailbox, PasswordReset, TwoStepFilter};
+pub use own_page::{
+    Claim, MadeForOwner, MailboxSecurity, OwnPage, Proof, SecurityLink, SentTo, Session,
+    TwoStepSetup,
+};
 pub use recovery::{RecoveryLink, address_requested, code_requested, tell_recovered_passwords};
 pub use shared::{Member, Members, Membership, Memberships};
+pub use sign_in_rules::{
+    MailboxSignInRules, remind_owners_of_two_step, tell_administrators_of_two_step,
+};
 pub use sign_in_warnings::warn_about_sign_ins;
 pub use work::{CancelError, Lane, Worker, cancel_mail_of};
 
@@ -121,6 +131,14 @@ pub enum MailboxError {
     Database(#[from] sqlx::Error),
     #[error("unexpected value in the database: {0}")]
     Data(&'static str),
+    /// To somebody who wants to open a mailbox. Never says why.
+    #[error("the mailbox is not opened")]
+    Refused,
+    /// The password is right.
+    #[error("a code of two-step sign-in is missing")]
+    CodeNeeded,
+    #[error("the mail server did not answer: {0}")]
+    MailServer(resellermail_mail_engine::MailError),
     #[error(transparent)]
     Crypto(#[from] resellermail_crypto::CryptoError),
     #[error(transparent)]
@@ -399,6 +417,34 @@ impl SendingBlock {
     }
 }
 
+/// Whether the owner of a mailbox has set up two-step sign-in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TwoStepState {
+    On,
+    Off,
+    /// The mail server was not asked yet.
+    Unknown,
+}
+
+impl TwoStepState {
+    const fn of(seen: Option<bool>) -> Self {
+        match seen {
+            Some(true) => Self::On,
+            Some(false) => Self::Off,
+            None => Self::Unknown,
+        }
+    }
+
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::On => "on",
+            Self::Off => "off",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct Mailbox {
     pub id: Uuid,
@@ -444,8 +490,18 @@ pub struct Mailbox {
     #[serde(with = "time::serde::rfc3339::option")]
     pub password_lost_at: Option<OffsetDateTime>,
     /// Signing in also needs a code from an app, as the owner has set up. Known
-    /// from the last check, absent before the first.
-    pub two_step: Option<bool>,
+    /// from the last check. Absent for a shared mailbox.
+    pub two_step: Option<TwoStepState>,
+    /// The company asks for it, and until then the owner has time. Absent: nobody asks.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub two_step_due_at: Option<OffsetDateTime>,
+    /// An administrator decided that this one does not need it.
+    pub two_step_exempt: bool,
+    /// That time is over: the password alone opens nothing until the owner has set it up. Mail
+    /// arrives, and app passwords that were there before go on.
+    pub two_step_locked: bool,
+    /// Can be opened from everywhere, whatever networks the company allows.
+    pub networks_exempt: bool,
     /// Mail for the whole domain is stopped.
     pub domain_suspended: bool,
     /// The domain is closed for up to an hour while it is moved to another server.

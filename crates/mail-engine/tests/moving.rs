@@ -464,6 +464,8 @@ fn settings(aliases: &[&str]) -> AccountSettings {
         allowed: AccountUses::ALL,
         locked: false,
         networks: Vec::new(),
+        programs_only: false,
+        app_password_place: false,
     }
 }
 
@@ -1853,6 +1855,22 @@ async fn a_domain_moves_with_everything() {
             ..MoveForwarder::default()
         }),
     });
+    // Cara has not set up two-step sign-in in time.
+    world.add("cara", &[]).await;
+    let cara = world.items[3].address.clone();
+    let locked = AccountSettings {
+        locked: true,
+        ..settings(&[])
+    };
+    let at_source = AccountRef {
+        id: world.s(3).into(),
+        address: cara.clone(),
+        ..Default::default()
+    };
+    let source = Source.engine();
+    let state = source.configure_account(&at_source, &locked).await;
+    assert!(state.unwrap().locked);
+    world.items[3].what = MoveWhat::Mailbox(locked.clone());
     eventually("making signing keys", || async {
         signing_keys(Source, &world.main().source).await.len() == 2
     })
@@ -2041,6 +2059,23 @@ async fn a_domain_moves_with_everything() {
         assert!(!state.changed, "masked addresses are no change");
         assert_eq!(state.two_step, index == 1);
     }
+    // The lock comes along, it is not made again there.
+    let account = AccountRef {
+        id: world.t(3).into(),
+        address: cara.clone(),
+        ..Default::default()
+    };
+    let open = AccountSettings {
+        access: AccountAccess::Full,
+        ..locked
+    };
+    let there = Target.admin("x:Account/get", json!({"ids": [&account.id]}));
+    let password = there.await["list"][0]["credentials"]["0"].clone();
+    assert_eq!(password["expiresAt"], "2001-01-01T00:00:00Z");
+    assert!(password["otpUrl"].is_string());
+    let state = Target.engine().configure_account(&account, &open).await;
+    assert!(state.unwrap().locked);
+    assert!(!Target.signs_in(&cara, PASSWORD));
     assert!(Target.signs_in(&anna, new_password));
     assert!(!Target.signs_in(&anna, PASSWORD));
     assert!(!Target.signs_in(&ben, PASSWORD), "the code is missing");
@@ -2343,6 +2378,10 @@ async fn whatever_a_killed_process_leaves_is_taken_back() {
 async fn monitoring_sees_shown_hashes_but_only_its_own() {
     let world = World::new(&["monitor", "other"]).await;
     let account = world.s(0);
+    // The key of the platform belongs to an account of its own. No mailbox can have one.
+    let allows = json!({"update": {account: {"quotas/maxApiKeys": 1}}});
+    let done = Source.admin("x:Account/set", allows).await;
+    assert!(done.get("notUpdated").is_none(), "{done}");
     // The rights of STALWART_MONITOR_KEY that this needs.
     let key = json!({"description": "monitoring", "permissions": {"@type": "Replace",
         "permissions": {"authenticate": true, "sysAccountPasswordGet": true}}});

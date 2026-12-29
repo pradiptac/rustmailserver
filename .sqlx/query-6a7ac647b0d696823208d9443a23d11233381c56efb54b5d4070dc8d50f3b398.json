@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailbox_security SET step = NULL, step_id = NULL, sealed_secret = NULL,\n             password_hash = NULL, new_password = false, step_until = NULL\n         WHERE step IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "6a7ac647b0d696823208d9443a23d11233381c56efb54b5d4070dc8d50f3b398"
+}

@@ -1,0 +1,137 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.customer_id AS customer,\n                      m.local_part || '@' || d.name AS \"address!\", m.display_name,\n                      m.engine_id AS account, n.name AS \"node?\",\n                      coalesce(m.two_step, false) OR EXISTS (\n                          SELECT 1 FROM mail.mailbox_security s\n                          WHERE s.mailbox_id = m.id AND s.step = 'confirmed') AS \"two_step!\", m.two_step_due_at AS due_at,\n                      m.two_step_locked AS locked, a.networks AS \"networks!\",\n                      a.networks = '{}' OR $3::inet <<= ANY (a.networks::inet[]) AS \"inside!\",\n                      mail.password_refused(m.id, $2) IS NOT NULL AS \"refused!\"\n               FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id\n               LEFT JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n               CROSS JOIN LATERAL (\n                   SELECT mail.networks_of(m.customer_id, m.networks_exempt) AS networks) a\n               WHERE m.id = $1 AND m.status <> 'deleted'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "customer",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "account",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "engine_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "node?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "two_step!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "due_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "two_step_due_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "locked",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "two_step_locked"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "networks!",
+        "type_info": "CidrArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "inside!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "refused!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Inet"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      true,
+      true,
+      true,
+      null,
+      true,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "a6a794bbb50240648dbc510a70b2513249ac657fcc02dc7349b6a7600dd5d2c0"
+}

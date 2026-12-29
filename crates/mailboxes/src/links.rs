@@ -44,7 +44,9 @@ pub(crate) const RESET: &str = "reset";
 pub(crate) const ADDRESS: &str = "address";
 pub(crate) const CONFIRM: &str = "confirm";
 pub(crate) const UNDO: &str = "undo";
-pub(crate) const ALL: [&str; 6] = [INVITE, CODE, RESET, ADDRESS, CONFIRM, UNDO];
+/// Opens the page of [`crate::own_page`] and stands for the owner there.
+pub(crate) const SECURITY: &str = "security";
+pub(crate) const ALL: [&str; 7] = [INVITE, CODE, RESET, ADDRESS, CONFIRM, UNDO, SECURITY];
 
 const PASSWORD_PAGE: &str = "/mailbox/password";
 
@@ -799,7 +801,7 @@ impl Mailboxes {
         end_links(
             tx.conn(),
             owner.id,
-            &[INVITE, CODE, RESET, ADDRESS, CONFIRM],
+            &[INVITE, CODE, RESET, ADDRESS, CONFIRM, SECURITY],
         )
         .await?;
         let (action, detail) = if invited {

@@ -5,6 +5,7 @@
 
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
+use resellermail_crypto::Sealer;
 use resellermail_dns::{Cloudflare, DnsSettings, Resolver};
 use resellermail_domains::{Names, Pace, Worker};
 use resellermail_mail_engine::{Absences, MailEngine, StalwartAbsences, StalwartEngine};
@@ -15,10 +16,11 @@ use resellermail_provisioning_worker::{
 use resellermail_rbac::Db;
 use resellermail_runtime::Parts;
 
-const SECRETS: [&str; 3] = [
+const SECRETS: [&str; 4] = [
     "mail_nodes.api_key",
     "mail_names.cloudflare_token",
     "absence_nodes",
+    "mailboxes.encryption_keys",
 ];
 const IDLE: Duration = Duration::from_secs(2);
 
@@ -45,6 +47,11 @@ async fn main() -> anyhow::Result<()> {
             endpoints: settings.dns.resolver_urls()?,
             ..DnsSettings::default()
         })?;
+        if settings.mailboxes.is_none() {
+            tracing::warn!(
+                "no mailboxes.encryption_keys: owners cannot set up two-step sign-in (docs/10)"
+            );
+        }
         let mut nodes = Vec::new();
         for (name, mail) in settings.mail_nodes()? {
             let ca = resellermail_runtime::mail_ca(mail)?;
@@ -61,6 +68,11 @@ async fn main() -> anyhow::Result<()> {
                     None
                 }
             };
+            let mut mailboxes =
+                resellermail_mailboxes::Worker::new(db.clone(), engine.clone(), name);
+            if let Some(own) = &settings.mailboxes {
+                mailboxes = mailboxes.with_sealer(Sealer::new(&own.encryption_keys)?);
+            }
             nodes.push(Workers {
                 absences: AbsenceWorker::new(db.clone(), engine.clone(), replies, name),
                 name: name.to_owned(),
@@ -71,7 +83,7 @@ async fn main() -> anyhow::Result<()> {
                     name,
                     Pace::default(),
                 ),
-                mailboxes: resellermail_mailboxes::Worker::new(db.clone(), engine, name),
+                mailboxes,
             });
         }
         let own = &settings.mail_names;

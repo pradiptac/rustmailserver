@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH gone AS (\n                       DELETE FROM mail.mailbox_sessions WHERE token_hash = ANY (ARRAY(\n                           SELECT token_hash FROM mail.mailbox_sessions\n                           WHERE expires_at < now() - interval '1 day'\n                             AND (SELECT infrastructure.time_is_sure())\n                           LIMIT $1))\n                       RETURNING 1)\n                   SELECT count(*) AS \"n!\" FROM gone",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "fb1e400969c495884993ced8af97137cf0cf060194dbc981d67e5445ce1ef6b9"
+}

@@ -67,6 +67,15 @@ pub const MAILBOX_BROWSER: Limit = limit("mailbox-browser", 5, 3600);
 pub const MAILBOX_CODE: Limit = limit("mailbox-code", 30, 300);
 /// Links to mailboxes cannot be guessed. A whole company opens its invitations in one office.
 pub const MAILBOX_LINK: Limit = limit("mailbox-link", 300, 600);
+/// Sign-ins to the page of owners: per address of the network, per mailbox from one address, and
+/// per mailbox in a day. The mail server shuts out who tries too often, so less gets there.
+pub const MAILBOX_OPEN: Limit = limit("mailbox-open", 60, 900);
+pub const MAILBOX_OPEN_ONE: Limit = limit("mailbox-open-one", 10, 900);
+pub const MAILBOX_OPEN_DAY: Limit = limit("mailbox-open-day", 80, 86_400);
+/// What an owner does there, per mailbox, and what asks for the password again. Strangers never
+/// get so far, so they cannot use these up.
+pub const MAILBOX_OWNER: Limit = limit("mailbox-owner", 300, 900);
+pub const MAILBOX_OWNER_PASSWORD: Limit = limit("mailbox-owner-password", 30, 900);
 pub const INVITE: Limit = limit("invite", 100, 3600);
 /// New resellers and customers per user.
 pub const CREATE: Limit = limit("create", 200, 3600);

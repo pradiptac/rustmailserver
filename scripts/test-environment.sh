@@ -207,6 +207,7 @@ only AUTH_SIGNING_KEY api
 only AUTH_ENCRYPTION_KEYS api
 only REDIS_PASSWORD api redis
 only IMPORTS_ENCRYPTION_KEYS api import-worker
+only MAILBOXES_ENCRYPTION_KEYS api provisioning-worker
 senders=(api billing-worker monitoring-worker notification-worker import-worker)
 [[ -z "${passed[move-worker]:-}" ]] || senders+=(move-worker)
 only EMAILS_ENCRYPTION_KEYS "${senders[@]}"
@@ -488,7 +489,7 @@ while IFS='=' read -r name secret; do
   [[ -n "$secret" ]] || continue
   grep -qF -- "$secret" <<<"$logs" && fail "$name appears in the logs"
 done < <(cat .env .env.move .env.import .env.absence 2>/dev/null)
-for name in AUTH_ENCRYPTION_KEYS EMAILS_ENCRYPTION_KEYS IMPORTS_ENCRYPTION_KEYS; do
+for name in AUTH_ENCRYPTION_KEYS EMAILS_ENCRYPTION_KEYS IMPORTS_ENCRYPTION_KEYS MAILBOXES_ENCRYPTION_KEYS; do
   # Without the names of the keys, and each of several.
   for secret in $(value "$name" | tr ',' '\n' | cut -d: -f2); do
     grep -qF -- "$secret" <<<"$logs" && fail "a key of $name appears in the logs"

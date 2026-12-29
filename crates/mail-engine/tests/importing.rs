@@ -91,6 +91,8 @@ impl Mailbox {
             allowed: AccountUses::ALL,
             locked: false,
             networks: Vec::new(),
+            programs_only: false,
+            app_password_place: false,
         };
         engine.configure_account(&account, &settings).await.unwrap();
         Self {
@@ -383,6 +385,8 @@ async fn a_shared_mailbox_takes_old_mail_too() {
         allowed: AccountUses::ALL,
         locked: false,
         networks: Vec::new(),
+        programs_only: false,
+        app_password_place: false,
     };
     engine.configure_account(&account, &settings).await.unwrap();
     let mailbox = Mailbox {

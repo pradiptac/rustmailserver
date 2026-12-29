@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailbox_recovery_codes SET used_at = now()\n             WHERE mailbox_id = $1 AND code_hash = $2 AND used_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fdbd14d14db1c5ac3b04de40499e2dab115a7945b32237845a20587df3d8b4b0"
+}

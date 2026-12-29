@@ -135,9 +135,11 @@ services:
       RM__DNS__RESERVED_NAMES: ${RESERVED_NAMES:-}
       RM__IMPORTS__ENCRYPTION_KEYS: !reset null
       RM__IMPORTS__ENCRYPTION_KEYS__FILE: /run/secrets/imports_encryption_keys
+      RM__MAILBOXES__ENCRYPTION_KEYS: !reset null
+      RM__MAILBOXES__ENCRYPTION_KEYS__FILE: /run/secrets/mailboxes_encryption_keys
     secrets: [database_url, emails_encryption_keys, redis_url, auth_signing_key, auth_encryption_keys,
       node01_queue_key, node02_queue_key, razorpay_webhook_secret, razorpay_previous_webhook_secret,
-      imports_encryption_keys]
+      imports_encryption_keys, mailboxes_encryption_keys]
   provisioning-worker:
     <<: *logging
     entrypoint: ["/with-secrets.sh"]
@@ -150,10 +152,13 @@ services:
       RM__MAIL_NODES__NODE02__API_KEY__FILE: ${STALWART_NODE02_URL:+/run/secrets/node02_api_key}
       RM__MAIL_NAMES__CLOUDFLARE_TOKEN: !reset null
       RM__MAIL_NAMES__CLOUDFLARE_TOKEN__FILE: ${MAIL_NAMES_CLOUDFLARE_TOKEN:+/run/secrets/mail_names_cloudflare_token}
+      RM__MAILBOXES__ENCRYPTION_KEYS: !reset null
+      RM__MAILBOXES__ENCRYPTION_KEYS__FILE: /run/secrets/mailboxes_encryption_keys
       ENVIRONMENT_FILE: /run/secrets/absence.env
     env_file: !reset []
     volumes: ["./with-secrets.sh:/with-secrets.sh:ro"]
-    secrets: [database_url, node01_api_key, node02_api_key, mail_names_cloudflare_token, absence.env]
+    secrets: [database_url, node01_api_key, node02_api_key, mail_names_cloudflare_token, absence.env,
+      mailboxes_encryption_keys]
   billing-worker:
     <<: *logging
     environment:
@@ -368,6 +373,7 @@ secrets:
   import.env: { file: ../../.secrets/import.env }
   absence.env: { file: ../../.secrets/absence.env }
   imports_encryption_keys: { file: ../../.secrets/imports_encryption_keys }
+  mailboxes_encryption_keys: { file: ../../.secrets/mailboxes_encryption_keys }
   microsoft_client_secret: { file: ../../.secrets/microsoft_client_secret }
   razorpay_webhook_secret: { file: ../../.secrets/razorpay_webhook_secret }
   razorpay_previous_webhook_secret: { file: ../../.secrets/razorpay_previous_webhook_secret }

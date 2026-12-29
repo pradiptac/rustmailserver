@@ -60,8 +60,11 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 - **Passwords that people set in the webmail** are checked by the mail server alone. Its default is 8 characters; `stalwart_bootstrap.py webmail` sets the 12 of our portals. `scripts/test-mailboxes.py` shows it.
 - **A new password or any change of permissions closes all open connections** of the mailbox, also those of other protocols. The engine therefore compares first and patches only what differs.
 - **A reset with only the secret is not enough:** app passwords would keep working. The engine removes them, and API keys, in the same patch. OAuth tokens end with the password. The live test keeps both.
-- **Two-step sign-in survives a new password.** Mail users can switch it on themselves. The new password alone then gets `402`, so somebody who lost the phone stays out until `otpUrl` is removed as well.
-- **App passwords work without the second step**, and with everything the mailbox may do.
+- **Two-step sign-in survives a new password.** Mail users cannot switch it on themselves: since Phase 14 the permissions for passwords, app passwords and API keys are always off for persons, and `maxAppPasswords` and `maxApiKeys` are 0. The new password alone then gets `402`, so somebody who lost the phone stays out until `otpUrl` is removed as well.
+- **App passwords work without the second step.** Each gets the permissions of mail, contacts and calendars only (`Replace`), and no JMAP: it cannot open the webmail or change settings.
+- **A locked mailbox** has an `otpUrl` that nobody knows, with `expiresAt` in 2001 as our mark. The password then gets "code missing", app passwords go on, mail arrives. The mark survives a new password. The server masks the secret, so only the mark tells ours from that of an owner.
+- **`allowedIps`** of a credential is checked by the server for every protocol. It comes back without `/32` and `/128`, so the engine compares in that form.
+- **What an owner does** goes through `owner.rs`: the API signs in as the owner for one request, always with `X-Forwarded-For`. The server counts wrong passwords for that address, and believes it only from trusted addresses (`stalwart_bootstrap.py bans`).
 - **Mail users can create masked addresses** (`x:MaskedEmail`) in their domain. The platform does not see them and they do not count as aliases. **Open:** whether to forbid this with the permission.
 - **`name+anything` is delivered to `name`,** so addresses with `+` are not offered.
 - **Suspension has no flag.** `NoSending` disables the permission `emailSend` and what belongs to it (next points), `Blocked` also `authenticate`, `Refused` also `emailReceive`. Other permission changes on the account are kept.
@@ -305,7 +308,7 @@ The JMAP endpoint serves mail and management. All 140 `x:*` objects of this vers
 
 **Busy times are closed.** `Principal/getAvailability` takes the number of any mailbox, and numbers are short and consecutive. The Community version takes all domains for one company, so it told everybody when somebody of another customer was busy (only the times). `x:Calendar.shareFreeBusy` is therefore off, for all mail servers and also within a company: the server has no setting per domain. A calendar that its owner shares stays readable. The live test asks across two customers.
 
-People with two-step sign-in get OAuth tokens instead: `sw1.<random>.<address>`. The client for this, `resellermail-webmail`, may only reach mail, contacts, calendars and files.
+People with two-step sign-in get OAuth tokens instead: `sw1.<random>.<address>`. The client for this, `resellermail-webmail`, may only reach mail, contacts, calendars and files. Our page for owners has a client of its own, for one request at a time.
 
 How it is set up and updated: [10](10-docker-deployment.md#webmail).
 

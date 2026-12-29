@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::{
     ChangeUses, Entry, HandedOver, KEEP_DAYS, MAX_QUOTA, MIN_QUOTA, Mailbox, MailboxAccess,
     MailboxError, MailboxKind, MailboxStatus, MailboxUses, Mailboxes, Recovery, SendingBlock,
+    TwoStepState,
     absence::{add_absences, states},
     address::{Address, Owner, Place, lock_customer, parse_aliases, place, reserve},
     holder::{add_holders, taken, taken_for},
@@ -55,6 +56,9 @@ pub struct Changes {
     pub display_name: Option<String>,
     pub quota_bytes: Option<i64>,
     pub allowed: ChangeUses,
+    /// Of its company's rules for signing in. Only for the mailbox of a person.
+    pub two_step_exempt: Option<bool>,
+    pub networks_exempt: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -76,6 +80,30 @@ pub struct MailboxFilter {
     pub absence: bool,
     /// The owner has not chosen a password yet.
     pub awaiting_password: bool,
+    pub two_step: Option<TwoStepFilter>,
+}
+
+/// Mailboxes of people, by their two-step sign-in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TwoStepFilter {
+    On,
+    /// Neither set up, nor locked, nor exempt.
+    Missing,
+    /// The time for it is over.
+    Locked,
+    Exempt,
+}
+
+impl TwoStepFilter {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::On => "on",
+            Self::Missing => "missing",
+            Self::Locked => "locked",
+            Self::Exempt => "exempt",
+        }
+    }
 }
 
 struct Row {
@@ -106,6 +134,10 @@ struct Row {
     allow_dav: bool,
     allow_sending: bool,
     two_step: Option<bool>,
+    two_step_due_at: Option<OffsetDateTime>,
+    two_step_exempt: bool,
+    two_step_locked: bool,
+    networks_exempt: bool,
     sending_blocked_at: Option<OffsetDateTime>,
     block_password_changed: bool,
     password_lost_at: Option<OffsetDateTime>,
@@ -150,7 +182,11 @@ impl Row {
                 .map(|since| SendingBlock::new(since, self.block_password_changed, kind)),
             password_lost_at: self.password_lost_at,
             customer_sending_blocked_at: self.customer_sending_blocked_at,
-            two_step: self.two_step.filter(|_| kind == MailboxKind::Person),
+            two_step: (kind == MailboxKind::Person).then(|| TwoStepState::of(self.two_step)),
+            two_step_due_at: self.two_step_due_at,
+            two_step_exempt: self.two_step_exempt,
+            two_step_locked: self.two_step_locked,
+            networks_exempt: self.networks_exempt,
             domain_suspended: self.domain_suspended,
             moving: self.moving,
             pending: self.server_work,
@@ -176,6 +212,17 @@ impl Row {
     }
 }
 
+/// For the list as a file.
+fn two_step_word(row: &Row) -> &'static str {
+    match row.two_step {
+        _ if row.kind != MailboxKind::Person.as_str() => "",
+        _ if row.two_step_locked => "locked",
+        Some(true) => "on",
+        _ if row.two_step_exempt => "exempt",
+        seen => TwoStepState::of(seen).as_str(),
+    }
+}
+
 pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, MailboxError> {
     let scope = tx.scope().filter();
     let mut mailbox = sqlx::query_as!(
@@ -188,7 +235,9 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, Mailbox
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
                allow_manage_sieve AS "allow_manage_sieve!", allow_dav AS "allow_dav!",
                allow_sending AS "allow_sending!",
-               two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,
+               two_step, two_step_due_at, two_step_exempt AS "two_step_exempt!",
+               two_step_locked AS "two_step_locked!", networks_exempt AS "networks_exempt!",
+               sending_blocked_at, password_lost_at, customer_sending_blocked_at,
                block_password_changed AS "block_password_changed!", kind AS "kind!", members,
                address_released AS "address_released!", address_releasing AS "address_releasing!",
                mail.handed_over(id) AS "handed_over: sqlx::types::Json<HandedOver>",
@@ -313,7 +362,9 @@ async fn select(
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
                allow_manage_sieve AS "allow_manage_sieve!", allow_dav AS "allow_dav!",
                allow_sending AS "allow_sending!",
-               two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,
+               two_step, two_step_due_at, two_step_exempt AS "two_step_exempt!",
+               two_step_locked AS "two_step_locked!", networks_exempt AS "networks_exempt!",
+               sending_blocked_at, password_lost_at, customer_sending_blocked_at,
                block_password_changed AS "block_password_changed!", kind AS "kind!", members,
                address_released AS "address_released!", address_releasing AS "address_releasing!",
                mail.handed_over(id) AS "handed_over: sqlx::types::Json<HandedOver>",
@@ -337,6 +388,10 @@ async fn select(
                  AND (NOT $10 OR id IN (SELECT mailbox_id FROM mail.mailbox_absences WHERE enabled))
                  AND (NOT $11 OR EXISTS (SELECT 1 FROM mail.mailboxes w
                                         WHERE w.id = mailbox_details.id AND w.awaiting_password))
+                 AND ($12::text IS NULL OR kind = 'person' AND CASE $12
+                          WHEN 'on' THEN coalesce(two_step, false) WHEN 'locked' THEN two_step_locked
+                          WHEN 'exempt' THEN two_step_exempt
+                          ELSE two_step IS NOT TRUE AND NOT two_step_locked AND NOT two_step_exempt END)
                ORDER BY id DESC LIMIT $6"#,
             status,
             filter.domain,
@@ -349,6 +404,7 @@ async fn select(
             filter.unused_since,
             filter.absence,
             filter.awaiting_password,
+            filter.two_step.map(TwoStepFilter::as_str),
         )
         .fetch_all(tx.conn())
         .await;
@@ -373,7 +429,9 @@ async fn select(
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
                allow_manage_sieve AS "allow_manage_sieve!", allow_dav AS "allow_dav!",
                allow_sending AS "allow_sending!",
-               two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,
+               two_step, two_step_due_at, two_step_exempt AS "two_step_exempt!",
+               two_step_locked AS "two_step_locked!", networks_exempt AS "networks_exempt!",
+               sending_blocked_at, password_lost_at, customer_sending_blocked_at,
                block_password_changed AS "block_password_changed!", kind AS "kind!", members,
                address_released AS "address_released!", address_releasing AS "address_releasing!",
                mail.handed_over(id) AS "handed_over: sqlx::types::Json<HandedOver>",
@@ -400,6 +458,10 @@ async fn select(
                                            WHERE enabled AND customer_id = t.id))
                  AND (NOT $16 OR EXISTS (SELECT 1 FROM mail.mailboxes w
                                         WHERE w.id = mailbox_details.id AND w.awaiting_password))
+                 AND ($17::text IS NULL OR kind = 'person' AND CASE $17
+                          WHEN 'on' THEN coalesce(two_step, false) WHEN 'locked' THEN two_step_locked
+                          WHEN 'exempt' THEN two_step_exempt
+                          ELSE two_step IS NOT TRUE AND NOT two_step_locked AND NOT two_step_exempt END)
                   ORDER BY id DESC LIMIT $10) m) found
         ORDER BY id DESC LIMIT $10
         "#,
@@ -419,6 +481,7 @@ async fn select(
         filter.unused_since,
         filter.absence,
         filter.awaiting_password,
+        filter.two_step.map(TwoStepFilter::as_str),
     )
     .fetch_all(tx.conn())
     .await
@@ -803,6 +866,9 @@ impl Mailboxes {
             "Last sign-in (IST)",
             "Created (IST)",
             "Automatic reply",
+            "Two-step sign-in",
+            "Two-step sign-in until (IST)",
+            "Allowed networks",
         ];
         let shown = |place: usize| sign_ins || columns.get(place) != Some(&"Last sign-in (IST)");
         let head = columns.iter().enumerate();
@@ -843,6 +909,9 @@ impl Mailboxes {
                     &signed_in.get(&row.id).copied().map(iso).unwrap_or_default(),
                     &iso(row.created_at),
                     replies.get(&row.id).map_or("", String::as_str),
+                    two_step_word(row),
+                    &row.two_step_due_at.map(iso).unwrap_or_default(),
+                    if row.networks_exempt { "exempt" } else { "" },
                 ];
                 let cells = cells.into_iter().enumerate();
                 file.line(cells.filter_map(|(place, cell)| shown(place).then_some(cell)))?;
@@ -1116,15 +1185,33 @@ impl Mailboxes {
         if before.kind == MailboxKind::Shared && !changes.allowed.only_sending() {
             return Err(ONLY_SENDING);
         }
+        if before.kind == MailboxKind::Shared
+            && (changes.two_step_exempt == Some(true) || changes.networks_exempt == Some(true))
+        {
+            return Err(invalid(
+                "kind",
+                "Nobody signs in to a shared mailbox. The rules hold for its members.",
+            ));
+        }
+        let two_step_exempt = changes.two_step_exempt.unwrap_or(before.two_step_exempt);
+        let networks_exempt = changes.networks_exempt.unwrap_or(before.networks_exempt);
         let allowed = before.allowed.with(changes.allowed);
-        let same = name == before.display_name && quota == before.quota_bytes;
+        let same = name == before.display_name
+            && quota == before.quota_bytes
+            && two_step_exempt == before.two_step_exempt
+            && networks_exempt == before.networks_exempt;
         if same && allowed == before.allowed {
             return Ok(before);
         }
         sqlx::query!(
             "UPDATE mail.mailboxes SET display_name = $2, quota_bytes = $3, allow_imap = $4,
                  allow_pop3 = $5, allow_manage_sieve = $6, allow_sending = $7,
-                 allow_dav = $8
+                 allow_dav = $8, two_step_exempt = $9, networks_exempt = $10,
+                 -- Whoever is no longer exempt has the whole time that the rule gives.
+                 two_step_due_at = CASE WHEN $9 THEN NULL WHEN NOT two_step_exempt THEN two_step_due_at
+                     ELSE (SELECT now() + make_interval(days => r.mailbox_two_step_days)
+                           FROM customer.sign_in_rules r
+                           WHERE r.customer_id = mail.mailboxes.customer_id) END
              WHERE id = $1",
             id.as_uuid(),
             name,
@@ -1133,18 +1220,25 @@ impl Mailboxes {
             allowed.pop3,
             allowed.manage_sieve,
             allowed.sending,
-            allowed.dav
+            allowed.dav,
+            two_step_exempt,
+            networks_exempt
         )
         .execute(tx.conn())
         .await?;
-        // Closing a door goes before other work, as blocking does.
-        self.touch(&mut tx, id, allowed.forbids_more_than(before.allowed))
-            .await?;
+        // Closing a door goes before other work, as blocking does. And somebody waits for a
+        // mailbox that is to open.
+        let urgent = allowed.forbids_more_than(before.allowed)
+            || (networks_exempt != before.networks_exempt)
+            || (before.two_step_locked && two_step_exempt);
+        self.touch(&mut tx, id, urgent).await?;
         let detail = json!({
             "address": before.address,
             "from": {"display_name": before.display_name, "quota_bytes": before.quota_bytes,
-                     "allowed": before.allowed},
-            "to": {"display_name": name, "quota_bytes": quota, "allowed": allowed},
+                     "allowed": before.allowed, "two_step_exempt": before.two_step_exempt,
+                     "networks_exempt": before.networks_exempt},
+            "to": {"display_name": name, "quota_bytes": quota, "allowed": allowed,
+                   "two_step_exempt": two_step_exempt, "networks_exempt": networks_exempt},
         });
         self.finish(tx, actor, &before, client, Action::MailboxChanged, detail)
             .await

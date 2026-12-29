@@ -47,6 +47,9 @@ pub struct InviteOwner {
 }
 
 impl InviteOwner {
+    pub const fn new(email: Option<String>, link: bool) -> Self {
+        Self { email, link }
+    }
     pub fn send_to(self) -> Result<SendTo> {
         match (self.email, self.link) {
             (Some(email), false) => Ok(SendTo::Email(email)),
@@ -257,6 +260,12 @@ pub struct LinkToken {
     /// From the link, behind `#token=`.
     #[schema(value_type = String)]
     token: SecretString,
+}
+
+impl LinkToken {
+    pub const fn token(&self) -> &SecretString {
+        &self.token
+    }
 }
 
 /// Look at a link that chooses the password of a mailbox. Does not use it up.

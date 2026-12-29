@@ -274,6 +274,14 @@ async fn a_closed_customer_is_erased_everywhere() {
         "INSERT INTO mail.mailbox_links (token_hash, mailbox_id, customer_id, purpose, email, expires_at)
          SELECT sha256(id::text::bytea), id, customer_id, 'invite', 'private@quillon.example', now()
          FROM mail.mailboxes WHERE customer_id = $1 LIMIT 1",
+        "INSERT INTO mail.mailbox_sessions (token_hash, mailbox_id, customer_id, expires_at)
+         SELECT sha256(id::text::bytea), id, customer_id, now()
+         FROM mail.mailboxes WHERE customer_id = $1 LIMIT 1",
+        "INSERT INTO mail.mailbox_recovery_codes (mailbox_id, code_hash, customer_id)
+         SELECT id, sha256(id::text::bytea), customer_id
+         FROM mail.mailboxes WHERE customer_id = $1 LIMIT 1",
+        "INSERT INTO mail.mailbox_security (mailbox_id, customer_id)
+         SELECT id, customer_id FROM mail.mailboxes WHERE customer_id = $1 LIMIT 1",
         "INSERT INTO identity.outgoing_emails (id, kind, customer_id, status, finished_at)
          VALUES (gen_random_uuid(), 'message', $1, 'done', now())",
         OUTSIDE,
@@ -308,6 +316,9 @@ async fn a_closed_customer_is_erased_everywhere() {
             || [
                 "mail.mailbox_links",
                 "mail.mailbox_recovery",
+                "mail.mailbox_recovery_codes",
+                "mail.mailbox_security",
+                "mail.mailbox_sessions",
                 "identity.outgoing_emails",
             ]
             .contains(&table.as_str()))

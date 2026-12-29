@@ -51,6 +51,8 @@ async fn main() -> anyhow::Result<()> {
         allowed: AccountUses::ALL,
         locked: false,
         networks: Vec::new(),
+        programs_only: false,
+        app_password_place: false,
     };
     engine.configure_account(&account.value, &settings).await?;
     println!(

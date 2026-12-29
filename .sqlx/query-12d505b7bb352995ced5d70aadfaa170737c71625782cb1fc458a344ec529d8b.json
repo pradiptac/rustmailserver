@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mail.mailbox_sessions\n             WHERE mailbox_id = $1 AND (expires_at <= now() OR proven AND $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "12d505b7bb352995ced5d70aadfaa170737c71625782cb1fc458a344ec529d8b"
+}

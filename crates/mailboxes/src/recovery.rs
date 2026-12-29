@@ -383,6 +383,34 @@ async fn within_budget(
     Ok(free.then_some(sent.is_known))
 }
 
+/// Who asks for a link, for the budget.
+pub(crate) struct Asker {
+    ip: IpNetwork,
+    known: bool,
+}
+
+/// `None`: so many were sent today that nobody there gets another one.
+pub(crate) async fn within_budget_of(
+    conn: &mut PgConnection,
+    mailbox: Uuid,
+    purpose: &str,
+    ip: IpAddr,
+) -> Result<Option<Asker>, sqlx::Error> {
+    let ip = IpNetwork::from(ip.to_canonical());
+    let known = within_budget(conn, mailbox, purpose, ip).await?;
+    Ok(known.map(|known| Asker { ip, known }))
+}
+
+impl Asker {
+    pub async fn note(
+        &self,
+        conn: &mut PgConnection,
+        link: &OpaqueToken,
+    ) -> Result<(), sqlx::Error> {
+        note_asker(conn, link, self.ip, self.known).await
+    }
+}
+
 /// Notes for the budget who asked.
 async fn note_asker(
     conn: &mut PgConnection,

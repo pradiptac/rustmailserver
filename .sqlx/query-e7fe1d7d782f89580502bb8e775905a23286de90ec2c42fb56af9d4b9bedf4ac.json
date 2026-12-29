@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE customer.sign_in_rules SET mailbox_two_step_days = $2, mailbox_networks = $3,\n                 updated_at = now(),\n                 -- The administrators hear when it begins, not of each change.\n                 mailbox_start_told = mailbox_start_told AND mailbox_two_step_days IS NOT NULL\n             WHERE customer_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2",
+        "CidrArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e7fe1d7d782f89580502bb8e775905a23286de90ec2c42fb56af9d4b9bedf4ac"
+}

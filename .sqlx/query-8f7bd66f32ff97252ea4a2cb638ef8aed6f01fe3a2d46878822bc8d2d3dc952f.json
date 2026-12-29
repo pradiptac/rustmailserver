@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        WITH customers AS MATERIALIZED (\n            SELECT c.id FROM customer.customers c\n            WHERE ($1 OR c.id = $3\n                   OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                        WHERE ancestor_id = $2))\n              AND ($4::uuid IS NULL OR c.id = $4)\n              AND ($11::uuid IS NULL OR c.reseller_id IN (\n                       SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $11))\n        )\n        SELECT id AS \"id!\", customer_id AS \"customer_id!\", domain_id AS \"domain_id!\",\n               address AS \"address!\", display_name, state AS \"state!\", suspension_reason, purge_at,\n               quota_bytes AS \"quota_bytes!\", used_bytes, checked_at, missing_since, import_id,\n               created_at AS \"created_at!\", server_work AS \"server_work!\", last_error,\n               domain_suspended AS \"domain_suspended!\", access AS \"access!\", aliases AS \"aliases!\",\n               allow_imap AS \"allow_imap!\", allow_pop3 AS \"allow_pop3!\",\n               allow_manage_sieve AS \"allow_manage_sieve!\", allow_dav AS \"allow_dav!\",\n               allow_sending AS \"allow_sending!\",\n               two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,\n               block_password_changed AS \"block_password_changed!\", kind AS \"kind!\", members,\n               address_released AS \"address_released!\", address_releasing AS \"address_releasing!\",\n               mail.handed_over(id) AS \"handed_over: sqlx::types::Json<HandedOver>\",\n               (SELECT d.moving_since IS NOT NULL FROM mail.domains d\n                WHERE d.id = domain_id) AS \"moving!\",\n               (SELECT c.name FROM customer.customers c\n                WHERE c.id = customer_id) AS \"customer_name!\"\n        FROM (SELECT m.* FROM customers t CROSS JOIN LATERAL (\n                  SELECT * FROM mail.mailbox_details\n                  WHERE customer_id = t.id\n                    AND ($5::text IS NULL OR state = $5)\n                    AND ($6::uuid IS NULL OR domain_id = $6)\n                    AND ($7::uuid IS NULL OR import_id = $7)\n                    AND ($8::text IS NULL OR strpos(address, lower($8)) > 0)\n                    AND ($9::uuid IS NULL OR id < $9)\n                    AND ($12::text IS NULL OR kind = $12)\n                    AND (NOT $13 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 8)\n                    AND ($14::date IS NULL OR state = 'active' AND kind = 'person'\n                         AND created_at < $14::timestamp AT TIME ZONE 'Asia/Kolkata'\n                         AND NOT EXISTS (SELECT 1 FROM trace.last_sign_ins l\n                                         WHERE l.mailbox_id = mailbox_details.id\n                                           AND l.at >= $14::timestamp AT TIME ZONE 'Asia/Kolkata'))\n                    AND (NOT $15 OR id IN (SELECT mailbox_id FROM mail.mailbox_absences\n                                           WHERE enabled AND customer_id = t.id))\n                 AND (NOT $16 OR EXISTS (SELECT 1 FROM mail.mailboxes w\n                                        WHERE w.id = mailbox_details.id AND w.awaiting_password))\n                  ORDER BY id DESC LIMIT $10) m) found\n        ORDER BY id DESC LIMIT $10\n        ",
+  "query": "SELECT id AS \"id!\", customer_id AS \"customer_id!\", domain_id AS \"domain_id!\",\n               address AS \"address!\", display_name, state AS \"state!\", suspension_reason, purge_at,\n               quota_bytes AS \"quota_bytes!\", used_bytes, checked_at, missing_since, import_id,\n               created_at AS \"created_at!\", server_work AS \"server_work!\", last_error,\n               domain_suspended AS \"domain_suspended!\", access AS \"access!\", aliases AS \"aliases!\",\n               allow_imap AS \"allow_imap!\", allow_pop3 AS \"allow_pop3!\",\n               allow_manage_sieve AS \"allow_manage_sieve!\", allow_dav AS \"allow_dav!\",\n               allow_sending AS \"allow_sending!\",\n               two_step, two_step_due_at, two_step_exempt AS \"two_step_exempt!\",\n               two_step_locked AS \"two_step_locked!\", networks_exempt AS \"networks_exempt!\",\n               sending_blocked_at, password_lost_at, customer_sending_blocked_at,\n               block_password_changed AS \"block_password_changed!\", kind AS \"kind!\", members,\n               address_released AS \"address_released!\", address_releasing AS \"address_releasing!\",\n               mail.handed_over(id) AS \"handed_over: sqlx::types::Json<HandedOver>\",\n               (SELECT d.moving_since IS NOT NULL FROM mail.domains d\n                WHERE d.id = domain_id) AS \"moving!\",\n               (SELECT c.name FROM customer.customers c\n                WHERE c.id = customer_id) AS \"customer_name!\"\n           FROM mail.mailbox_details\n           WHERE id = $4 AND ($1 OR customer_id = $3 OR customer_id IN (\n               SELECT c.id FROM customer.customers c\n               JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n               WHERE h.ancestor_id = $2))",
   "describe": {
     "columns": [
       {
@@ -280,6 +280,50 @@
       },
       {
         "ordinal": 25,
+        "name": "two_step_due_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "two_step_due_at"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "two_step_exempt!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "two_step_exempt"
+          }
+        }
+      },
+      {
+        "ordinal": 27,
+        "name": "two_step_locked!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "two_step_locked"
+          }
+        }
+      },
+      {
+        "ordinal": 28,
+        "name": "networks_exempt!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "networks_exempt"
+          }
+        }
+      },
+      {
+        "ordinal": 29,
         "name": "sending_blocked_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -290,7 +334,7 @@
         }
       },
       {
-        "ordinal": 26,
+        "ordinal": 30,
         "name": "password_lost_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -301,7 +345,7 @@
         }
       },
       {
-        "ordinal": 27,
+        "ordinal": 31,
         "name": "customer_sending_blocked_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -312,7 +356,7 @@
         }
       },
       {
-        "ordinal": 28,
+        "ordinal": 32,
         "name": "block_password_changed!",
         "type_info": "Bool",
         "origin": {
@@ -323,7 +367,7 @@
         }
       },
       {
-        "ordinal": 29,
+        "ordinal": 33,
         "name": "kind!",
         "type_info": "Text",
         "origin": {
@@ -334,7 +378,7 @@
         }
       },
       {
-        "ordinal": 30,
+        "ordinal": 34,
         "name": "members",
         "type_info": "Int8",
         "origin": {
@@ -345,7 +389,7 @@
         }
       },
       {
-        "ordinal": 31,
+        "ordinal": 35,
         "name": "address_released!",
         "type_info": "Bool",
         "origin": {
@@ -356,7 +400,7 @@
         }
       },
       {
-        "ordinal": 32,
+        "ordinal": 36,
         "name": "address_releasing!",
         "type_info": "Bool",
         "origin": {
@@ -367,19 +411,19 @@
         }
       },
       {
-        "ordinal": 33,
+        "ordinal": 37,
         "name": "handed_over: sqlx::types::Json<HandedOver>",
         "type_info": "Jsonb",
         "origin": "Expression"
       },
       {
-        "ordinal": 34,
+        "ordinal": 38,
         "name": "moving!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 35,
+        "ordinal": 39,
         "name": "customer_name!",
         "type_info": "Text",
         "origin": "Expression"
@@ -390,22 +434,14 @@
         "Bool",
         "Uuid",
         "Uuid",
-        "Uuid",
-        "Text",
-        "Uuid",
-        "Uuid",
-        "Text",
-        "Uuid",
-        "Int8",
-        "Uuid",
-        "Text",
-        "Bool",
-        "Date",
-        "Bool",
-        "Bool"
+        "Uuid"
       ]
     },
     "nullable": [
+      true,
+      true,
+      true,
+      true,
       true,
       true,
       true,
@@ -444,5 +480,5 @@
       null
     ]
   },
-  "hash": "9b3d389d4a6eab75909a291db6ec34793bdabd37b29ccdf427aa90d2abd841c6"
+  "hash": "8f7bd66f32ff97252ea4a2cb638ef8aed6f01fe3a2d46878822bc8d2d3dc952f"
 }

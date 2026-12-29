@@ -29,6 +29,9 @@ pub enum AppPasswordKind {
 /// Opens the mailbox besides its password. The secret is not known here.
 #[derive(Clone, Debug, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AppPassword {
+    /// To remove this one.
+    #[serde(default)]
+    pub id: String,
     pub kind: AppPasswordKind,
     /// As the owner of the mailbox wrote it. May be empty.
     pub description: String,
@@ -42,6 +45,7 @@ pub struct AppPassword {
 impl From<AccountCredential> for AppPassword {
     fn from(seen: AccountCredential) -> Self {
         Self {
+            id: seen.id,
             kind: match seen.kind {
                 CredentialKind::AppPassword => AppPasswordKind::AppPassword,
                 CredentialKind::ApiKey => AppPasswordKind::ApiKey,

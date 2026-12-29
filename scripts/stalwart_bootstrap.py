@@ -953,6 +953,16 @@ def webmail():
         "grantTypes": {"authorizationCode": True, "refreshToken": True},
     }
     provide("OAuthClient", "resellermail-webmail", client, by="clientId")
+    # With it our API acts as the owner of a mailbox for one request, after his password and his
+    # code: only so can an app password be made (crates/mail-engine/src/owner.rs). No browser is
+    # ever sent to the address, and there is no way to a lasting token.
+    owners = {
+        "description": "ResellerMail page for owners of mailboxes",
+        "redirectUris": {"http://127.0.0.1/resellermail/app-password": True},
+        "scopes": {name: True for name in ("mail", "contacts", "calendars", "security")},
+        "grantTypes": {"authorizationCode": True},
+    }
+    provide("OAuthClient", "resellermail-owners", owners, by="clientId")
     # As in crates/auth/src/password.rs. The default is 8, for passwords that people
     # set in the webmail; the platform sends hashes and checks them itself.
     call("x:Authentication/set", {"update": {"singleton": {"minPasswordLength": 12}}})

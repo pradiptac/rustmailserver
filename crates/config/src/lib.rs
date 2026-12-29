@@ -6,6 +6,7 @@ mod countries;
 mod files;
 mod imports;
 mod mail_log;
+mod mailboxes;
 mod portals;
 mod production;
 
@@ -15,6 +16,7 @@ pub use abuse::AbuseSettings;
 pub use countries::CountrySettings;
 pub use imports::ImportSettings;
 pub use mail_log::MailLogSettings;
+pub use mailboxes::MailboxSettings;
 pub use portals::{Place, PortalSettings, Portals};
 
 use secrecy::{ExposeSecret, SecretString};
@@ -77,6 +79,8 @@ pub struct Settings {
     pub absence_nodes: BTreeMap<String, AbsenceNodeSettings>,
     /// Only for the API and the import worker.
     pub imports: Option<ImportSettings>,
+    /// Only for the API and the provisioning worker.
+    pub mailboxes: Option<MailboxSettings>,
     /// Before there were several mail servers. Refused, so that nobody wonders.
     mail: Option<serde::de::IgnoredAny>,
     /// Whoever sends emails to users: the API, the notification worker and the
@@ -552,6 +556,7 @@ impl Settings {
             ("import_nodes", !self.import_nodes.is_empty()),
             ("absence_nodes", !self.absence_nodes.is_empty()),
             ("imports.encryption_keys", self.imports.is_some()),
+            ("mailboxes.encryption_keys", self.mailboxes.is_some()),
             (
                 "imports.microsoft_client_secret",
                 self.imports
@@ -772,6 +777,23 @@ impl Settings {
                     "imports.encryption_keys must have no key and no name of a key in common with \
                      auth.encryption_keys and emails.encryption_keys: they open the passwords of \
                      old mailboxes",
+                ));
+            }
+        }
+        if let Some(mailboxes) = &self.mailboxes {
+            let others = [
+                self.auth.as_ref().map(|auth| &auth.encryption_keys),
+                self.emails.as_ref().map(|emails| &emails.encryption_keys),
+                self.imports
+                    .as_ref()
+                    .map(|imports| &imports.encryption_keys),
+            ];
+            let mut others = others.into_iter().flatten();
+            if others.any(|other| shares_a_key(&mailboxes.encryption_keys, other)) {
+                return Err(ConfigError::Invalid(
+                    "mailboxes.encryption_keys must have no key and no name of a key in common \
+                     with the other encryption keys: another worker would read what sets up \
+                     two-step sign-in of mailboxes",
                 ));
             }
         }
@@ -1397,6 +1419,25 @@ mod tests {
         // As if there were none, which the alarm tells as soon as somebody needs it.
         let none = load(&[&node[..5], &[empty]].concat()).unwrap();
         assert!(none.absence_nodes.is_empty());
+    }
+
+    #[test]
+    fn the_key_for_two_step_sign_in_of_mailboxes_is_its_own() {
+        let name = "RM__MAILBOXES__ENCRYPTION_KEYS";
+        let imports = ("RM__IMPORTS__ENCRYPTION_KEYS", "i1:a");
+        let read = |keys| load(&[BASE[0], BASE[1], BASE[2], imports, (name, keys)]);
+        for shared in ["i1:b", "m1:a", "m2:c,m1:a"] {
+            let refused = read(shared).unwrap_err().to_string();
+            assert!(refused.contains("mailboxes.encryption_keys"), "{refused}");
+        }
+        let settings = read("m1:b").unwrap();
+        let refused = settings.refuse_secrets_except(&["imports.encryption_keys"]);
+        assert!(
+            refused
+                .unwrap_err()
+                .to_string()
+                .contains("mailboxes.encryption_keys")
+        );
     }
 
     #[test]

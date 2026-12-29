@@ -22,6 +22,8 @@
 //! [`OldMail`] copies what is in the closed mailbox of somebody who left into a shared one.
 //! [`Absences`] sets the automatic reply of a mailbox, with a key that can do nothing else.
 //!
+//! [`Owners`] does what the owner of a mailbox does himself on our page, with his password.
+//!
 //! This crate knows nothing about resellers, customers or billing. Callers
 //! must check ownership before they call it.
 
@@ -37,6 +39,7 @@ mod importing;
 mod lost;
 mod mover;
 mod moving;
+mod owner;
 mod queue;
 mod reports;
 mod stalwart;
@@ -52,6 +55,7 @@ pub use importing::{ImportNode, StalwartImporters, fit_to_import};
 pub use lost::*;
 pub use mover::*;
 pub use moving::{MoveNode, StalwartLostMailbox, StalwartMovers};
+pub use owner::*;
 pub use queue::*;
 pub use reports::*;
 pub use stalwart::StalwartEngine;

@@ -21,6 +21,8 @@ const LOGOS: &str = "branding";
 /// password for it. The logos and the rules for users stay reachable.
 const CLOSED: &str = "PathRegexp(`(?i)^/+(admin|setup|connector|api/(setup|metrics|connector|admin))(/|$)`) \
      && !PathPrefix(`/api/admin/branding/`) && !Path(`/api/admin/policy`)";
+/// The webmail has one address for this link, and each brand a portal of its own.
+const SECURITY: &str = "Path(`/mailbox-security`)";
 const MAIL: &str = "(Path(`/jmap`) || PathPrefix(`/jmap/`) || Path(`/.well-known/jmap`))";
 
 #[derive(Debug, thiserror::Error)]
@@ -40,6 +42,8 @@ pub struct Site {
     former: Vec<String>,
     /// The page of the portal for a forgotten password.
     forgot: String,
+    /// The page of the portal where owners set up two-step sign-in.
+    security: String,
     /// Without one, Bulwark shows its own name and colours.
     look: Option<Look>,
 }
@@ -93,6 +97,7 @@ impl Site {
             origin: clean,
             former: Vec::new(),
             forgot: format!("{portal}/mailbox/forgot"),
+            security: format!("{portal}/mailbox/security"),
             look: None,
         })
     }
@@ -208,7 +213,7 @@ fn traefik(sites: &[&Site], settings: &WebmailSettings) -> Value {
         "routers": {
             "mail": router(format!("{known} && {MAIL}"), "mail", "mail"),
             "webmail": router(
-                format!("{known} && !{MAIL} && !({CLOSED})"), "webmail", "webmail"),
+                format!("{known} && !{MAIL} && !{SECURITY} && !({CLOSED})"), "webmail", "webmail"),
         },
         "middlewares": {
             "mail": {"headers": {"customResponseHeaders": mail}},
@@ -219,6 +224,13 @@ fn traefik(sites: &[&Site], settings: &WebmailSettings) -> Value {
             "webmail": service(&settings.server_url),
         },
     }});
+    for site in sites {
+        let name = format!("security-{}", server_id(site));
+        let rule = format!("{} && {SECURITY}", in_rule(&site.host));
+        rules["http"]["routers"][&name] = router(rule, "webmail", &name);
+        rules["http"]["middlewares"][&name] = json!({"redirectRegex": {
+            "regex": "^.*$", "replacement": site.security}});
+    }
     for site in sites.iter().filter(|site| !site.former.is_empty()) {
         let name = format!("former-{}", server_id(site));
         let hosts: Vec<String> = site.former.iter().map(|host| in_rule(host)).collect();
@@ -434,6 +446,35 @@ mod tests {
         assert_eq!(router["rule"], "Host(`old-mail.example.com`)");
         let target = &to["redirectRegex"]["replacement"];
         assert_eq!(target, "https://acme-mail.example.com${1}");
+    }
+
+    #[test]
+    fn owners_get_from_the_webmail_to_the_page_of_their_own_brand() {
+        let settings = settings(&std::env::temp_dir().join("p14-security"));
+        let sites = both();
+        let rules = traefik(&sites.iter().collect::<Vec<_>>(), &settings);
+        for (host, page) in [
+            (
+                "webmail.example.com",
+                "https://my.example.com/mailbox/security",
+            ),
+            (
+                "acme-mail.example.com",
+                "https://acme.example.com/mailbox/security",
+            ),
+        ] {
+            let name = format!("security-{}", host.replace('.', "_"));
+            let router = &rules["http"]["routers"][&name];
+            let rule = format!("Host(`{host}`) && Path(`/mailbox-security`)");
+            assert_eq!(router["rule"], rule);
+            assert_eq!(router["middlewares"], json!([name]));
+            let to = &rules["http"]["middlewares"][&name]["redirectRegex"];
+            assert_eq!(to["regex"], "^.*$");
+            assert_eq!(to["replacement"], page);
+        }
+        // The longer rule would win otherwise.
+        let webmail = rules["http"]["routers"]["webmail"]["rule"].as_str();
+        assert!(webmail.unwrap().contains("!Path(`/mailbox-security`)"));
     }
 
     #[test]

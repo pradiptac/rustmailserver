@@ -121,10 +121,19 @@ pub struct AccountSettings {
     pub access: AccountAccess,
     pub allowed: AccountUses,
     /// The password alone opens nothing, because its owner has not set up two-step sign-in in
-    /// time. App passwords go on.
+    /// time. App passwords go on, and mail arrives. Has no effect as soon as the owner has set it
+    /// up: then the server asks for a code anyway.
     pub locked: bool,
-    /// From where it can be opened, as networks. Empty: from everywhere.
+    /// From where it can be opened, as networks. Empty: from everywhere. Of the password and of
+    /// each app password.
     pub networks: Vec<String>,
+    /// App passwords open it with mail programs, calendars and contacts only. Otherwise one that
+    /// its owner made himself also opens the webmail, without the code. The server never gives
+    /// back what was taken from one. Holds in any case for an account with two-step sign-in.
+    pub programs_only: bool,
+    /// Room for one more app password, for the moment in which [`crate::Owners`] makes it.
+    /// Without it nobody can add one, whatever he knows.
+    pub app_password_place: bool,
 }
 
 /// What an account may be used for while [`AccountAccess`] is open. The two are
@@ -159,13 +168,17 @@ pub struct AccountState {
     /// The server had other settings than the wanted ones.
     pub changed: bool,
     pub credentials: Vec<AccountCredential>,
-    /// Signing in with the password also needs a code from an app.
+    /// Signing in with the password also needs a code from the app of its owner.
     pub two_step: bool,
+    /// It needs a code that nobody has: [`AccountSettings::locked`].
+    pub locked: bool,
 }
 
 /// Something besides the password that opens an account. Its owner made it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccountCredential {
+    /// Of the server. It stays the same, and is no secret.
+    pub id: String,
     pub kind: CredentialKind,
     pub description: String,
     pub created_at: Option<OffsetDateTime>,
@@ -179,11 +192,17 @@ pub enum CredentialKind {
 }
 
 /// What a new password does to the two-step sign-in of the account.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum TwoStep {
-    /// Signing in still needs the code.
+    /// Signing in still needs the code. An account that is locked stays so.
     Keep,
+    /// An account that is locked stays so: only [`MailEngine::configure_account`] opens it.
     Remove,
+    /// From now on the password alone opens nothing.
+    Lock,
+    /// The secret of the owner's app, in base32. Whoever has it can make the codes. An account
+    /// that is locked opens with it.
+    Set(SecretString),
 }
 
 /// From open to closed. Changing it closes all connections of the account.
@@ -500,8 +519,25 @@ pub trait MailEngine: Send + Sync {
         password: &SecretString,
         two_step: TwoStep,
     ) -> Result<(), MailError>;
+    /// The same person has set up two-step sign-in, or removed it (`None`), and keeps his
+    /// password and his app passwords. Closes all connections of the password, also those of the
+    /// webmail: `password` is written once more. Without a secret, an account that is locked
+    /// stays so.
+    async fn set_two_step(
+        &self,
+        account: &AccountRef,
+        password: &SecretString,
+        secret: Option<&SecretString>,
+    ) -> Result<(), MailError>;
     /// Removes app passwords and API keys and leaves the password alone.
     async fn revoke_app_passwords(&self, account: &AccountRef) -> Result<(), MailError>;
+    /// The same with some of them, by the IDs in [`AccountCredential`]. What is not there is no
+    /// error.
+    async fn remove_app_passwords(
+        &self,
+        account: &AccountRef,
+        ids: &[String],
+    ) -> Result<(), MailError>;
     /// Messages that wait for delivery and whose sender contains this text, delayed
     /// ones included. `anna@example.com` also finds mail of `joanna@example.com`: the
     /// server compares nothing else, and showing senders takes the right to read mail.
