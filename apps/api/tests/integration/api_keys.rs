@@ -65,7 +65,7 @@ fn ids(reply: &Reply) -> BTreeSet<String> {
 }
 
 /// Gives the customer a running subscription to a plan with API access.
-async fn with_api_access(w: &World, customer: Uuid) {
+pub async fn with_api_access(w: &World, customer: Uuid) {
     subscription(w, customer).await;
     w.sql("UPDATE billing.plans SET api_access = true").await;
 }

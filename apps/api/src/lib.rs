@@ -1,6 +1,7 @@
 //! The HTTP API. A library, so that tests can drive the whole router.
 
 pub mod app;
+mod confirm;
 mod error;
 mod extract;
 mod limits;
