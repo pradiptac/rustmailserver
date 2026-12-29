@@ -1250,6 +1250,24 @@ impl Mailboxes {
             .await
     }
 
+    /// Whether an alias would go. Then another mailbox can have it, and its mail.
+    pub async fn frees_alias(
+        &self,
+        actor: &Identity,
+        id: MailboxId,
+        aliases: &[String],
+    ) -> Result<bool, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        let before = find(&mut tx, id.as_uuid()).await?;
+        tx.commit().await?;
+        let wanted = parse_aliases(aliases, &Address::parse(&before.address)?)?;
+        let stays = |alias: &&String| {
+            let name = alias.rsplit_once('@').map(|(name, _)| name);
+            wanted.iter().any(|one| Some(one.as_str()) == name)
+        };
+        Ok(!before.aliases.iter().all(|alias| stays(&alias)))
+    }
+
     /// Replaces all aliases.
     pub async fn set_aliases(
         &self,

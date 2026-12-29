@@ -1,6 +1,8 @@
 use axum::{extract::State, http::StatusCode};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
+use resellermail_auth::Confirm;
 use resellermail_mailboxes::{ChangeList, ForwarderFilter, List, ListMembers, NewList};
+use resellermail_rbac::Permission;
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -8,8 +10,9 @@ use uuid::Uuid;
 use super::mailboxes::ChangeMembers;
 use crate::{
     app::AppState,
+    confirm::{OnlyConfirm, confirmed_by_people},
     error::Result,
-    extract::{Body, Caller, ClientInfo, Id, IdempotencyKey, Params, page_request},
+    extract::{Body, Caller, ClientInfo, Id, IdempotencyKey, MaybeBody, Params, page_request},
     limits,
 };
 
@@ -74,6 +77,9 @@ pub struct CreateList {
     /// of the same customer.
     #[serde(default)]
     destinations: Vec<String>,
+    /// Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last
+    /// time, nor with an API key.
+    confirm: Option<Confirm>,
 }
 
 /// Create a list: one address whose mail every member gets.
@@ -91,6 +97,14 @@ pub async fn create(
     IdempotencyKey(key): IdempotencyKey,
     Body(body): Body<CreateList>,
 ) -> Result<(StatusCode, ApiResponse<List>)> {
+    confirmed_by_people(
+        &state,
+        &actor,
+        Permission::MailboxesManage,
+        body.confirm.as_ref(),
+        &client,
+    )
+    .await?;
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX, &who).await?;
     let new = NewList {
@@ -129,6 +143,9 @@ pub struct ChangeListSettings {
     destinations: Option<Vec<String>>,
     /// Replaces all chosen members. Not while `everyone` is on or switched on.
     members: Option<Vec<Uuid>>,
+    /// Your own password, see `CONFIRMATION_NEEDED`. Needed if more people or addresses get
+    /// the mail, except with an API key or within ten minutes after the last time.
+    confirm: Option<Confirm>,
 }
 
 /// Change the settings of a list. What is absent stays as it is.
@@ -145,14 +162,22 @@ pub async fn change(
     Id(id): Id,
     Body(body): Body<ChangeListSettings>,
 ) -> Result<ApiResponse<List>> {
-    let who = actor.user_id.to_string();
-    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let changes = ChangeList {
         everyone: body.everyone,
         internal_only: body.internal_only,
         destinations: body.destinations,
         members: body.members,
     };
+    if state
+        .mailboxes
+        .adds_recipients(&actor, id, &changes)
+        .await?
+    {
+        let given = body.confirm.as_ref();
+        confirmed_by_people(&state, &actor, Permission::MailboxesManage, given, &client).await?;
+    }
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let data = state
         .mailboxes
         .change_list(&actor, id, changes, &client)
@@ -164,7 +189,7 @@ pub async fn change(
 ///
 /// It is `deleting` until the mail server has removed it.
 #[utoipa::path(delete, path = "/api/v1/lists/{id}", tag = "lists", operation_id = "delete_list",
-    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
+    params(("id" = Uuid, Path)), request_body = Option<OnlyConfirm>, security(("access_token" = []), ("api_key" = [])),
     responses((status = 204), (status = 403, body = ApiError), (status = 404, body = ApiError),
               (status = 409, body = ApiError)))]
 pub async fn delete(
@@ -172,7 +197,17 @@ pub async fn delete(
     Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
+    MaybeBody(body): MaybeBody<OnlyConfirm>,
 ) -> Result<StatusCode> {
+    let given = body.and_then(|body| body.confirm);
+    confirmed_by_people(
+        &state,
+        &actor,
+        Permission::MailboxesManage,
+        given.as_ref(),
+        &client,
+    )
+    .await?;
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     state.mailboxes.delete_list(&actor, id, &client).await?;
@@ -210,6 +245,18 @@ pub async fn set_members(
     Id(id): Id,
     Body(body): Body<ChangeMembers>,
 ) -> Result<ApiResponse<ListMembers>> {
+    let changes = ChangeList {
+        members: Some(body.members.clone()),
+        ..ChangeList::default()
+    };
+    if state
+        .mailboxes
+        .adds_recipients(&actor, id, &changes)
+        .await?
+    {
+        let given = body.confirm.as_ref();
+        confirmed_by_people(&state, &actor, Permission::MailboxesManage, given, &client).await?;
+    }
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let data = state

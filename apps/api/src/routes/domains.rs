@@ -1,8 +1,10 @@
 use axum::{extract::State, http::StatusCode};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
+use resellermail_auth::Confirm;
 use resellermail_core::DomainId;
 use resellermail_dns::{Plan, RecordPurpose};
 use resellermail_domains::{Domain, DomainDetail, DomainFilter, DomainStatus, NewDomain};
+use resellermail_rbac::Permission;
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
@@ -11,8 +13,9 @@ use uuid::Uuid;
 use super::resellers::Suspend;
 use crate::{
     app::AppState,
+    confirm::{OnlyConfirm, confirmed_by_people},
     error::Result,
-    extract::{Body, Caller, ClientInfo, Id, Params, SignedIn, page_request},
+    extract::{Body, Caller, ClientInfo, Id, MaybeBody, Params, SignedIn, page_request},
     limits,
 };
 
@@ -276,7 +279,7 @@ pub async fn set_main(
 ///
 /// The names of the main domain no longer exist here. Mail that has arrived stays.
 #[utoipa::path(delete, path = "/api/v1/domains/{id}/main", tag = "domains",
-    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
+    params(("id" = Uuid, Path)), request_body = Option<OnlyConfirm>, security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<DomainDetail>), (status = 400, body = ApiError),
               (status = 401, body = ApiError), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 409, body = ApiError),
@@ -286,7 +289,17 @@ pub async fn end_main(
     Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
+    MaybeBody(body): MaybeBody<OnlyConfirm>,
 ) -> Result<ApiResponse<DomainDetail>> {
+    let given = body.and_then(|body| body.confirm);
+    confirmed_by_people(
+        &state,
+        &actor,
+        Permission::DomainsManage,
+        given.as_ref(),
+        &client,
+    )
+    .await?;
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let id = DomainId::from_uuid(id);
@@ -298,6 +311,9 @@ pub async fn end_main(
 pub struct SetCatchAll {
     /// An active mailbox of this domain.
     mailbox: Uuid,
+    /// Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last
+    /// time, nor with an API key.
+    confirm: Option<Confirm>,
 }
 
 /// Choose who gets the mail to names that nobody has.
@@ -317,6 +333,14 @@ pub async fn set_catch_all(
     Id(id): Id,
     Body(body): Body<SetCatchAll>,
 ) -> Result<ApiResponse<DomainDetail>> {
+    confirmed_by_people(
+        &state,
+        &actor,
+        Permission::DomainsManage,
+        body.confirm.as_ref(),
+        &client,
+    )
+    .await?;
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let id = DomainId::from_uuid(id);

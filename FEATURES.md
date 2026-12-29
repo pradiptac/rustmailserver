@@ -70,6 +70,7 @@ Three more kinds of people:
 - A company can require two-step sign-in from all its people in the portal, from a day at most 30 days ahead. Whoever has none gets an email seven days and one day before.
 - A company can limit the portal and its API keys to certain networks. Nobody can shut themselves out with that, and whoever is above the company can always help.
 - Inviting people, changing roles, permissions, passwords of mailboxes and rules for signing in needs the own password again, and a code with two-step sign-in. It counts for ten minutes.
+- The same holds for whoever changes where mail goes: members, lists, forwarding, unknown names, hand-overs and addresses that become free. Somebody at an open portal cannot lead mail to a mailbox of his own. API keys go on as before.
 - The last sign-in of each person is shown.
 - After 5 wrong passwords or codes, waiting times grow. Nobody is locked out for good.
 - Each person sees their open sessions and last sign-ins, and can end one session or all. A session ends after 90 days at the latest, or after 30 days without use.

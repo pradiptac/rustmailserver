@@ -50,7 +50,7 @@ const HOST = `webmail.localhost:${PROXY}`;
 const WEBMAIL = `http://${HOST}`;
 
 let token;
-async function call(method, path, body, status = 200) {
+async function call(method, path, body, status = 200, again = true) {
   const reply = await fetch(API + path, {
     method,
     headers: {
@@ -60,6 +60,11 @@ async function call(method, path, body, status = 200) {
     body: body && JSON.stringify(body),
   });
   const text = await reply.text();
+  if (again && reply.status === 403 && text.includes("CONFIRMATION_NEEDED")) {
+    // As if everybody had just entered the own password again: that has tests of its own.
+    sql("UPDATE identity.user_sessions SET confirmed_at = now() WHERE revoked_at IS NULL");
+    return call(method, path, body, status, false);
+  }
   assert.equal(reply.status, status, `${method} ${path}: ${text}`);
   return text ? JSON.parse(text).data : undefined;
 }

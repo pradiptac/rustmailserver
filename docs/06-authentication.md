@@ -27,10 +27,14 @@ A stolen session must not become a lasting way in. So some routes need the own p
 
 - inviting a person, resetting the two-step sign-in of one, changing a role or permissions;
 - a new password for a mailbox, also when it removes the two-step sign-in, and an invitation to one, by email as well as with a link to show;
-- a hand-over that copies old mail;
+- **whatever gives mail to somebody who does not get it now:** a new member of a shared mailbox or a list, a new forwarding address or list, one more destination, also inside the company, the mailbox for unknown names, a hand-over and taking it back;
+- whatever makes an address free, because a new mailbox could take it and its mail: an alias that goes, a mailbox destroyed or deleted with its address given away, a forwarding address, a list or a second name of a domain that ends;
+- letting a blocked person in again;
 - the rules for signing in.
 
-Without it, or if it is wrong, the answer is `403 CONFIRMATION_NEEDED`, and `fields` names `password` and `code`. The session remembers it for ten minutes (`user_sessions.confirmed_at`), and a new session begins without it. A time ahead of the clock does not count. Wrong passwords count as at the sign-in, and there are at most 20 tries in ten minutes. An API key has no password to give and is always refused.
+Without it, or if it is wrong, the answer is `403 CONFIRMATION_NEEDED`, and `fields` names `password` and `code`. The session remembers it for ten minutes (`user_sessions.confirmed_at`), and a new session begins without it. A time ahead of the clock does not count. Wrong passwords count as at the sign-in, and there are at most 20 tries in ten minutes. People can remember it so: whoever changes where mail goes confirms it is really them. Taking mail away from somebody needs nothing, nor does a new mailbox: it is empty.
+
+An API key has no password to give. For where mail goes, and for free addresses, it needs none and works as before: it was made by somebody signed in, for exactly these permissions (`confirmed_by_people`). For all else on this list it is refused, also for a hand-over with old mail.
 
 ## Rules of a company
 

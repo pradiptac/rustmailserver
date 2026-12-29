@@ -23,6 +23,7 @@ Stricter sign-in, phones and a new look.
 - Owners hear by email about a sign-in from a country that is new for them, administrators get a summary. Nothing is blocked, the first 14 days are only for learning, and a company can turn it off.
 - Sign-ins show their country, and lists of people show their last sign-in.
 - A reseller, or the platform, can lift a rule for a company that locked itself out.
+- Whoever changes where mail goes, or lets a blocked person in again, enters the own password again, once in ten minutes. Programs with an API key need nothing new.
 
 **Repaired**
 

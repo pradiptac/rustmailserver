@@ -1,14 +1,17 @@
 use axum::{extract::State, http::StatusCode};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
+use resellermail_auth::Confirm;
 use resellermail_mailboxes::{Forwarder, ForwarderFilter, ForwarderKind, NewForwarder};
+use resellermail_rbac::Permission;
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
     app::AppState,
+    confirm::{OnlyConfirm, confirmed_by_people},
     error::Result,
-    extract::{Body, Caller, ClientInfo, Id, IdempotencyKey, Params, page_request},
+    extract::{Body, Caller, ClientInfo, Id, IdempotencyKey, MaybeBody, Params, page_request},
     limits,
 };
 
@@ -66,6 +69,9 @@ pub struct CreateForwarder {
     /// One to five complete addresses, here or elsewhere. None may be a
     /// forwarding address of the same customer.
     destinations: Vec<String>,
+    /// Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last
+    /// time, nor with an API key.
+    confirm: Option<Confirm>,
 }
 
 /// Create a forwarding address.
@@ -83,6 +89,14 @@ pub async fn create(
     IdempotencyKey(key): IdempotencyKey,
     Body(body): Body<CreateForwarder>,
 ) -> Result<(StatusCode, ApiResponse<Forwarder>)> {
+    confirmed_by_people(
+        &state,
+        &actor,
+        Permission::MailboxesManage,
+        body.confirm.as_ref(),
+        &client,
+    )
+    .await?;
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX, &who).await?;
     let new = NewForwarder {
@@ -113,6 +127,9 @@ pub async fn get(
 pub struct ChangeForwarder {
     /// Replaces all destinations.
     destinations: Vec<String>,
+    /// Your own password, see `CONFIRMATION_NEEDED`. Needed to add one, except with an API key
+    /// or within ten minutes after the last time.
+    confirm: Option<Confirm>,
 }
 
 /// Change where a forwarding address sends mail. A list is changed under `/lists`.
@@ -128,6 +145,14 @@ pub async fn change(
     Id(id): Id,
     Body(body): Body<ChangeForwarder>,
 ) -> Result<ApiResponse<Forwarder>> {
+    let mailboxes = &state.mailboxes;
+    if mailboxes
+        .adds_destinations(&actor, id, &body.destinations)
+        .await?
+    {
+        let given = body.confirm.as_ref();
+        confirmed_by_people(&state, &actor, Permission::MailboxesManage, given, &client).await?;
+    }
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let data = state
@@ -141,7 +166,7 @@ pub async fn change(
 ///
 /// It is `deleting` until the mail server has removed it.
 #[utoipa::path(delete, path = "/api/v1/forwarders/{id}", tag = "forwarders",
-    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
+    params(("id" = Uuid, Path)), request_body = Option<OnlyConfirm>, security(("access_token" = []), ("api_key" = [])),
     responses((status = 204), (status = 403, body = ApiError), (status = 404, body = ApiError),
               (status = 409, body = ApiError)))]
 pub async fn delete(
@@ -149,7 +174,17 @@ pub async fn delete(
     Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
+    MaybeBody(body): MaybeBody<OnlyConfirm>,
 ) -> Result<StatusCode> {
+    let given = body.and_then(|body| body.confirm);
+    confirmed_by_people(
+        &state,
+        &actor,
+        Permission::MailboxesManage,
+        given.as_ref(),
+        &client,
+    )
+    .await?;
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     state

@@ -2,7 +2,7 @@
 //   node scripts/portal-tests/customer.mjs [folder for screenshots]
 // SHARED: address of the portal without a brand, BRANDED: with one.
 import { get } from "node:http";
-import { API, accounts, assert, enterEmailCode, fits, latestEmail, open, settled, shoot, step, totp, unique, walkMenu } from "./common.mjs";
+import { API, accounts, assert, enterEmailCode, fits, latestEmail, open, proof, settled, shoot, step, totp, unique, walkMenu } from "./common.mjs";
 import { manyServers } from "./servers.mjs";
 import { block, signs } from "./signs.mjs";
 
@@ -16,11 +16,15 @@ const address = `${name}@${DOMAIN}`;
 
 /** For what this portal cannot do itself. */
 async function call(token, method, path, body) {
-  const response = await fetch(`${API}/api/v1${path}`, {
-    method,
-    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
-    body: body && JSON.stringify(body),
-  });
+  const send = (body) =>
+    fetch(`${API}/api/v1${path}`, {
+      method,
+      headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: body && JSON.stringify(body),
+    });
+  let response = await send(body);
+  const confirm = response.status === 403 && (await proof("customer", { status: 403, ...(await response.clone().json()) }));
+  if (confirm) response = await send({ ...body, confirm });
   assert(response.ok, `${method} ${path}: ${response.status} ${await response.clone().text()}`);
   return (await response.json().catch(() => ({}))).data;
 }

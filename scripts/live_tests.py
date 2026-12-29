@@ -61,7 +61,7 @@ def expect(what, value, wanted):
 token = None
 
 
-def call(method, path, body=None, status=200, key=None):
+def call(method, path, body=None, status=200, key=None, again=True):
     headers = {"content-type": "application/json"} if body is not None else {}
     if key:
         headers["idempotency-key"] = key
@@ -74,6 +74,9 @@ def call(method, path, body=None, status=200, key=None):
             code, text = reply.status, reply.read()
     except urllib.error.HTTPError as error:
         code, text = error.code, error.read()
+    if again and code == 403 != status and json.loads(text)["error"]["code"] == "CONFIRMATION_NEEDED":
+        confirm_all()
+        return call(method, path, body, status, key, again=False)
     expect(f"{method} {path} {text[:300]}", code, status)
     return json.loads(text).get("data") if text else None
 
