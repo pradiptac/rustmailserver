@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT s.id AS session_id, u.id AS user_id, u.email, u.tenant_kind, u.reseller_id,\n                   u.customer_id, ur.role,\n                   u.status = 'active' AND identity.tenant_active(u.reseller_id, u.customer_id)\n                       AS \"may_sign_in!\",\n                   t.used_at IS NOT NULL\n                       AND t.used_at < now() - make_interval(secs => $2) AS \"reused!\"\n            FROM identity.refresh_tokens t\n            JOIN identity.user_sessions s ON s.id = t.session_id\n            JOIN identity.users u ON u.id = s.user_id\n            JOIN identity.user_roles ur ON ur.user_id = u.id\n            WHERE t.token_hash = $1 AND t.expires_at > now()\n              AND s.stage = 'active' AND s.revoked_at IS NULL AND s.expires_at > now()\n            FOR UPDATE OF s\n            ",
+  "query": "\n            SELECT s.id AS session_id, u.id AS user_id, u.email, u.tenant_kind, u.reseller_id,\n                   u.customer_id, ur.role,\n                   u.status = 'active' AND identity.tenant_active(u.reseller_id, u.customer_id)\n                       AS \"may_sign_in!\",\n                   t.used_at IS NOT NULL\n                       AND t.used_at < now() - make_interval(secs => $2) AS \"reused!\",\n                   coalesce((SELECT cardinality(r.networks) = 0 OR $3 <<= ANY(r.networks)\n                             FROM identity.portal_rules(u.reseller_id, u.customer_id) r), true)\n                       AS \"network_allowed!\"\n            FROM identity.refresh_tokens t\n            JOIN identity.user_sessions s ON s.id = t.session_id\n            JOIN identity.users u ON u.id = s.user_id\n            JOIN identity.user_roles ur ON ur.user_id = u.id\n            WHERE t.token_hash = $1 AND t.expires_at > now()\n              AND s.stage = 'active' AND s.revoked_at IS NULL AND s.expires_at > now()\n            FOR UPDATE OF s\n            ",
   "describe": {
     "columns": [
       {
@@ -91,12 +91,19 @@
         "name": "reused!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "network_allowed!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
         "Bytea",
-        "Float8"
+        "Float8",
+        "Inet"
       ]
     },
     "nullable": [
@@ -108,8 +115,9 @@
       true,
       false,
       null,
+      null,
       null
     ]
   },
-  "hash": "a4a86c3f450a038cfdd8ce53a61b612a8ddad50bde2b17879e265ebca3719b47"
+  "hash": "d194c8afbe054e1b80dc6e408408c3aad93234f10f3aa27d76d3ecfedd58d236"
 }

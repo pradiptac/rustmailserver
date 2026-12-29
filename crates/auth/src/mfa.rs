@@ -441,6 +441,8 @@ impl Auth {
         if identity.mfa_required() {
             return Err(AuthError::NotAllowed(if identity.role.mfa_required() {
                 "Your role requires two-step sign-in."
+            } else if identity.company_requires_mfa {
+                "Your company requires two-step sign-in."
             } else {
                 PERMISSIONS_REQUIRE_MFA
             }));

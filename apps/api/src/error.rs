@@ -44,6 +44,11 @@ impl From<RbacError> for Failure {
                 ErrorCode::Forbidden,
                 "You do not have permission to do this.",
             ),
+            RbacError::NetworkNotAllowed => ApiError::new(
+                ErrorCode::NetworkNotAllowed,
+                "Your company allows signing in only from certain networks, and you are in \
+                 another one. Ask your administrator.",
+            ),
             other => ApiError::internal(other),
         })
     }

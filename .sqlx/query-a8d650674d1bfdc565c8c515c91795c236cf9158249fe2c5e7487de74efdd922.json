@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.id, u.email,\n                  coalesce((SELECT r.name FROM reseller.resellers r WHERE r.id = u.reseller_id),\n                           (SELECT c.name FROM customer.customers c WHERE c.id = u.customer_id))\n                      AS \"company!\"\n           FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id\n           WHERE u.status = 'active' AND (u.reseller_id = $1 OR u.customer_id = $2)\n             AND identity.tenant_active(u.reseller_id, u.customer_id)\n             AND CASE WHEN $3 THEN ur.role IN ('CUSTOMER_ADMIN', 'RESELLER_ADMIN', 'MASTER_RESELLER')\n                      ELSE NOT EXISTS (SELECT 1 FROM identity.mfa_settings m\n                                       WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) END\n           ORDER BY u.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "identity.users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "identity.users",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "company!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "a8d650674d1bfdc565c8c515c91795c236cf9158249fe2c5e7487de74efdd922"
+}

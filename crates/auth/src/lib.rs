@@ -30,7 +30,9 @@ use sqlx::PgConnection;
 pub use account_emails::AccountEmails;
 pub use confirm::{CONFIRMED_MINUTES, Confirm};
 pub use emails::Notice;
-pub use keys::{API_KEY_PREFIX, ApiKey, NewApiKey, revoke_all as revoke_all_api_keys};
+pub use keys::{
+    API_KEY_PREFIX, ApiKey, NewApiKey, revoke_all as revoke_all_api_keys, valid_networks,
+};
 pub use login::{LoginResult, Tokens};
 pub use mfa::{MfaSetup, code_for_tests, remove as remove_mfa};
 pub use renewal::{MissingKey, MissingKeys, Renewed};

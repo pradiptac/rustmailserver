@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE reseller.sign_in_rules r SET portal_reminded =\n                   CASE WHEN portal_two_step_from <= now() + interval '1 day' THEN 1 ELSE 7 END\n               WHERE reseller_id = (\n                   SELECT reseller_id FROM reseller.sign_in_rules\n                   WHERE portal_two_step_from > now()\n                     AND portal_two_step_from <= now() + CASE WHEN portal_reminded IS NULL\n                         THEN interval '7 days' WHEN portal_reminded > 1 THEN interval '1 day' END\n                     AND infrastructure.time_is_sure()\n                   LIMIT 1 FOR UPDATE SKIP LOCKED)\n               RETURNING reseller_id, portal_two_step_from AS \"starts!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reseller_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "reseller.sign_in_rules",
+            "name": "reseller_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "starts!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "reseller.sign_in_rules",
+            "name": "portal_two_step_from"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "151251a83112068a038047c58bec7ead95299d808636821aba61819dde45839e"
+}

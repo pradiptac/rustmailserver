@@ -56,7 +56,7 @@ A permission opens a kind of action; scope and rank still limit it. `RESELLER_AD
 - For staff of resellers and of customers. Given by an administrator of the same tenant or someone above, who can add only permissions they hold themselves.
 - They work from the next request on, and a change of role clears them.
 - Whoever has at least one needs two-step sign-in. Without it, open sessions can only set it up, and nobody can turn it off while they have a permission. See [06](06-authentication.md).
-- Staff never act on colleagues, whatever permissions they have. With `users:manage` they manage users of customers.
+- Staff never act on colleagues, whatever permissions they have. With `users:manage` they manage users of customers, and [the rules for signing in](06-authentication.md#rules-of-a-company) of customers, but not those of their own company.
 - Staff of a customer can get only `billing:read`, `mail-log:read` and the two permissions for mailboxes. They do not see the domains.
 - Staff of a master with `resellers:manage` can create a reseller but not invite its administrator, whose role ranks higher.
 

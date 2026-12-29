@@ -1000,7 +1000,7 @@ async fn without_keys_old_imports_can_be_read_and_stopped() {
     let user = p.w.user(Home::Customer(p.customer), "CUSTOMER_ADMIN").await;
     let token = p.w.sign_in(&user).await;
     let auth = &p.w.state.auth;
-    let actor = auth.authenticate(&token).await.unwrap().unwrap();
+    let actor = auth.authenticate(&token, None).await.unwrap().unwrap();
     let imports = Imports::new(std::sync::Arc::clone(auth), None);
     let client = resellermail_core::Client {
         ip: p.w.ip,

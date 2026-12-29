@@ -4012,6 +4012,7 @@ dependencies = [
  "resellermail-notifications",
  "resellermail-rbac",
  "resellermail-runtime",
+ "resellermail-users",
  "tokio",
  "tracing",
 ]

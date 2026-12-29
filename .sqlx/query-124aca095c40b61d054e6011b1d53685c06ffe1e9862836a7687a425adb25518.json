@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT two_step_from, networks AS \"networks!: Vec<IpNetwork>\"\n           FROM identity.portal_rules($1, $2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "two_step_from",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "networks!: Vec<IpNetwork>",
+        "type_info": "CidrArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "124aca095c40b61d054e6011b1d53685c06ffe1e9862836a7687a425adb25518"
+}

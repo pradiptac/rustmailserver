@@ -435,6 +435,7 @@ def gap():
     if not sql(f"SELECT sending_blocked_at FROM mail.mailboxes WHERE id = '{world['stolen']}'"):
         steal()
     call("POST", "/support-grants", {"customer_id": world["customer"], "reason": "It still does not"}, 201)
+    confirm_all()
     call("POST", f"/mailboxes/{world['pass']}/password", {"password": OTHER}, 202)
     settled(world["pass"])
     world["g"] = make_domain(world["customer"], GAP)
@@ -646,6 +647,7 @@ def node_part():
     expect("mail to pass", send(f"anna@{A}", f"pass@{A}", "while closed"), True)
     until("the customer is told", lambda: told(f"pass@{A}", "set new passwords"), 120)
     for name, address in (("pass", f"pass@{A}"), ("new", f"new@{A}"), ("gina", f"gina@{GAP}")):
+        confirm_all()
         call("POST", f"/mailboxes/{world[name]}/password", {"password": OTHER}, 202)
         settled(world[name])
         wanted = ["while closed"] if name == "pass" else []

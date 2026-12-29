@@ -30,9 +30,11 @@ ALTER TABLE reseller.sign_in_rules ADD COLUMN portal_reminded smallint;
 
 -- What the own company asks of somebody in a portal. People of a reseller follow the rule of
 -- that reseller and never that of a customer or of a reseller above it. The platform has none.
+-- `ROWS 1`: this is read at every request. With the 1000 rows that PostgreSQL expects otherwise,
+-- it compiles the whole query each time, which takes a hundred times longer than running it.
 CREATE FUNCTION identity.portal_rules(reseller uuid, customer uuid,
     OUT two_step_from timestamptz, OUT networks cidr[]) RETURNS SETOF record
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE ROWS 1 SET search_path = pg_catalog, pg_temp AS $$
     SELECT r.portal_two_step_from, r.portal_networks FROM customer.sign_in_rules r
     WHERE r.customer_id = customer
     UNION ALL

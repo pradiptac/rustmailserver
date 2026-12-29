@@ -6,6 +6,7 @@ use resellermail_rbac::{Identity, Permission, Role, Stage};
 use resellermail_tenants::{OwnTenant, TenantRef};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -31,8 +32,12 @@ pub struct Me {
     /// Absent for the platform.
     direct: Option<bool>,
     mfa_enabled: bool,
-    /// Whether the role or a personal permission requires two-step sign-in.
+    /// Whether the role, a personal permission or the company requires two-step sign-in.
     mfa_required: bool,
+    /// The company will require two-step sign-in from this time on. Absent before it asks and
+    /// after the time has come.
+    #[serde(with = "time::serde::rfc3339::option")]
+    two_step_required_from: Option<OffsetDateTime>,
     stage: SignInStage,
 }
 
@@ -41,6 +46,9 @@ impl From<Identity> for Me {
         Self {
             id: identity.user_id.as_uuid(),
             mfa_required: identity.mfa_required(),
+            two_step_required_from: identity
+                .company_two_step_from
+                .filter(|_| !identity.company_requires_mfa),
             role: identity.role,
             permissions: if identity.stage == Stage::Active {
                 identity.permissions

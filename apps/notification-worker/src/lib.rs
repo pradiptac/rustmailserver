@@ -10,6 +10,7 @@ use resellermail_mailboxes::{
 };
 use resellermail_notifications::{Claimed, Job, Mailer, Unsent, claim, fail, finish};
 use resellermail_runtime::repeat;
+use resellermail_users::remind_of_two_step;
 
 const IDLE: Duration = Duration::from_secs(2);
 const TELL_EVERY: Duration = Duration::from_secs(60);
@@ -21,6 +22,7 @@ pub async fn work(emails: AccountEmails, mailer: Mailer) -> anyhow::Result<()> {
         ended = repeat("full_mailboxes", TELL_EVERY, || warn_full(&emails)) => ended,
         ended = repeat("full_mailboxes_told", TELL_EVERY, || tell_administrators_of_full(&emails)) => ended,
         ended = repeat("recovered_passwords", TELL_EVERY, || tell_recovered_passwords(&emails)) => ended,
+        ended = repeat("two_step_reminders", TELL_EVERY, || remind_of_two_step(&emails)) => ended,
     }
 }
 

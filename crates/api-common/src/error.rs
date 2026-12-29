@@ -13,6 +13,9 @@ use serde::Serialize;
 pub enum ErrorCode {
     ValidationFailed,
     Unauthenticated,
+    /// Signed in, but your company does not allow the portal from where you are. A new sign-in
+    /// does not help.
+    NetworkNotAllowed,
     InvalidCredentials,
     /// A code from the authenticator app or a recovery code.
     InvalidCode,
@@ -40,7 +43,9 @@ impl ErrorCode {
             Self::ValidationFailed | Self::InvalidCode | Self::InvalidLink => {
                 StatusCode::UNPROCESSABLE_ENTITY
             }
-            Self::Unauthenticated | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
+            Self::Unauthenticated | Self::NetworkNotAllowed | Self::InvalidCredentials => {
+                StatusCode::UNAUTHORIZED
+            }
             Self::Forbidden | Self::MfaRequired | Self::ConfirmationNeeded => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,

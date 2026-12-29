@@ -46,6 +46,7 @@ mod overview;
 mod own_data;
 mod payments;
 mod plans;
+mod portal_rules;
 mod razorpay;
 mod recovery;
 mod redis_away;

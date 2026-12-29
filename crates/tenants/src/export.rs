@@ -42,6 +42,7 @@ const PARTS: [(&str, &str); 39] = [
     (
         "users",
         "SELECT u.id, u.email, u.display_name, u.status, u.created_at, u.password_changed_at,
+                u.last_sign_in_at,
                 ARRAY(SELECT r.role FROM identity.user_roles r WHERE r.user_id = u.id) AS roles,
                 ARRAY(SELECT p.permission FROM identity.user_permissions p
                       WHERE p.user_id = u.id) AS permissions,

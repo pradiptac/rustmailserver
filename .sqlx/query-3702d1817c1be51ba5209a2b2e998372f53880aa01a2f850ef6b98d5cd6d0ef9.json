@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT u.id, u.email, u.password_hash, u.tenant_kind, u.reseller_id, u.customer_id,\n                   ur.role,\n                   u.status = 'active' AND identity.tenant_active(u.reseller_id, u.customer_id)\n                       AS \"may_sign_in!\",\n                   EXISTS (SELECT 1 FROM identity.mfa_settings m\n                           WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS \"mfa!\",\n                   EXISTS (SELECT 1 FROM identity.user_permissions p\n                           WHERE p.user_id = u.id) AS \"personal_permissions!\",\n                   EXISTS (SELECT 1 FROM identity.login_history h\n                           WHERE h.user_id = u.id AND h.ip = $2 AND h.outcome = 'success'\n                             AND h.created_at > now() - interval '30 days') AS \"known_ip!\"\n            FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id\n            WHERE u.email = $1\n            ",
+  "query": "\n            SELECT u.id, u.email, u.password_hash, u.tenant_kind, u.reseller_id, u.customer_id,\n                   ur.role,\n                   u.status = 'active' AND identity.tenant_active(u.reseller_id, u.customer_id)\n                       AS \"may_sign_in!\",\n                   EXISTS (SELECT 1 FROM identity.mfa_settings m\n                           WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS \"mfa!\",\n                   EXISTS (SELECT 1 FROM identity.user_permissions p\n                           WHERE p.user_id = u.id) AS \"personal_permissions!\",\n                   EXISTS (SELECT 1 FROM identity.login_history h\n                           WHERE h.user_id = u.id AND h.ip = $2 AND h.outcome = 'success'\n                             AND h.created_at > now() - interval '30 days') AS \"known_ip!\",\n                   coalesce(rules.two_step_from <= now(), false) AS \"company_requires_mfa!\",\n                   coalesce(cardinality(rules.networks) = 0 OR $2 <<= ANY(rules.networks), true)\n                       AS \"network_allowed!\"\n            FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id\n            LEFT JOIN LATERAL identity.portal_rules(u.reseller_id, u.customer_id) rules ON true\n            WHERE u.email = $1\n            ",
   "describe": {
     "columns": [
       {
@@ -103,6 +103,18 @@
         "name": "known_ip!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "company_requires_mfa!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "network_allowed!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -122,8 +134,10 @@
       null,
       null,
       null,
+      null,
+      null,
       null
     ]
   },
-  "hash": "6e7609b6841b0d25dcd33fa6fb979f6f3710879ac1a9043569f3959f17136d6b"
+  "hash": "3702d1817c1be51ba5209a2b2e998372f53880aa01a2f850ef6b98d5cd6d0ef9"
 }

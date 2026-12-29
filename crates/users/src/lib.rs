@@ -4,10 +4,12 @@
 //! the caller's scope. A user outside it is "not found", never "forbidden".
 
 mod admin;
+mod portal_rules;
 
 use std::sync::Arc;
 
 pub use admin::{AdminCommandError, create_admin, mfa_setup_code, reset_admin_mfa};
+pub use portal_rules::{NewPortalRules, PortalRules, RulesOf, TwoStep, remind_of_two_step};
 
 use resellermail_audit::{Action, Event};
 use resellermail_auth::{
@@ -99,6 +101,9 @@ pub struct User {
     pub mfa_enabled: bool,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: time::OffsetDateTime,
+    /// The last complete sign-in to a portal. Absent if there was none.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub last_sign_in_at: Option<time::OffsetDateTime>,
 }
 
 struct Row {
@@ -114,6 +119,7 @@ struct Row {
     tenant_name: Option<String>,
     mfa_enabled: bool,
     created_at: time::OffsetDateTime,
+    last_sign_in_at: Option<time::OffsetDateTime>,
 }
 
 impl Row {
@@ -141,6 +147,7 @@ impl TryFrom<Row> for User {
             tenant_name: row.tenant_name,
             mfa_enabled: row.mfa_enabled,
             created_at: row.created_at,
+            last_sign_in_at: row.last_sign_in_at,
         })
     }
 }
@@ -160,7 +167,7 @@ async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Option<Row>, sqlx::Error> {
         SELECT u.id AS "id!", u.email AS "email!", u.display_name AS "display_name!",
                u.status AS "status!", ur.role AS "role!", u.tenant_kind AS "tenant_kind!",
                u.reseller_id AS "reseller_id?", u.customer_id AS "customer_id?",
-               u.created_at AS "created_at!",
+               u.created_at AS "created_at!", u.last_sign_in_at AS "last_sign_in_at?",
                EXISTS (SELECT 1 FROM identity.mfa_settings m
                        WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!",
                ARRAY(SELECT p.permission FROM identity.user_permissions p
@@ -208,7 +215,7 @@ async fn select(
         SELECT u.id AS "id!", u.email AS "email!", u.display_name AS "display_name!",
                u.status AS "status!", ur.role AS "role!", u.tenant_kind AS "tenant_kind!",
                u.reseller_id AS "reseller_id?", u.customer_id AS "customer_id?",
-               u.created_at AS "created_at!",
+               u.created_at AS "created_at!", u.last_sign_in_at AS "last_sign_in_at?",
                EXISTS (SELECT 1 FROM identity.mfa_settings m
                        WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!",
                ARRAY(SELECT p.permission FROM identity.user_permissions p
@@ -271,7 +278,7 @@ async fn select(
         SELECT u.id AS "id!", u.email AS "email!", u.display_name AS "display_name!",
                u.status AS "status!", ur.role AS "role!", u.tenant_kind AS "tenant_kind!",
                u.reseller_id AS "reseller_id?", u.customer_id AS "customer_id?",
-               u.created_at AS "created_at!",
+               u.created_at AS "created_at!", u.last_sign_in_at AS "last_sign_in_at?",
                EXISTS (SELECT 1 FROM identity.mfa_settings m
                        WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!",
                ARRAY(SELECT p.permission FROM identity.user_permissions p

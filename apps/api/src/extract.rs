@@ -81,6 +81,10 @@ where
 /// A valid session in any stage. Only for finishing a sign-in.
 pub struct AnySession(pub Identity);
 
+/// As [`AnySession`], also from a network that the company does not allow. Only for signing
+/// out: a session left open on a strange computer must end.
+pub struct AnyPlace(pub Identity);
+
 /// A user who is completely signed in. Refuses API keys: a route that also
 /// accepts them says so with [`Caller`].
 pub struct SignedIn(pub Identity);
@@ -92,6 +96,14 @@ pub struct Caller(pub Identity);
 
 /// Whoever the request is from, by access token or API key.
 async fn identify(parts: &mut Parts, state: &AppState) -> Result<Identity, Failure> {
+    identify_from(parts, state, false).await
+}
+
+async fn identify_from(
+    parts: &mut Parts,
+    state: &AppState,
+    any_place: bool,
+) -> Result<Identity, Failure> {
     let ClientInfo(client) = ClientInfo::from_request_parts(parts, state).await?;
     let token = parts
         .headers
@@ -100,7 +112,10 @@ async fn identify(parts: &mut Parts, state: &AppState) -> Result<Identity, Failu
         .and_then(|value| value.strip_prefix("Bearer "))
         .ok_or_else(unauthenticated)?;
     if !token.starts_with(API_KEY_PREFIX) {
-        let identity = state.auth.authenticate(token).await?;
+        let identity = state
+            .auth
+            .authenticate(token, (!any_place).then_some(client.ip))
+            .await?;
         return support::admit(identity.ok_or_else(unauthenticated)?, parts, state).await;
     }
     let limits = &state.limits;
@@ -126,6 +141,13 @@ async fn identify(parts: &mut Parts, state: &AppState) -> Result<Identity, Failu
     support::admit(identity, parts, state).await
 }
 
+fn with_session(identity: Identity) -> Result<Identity, Failure> {
+    if identity.session().is_none() {
+        return Err(ApiError::new(ErrorCode::Forbidden, NEEDS_SESSION).into());
+    }
+    Ok(identity)
+}
+
 fn complete(identity: Identity) -> Result<Identity, Failure> {
     if identity.stage == Stage::Active {
         Ok(identity)
@@ -142,11 +164,15 @@ impl FromRequestParts<AppState> for AnySession {
     type Rejection = Failure;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Failure> {
-        let identity = identify(parts, state).await?;
-        if identity.session().is_none() {
-            return Err(ApiError::new(ErrorCode::Forbidden, NEEDS_SESSION).into());
-        }
-        Ok(Self(identity))
+        with_session(identify(parts, state).await?).map(Self)
+    }
+}
+
+impl FromRequestParts<AppState> for AnyPlace {
+    type Rejection = Failure;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Failure> {
+        with_session(identify_from(parts, state, true).await?).map(Self)
     }
 }
 

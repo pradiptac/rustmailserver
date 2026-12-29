@@ -246,8 +246,8 @@ async fn one_super_administrator_always_remains() {
         user_agent: String::new(),
         request_id: None,
     };
-    let actor_a = w.auth.authenticate(&token_a).await.unwrap().unwrap();
-    let actor_b = w.auth.authenticate(&token_b).await.unwrap().unwrap();
+    let actor_a = w.auth.authenticate(&token_a, None).await.unwrap().unwrap();
+    let actor_b = w.auth.authenticate(&token_b, None).await.unwrap().unwrap();
     let (x, y) = tokio::join!(
         users.block(&actor_a, actor_b.user_id, &client),
         users.block(&actor_b, actor_a.user_id, &client)

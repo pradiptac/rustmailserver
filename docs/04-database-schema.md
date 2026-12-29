@@ -48,17 +48,18 @@ A change locks the tenant itself first (a reseller `FOR UPDATE`, a customer `FOR
 
 | Table | Key points |
 |---|---|
-| `users` | One home tenant (`tenant_kind`, `reseller_id`, `customer_id`); email unique across the platform, lower case; status `invited`, `active` or `blocked`; `blocked_rank` is the authority of whoever blocked them. Only a user without a password, who never accepted the invitation, can be deleted; a policy enforces it. |
+| `users` | One home tenant (`tenant_kind`, `reseller_id`, `customer_id`); email unique across the platform, lower case; status `invited`, `active` or `blocked`; `blocked_rank` is the authority of whoever blocked them. `last_sign_in_at` (`0056`) outlives the history of sign-ins. Only a user without a password, who never accepted the invitation, can be deleted; a policy enforces it. |
 | `roles`, `role_tenants`, `permissions`, `role_permissions` | Seeded by migration, read-only for the application. A test compares them with the Rust enums. |
 | `grantable_permissions` | Which permission may be added to which role in which kind of tenant. Seeded by migration, read-only for the application. |
 | `user_roles` | One role per user. Foreign keys refuse a role that does not fit the tenant. |
 | `user_permissions` | Permissions of one person on top of the role, with who granted them. Foreign keys refuse anything not grantable, and a new role while any are left. |
-| `user_sessions` | Stage (`mfa_pending`, `mfa_setup`, `active`), address, device, `revoked_at` and reason |
+| `user_sessions` | Stage (`mfa_pending`, `mfa_setup`, `active`), address, device, `revoked_at` and reason; `confirmed_at` (`0056`): when the own password was entered [again](06-authentication.md#the-own-password-once-more) |
 | `refresh_tokens` | SHA-256 of the token, `used_at` |
 | `mfa_settings`, `mfa_recovery_codes` | TOTP secret encrypted with an application key, last used time step; hashed codes. The hash of the emailed code for the first setup, with its end and tries (`0032`) |
 | `user_tokens` | Invitations, password resets and new email addresses (`new_email`): hashed, single use, expiring |
 | `attempt_delays` | Growing delay per hashed address or user |
 | `login_history` | Insert and read only. When an invitation is cancelled, its entries stay without the user. |
+| `customer.sign_in_rules`, `reseller.sign_in_rules` | [Rules of a company](06-authentication.md#rules-of-a-company) (`0055`). `portal_reminded` (`0056`): the last reminder, 7 or 1 days before, empty for a new date. The function `identity.portal_rules` finds the one for a person |
 | `outgoing_emails` | Encrypted queue; the content is erased once handled. `valid_until` and `link_hash` (`0039_failures.sql`): an email whose link has ended or was replaced is not sent. `given_up` says why one was not |
 | `api_keys` | Phase 6. SHA-256 of the key, its first characters to recognise it, permissions, networks, expiry. Belongs to a user |
 

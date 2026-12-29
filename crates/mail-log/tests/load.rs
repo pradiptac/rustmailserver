@@ -64,6 +64,8 @@ fn person(user: Uuid, customer: Uuid) -> Identity {
         tenant_name: None,
         direct: Some(true),
         mfa_enabled: false,
+        company_two_step_from: None,
+        company_requires_mfa: false,
         access: Access::Full,
     }
 }

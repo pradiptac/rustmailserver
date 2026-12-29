@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT u.id AS \"id!\", u.email AS \"email!\", u.display_name AS \"display_name!\",\n               u.status AS \"status!\", ur.role AS \"role!\", u.tenant_kind AS \"tenant_kind!\",\n               u.reseller_id AS \"reseller_id?\", u.customer_id AS \"customer_id?\",\n               u.created_at AS \"created_at!\",\n               EXISTS (SELECT 1 FROM identity.mfa_settings m\n                       WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS \"mfa_enabled!\",\n               ARRAY(SELECT p.permission FROM identity.user_permissions p\n                     WHERE p.user_id = u.id ORDER BY 1) AS \"permissions!\",\n               coalesce((SELECT r.name FROM reseller.resellers r WHERE r.id = u.reseller_id),\n                        (SELECT c.name FROM customer.customers c WHERE c.id = u.customer_id))\n                   AS tenant_name\n        FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id\n        WHERE ($1::text IS NULL OR u.status = $1) AND ($2::uuid IS NULL OR u.id < $2)\n          AND ($4::uuid IS NULL OR u.reseller_id = $4)\n          AND ($5::uuid IS NULL OR u.customer_id = $5)\n          AND ($6::text IS NULL OR ur.role = $6)\n          AND ($7::text IS NULL OR strpos(u.email, lower($7)) > 0\n               OR strpos(lower(u.display_name), lower($7)) > 0)\n        ORDER BY u.id DESC LIMIT $3\n        ",
+  "query": "\n        SELECT u.id AS \"id!\", u.email AS \"email!\", u.display_name AS \"display_name!\",\n               u.status AS \"status!\", ur.role AS \"role!\", u.tenant_kind AS \"tenant_kind!\",\n               u.reseller_id AS \"reseller_id?\", u.customer_id AS \"customer_id?\",\n               u.created_at AS \"created_at!\", u.last_sign_in_at AS \"last_sign_in_at?\",\n               EXISTS (SELECT 1 FROM identity.mfa_settings m\n                       WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS \"mfa_enabled!\",\n               ARRAY(SELECT p.permission FROM identity.user_permissions p\n                     WHERE p.user_id = u.id ORDER BY 1) AS \"permissions!\",\n               coalesce((SELECT r.name FROM reseller.resellers r WHERE r.id = u.reseller_id),\n                        (SELECT c.name FROM customer.customers c WHERE c.id = u.customer_id))\n                   AS tenant_name\n        FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id\n        WHERE u.id = $4 AND ($1 OR u.customer_id = $3\n               OR u.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                    WHERE ancestor_id = $2)\n               OR u.customer_id IN (SELECT c.id FROM customer.customers c\n                                    JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n                                    WHERE h.ancestor_id = $2))\n        ",
   "describe": {
     "columns": [
       {
@@ -104,18 +104,29 @@
       },
       {
         "ordinal": 9,
+        "name": "last_sign_in_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "identity.users",
+            "name": "last_sign_in_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
         "name": "mfa_enabled!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "permissions!",
         "type_info": "TextArray",
         "origin": "Expression"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "tenant_name",
         "type_info": "Text",
         "origin": "Expression"
@@ -123,13 +134,10 @@
     ],
     "parameters": {
       "Left": [
-        "Text",
-        "Uuid",
-        "Int8",
+        "Bool",
         "Uuid",
         "Uuid",
-        "Text",
-        "Text"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -142,10 +150,11 @@
       true,
       true,
       false,
+      true,
       null,
       null,
       null
     ]
   },
-  "hash": "3ebb1f9afefb2e603925394fd4384353156b1e2c670e9e44a2e37018b1fb2519"
+  "hash": "8c84bf082f2b454b65e89536793ad4cdc937d73bdeeb2b672c8dd46d5bc336ea"
 }
