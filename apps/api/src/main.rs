@@ -4,6 +4,7 @@ use anyhow::{Context, bail};
 use resellermail_api::{AppState, Limits, contract, router};
 use resellermail_auth::Auth;
 use resellermail_config::{Environment, Settings};
+use resellermail_countries::Countries;
 use resellermail_crypto::Sealer;
 use resellermail_dns::Cloudflare;
 use resellermail_domains::{Domains, ReservedNames};
@@ -299,7 +300,8 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
     let pool = resellermail_runtime::database_pool(&settings)?;
     let redis = resellermail_runtime::redis_client(&settings)?;
     let portals = settings.portals()?;
-    let auth = auth_with(&settings, Db::new(pool.clone()))?;
+    let countries = Countries::load(&settings.countries.directory);
+    let auth = auth_with(&settings, Db::new(pool.clone()))?.with_countries(countries);
     let mut nodes = Nodes::new(Db::new(pool.clone()), queues(&settings)?, QUEUE_TIMEOUT);
     if settings.environment == Environment::Production {
         nodes = nodes.with_public_addresses_only();

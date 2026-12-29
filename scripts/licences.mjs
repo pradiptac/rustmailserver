@@ -30,8 +30,11 @@ const EXCEPTIONS = {
   "@img/sharp-libvips-linuxmusl-x64": "LGPL-3.0-or-later",
 };
 
-/** Parts whose source we copied into the portals, and the font. No package manager knows them. */
+/** Parts whose source we copied into the portals, the font, and the list of countries. No package manager knows them. */
 const COPIED = [
+  // Not in the portals but in the image. The licence asks for the name with a link, which stands
+  // wherever a country is shown as well.
+  { file: "db-ip", name: "DB-IP Country Lite", role: "Countries of sign-ins", license: "CC-BY-4.0", homepage: "https://db-ip.com" },
   // A font can be sold with a product, not by itself.
   { file: "geist", name: "Geist", role: "Font", license: "OFL-1.1", homepage: "https://vercel.com/font" },
   // MIT, but its parts cannot be sold by themselves. They are inside a product here.

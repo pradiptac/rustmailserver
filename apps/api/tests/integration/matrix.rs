@@ -572,6 +572,22 @@ fn routes() -> BTreeMap<&'static str, Access> {
             "PUT /api/v1/customers/{id}/password-help",
             On(Customer, "mailboxes:manage", json!({"enabled": false})),
         ),
+        (
+            "POST /api/v1/customers/{id}/sign-in-rules/mailboxes/preview",
+            On(
+                Customer,
+                "mailboxes:manage",
+                json!({"networks": ["203.0.113.0/24"]}),
+            ),
+        ),
+        (
+            "GET /api/v1/customers/{id}/sign-in-rules/countries",
+            On(Customer, "mailboxes:read", none.clone()),
+        ),
+        (
+            "PUT /api/v1/customers/{id}/sign-in-rules/countries",
+            On(Customer, "mailboxes:manage", json!({"warnings": false})),
+        ),
         // The link or the code is the proof.
         ("POST /api/v1/mailbox-password/open", Public),
         ("POST /api/v1/mailbox-password/set", Public),
@@ -1118,6 +1134,12 @@ fn any_body(route: &str) -> Value {
     if route.ends_with("/absence") {
         return json!({"subject": "Away", "text": "Back soon"});
     }
+    if route.ends_with("/sign-in-rules/mailboxes/preview") {
+        return json!({"networks": []});
+    }
+    if route.ends_with("/sign-in-rules/countries") {
+        return json!({"warnings": true});
+    }
     // Refuses what it does not know: a `lock` with a typing mistake would keep a password.
     if route == "POST /api/v1/mailboxes/{id}/invitation" {
         return json!({"link": true});
@@ -1258,6 +1280,8 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/customers/{id}",
     "GET /api/v1/customers/{id}/usage",
     "GET /api/v1/customers/{id}/password-help",
+    "POST /api/v1/customers/{id}/sign-in-rules/mailboxes/preview",
+    "GET /api/v1/customers/{id}/sign-in-rules/countries",
     "GET /api/v1/usage",
     "GET /api/v1/usage/total",
     "GET /api/v1/usage/export",

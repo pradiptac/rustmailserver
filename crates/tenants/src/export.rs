@@ -21,7 +21,7 @@ pub enum ExportError {
 
 /// Each names its columns, so that a new secret does not get in by itself. `$1` is the
 /// customer. Not here: hashes and secrets, and what the platform notes about abuse for itself.
-const PARTS: [(&str, &str); 39] = [
+const PARTS: [(&str, &str); 41] = [
     (
         "customer",
         "SELECT id, name, contact_email, contact_phone, status, suspension_reason,
@@ -178,6 +178,16 @@ const PARTS: [(&str, &str); 39] = [
         "SELECT mailbox_id, day, way, result, host(address) AS address, app_password, count,
                 first_at, last_at
          FROM trace.sign_ins WHERE customer_id = $1 ORDER BY mailbox_id, first_at",
+    ),
+    (
+        "countries_of_sign_ins",
+        "SELECT mailbox_id, country, first_at, last_at FROM trace.sign_in_countries
+         WHERE customer_id = $1 ORDER BY mailbox_id, country",
+    ),
+    (
+        "refused_because_of_their_network",
+        "SELECT mailbox_id, way, count, since, last_at, told_at FROM trace.wrong_networks
+         WHERE customer_id = $1 ORDER BY mailbox_id",
     ),
     (
         "mail_to_unknown_addresses",

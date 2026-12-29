@@ -5,6 +5,7 @@
 
 mod account_emails;
 mod address;
+mod countries;
 mod delay;
 mod emails;
 mod jwt;
@@ -20,6 +21,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use resellermail_audit::{Action, Event};
 use resellermail_config::{AuthSettings, EmailSettings, Portals};
 use resellermail_core::{Client, UserId};
+use resellermail_countries::Countries;
 use resellermail_crypto::{CryptoError, Sealer};
 use resellermail_notifications::QueueError;
 use resellermail_rbac::{Db, RbacError, Role, Tenant};
@@ -27,7 +29,8 @@ use secrecy::ExposeSecret;
 use sqlx::PgConnection;
 
 pub use account_emails::AccountEmails;
-pub use emails::Notice;
+pub use countries::tell_new_countries;
+pub use emails::{Notice, moment};
 pub use keys::{API_KEY_PREFIX, ApiKey, NewApiKey, revoke_all as revoke_all_api_keys};
 pub use login::{LoginResult, Tokens};
 pub use mfa::{MfaSetup, code_for_tests, remove as remove_mfa};
@@ -89,6 +92,7 @@ pub struct Auth {
     jwt: jwt::Jwt,
     hasher: password::Hasher,
     emails: AccountEmails,
+    countries: Countries,
 }
 
 /// What the operations need to know about a user.
@@ -115,7 +119,19 @@ impl Auth {
             sealer: Sealer::new(&settings.encryption_keys)?,
             jwt: jwt::Jwt::new(&signing_key, &settings.previous_public_keys)?,
             hasher: password::Hasher::new()?,
+            countries: Countries::none(),
         })
+    }
+
+    /// Without it, sign-ins are shown without a country, and nobody is warned about a new one.
+    #[must_use]
+    pub fn with_countries(mut self, countries: Countries) -> Self {
+        self.countries = countries;
+        self
+    }
+
+    pub const fn countries(&self) -> &Countries {
+        &self.countries
     }
 
     pub fn db(&self) -> &Db {

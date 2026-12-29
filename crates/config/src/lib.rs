@@ -2,6 +2,7 @@
 //! files that `RM__SECTION__KEY__FILE` names.
 
 mod abuse;
+mod countries;
 mod files;
 mod imports;
 mod mail_log;
@@ -11,6 +12,7 @@ mod production;
 use std::{collections::BTreeMap, ffi::OsString, net::SocketAddr, path::PathBuf};
 
 pub use abuse::AbuseSettings;
+pub use countries::CountrySettings;
 pub use imports::ImportSettings;
 pub use mail_log::MailLogSettings;
 pub use portals::{Place, PortalSettings, Portals};
@@ -100,6 +102,9 @@ pub struct Settings {
     /// The API and the usage worker.
     #[serde(default)]
     pub mail_log: MailLogSettings,
+    /// The API and the monitoring worker.
+    #[serde(default)]
+    pub countries: CountrySettings,
     /// Absent: nothing can be paid online.
     #[serde(default)]
     pub razorpay: RazorpaySettings,

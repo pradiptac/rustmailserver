@@ -16,6 +16,8 @@ pub const NEEDS_SESSION: &str = "This cannot be done with an API key. Sign in in
 pub struct SessionInfo {
     pub id: Uuid,
     pub ip: String,
+    /// Two letters. Absent if it is not known.
+    pub country: Option<String>,
     pub user_agent: String,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: time::OffsetDateTime,
@@ -30,6 +32,8 @@ pub struct LoginRecord {
     pub id: Uuid,
     pub outcome: String,
     pub ip: String,
+    /// Two letters. Absent if it is not known.
+    pub country: Option<String>,
     pub user_agent: String,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: time::OffsetDateTime,
@@ -107,6 +111,11 @@ pub async fn end_all(
 }
 
 impl Auth {
+    fn country(&self, address: &str) -> Option<String> {
+        let address = address.parse().ok()?;
+        self.countries.of(address).map(str::to_owned)
+    }
+
     /// Ends every session and continues in a new one. Keeping the current one
     /// would also keep whoever copied its refresh token.
     pub(crate) async fn replace_sessions(
@@ -159,9 +168,9 @@ impl Auth {
 
     pub async fn sessions(&self, identity: &Identity) -> Result<Vec<SessionInfo>, AuthError> {
         let mut tx = self.db.begin(identity.scope()).await?;
-        let sessions = sqlx::query_as!(
+        let mut sessions = sqlx::query_as!(
             SessionInfo,
-            r#"SELECT id, host(ip) AS "ip!", user_agent, created_at, last_seen_at,
+            r#"SELECT id, host(ip) AS "ip!", NULL::text AS country, user_agent, created_at, last_seen_at,
                       id = $2 AS "current!"
                FROM identity.user_sessions
                WHERE user_id = $1 AND stage = 'active' AND revoked_at IS NULL AND expires_at > now()
@@ -172,6 +181,9 @@ impl Auth {
         .fetch_all(tx.conn())
         .await?;
         tx.commit().await?;
+        for session in &mut sessions {
+            session.country = self.country(&session.ip);
+        }
         Ok(sessions)
     }
 
@@ -244,9 +256,9 @@ impl Auth {
         page: PageRequest,
     ) -> Result<Page<LoginRecord>, AuthError> {
         let mut tx = self.db.begin(identity.scope()).await?;
-        let rows = sqlx::query_as!(
+        let mut rows = sqlx::query_as!(
             LoginRecord,
-            r#"SELECT id, outcome, host(ip) AS "ip!", user_agent, created_at
+            r#"SELECT id, outcome, host(ip) AS "ip!", NULL::text AS country, user_agent, created_at
                FROM identity.login_history
                WHERE user_id = $1 AND ($2::uuid IS NULL OR id < $2)
                ORDER BY id DESC LIMIT $3"#,
@@ -257,6 +269,9 @@ impl Auth {
         .fetch_all(tx.conn())
         .await?;
         tx.commit().await?;
+        for row in &mut rows {
+            row.country = self.country(&row.ip);
+        }
         Ok(Page::from_rows(rows, page.limit, |row| row.id))
     }
 

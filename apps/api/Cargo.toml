@@ -23,6 +23,7 @@ resellermail-config.workspace = true
 resellermail-brands.workspace = true
 resellermail-billing.workspace = true
 resellermail-core.workspace = true
+resellermail-countries.workspace = true
 resellermail-database.workspace = true
 resellermail-dns.workspace = true
 resellermail-domains.workspace = true

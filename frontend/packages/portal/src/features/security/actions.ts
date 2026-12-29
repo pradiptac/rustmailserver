@@ -44,6 +44,7 @@ const ACTIONS = {
     "customer.erased": "Erased a customer's data",
     "customer.exported": "Exported a customer's data",
     "customer.password_help_changed": "Changed whether owners can replace a forgotten mailbox password",
+    "sign_in_rules.countries_changed": "Changed the warnings about sign-ins from a new country",
     "customer.suspended": "Suspended a customer",
     "customer.restored": "Restored a customer",
     "customer.closed": "Closed a customer",

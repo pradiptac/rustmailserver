@@ -1,21 +1,47 @@
 use resellermail_crypto::sha256;
 use resellermail_notifications::{Envelope, Message, Validity};
+use time::OffsetDateTime;
 
 /// Emails about an account. Plain text, so they look the same everywhere.
 pub enum Notice<'a> {
-    Invitation { token: &'a str, days: i32 },
-    PasswordReset { token: &'a str, minutes: i32 },
+    Invitation {
+        token: &'a str,
+        days: i32,
+    },
+    PasswordReset {
+        token: &'a str,
+        minutes: i32,
+    },
     PasswordChanged,
-    ApiKeyCreated { name: &'a str },
-    MfaSetupCode { code: &'a str, minutes: i32 },
+    ApiKeyCreated {
+        name: &'a str,
+    },
+    MfaSetupCode {
+        code: &'a str,
+        minutes: i32,
+    },
     MfaEnabled,
     MfaDisabled,
     MfaReset,
-    RecoveryCodeUsed { left: i64 },
-    ConfirmEmail { token: &'a str, hours: i32 },
+    RecoveryCodeUsed {
+        left: i64,
+    },
+    ConfirmEmail {
+        token: &'a str,
+        hours: i32,
+    },
     EmailTaken,
-    EmailChangeRequested { new: &'a str },
-    EmailChanged { new: &'a str },
+    EmailChangeRequested {
+        new: &'a str,
+    },
+    EmailChanged {
+        new: &'a str,
+    },
+    /// Names of the countries, and when it was the last time.
+    NewCountry {
+        countries: &'a str,
+        at: OffsetDateTime,
+    },
 }
 
 const NOT_YOU: &str = "If this was not you, reset your password now and tell your administrator.";
@@ -24,6 +50,17 @@ const NOT_YOU: &str = "If this was not you, reset your password now and tell you
 /// send to servers, so it stays out of access logs and referrers.
 pub(crate) fn link(portal: &str, page: &str, token: &str) -> String {
     format!("{portal}/{page}#token={token}")
+}
+
+/// People of one company can be in many time zones.
+pub fn moment(at: OffsetDateTime) -> String {
+    let at = at.to_offset(time::UtcOffset::UTC);
+    let (day, month, year) = (at.day(), at.month(), at.year());
+    format!(
+        "{day} {month} {year} at {:02}:{:02} UTC",
+        at.hour(),
+        at.minute()
+    )
 }
 
 impl Notice<'_> {
@@ -135,6 +172,18 @@ impl Notice<'_> {
                     "Someone who knows your password asked to change the address of your account \
                      to {new}. It changes when the link in the email to that address is used.\n\n\
                      If this was not you, change your password now. The link then stops working."
+                ),
+            ),
+            Self::NewCountry { countries, at } => (
+                "Sign-in from a new country",
+                format!(
+                    "Somebody signed in to your {product} account from a country that is new for \
+                     it: {countries}. The last time was on {}.\n\n\
+                     If this was you, there is nothing to do. We guess the country by the network \
+                     address, which can be wrong, for example with a VPN or in a mobile network \
+                     abroad.\n\n{NOT_YOU}\n\n\
+                     You find all your sign-ins in your account:\n{portal}/account/security",
+                    moment(*at)
                 ),
             ),
             Self::EmailChanged { new } => (

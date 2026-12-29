@@ -5,6 +5,7 @@
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use axum::{Router, http::StatusCode};
+use resellermail_countries::Countries;
 use resellermail_mail_log::{IngestError, take};
 use resellermail_rbac::Db;
 use secrecy::SecretString;
@@ -21,15 +22,17 @@ const AT_ONCE: usize = 2;
 const PATIENCE: Duration = Duration::from_secs(50);
 
 /// One route per mail server, with the same secrets as for the other events.
-pub fn router(db: &Db, secrets: BTreeMap<String, SecretString>) -> Router {
+pub fn router(db: &Db, countries: &Countries, secrets: BTreeMap<String, SecretString>) -> Router {
     let turn = Arc::new(Semaphore::new(AT_ONCE));
     secrets
         .into_iter()
         .map(|(node, secret)| {
             let path = format!("/hooks/mail-log/{node}");
             let (db, node, turn) = (db.clone(), Arc::<str>::from(node), Arc::clone(&turn));
+            let countries = countries.clone();
             hook(&path, Proof::Signature(secret), MAX_BODY, move |body| {
                 let (db, node, turn) = (db.clone(), Arc::clone(&node), Arc::clone(&turn));
+                let countries = countries.clone();
                 async move {
                     let waiting = tokio::time::timeout(PATIENCE, turn.acquire_owned()).await;
                     let Ok(Ok(permit)) = waiting else {
@@ -39,7 +42,7 @@ pub fn router(db: &Db, secrets: BTreeMap<String, SecretString>) -> Router {
                     // repeated batch then has nothing new.
                     let work = tokio::spawn(async move {
                         let _permit = permit;
-                        store(&db, &node, &body).await
+                        store(&db, &countries, &node, &body).await
                     });
                     work.await.unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
                 }
@@ -48,8 +51,8 @@ pub fn router(db: &Db, secrets: BTreeMap<String, SecretString>) -> Router {
         .fold(Router::new(), Router::merge)
 }
 
-async fn store(db: &Db, node: &str, body: &[u8]) -> StatusCode {
-    match take(db, node, body).await {
+async fn store(db: &Db, countries: &Countries, node: &str, body: &[u8]) -> StatusCode {
+    match take(db, countries, node, body).await {
         Ok(taken) => {
             tracing::debug!(node, ?taken, "mail log");
             StatusCode::NO_CONTENT

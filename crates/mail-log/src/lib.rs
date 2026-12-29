@@ -11,6 +11,8 @@ mod fate;
 mod intake;
 mod people;
 mod read;
+mod refused;
+mod seen;
 mod story;
 
 pub use cancelled::{cancelled, cancelling, not_cancelled, unfinished};
@@ -19,8 +21,9 @@ pub use intake::{IngestError, Taken, take};
 pub use people::{SignInResult, WEBMAIL, Way};
 pub use read::{
     Answer, Direction, Gap, Known, LastSignIn, LogError, MailLog, Message, MessagePage, Messages,
-    Period, Search, SignIn, SignIns, UnknownAddress, UnknownAddresses,
+    Period, Search, SeenCountry, SignIn, SignIns, UnknownAddress, UnknownAddresses,
 };
+pub use seen::{YEARS_KEPT, learn};
 
 use resellermail_rbac::Db;
 
@@ -38,6 +41,9 @@ pub async fn turn_days(db: &Db, keep: u16) -> Result<bool, sqlx::Error> {
               c AS (DELETE FROM trace.lists_written_to WHERE at < now() - interval '2 days'
                     AND (SELECT infrastructure.time_is_sure())),
               d AS (DELETE FROM trace.cancelled WHERE at < now() - make_interval(days => $1)
+                    AND (SELECT infrastructure.time_is_sure())),
+              -- Of the last hour, only for a warning.
+              e AS (DELETE FROM trace.wrong_networks WHERE last_at < now() - interval '7 days'
                     AND (SELECT infrastructure.time_is_sure()))
          DELETE FROM trace.gaps WHERE to_at < now() - make_interval(days => $1)
              AND (SELECT infrastructure.time_is_sure())",
@@ -46,6 +52,7 @@ pub async fn turn_days(db: &Db, keep: u16) -> Result<bool, sqlx::Error> {
     .execute(tx.conn())
     .await?;
     tx.commit().await?;
+    seen::forget(db).await?;
     let mut tx = db.begin_system().await?;
     let more = sqlx::query_scalar!(r#"SELECT trace.drop_day($1) AS "more!""#, i32::from(keep))
         .fetch_one(tx.conn())

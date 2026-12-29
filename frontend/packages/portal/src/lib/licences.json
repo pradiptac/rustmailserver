@@ -8,6 +8,13 @@
  },
  "copied": [
   {
+   "name": "DB-IP Country Lite",
+   "role": "Countries of sign-ins",
+   "license": "CC-BY-4.0",
+   "homepage": "https://db-ip.com",
+   "text": "The free IP to City Lite database by DB-IP is licensed under a Creative Commons Attribution 4.0 International License.\nYou are free to use this IP to City Lite database in your application, provided you give attribution to DB-IP.com for the data.\n\nIn the case of a web application, you must include a link back to DB-IP.com on pages that display or use results from the database.\nYou may do it by pasting the HTML code snippet below into your code :\n<a href='https://db-ip.com'>IP Geolocation by DB-IP</a>"
+  },
+  {
    "name": "Geist",
    "role": "Font",
    "license": "OFL-1.1",

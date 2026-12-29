@@ -617,6 +617,12 @@ check_containers() {
   else
     ok "All run version ${versions:-that is fixed}"
   fi
+  # It comes with the image, so only a damaged or home-made one has none.
+  if compose exec -T api test -s /usr/local/share/resellermail/countries/ipv4.csv 2>/dev/null </dev/null; then
+    ok "The list of countries is there"
+  else
+    LOOK "The list of countries is missing, so nobody is warned about sign-ins from a new country. See \"Updating the list of countries\" in docs/10-docker-deployment.md"
+  fi
   published="$(tr ' ' '\n' <<<"$published" | grep . | sort -un | grep -vxE '25|80|443|465|587|993|995|4190' | paste -sd' ')"
   [[ -z "$published" ]] && ok "Docker publishes only the ports for mail and web" ||
     WRONG "Docker publishes these ports to everybody: $published. A firewall on this machine often does not stop that. Bind them to 127.0.0.1."

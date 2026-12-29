@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO trace.last_sign_ins AS l (mailbox_id, way, customer_id, at)\n         SELECT mailbox, way, customer, max(at)\n         FROM unnest($1::uuid[], $2::text[], $3::uuid[], $4::timestamptz[]) AS t (mailbox, way, customer, at)\n         GROUP BY 1, 2, 3 ORDER BY 1, 2\n         ON CONFLICT (mailbox_id, way) DO UPDATE SET at = excluded.at, customer_id = excluded.customer_id,\n             before_at = CASE WHEN l.at > now() THEN l.before_at ELSE l.at END\n             WHERE l.at < excluded.at - interval '5 minutes' OR l.at > now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray",
+        "UuidArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cfaa9129dbe4231ab91459e603fc62b9dfaf1b592b33699423b94112f5076ade"
+}

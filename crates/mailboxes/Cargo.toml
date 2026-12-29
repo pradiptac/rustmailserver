@@ -16,6 +16,7 @@ resellermail-auth.workspace = true
 resellermail-audit.workspace = true
 resellermail-config.workspace = true
 resellermail-core.workspace = true
+resellermail-countries.workspace = true
 resellermail-mail-engine.workspace = true
 resellermail-mail-log.workspace = true
 resellermail-nodes.workspace = true
@@ -37,3 +38,4 @@ uuid.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+time = { workspace = true, features = ["macros"] }

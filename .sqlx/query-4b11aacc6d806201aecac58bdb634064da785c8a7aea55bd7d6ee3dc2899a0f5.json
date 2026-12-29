@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE trace.sign_in_countries n\n           SET warn_owner = n.warn_owner AND $1::uuid IS NULL,\n               warn_administrators = n.warn_administrators AND $2::uuid IS NULL\n           FROM mail.mailbox_details v\n           WHERE v.id = n.mailbox_id\n             AND ((n.mailbox_id = $1 AND n.warn_owner)\n               OR (n.customer_id = $2 AND n.warn_administrators))\n           RETURNING v.address AS \"address!\", n.country, n.way, n.new_at AS at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "country",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.sign_in_countries",
+            "name": "country"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "way",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.sign_in_countries",
+            "name": "way"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "trace.sign_in_countries",
+            "name": "new_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4b11aacc6d806201aecac58bdb634064da785c8a7aea55bd7d6ee3dc2899a0f5"
+}

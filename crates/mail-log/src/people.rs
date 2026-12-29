@@ -10,7 +10,7 @@ use time::{Date, Duration, OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
 use crate::{
-    event::Event,
+    event::{Event, Id},
     story::{Directory, Holder},
 };
 
@@ -47,6 +47,8 @@ words!(SignInResult {
     /// Two-step sign-in is on, so a mail program needs an app password.
     CodeMissing = "code_missing",
     Suspended = "suspended",
+    /// The password was right, but the company does not allow the network.
+    WrongNetwork = "wrong_network",
 });
 
 impl Way {
@@ -98,10 +100,63 @@ pub struct Count {
     pub last: OffsetDateTime,
 }
 
+/// How long after a success the mail server still takes it back.
+pub const TAKEN_BACK_WITHIN: Duration = Duration::seconds(5);
+
+/// A refusal whose success, if there was one, came with a batch before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TakenBack {
+    pub mailbox: Uuid,
+    pub way: Way,
+    pub address: IpAddr,
+    pub at: OffsetDateTime,
+}
+
+/// Refusals because of the network, all of one hour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Refusals {
+    pub customer: Uuid,
+    pub way: Way,
+    pub since: OffsetDateTime,
+    pub last: OffsetDateTime,
+    pub count: i32,
+}
+
+#[derive(Debug, Default)]
+pub struct SignIns {
+    pub counts: BTreeMap<Key, Count>,
+    pub taken_back: Vec<TakenBack>,
+    /// The worst hour of each mailbox.
+    pub wrong_networks: BTreeMap<Uuid, Refusals>,
+}
+
+/// A success that could still be taken back.
+struct Success {
+    span: Option<i64>,
+    key: Key,
+    at: OffsetDateTime,
+}
+
+/// The success that this refusal takes back. With an app password the server reports one before
+/// it looks at the network or at the state of the mailbox. Two connections of a program can
+/// overlap, so the number of the connection decides where there is one.
+fn take_back(successes: &mut Vec<Success>, span: Option<i64>, at: OffsetDateTime) -> Option<Key> {
+    let near = |one: &Success| (at - one.at).abs() <= TAKEN_BACK_WITHIN;
+    let same = |one: &Success| span.is_some() && one.span == span;
+    let unsure = |one: &Success| span.is_none() || one.span.is_none();
+    let found = successes
+        .iter()
+        .rposition(|one| near(one) && same(one))
+        .or_else(|| successes.iter().rposition(|one| near(one) && unsure(one)))?;
+    Some(successes.remove(found).key)
+}
+
 /// `now`: the clock of a mail server can be ahead.
-pub fn sign_ins(events: &[Event], known: &Directory, now: OffsetDateTime) -> BTreeMap<Key, Count> {
-    let mut found: BTreeMap<Key, Count> = BTreeMap::new();
-    let mut last_ok: HashMap<(Uuid, Option<IpAddr>), (Key, OffsetDateTime)> = HashMap::new();
+pub fn sign_ins(events: &[Event], known: &Directory, now: OffsetDateTime) -> SignIns {
+    let mut all = SignIns::default();
+    let mut successes: HashMap<(Uuid, Option<IpAddr>), Vec<Success>> = HashMap::new();
+    let mut refused: BTreeMap<Uuid, Vec<(OffsetDateTime, Uuid, Way)>> = BTreeMap::new();
+    let begin = events.iter().map(|event| event.at).min().unwrap_or(now);
     for event in events {
         let result = match event.kind.as_str() {
             "auth.success" => SignInResult::Ok,
@@ -110,6 +165,7 @@ pub fn sign_ins(events: &[Event], known: &Directory, now: OffsetDateTime) -> BTr
             "security.unauthorized" if event.data.reason.as_deref() == Some("authenticate") => {
                 SignInResult::Suspended
             }
+            "security.ip-unauthorized" => SignInResult::WrongNetwork,
             _ => continue,
         };
         let data = &event.data;
@@ -130,37 +186,57 @@ pub fn sign_ins(events: &[Event], known: &Directory, now: OffsetDateTime) -> BTr
             .map(|ip| ip.to_canonical())
             .filter(|ip| of_a_person(listener, *ip));
         let place = (*id, data.remote_ip);
+        let span = data.span().filter(|span| *span != 0);
+        let way = match (listener, &data.id) {
+            // Reported without the listener. Only IMAP names the command.
+            (None, Some(Id::Command(_))) if result == SignInResult::WrongNetwork => Way::Imap,
+            _ => Way::of(listener),
+        };
         let mut key = Key {
             mailbox: *id,
             day: at.date(),
-            way: Way::of(listener),
+            way,
             result,
             address,
-            app_password: data.id.filter(|_| result == SignInResult::Ok).map(id_text),
+            app_password: data
+                .app_password()
+                .filter(|_| result == SignInResult::Ok)
+                .map(id_text),
         };
-        match result {
-            SignInResult::Ok => {
-                last_ok.insert(place, (key.clone(), at));
-            }
-            // The password was right, so the server first reported a success.
-            SignInResult::Suspended => {
-                if let Some((ok, _)) = last_ok
-                    .remove(&place)
-                    .filter(|(_, then)| (at - *then).abs() <= Duration::seconds(5))
-                {
-                    key.way = ok.way;
-                    key.address = ok.address;
-                    if let Some(count) = found.get_mut(&ok) {
-                        count.count -= 1;
-                        if count.count == 0 {
-                            found.remove(&ok);
-                        }
+        if result == SignInResult::Ok {
+            let key = key.clone();
+            let success = Success { span, key, at };
+            successes.entry(place).or_default().push(success);
+        }
+        if matches!(result, SignInResult::Suspended | SignInResult::WrongNetwork) {
+            let of = successes.get_mut(&place);
+            if let Some(ok) = of.and_then(|of| take_back(of, span, at)) {
+                key.way = ok.way;
+                key.address = ok.address;
+                if let Some(count) = all.counts.get_mut(&ok) {
+                    count.count -= 1;
+                    if count.count == 0 {
+                        all.counts.remove(&ok);
                     }
                 }
+            } else if let Some(address) = address
+                && at - TAKEN_BACK_WITHIN <= begin
+            {
+                all.taken_back.push(TakenBack {
+                    mailbox: *id,
+                    way,
+                    address,
+                    at,
+                });
             }
-            _ => {}
         }
-        let count = found.entry(key).or_insert(Count {
+        if result == SignInResult::WrongNetwork {
+            refused
+                .entry(*id)
+                .or_default()
+                .push((at, *customer, key.way));
+        }
+        let count = all.counts.entry(key).or_insert(Count {
             customer: *customer,
             count: 0,
             first: at,
@@ -170,7 +246,35 @@ pub fn sign_ins(events: &[Event], known: &Directory, now: OffsetDateTime) -> BTr
         count.first = count.first.min(at);
         count.last = count.last.max(at);
     }
-    found
+    for (mailbox, mut times) in refused {
+        times.sort_unstable_by_key(|(at, ..)| *at);
+        if let Some(worst) = worst_hour(&times) {
+            all.wrong_networks.insert(mailbox, worst);
+        }
+    }
+    all
+}
+
+/// After a pause one batch can have many hours. The last one, if two are as bad: more may follow.
+fn worst_hour(times: &[(OffsetDateTime, Uuid, Way)]) -> Option<Refusals> {
+    let mut hours: Vec<Refusals> = Vec::new();
+    for (at, customer, way) in times {
+        match hours.last_mut() {
+            Some(hour) if *at - hour.since < Duration::HOUR => {
+                hour.count += 1;
+                hour.last = *at;
+                hour.way = *way;
+            }
+            _ => hours.push(Refusals {
+                customer: *customer,
+                way: *way,
+                since: *at,
+                last: *at,
+                count: 1,
+            }),
+        }
+    }
+    hours.into_iter().max_by_key(|hour| hour.count)
 }
 
 /// Mail to names that nobody has: domain, address, and the server that sent it.
@@ -240,4 +344,172 @@ pub fn unknown(
         }
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+    use time::macros::datetime;
+
+    use super::*;
+
+    const ANNA: u64 = 7;
+    const NOW: OffsetDateTime = datetime!(2026-12-25 12:00 UTC);
+
+    fn known() -> Directory {
+        let holder = Holder {
+            id: Uuid::from_u128(1),
+            customer: Uuid::from_u128(2),
+            domain: Uuid::from_u128(3),
+        };
+        Directory {
+            accounts: HashMap::from([(ANNA, holder)]),
+            ..Directory::default()
+        }
+    }
+
+    /// `at` in milliseconds after ten.
+    fn event(at: i64, kind: &str, data: &Value) -> Event {
+        let time = datetime!(2026-12-25 10:00 UTC) + Duration::milliseconds(at);
+        let mut all = json!({"accountId": ANNA, "remoteIp": "198.51.100.7",
+            "listenerId": "submissions"});
+        let fields = all.as_object_mut().unwrap();
+        fields.extend(data.as_object().unwrap().clone());
+        fields.retain(|_, value| !value.is_null());
+        let time = time.format(&time::format_description::well_known::Rfc3339);
+        serde_json::from_value(json!({"type": kind, "createdAt": time.unwrap(), "data": all}))
+            .unwrap()
+    }
+
+    fn success(at: i64, span: u64) -> Event {
+        event(at, "auth.success", &json!({"spanId": span, "id": 12}))
+    }
+
+    fn refused(at: i64, span: u64) -> Event {
+        event(at, "security.ip-unauthorized", &json!({"spanId": span}))
+    }
+
+    fn found(all: &SignIns) -> Vec<(Way, SignInResult, i32)> {
+        all.counts
+            .iter()
+            .map(|(key, count)| (key.way, key.result, count.count))
+            .collect()
+    }
+
+    use SignInResult::{Ok as Good, Suspended, WrongNetwork};
+
+    #[test]
+    fn a_success_that_the_server_takes_back_is_none() {
+        let all = sign_ins(&[success(0, 5), refused(400, 5)], &known(), NOW);
+        assert_eq!(found(&all), [(Way::Sending, WrongNetwork, 1)]);
+        assert!(all.taken_back.is_empty());
+        let (key, _) = all.counts.first_key_value().unwrap();
+        assert_eq!(key.address, Some("198.51.100.7".parse().unwrap()));
+        assert_eq!(key.app_password, None);
+    }
+
+    #[test]
+    fn connections_that_overlap_are_told_apart() {
+        // Both of the forbidden ones, and the one of a mail server that knows the network again.
+        let events = [
+            success(0, 5),
+            success(100, 6),
+            refused(200, 5),
+            refused(500, 6),
+            success(900, 7),
+            refused(1000, 8),
+        ];
+        let all = sign_ins(&events, &known(), NOW);
+        assert_eq!(
+            found(&all),
+            [(Way::Sending, Good, 1), (Way::Sending, WrongNetwork, 3)]
+        );
+        // The success of the last one may have come before.
+        assert_eq!(all.taken_back.len(), 1);
+        assert_eq!(all.taken_back[0].way, Way::Sending);
+    }
+
+    #[test]
+    fn what_is_long_ago_is_not_taken_back() {
+        let all = sign_ins(&[success(0, 0), refused(6000, 0)], &known(), NOW);
+        assert_eq!(
+            found(&all),
+            [(Way::Sending, Good, 1), (Way::Sending, WrongNetwork, 1)]
+        );
+        assert!(
+            all.taken_back.is_empty(),
+            "nothing before this batch either"
+        );
+        let blocked = event(
+            100,
+            "security.unauthorized",
+            &json!({"reason": "authenticate"}),
+        );
+        let all = sign_ins(&[success(0, 5), blocked], &known(), NOW);
+        assert_eq!(found(&all), [(Way::Sending, Suspended, 1)]);
+    }
+
+    #[test]
+    fn imap_does_not_say_where_it_listens() {
+        let nowhere = json!({"id": "NDHG0", "listenerId": null, "remoteIp": null});
+        let all = sign_ins(
+            &[event(0, "security.ip-unauthorized", &nowhere)],
+            &known(),
+            NOW,
+        );
+        assert_eq!(found(&all), [(Way::Imap, WrongNetwork, 1)]);
+        assert!(all.taken_back.is_empty());
+    }
+
+    /// From a running server: a connection of IMAP that stays open and one of HTTP that makes an
+    /// app password. Each way with the main password while everything is allowed. Then with a
+    /// rule the open IMAP connection, and each way with the main and with an app password. Last a
+    /// wrong password.
+    #[test]
+    fn the_server_says_it_like_this() {
+        let batches = include_str!("../tests/networks.jsonl");
+        let events: Vec<Event> = batches
+            .lines()
+            .flat_map(|line| crate::event::read(line.as_bytes()).unwrap())
+            .collect();
+        let account = events[0].data.account_id.unwrap();
+        let mut known = known();
+        let holder = known.accounts.remove(&ANNA).unwrap();
+        known.accounts.insert(account, holder);
+        let now = datetime!(2027-01-01 0:00 UTC);
+        let all = sign_ins(&events, &known, now);
+        let mut found: BTreeMap<(&str, &str), i32> = BTreeMap::new();
+        for (key, count) in &all.counts {
+            *found
+                .entry((key.result.as_str(), key.way.as_str()))
+                .or_default() += count.count;
+        }
+        let ways = ["imap", "other", "pop3", "sending", "webmail"];
+        let of = |result: &'static str| -> Vec<i32> {
+            let count = |way| found.get(&(result, way)).copied().unwrap_or_default();
+            ways.into_iter().map(count).collect()
+        };
+        // ManageSieve is the other one, and HTTP is how the webmail comes.
+        assert_eq!(of("ok"), [2, 1, 1, 1, 2]);
+        assert_eq!(of("wrong_network"), [3, 2, 2, 2, 2]);
+        assert_eq!(of("wrong_password"), [0, 0, 1, 0, 0]);
+        assert_eq!(all.wrong_networks[&Uuid::from_u128(1)].count, 11);
+    }
+
+    #[test]
+    fn refusals_are_counted_by_the_hour() {
+        let minute = 60_000;
+        let mut events: Vec<Event> = (0..5).map(|n| refused(n * 20 * minute, 0)).collect();
+        // Three in the first hour, two after it.
+        let all = sign_ins(&events, &known(), NOW);
+        let hour = all.wrong_networks[&Uuid::from_u128(1)];
+        assert_eq!(hour.count, 3);
+        assert_eq!(hour.since, datetime!(2026-12-25 10:00 UTC));
+        assert_eq!(hour.last, datetime!(2026-12-25 10:40 UTC));
+        events.push(refused(100 * minute, 0));
+        events.push(refused(101 * minute, 0));
+        let all = sign_ins(&events, &known(), NOW);
+        let hour = all.wrong_networks[&Uuid::from_u128(1)];
+        assert_eq!((hour.count, hour.since.hour()), (4, 11));
+    }
 }

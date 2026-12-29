@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT country_warnings FROM customer.sign_in_rules WHERE customer_id = $1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "country_warnings",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "customer.sign_in_rules",
+            "name": "country_warnings"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fda11b6e1620403af7df6b6525886c2b2fbd2e8f78e5154b79bd32cf295938f2"
+}
