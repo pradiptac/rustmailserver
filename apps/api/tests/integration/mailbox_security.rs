@@ -770,6 +770,53 @@ async fn the_rule_is_set_counted_and_told() {
     );
 }
 
+/// Whoever finds an open portal does not get into the mailboxes with it.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn what_opens_a_mailbox_asks_for_the_own_password() {
+    let o = Office::new().await;
+    let mailbox = format!("/mailboxes/{}", o.anna);
+    let rule = format!("/customers/{}/sign-in-rules/mailboxes", o.customer);
+    let link = format!("{mailbox}/two-step/link");
+    let asking = [
+        ("PUT", &rule, json!({"two_step_days": 14, "networks": []})),
+        ("PATCH", &mailbox, json!({"two_step_exempt": true})),
+        ("PATCH", &mailbox, json!({"networks_exempt": true})),
+        ("POST", &link, json!({"link": true})),
+    ];
+    for (method, path, body) in &asking {
+        o.w.set_confirmed(&o.token, "NULL").await;
+        let reply = o.call(method, path, body.clone()).await;
+        let reply = reply.expect_error(403, "CONFIRMATION_NEEDED");
+        assert!(reply.body["error"]["fields"]["password"].is_string());
+    }
+    let same = o.call("GET", &mailbox, Value::Null).await.expect(200);
+    assert_eq!(same.data()["two_step_exempt"], false);
+    assert_eq!(same.data()["networks_exempt"], false);
+    let none = o.call("GET", &rule, Value::Null).await.expect(200);
+    assert_eq!(none.data()["two_step_days"], Value::Null);
+    // Off again is no way in.
+    let off = json!({"two_step_exempt": false, "networks_exempt": false});
+    o.call("PATCH", &mailbox, off).await.expect(200);
+    for (method, path, body) in asking {
+        o.w.set_confirmed(&o.token, "NULL").await;
+        let mut body = body;
+        body["confirm"] = json!({"password": PASSWORD});
+        let reply = o.call(method, path, body).await;
+        assert!(reply.status.is_success(), "{method} {path}: {}", reply.body);
+    }
+    let boss = sqlx::query_scalar("SELECT id FROM identity.users WHERE customer_id = $1 LIMIT 1")
+        .bind(o.customer)
+        .fetch_one(&o.w.root)
+        .await
+        .unwrap();
+    let key = o.w.api_key(boss, &["mailboxes:manage"]).await;
+    let body = json!({"two_step_exempt": true});
+    call(&o.w, &key, "PATCH", &mailbox, body)
+        .await
+        .expect_error(403, "FORBIDDEN");
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn mailboxes_are_filtered_exempted_and_reminded() {

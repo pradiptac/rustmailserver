@@ -9,11 +9,13 @@ use axum::{
     response::{AppendHeaders, IntoResponse},
 };
 use resellermail_api_common::{ApiError, ApiResponse};
+use resellermail_auth::Confirm;
 use resellermail_core::{CustomerId, MailboxId};
 use resellermail_mailboxes::{
     Claim, Mailbox, MailboxSecurity, MailboxSignInRules, OwnPage, Proof, SecurityLink, SentTo,
     Session,
 };
+use resellermail_rbac::Permission;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -23,6 +25,7 @@ use utoipa::ToSchema;
 use super::mailbox_links::{InviteOwner, LinkToken};
 use crate::{
     app::AppState,
+    confirm::confirmed,
     error::Result,
     extract::{Body, Caller, ClientInfo, Id, SignedIn},
     limits,
@@ -62,6 +65,9 @@ pub struct ChangeSignInRules {
     /// Addresses or networks such as `203.0.113.0/24`, at most 20. Mailboxes can be opened only
     /// from there, also with app passwords. Empty: from everywhere.
     networks: Vec<String>,
+    /// Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last
+    /// time.
+    confirm: Option<Confirm>,
 }
 
 /// Change how the owners of the mailboxes of a customer sign in.
@@ -80,6 +86,8 @@ pub async fn set_rules(
     Id(id): Id,
     Body(body): Body<ChangeSignInRules>,
 ) -> Result<ApiResponse<MailboxSignInRules>> {
+    let given = body.confirm.as_ref();
+    confirmed(&state, &actor, Permission::MailboxesManage, given, &client).await?;
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let networks = resellermail_mailboxes::networks::check(&body.networks)?;
@@ -93,6 +101,19 @@ pub async fn set_rules(
         .set_sign_in_rules(&actor, id, body.two_step_days, networks, &client)
         .await?;
     Ok(ApiResponse { data })
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewSecurityLink {
+    /// An address that the owner can read already, not one of this mailbox.
+    email: Option<String>,
+    /// `true`: the answer has the link, once, and you pass it on.
+    #[serde(default)]
+    link: bool,
+    /// Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last
+    /// time.
+    confirm: Option<Confirm>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -110,7 +131,7 @@ pub struct LinkedMailbox {
 /// hours, and only together with the password of the mailbox; earlier ones stop working. The
 /// owner is told.
 #[utoipa::path(post, path = "/api/v1/mailboxes/{id}/two-step/link", tag = "mailboxes",
-    params(("id" = Uuid, Path)), request_body = InviteOwner, security(("access_token" = [])),
+    params(("id" = Uuid, Path)), request_body = NewSecurityLink, security(("access_token" = [])),
     responses((status = 202, body = ApiResponse<LinkedMailbox>), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 409, body = ApiError),
               (status = 422, body = ApiError)))]
@@ -119,14 +140,17 @@ pub async fn link(
     SignedIn(actor): SignedIn,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
-    Body(body): Body<InviteOwner>,
+    Body(body): Body<NewSecurityLink>,
 ) -> Result<(StatusCode, ApiResponse<LinkedMailbox>)> {
+    let given = body.confirm.as_ref();
+    confirmed(&state, &actor, Permission::MailboxesManage, given, &client).await?;
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
+    let to = InviteOwner::new(body.email, body.link).send_to()?;
     let id = MailboxId::from_uuid(id);
     let made = state
         .mailboxes
-        .two_step_link(&actor, id, body.send_to()?, &client)
+        .two_step_link(&actor, id, to, &client)
         .await?;
     let data = LinkedMailbox {
         mailbox: made.mailbox,

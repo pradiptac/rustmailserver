@@ -181,6 +181,7 @@ Paths are below `/api/v1`.
 - **`networks`**: at most 20, no `/0`. They apply to the password and to every app password. Empty: from everywhere.
 - **The answer** counts `people`, `set_up`, `missing`, `locked`, `exempt` and `networks_exempt`.
 - **`two_step_exempt: false`** gives the owner the whole time once more.
+- **The own password** (`confirm`, else `403 CONFIRMATION_NEEDED`) is needed for the rule, for turning an exemption on and for `two-step/link`: an open portal that somebody finds must not be a way into the mailboxes. So an API key cannot do these.
 - **`remind`** as an action of `POST /mailboxes/bulk` sends the reminder now, at most once a day for each mailbox.
 - **Audit:** `sign_in_rules.mailboxes_changed`, `mailbox.locked`, `.unlocked`, `.two_step_link`, `.two_step_set`, `.two_step_off`, `.app_password_created`, `.app_password_removed`, `.password_changed_by_owner`, never with a secret.
 

@@ -189,6 +189,9 @@ pub struct ChangeMailbox {
     two_step_exempt: Option<bool>,
     /// It can be opened from everywhere, whatever networks the company allows.
     networks_exempt: Option<bool>,
+    /// Your own password, see `CONFIRMATION_NEEDED`. Needed to turn one of the two exemptions
+    /// on, unless you entered it in the last ten minutes. An API key cannot turn them on.
+    confirm: Option<Confirm>,
 }
 
 /// Change the name, the size or the allowed uses of a mailbox.
@@ -210,6 +213,11 @@ pub async fn change(
     Id(id): Id,
     Body(body): Body<ChangeMailbox>,
 ) -> Result<ApiResponse<Mailbox>> {
+    // Both let somebody in who only has the password.
+    if body.two_step_exempt == Some(true) || body.networks_exempt == Some(true) {
+        let given = body.confirm.as_ref();
+        confirmed(&state, &actor, Permission::MailboxesManage, given, &client).await?;
+    }
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let id = MailboxId::from_uuid(id);
