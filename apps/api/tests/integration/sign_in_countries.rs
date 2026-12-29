@@ -153,6 +153,18 @@ impl Office {
         call(&self.w, token, method, &path, body).await
     }
 
+    /// Entries that the company finds in its audit log.
+    async fn noted(&self, action: &str) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM audit.audit_logs WHERE action = $1 AND customer_id = $2",
+        )
+        .bind(action)
+        .bind(self.customer)
+        .fetch_one(&self.w.root)
+        .await
+        .unwrap()
+    }
+
     async fn limit(&self, networks: &str) {
         self.w
             .sql_with(format!(
@@ -255,8 +267,8 @@ async fn the_log_from_before_teaches_the_countries() {
     // As it was before the upgrade.
     o.w.sql("UPDATE customer.customers SET countries_since = NULL")
         .await;
-    for (days, address) in [(6, GERMANY), (5, INDIA)] {
-        o.signs_in("anna", address, Duration::days(days)).await;
+    for (hours, address) in [(6, GERMANY), (5, INDIA)] {
+        o.signs_in("anna", address, Duration::hours(hours)).await;
     }
     o.w.sql("DELETE FROM trace.sign_in_countries").await;
     o.signs_in("ben", FRANCE, NOW).await;
@@ -339,11 +351,15 @@ async fn what_is_no_news_is_no_email() {
     let at = OffsetDateTime::now_utc() - NOW;
     o.take(&[o.event("auth.failed", "anna", INDIA, at)]).await;
     assert_eq!(o.told().await, NOBODY);
-    // The log was behind for eight days.
-    o.signs_in("anna", FRANCE, Duration::days(8)).await;
+    // Nobody has decided for eight days, because the worker was away.
+    o.signs_in("anna", FRANCE, NOW).await;
+    o.w.sql(
+        "UPDATE trace.sign_in_countries SET new_at = new_at - interval '8 days' WHERE NOT judged",
+    )
+    .await;
     assert_eq!(o.told().await, NOBODY);
-    // Only a day: the email says when it was.
-    o.signs_in("anna", BRAZIL, Duration::days(1)).await;
+    // Only most of a day: the email says when it was.
+    o.signs_in("anna", BRAZIL, Duration::hours(20)).await;
     assert_eq!(o.told().await, o.both());
 }
 
@@ -409,10 +425,7 @@ async fn the_company_switches_the_emails_off() {
     let off = json!({"warnings": false});
     let reply = o.send(&o.token, "PUT", "countries", off.clone()).await;
     assert_eq!(reply.expect(200).data()["warnings"], false);
-    assert!(
-        o.w.audited("sign_in_rules.countries_changed", o.admin.id)
-            .await
-    );
+    assert_eq!(o.noted("sign_in_rules.countries_changed").await, 1);
     // Their own change is no news for them.
     assert_eq!(o.told().await, NOBODY);
     o.next_day().await;
@@ -569,17 +582,10 @@ async fn a_preview_names_who_would_be_kept_out() {
         (&json!("IN"), &json!("imap"))
     );
     assert_eq!(rows[1]["network"], "2001:db8:1::/48");
-    assert!(o.w.audited("mail_log.sign_ins_viewed", o.admin.id).await);
+    assert_eq!(o.noted("mail_log.sign_ins_viewed").await, 1);
 
     // Without the right to the mail log there are only numbers, and no entry about a look.
     let key = o.w.api_key(o.admin.id, &["mailboxes:manage"]).await;
-    let before = o
-        .w
-        .count(
-            "SELECT count(*) FROM audit.audit_logs WHERE action = 'mail_log.sign_ins_viewed' AND customer_id = $1",
-            o.customer,
-        )
-        .await;
     let reply = o.send(&key, "POST", path, list.clone()).await;
     let data = reply.expect(200).data().clone();
     assert_eq!(
@@ -587,14 +593,7 @@ async fn a_preview_names_who_would_be_kept_out() {
         (&Value::Null, &Value::Null)
     );
     assert_eq!(data["mailboxes_outside"], 1);
-    let after = o
-        .w
-        .count(
-            "SELECT count(*) FROM audit.audit_logs WHERE action = 'mail_log.sign_ins_viewed' AND customer_id = $1",
-            o.customer,
-        )
-        .await;
-    assert_eq!(before, after);
+    assert_eq!(o.noted("mail_log.sign_ins_viewed").await, 1);
 
     // Everybody may come in: nobody is kept out.
     let reply = o
@@ -676,6 +675,7 @@ async fn people_in_the_portal_hear_of_a_new_country() {
     from(BRAZIL).await;
     earlier("2 minutes").await;
     assert!(told().await.is_empty());
+    earlier("1 day").await;
     o.w.sql("UPDATE identity.users SET countries_told_at = countries_told_at - interval '1 day'")
         .await;
     let sent = told().await;
