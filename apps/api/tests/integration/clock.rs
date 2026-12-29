@@ -184,8 +184,26 @@ const AHEAD: &[(&str, &str)] = &[
         "bool_and(next_run_at <= now() AND leased_until IS NULL AND mailboxes_compared_at <= now()) FROM mail.domains",
     ),
     (
-        "UPDATE customer.customers SET full_told_at = {t}",
-        "bool_and(full_told_at <= now()) FROM customer.customers",
+        "UPDATE customer.customers SET full_told_at = {t}, countries_since = {t}, countries_told_at = {t}, networks_told_at = {t}",
+        "bool_and(greatest(full_told_at, countries_since, countries_told_at, networks_told_at) <= now()) FROM customer.customers",
+    ),
+    (
+        "UPDATE mail.mailboxes SET countries_told_at = {t}",
+        "bool_and(countries_told_at <= now()) FROM mail.mailboxes",
+    ),
+    (
+        "UPDATE identity.users SET countries_told_at = {t}",
+        "bool_and(countries_told_at <= now()) FROM identity.users",
+    ),
+    (
+        "INSERT INTO trace.sign_in_countries (mailbox_id, customer_id, country, first_at, last_at, new_at, way)
+         SELECT id, customer_id, 'IN', {t}, {t}, {t}, 'imap' FROM mail.mailboxes",
+        "bool_and(greatest(first_at, last_at, new_at) <= now()) FROM trace.sign_in_countries",
+    ),
+    (
+        "INSERT INTO trace.wrong_networks (mailbox_id, customer_id, since, last_at, count, way, told_at)
+         SELECT id, customer_id, {t}, {t}, 1, 'imap', {t} FROM mail.mailboxes",
+        "bool_and(greatest(since, last_at, told_at) <= now()) FROM trace.wrong_networks",
     ),
     (
         "UPDATE mail.domain_dns_records SET checked_at = {t}, failing_since = {t}",
@@ -718,7 +736,7 @@ const LEFT_ALONE: &[(&str, &str)] = &[
     // sure; a test in `mail_log` looks. The next report puts the times of a server right.
     ("trace.deliveries", "day changed_at next_try"),
     ("trace.sign_ins", "day first_at last_at"),
-    ("trace.last_sign_ins", "at"),
+    ("trace.last_sign_ins", "at before_at"),
     ("trace.unknown_recipients", "day last_at"),
     ("trace.lists_written_to", "at"),
     ("trace.unproven", "at"),

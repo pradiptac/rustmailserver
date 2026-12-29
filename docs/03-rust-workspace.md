@@ -32,6 +32,7 @@ A crate is created when its phase starts, so that the tree never contains empty 
 | `monitoring` | 9 | History of the alarms, figures from Prometheus for the admin portal, findings |
 | `abuse` | 9 | Counts the events of the mail servers, blocks sending, cases, complaints, DMARC reports, blocklists |
 | `mail-log` | 12 | "Where is my email?": reads the reports of the mail servers, keeps what became of each message and who signed in, answers searches |
+| `countries` | 14 | In which country a network address is: reads the list that comes with the image. Knows no tenants and no database |
 | `recovery` | 9 | State of the backups; compares and repairs after a restore; brings lost mail back. Used by commands and by the API for reading |
 
 ## Dependency direction
@@ -56,5 +57,6 @@ A crate is created when its phase starts, so that the tree never contains empty 
 - `webpki-roots` (Phase 12, CDLA-Permissive-2.0): the authorities that browsers trust, for the certificates of old mail servers. Part of the program, so that a release decides which ones count, and nobody can add one to a machine unnoticed.
 - `axe-core` (Phase 7, MPL-2.0, `frontend/package.json`): the rules of WCAG for the browser test of the portals. For development only; no portal contains it.
 - The fonts in `crates/documents-pdf/fonts` are Noto Sans (OFL) with fewer characters; `src/fonts.rs` says how they were made.
+- **Our own reader of the list of countries, `countries` (Phase 14),** instead of a crate for the format of MaxMind: the list is two files with lines of "first address, last address, country", and a search in a sorted list is a few lines. Measured in a release build with the list of 1 December 2026 (366,755 networks with IPv4, 344,470 with IPv6): read in a quarter of a second, 8 MB of memory, a million searches in 0.12 seconds. If the list is missing or damaged, everything goes on without countries, and the log says so.
 - Secrets are `SecretString`, which prints as `[REDACTED]`.
 - SQL uses `sqlx::query!` with committed metadata in `.sqlx`. After changing a query: `eval "$(scripts/test-db.sh)"; cargo sqlx migrate run; cargo sqlx prepare --workspace` (needs `sqlx-cli` 0.9). CI checks that it is current.

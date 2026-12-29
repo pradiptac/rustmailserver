@@ -18,6 +18,7 @@ jsonwebtoken.workspace = true
 resellermail-audit.workspace = true
 resellermail-config.workspace = true
 resellermail-core.workspace = true
+resellermail-countries.workspace = true
 resellermail-crypto.workspace = true
 resellermail-notifications.workspace = true
 resellermail-rbac.workspace = true

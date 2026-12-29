@@ -1,7 +1,8 @@
-use axum::{extract::State, http::StatusCode, response::IntoResponse};
-use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
+use axum::{Json, extract::State, http::StatusCode, response::IntoResponse};
+use resellermail_api_common::{ApiError, ApiResponse, PageInfo};
 use resellermail_auth::{LoginRecord, SessionInfo, Tokens};
 use resellermail_core::SessionId;
+use resellermail_countries::CountrySource;
 use resellermail_rbac::{Identity, Permission, Role, Stage};
 use resellermail_tenants::{OwnTenant, TenantRef};
 use secrecy::{ExposeSecret, SecretString};
@@ -168,17 +169,33 @@ pub async fn change_tenant(
     Ok(ApiResponse { data })
 }
 
+#[derive(Serialize, ToSchema)]
+pub struct OwnSessions {
+    data: Vec<SessionInfo>,
+    /// To be shown wherever a country is. Absent: this platform has no list of countries.
+    country_source: Option<CountrySource>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct OwnSignIns {
+    data: Vec<LoginRecord>,
+    page: PageInfo,
+    /// To be shown wherever a country is. Absent: this platform has no list of countries.
+    country_source: Option<CountrySource>,
+}
+
 /// Own active sessions, most recent first.
 #[utoipa::path(get, path = "/api/v1/me/sessions", tag = "account",
     security(("access_token" = [])),
-    responses((status = 200, body = ApiResponse<Vec<SessionInfo>>)))]
+    responses((status = 200, body = OwnSessions)))]
 pub async fn sessions(
     State(state): State<AppState>,
     SignedIn(identity): SignedIn,
-) -> Result<ApiResponse<Vec<SessionInfo>>> {
-    Ok(ApiResponse {
+) -> Result<Json<OwnSessions>> {
+    Ok(Json(OwnSessions {
         data: state.auth.sessions(&identity).await?,
-    })
+        country_source: state.auth.countries().source(),
+    }))
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -243,19 +260,20 @@ pub async fn end_session(
 /// Sign-in attempts on your own account, newest first.
 #[utoipa::path(get, path = "/api/v1/me/login-history", tag = "account", params(PageParams),
     security(("access_token" = [])),
-    responses((status = 200, body = ListResponse<LoginRecord>)))]
+    responses((status = 200, body = OwnSignIns)))]
 pub async fn login_history(
     State(state): State<AppState>,
     SignedIn(identity): SignedIn,
     Params(page): Params<PageParams>,
-) -> Result<ListResponse<LoginRecord>> {
+) -> Result<Json<OwnSignIns>> {
     let page = state.auth.login_history(&identity, page.request()?).await?;
-    Ok(ListResponse {
+    Ok(Json(OwnSignIns {
         data: page.items,
         page: PageInfo {
             next_cursor: page.next,
         },
-    })
+        country_source: state.auth.countries().source(),
+    }))
 }
 
 #[derive(Deserialize, ToSchema)]

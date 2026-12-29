@@ -128,6 +128,12 @@ impl Scene {
              FROM mail.mailboxes WHERE customer_id = $1",
             "INSERT INTO trace.last_sign_ins (mailbox_id, way, customer_id, at)
              SELECT id, 'imap', $1, now() FROM mail.mailboxes WHERE customer_id = $1",
+            "INSERT INTO trace.sign_in_countries (mailbox_id, customer_id, country, first_at,
+                 last_at, new_at, way)
+             SELECT id, $1, 'IN', now(), now(), now(), 'imap' FROM mail.mailboxes
+             WHERE customer_id = $1",
+            "INSERT INTO trace.wrong_networks (mailbox_id, customer_id, since, last_at, count, way)
+             SELECT id, $1, now(), now(), 3, 'imap' FROM mail.mailboxes WHERE customer_id = $1",
             "INSERT INTO mail.handovers (mailbox_id, shared_id, domain_id, customer_id, folder,
                  old_mail, next_run_at)
              SELECT p.id, s.id, p.domain_id, $1, 'Zorbax Quillon', 'done', 'infinity'

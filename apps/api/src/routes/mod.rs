@@ -30,6 +30,7 @@ mod payments;
 mod plans;
 mod prices;
 mod resellers;
+mod sign_in_countries;
 mod subscriptions;
 mod summary;
 mod support;
@@ -166,6 +167,11 @@ fn mailbox_links() -> OpenApiRouter<AppState> {
         .routes(routes!(
             mailbox_links::password_help,
             mailbox_links::set_password_help
+        ))
+        .routes(routes!(sign_in_countries::preview))
+        .routes(routes!(
+            sign_in_countries::warnings,
+            sign_in_countries::set_warnings
         ))
         .routes(routes!(mailbox_links::open_password))
         .routes(routes!(mailbox_links::set_password))

@@ -187,6 +187,18 @@ With `RM__ENVIRONMENT=production`, a process refuses to start with:
 
 `scripts/deploy.sh apply` puts it into effect. A shorter time deletes the rest within an hour, a longer one begins with what is there. It needs disk space, see [18](18-load.md#mail-log). How long you may or must keep it is a question for your lawyer, see [11](11-security-assessment.md#the-mail-log).
 
+### Updating the list of countries
+
+The image `platform` contains a list that says in which country a network address is: [DB-IP Country Lite](https://db-ip.com), CC BY 4.0, by way of [sapics/ip-location-db](https://github.com/sapics/ip-location-db). Whoever builds the image needs `raw.githubusercontent.com`. While it runs, nobody outside is asked.
+
+1. Take the newest commit of that repository in which `dbip-country/dbip-country-ipv4.csv` and `-ipv6.csv` changed, and download both.
+2. Write the commit, the date and `sha256sum` of both into the `ARG`s `COUNTRIES_*` in `infrastructure/docker/rust.Dockerfile`. Another file ends the build.
+3. Look at the difference in size: a list that is half as long is damaged. Then build, and read "countries of addresses" in the log of the API.
+
+Once with every release is enough. An old list is only wrong for networks that were sold since. The other repository may one day delete its old commits, and then an old release cannot be built again: keep the image of each release, which has the list inside.
+
+**Without the list** (`scripts/doctor.sh` says so) nobody is warned about new countries, and no country is shown. Everything else goes on. `RM__COUNTRIES__DIRECTORY` names another folder with `ipv4.csv`, `ipv6.csv` and `about`, for the API, the monitoring worker and nobody else.
+
 ## Addresses of the portals
 
 The API, the notification worker and the billing worker need all six and do not start without them:
@@ -302,7 +314,7 @@ sudo scripts/doctor.sh mail alarms # only some groups
 
 - **From outside** it needs two names: that of the mail server and the own mail domain of the platform (`STALWART_HOSTNAME` and `STALWART_PLATFORM_DOMAIN`). On the server it prints the whole command.
 - **Run it from both sides.** Only another machine sees which ports are really open, and whether mail gets in. Copy the one file there; it needs `openssl`, and `python3` or `dig`.
-- **On the server:** names, DNS of the own domain, mail servers, certificates, blocklists, disk, memory, clock, rights of secret files, containers, backups with their test restore, alarms and firewall.
+- **On the server:** names, DNS of the own domain, mail servers, certificates, blocklists, disk, memory, clock, rights of secret files, containers, the list of countries, backups with their test restore, alarms and firewall.
 - **Blocklists** do not answer big public resolvers such as `8.8.8.8`. In production it asks the resolver of the platform by itself, so there is nothing to set. In development, or from outside, `DOCTOR_DNS=<address>` names a resolver that you run yourself; without one, the blocklists are not checked.
 - **From outside, records are compared only roughly:** the script does not know the signing keys there.
 - `scripts/test-doctor.sh` tests each check, once right and once broken, without starting the system.

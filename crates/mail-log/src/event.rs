@@ -73,7 +73,7 @@ pub struct Data {
     pub mailbox_id: Option<Vec<u32>>,
     /// Of an app password. Other events have a text here.
     #[serde(deserialize_with = "lenient")]
-    pub id: Option<u64>,
+    pub id: Option<Id>,
     /// How often it was tried, for a message that was given up.
     #[serde(deserialize_with = "lenient")]
     pub total: Option<u64>,
@@ -84,6 +84,14 @@ pub struct Data {
 enum Recipients {
     One(String),
     Many(Vec<String>),
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Id {
+    AppPassword(u64),
+    /// What an IMAP program calls its command.
+    Command(#[allow(dead_code)] String),
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -134,6 +142,13 @@ impl Data {
         self.span_id.map(|id| i64::from_ne_bytes(id.to_ne_bytes()))
     }
 
+    pub const fn app_password(&self) -> Option<u64> {
+        match self.id {
+            Some(Id::AppPassword(id)) => Some(id),
+            _ => None,
+        }
+    }
+
     pub fn queue_id(&self) -> Option<u64> {
         self.queue_id.filter(|id| *id != 0)
     }
@@ -182,7 +197,8 @@ mod tests {
         assert_eq!(events[0].data.sender(), None);
         let to: Vec<_> = events[1].data.recipients().collect();
         assert_eq!(to, ["anna@one.test"]);
-        assert_eq!(events[1].data.id, None);
+        assert_eq!(events[1].data.app_password(), None);
+        assert!(matches!(&events[1].data.id, Some(Id::Command(tag)) if tag == "FAMF0"));
         assert!(read(b"[]").is_none());
         assert!(read(b"nothing").is_none());
     }

@@ -19,6 +19,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use resellermail_api::{AppState, Limits, router};
 use resellermail_auth::{Auth, code_for_tests};
 use resellermail_config::{AuthSettings, EmailSettings, PortalSettings, Portals};
+use resellermail_countries::Countries;
 use resellermail_crypto::{OpaqueToken, Sealer};
 use resellermail_dns::{Cloudflare, DnsSettings, Resolver};
 use resellermail_domains::{Domains, Names, Pace, ReservedNames, Worker};
@@ -393,7 +394,19 @@ pub fn auth_with(
         encryption_keys: emails.clone(),
         portal_url: None,
     };
-    Auth::new(Db::new(app.clone()), &settings, &emails, portals()).unwrap()
+    Auth::new(Db::new(app.clone()), &settings, &emails, portals())
+        .unwrap()
+        .with_countries(countries())
+}
+
+/// Addresses for documentation: 192.0.2.x is in India, the lower half of 198.51.100.x in
+/// Germany and the upper one in France, that of 203.0.113.x in the United States and in Brazil.
+pub fn countries() -> Countries {
+    let list = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/countries/tests/list"
+    );
+    Countries::open(std::path::Path::new(list)).unwrap()
 }
 
 pub fn random_ip() -> IpAddr {

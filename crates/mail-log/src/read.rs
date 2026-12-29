@@ -4,6 +4,7 @@
 
 use resellermail_audit::{Action, Event, record};
 use resellermail_core::{Client, CustomerId, PageRequest};
+use resellermail_countries::{Countries, CountrySource};
 use resellermail_rbac::{Access, Db, Identity, Permission, RbacError, ScopedTx, Tenant};
 use resellermail_tenants::TenantError;
 use serde::{Deserialize, Serialize};
@@ -194,11 +195,24 @@ pub struct SignIn {
     pub result: SignInResult,
     /// Absent if it is not known, and for further ones after the first of a day.
     pub address: Option<String>,
+    /// Two letters. Absent if it is not known.
+    pub country: Option<String>,
     /// The ID of the app password that was used.
     pub app_password: Option<String>,
     pub count: i32,
     #[serde(with = "time::serde::rfc3339")]
     pub first_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub last_at: OffsetDateTime,
+}
+
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+pub struct SeenCountry {
+    /// Two letters.
+    pub country: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub first_at: OffsetDateTime,
+    /// Up to an hour late.
     #[serde(with = "time::serde::rfc3339")]
     pub last_at: OffsetDateTime,
 }
@@ -210,6 +224,11 @@ pub struct SignIns {
     pub last: Vec<LastSignIn>,
     /// Newest first, at most 500.
     pub sign_ins: Vec<SignIn>,
+    /// From which countries somebody has signed in, the last one first. Kept for a year after
+    /// that, longer than the log.
+    pub countries: Vec<SeenCountry>,
+    /// To be shown wherever a country is. Absent: this platform has no list of countries.
+    pub country_source: Option<CountrySource>,
     #[serde(flatten)]
     pub known: Known,
 }
@@ -243,6 +262,7 @@ pub struct MessagePage {
 pub struct MailLog {
     db: Db,
     kept_days: u16,
+    countries: Countries,
 }
 
 struct Span {
@@ -298,8 +318,16 @@ struct Whose {
 
 impl MailLog {
     /// `kept_days` as for the worker that deletes them.
-    pub const fn new(db: Db, kept_days: u16) -> Self {
-        Self { db, kept_days }
+    pub const fn new(db: Db, kept_days: u16, countries: Countries) -> Self {
+        Self {
+            db,
+            kept_days,
+            countries,
+        }
+    }
+
+    pub const fn kept_days(&self) -> u16 {
+        self.kept_days
     }
 
     /// Writes who looks at what, in the transaction that reads. Support staff cannot write in
@@ -518,13 +546,24 @@ impl MailLog {
         )
         .fetch_all(tx.conn())
         .await?;
+        let countries = sqlx::query_as!(
+            SeenCountry,
+            "SELECT country, first_at, last_at FROM trace.sign_in_countries
+             WHERE mailbox_id = $1 AND customer_id = $2 ORDER BY last_at DESC, country",
+            mailbox,
+            customer
+        )
+        .fetch_all(tx.conn())
+        .await?;
         let known = self.known(&mut tx, customer, &days).await?;
         tx.commit().await?;
+        let country = |address: &str| self.countries.of(address.parse().ok()?).map(str::to_owned);
         let sign_ins = rows.into_iter().filter_map(|row| {
             Some(SignIn {
                 day: row.day,
                 way: Way::parse(&row.way)?,
                 result: SignInResult::parse(&row.result)?,
+                country: row.address.as_deref().and_then(country),
                 address: row.address,
                 app_password: row.app_password,
                 count: row.count,
@@ -541,6 +580,8 @@ impl MailLog {
         Ok(SignIns {
             last: last.collect(),
             sign_ins: sign_ins.collect(),
+            countries,
+            country_source: self.countries.source(),
             known,
         })
     }

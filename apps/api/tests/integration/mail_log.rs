@@ -18,13 +18,22 @@ use uuid::Uuid;
 
 use crate::{
     database::scoped,
-    world::{Home, NODE, Reply, World},
+    world::{Home, NODE, Reply, World, countries},
 };
 
 const RECORDED: &str = include_str!("../../../../crates/mail-log/tests/recorded.jsonl");
 const SECRET: &str = "a secret of the mail server with enough letters";
 /// When the mail server of the recording took its first message.
 const RECORDED_AT: i64 = 1_798_194_609;
+
+/// One row for each mailbox.
+const COUNTRIES: &str = "INSERT INTO trace.sign_in_countries
+         (mailbox_id, customer_id, country, first_at, last_at, new_at, way)
+     SELECT id, customer_id, 'IN', now(), now(), now(), 'imap' FROM mail.mailboxes
+     ON CONFLICT DO NOTHING";
+const REFUSED: &str = "INSERT INTO trace.wrong_networks
+         (mailbox_id, customer_id, since, last_at, count, way)
+     SELECT id, customer_id, now(), now(), 3, 'imap' FROM mail.mailboxes";
 
 /// The customers of one.test and two.test, each of a reseller of its own.
 struct Scene {
@@ -217,7 +226,7 @@ impl Scene {
     }
 
     async fn take(&self, body: &[u8]) -> Taken {
-        take(&self.db, NODE, body).await.unwrap()
+        take(&self.db, &countries(), NODE, body).await.unwrap()
     }
 
     async fn take_all(&self) {
@@ -401,12 +410,16 @@ async fn whoever_is_not_the_customer_names_one_address() {
     let key = s.w.api_key(seller, &["mailboxes:read"]).await;
     s.get(&key, "mail-log").await.expect_error(403, "FORBIDDEN");
     // The database itself refuses as well.
+    s.w.sql(COUNTRIES).await;
+    s.w.sql(REFUSED).await;
     let mut tx = scoped(&s.w, &format!("customer:{}", s.two)).await;
     for table in [
         "deliveries",
         "sign_ins",
         "unknown_recipients",
         "last_sign_ins",
+        "sign_in_countries",
+        "wrong_networks",
     ] {
         let sql = format!("SELECT count(*) FROM trace.{table} WHERE customer_id <> $1");
         let foreign: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
@@ -791,7 +804,11 @@ async fn the_log_goes_on_when_a_domain_moves() {
         data.as_object_mut().unwrap().extend(more);
         data
     };
-    let node02 = async |events: &[Value]| take(&s.db, "node02", &batch(events)).await.unwrap();
+    let node02 = async |events: &[Value]| {
+        take(&s.db, &countries(), "node02", &batch(events))
+            .await
+            .unwrap()
+    };
     let passed_on = json!({"hostname": "mail2.platform.test", "queueName": "remote", "code": 250,
                            "details": "ok"});
     let sign_in = json!({"accountId": 5, "listenerId": "imaps", "remoteIp": "192.0.2.7"});
@@ -949,7 +966,8 @@ async fn gaps_are_told() {
 async fn a_broken_log_does_not_stop_the_protection() {
     let s = Scene::new().await;
     let secrets = BTreeMap::from([(NODE.to_owned(), SECRET.into())]);
-    let hooks = mail_log::router(&s.db, secrets.clone()).merge(mail_events::router(&s.db, secrets));
+    let hooks = mail_log::router(&s.db, &countries(), secrets.clone())
+        .merge(mail_events::router(&s.db, secrets));
     let post = async |hooks: &Router, hook: &str, body: &[u8], secret: &str| {
         let key = Key::new(HMAC_SHA256, secret.as_bytes());
         let request = Request::post(format!("/hooks/{hook}/{NODE}"))
@@ -994,7 +1012,7 @@ async fn a_broken_log_does_not_stop_the_protection() {
     for one in waiting {
         assert_eq!(one.await.unwrap(), 204);
     }
-    let unknown = take(&s.db, "node77", &s.batches[1]).await;
+    let unknown = take(&s.db, &countries(), "node77", &s.batches[1]).await;
     assert!(matches!(unknown, Err(IngestError::UnknownNode)));
 }
 
@@ -1082,10 +1100,19 @@ async fn days_go_when_they_are_old_and_the_time_is_sure() {
 async fn a_customer_takes_its_log_along_and_can_have_it_erased() {
     let s = Scene::new().await;
     s.take_all().await;
+    s.w.sql("DELETE FROM trace.sign_in_countries").await;
+    s.w.sql(COUNTRIES).await;
+    s.w.sql(REFUSED).await;
     let mut out = Vec::new();
     export_customer(&s.db, s.two, &mut out).await.unwrap();
     let all: Value = serde_json::from_slice(&out).unwrap();
-    assert!(!all["mail_log"].as_array().unwrap().is_empty());
+    for part in [
+        "mail_log",
+        "countries_of_sign_ins",
+        "refused_because_of_their_network",
+    ] {
+        assert!(!all[part].as_array().unwrap().is_empty(), "{part}");
+    }
     for hidden in ["bob@one.test", "ext@foreign.example"] {
         assert!(!all.to_string().contains(hidden), "{hidden}");
     }
@@ -1096,6 +1123,8 @@ async fn a_customer_takes_its_log_along_and_can_have_it_erased() {
             "sign_ins",
             "unknown_recipients",
             "last_sign_ins",
+            "sign_in_countries",
+            "wrong_networks",
         ] {
             let sql = format!("SELECT count(*) FROM trace.{table} WHERE customer_id = $1");
             count += sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql))

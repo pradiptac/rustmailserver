@@ -13,6 +13,7 @@ use std::{
 };
 
 use anyhow::Context;
+use resellermail_countries::Countries;
 use resellermail_mail_engine::MailQueue;
 use resellermail_metrics::Job;
 use resellermail_nodes::{CHECK_INTERVAL, Node, check, clean_up};
@@ -25,6 +26,7 @@ use tokio::{
 
 const CLEAN_UP_EVERY: Duration = Duration::from_secs(3600);
 const PUT_RIGHT_EVERY: Duration = Duration::from_secs(60);
+const LEARN_EVERY: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug)]
 pub struct Pace {
@@ -104,6 +106,16 @@ pub async fn work(
         .await
         .context("no loop")?
         .context("a loop failed")
+}
+
+/// Which countries the mail log knows already, for each company once. Here, because this process
+/// takes in the log.
+pub async fn learn_countries(db: Db, countries: Countries) {
+    let (db, countries) = (&db, &countries);
+    repeat("countries", LEARN_EVERY, || {
+        resellermail_mail_log::learn(db, countries)
+    })
+    .await
 }
 
 fn ticks(interval: Duration) -> Interval {

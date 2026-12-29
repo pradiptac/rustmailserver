@@ -279,7 +279,9 @@ impl Auth {
             return Err(AuthError::SessionEnded);
         }
         let refresh = new_refresh_token(tx.conn(), session).await?;
-        insert_login(tx.conn(), Some(user.id.as_uuid()), "success", client).await?;
+        let new_country = self.new_country(tx.conn(), user.id, client.ip).await?;
+        let who = Some(user.id.as_uuid());
+        insert_login(tx.conn(), who, "success", client, new_country).await?;
         record_own(
             tx.conn(),
             Action::SignedIn,
@@ -410,7 +412,7 @@ impl Auth {
         client: &Client,
     ) -> Result<(), AuthError> {
         let mut tx = self.db.begin_system().await?;
-        insert_login(tx.conn(), user, outcome, client).await?;
+        insert_login(tx.conn(), user, outcome, client, None).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -456,16 +458,18 @@ async fn insert_login(
     user: Option<Uuid>,
     outcome: &str,
     client: &Client,
+    new_country: Option<&str>,
 ) -> Result<(), sqlx::Error> {
     // An invited user can be deleted in the meantime; the entry then has none.
     sqlx::query!(
-        "INSERT INTO identity.login_history (id, user_id, outcome, ip, user_agent)
-         VALUES ($1, (SELECT id FROM identity.users WHERE id = $2 FOR KEY SHARE), $3, $4, $5)",
+        "INSERT INTO identity.login_history (id, user_id, outcome, ip, user_agent, new_country)
+         VALUES ($1, (SELECT id FROM identity.users WHERE id = $2 FOR KEY SHARE), $3, $4, $5, $6)",
         Uuid::now_v7(),
         user,
         outcome,
         IpNetwork::from(client.ip),
-        truncated(&client.user_agent)
+        truncated(&client.user_agent),
+        new_country
     )
     .execute(conn)
     .await?;

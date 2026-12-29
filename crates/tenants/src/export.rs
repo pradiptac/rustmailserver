@@ -180,6 +180,16 @@ const PARTS: [(&str, &str); 39] = [
          FROM trace.sign_ins WHERE customer_id = $1 ORDER BY mailbox_id, first_at",
     ),
     (
+        "countries_of_sign_ins",
+        "SELECT mailbox_id, country, first_at, last_at FROM trace.sign_in_countries
+         WHERE customer_id = $1 ORDER BY mailbox_id, country",
+    ),
+    (
+        "refused_because_of_their_network",
+        "SELECT mailbox_id, way, count, since, last_at, told_at FROM trace.wrong_networks
+         WHERE customer_id = $1 ORDER BY mailbox_id",
+    ),
+    (
         "mail_to_unknown_addresses",
         "SELECT domain_id, day, address, host(server) AS server, count, last_at
          FROM trace.unknown_recipients WHERE customer_id = $1 ORDER BY domain_id, day, address",
