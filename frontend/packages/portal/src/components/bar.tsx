@@ -25,13 +25,13 @@ export function Bar({ items, current }: { items: readonly MenuItem[]; current: M
         className="fixed inset-x-0 bottom-0 z-20 border-t bg-sidebar pb-[env(safe-area-inset-bottom)] text-sidebar-foreground lg:hidden [@media(max-height:30rem)]:hidden"
       >
         <ul className="mx-auto flex h-16 max-w-lg items-stretch px-1 *:flex *:min-w-0 *:flex-1">
-          {items.map(({ href, label, short, icon: Icon }) => {
+          {items.map(({ href, label, icon: Icon }) => {
             const active = href === current?.href;
             return (
               <li key={href}>
                 <Link href={href} aria-current={active ? "page" : undefined} className={cn(PLACE, active && "font-semibold text-brand-text forced-colors:underline")}>
                   <Icon className={cn("size-5.5 shrink-0", active && "fill-current/20")} aria-hidden />
-                  <span className="max-w-full truncate pb-0.5">{short ?? label}</span>
+                  <span className="max-w-full truncate pb-0.5">{label}</span>
                 </Link>
               </li>
             );

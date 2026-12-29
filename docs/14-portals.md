@@ -59,7 +59,7 @@ The shared parts do this; a new screen gets it by using them.
 - **Menu on the left.** Sections open like an accordion, one at a time (`<details name>`). Every entry has an icon; the type demands it. On phones the menu is a side sheet.
 - **The person** is at the bottom of the menu and at the top right, with initials: nobody uploads a picture. Both open the same menu with profile, security, sessions, licences and "Sign out".
 - **Bell:** what needs this person, the same list as on the dashboard, on every page. Each entry leads to where it is solved. `useAttention` of each portal finds them; `AttentionProvider` asks the API once for the bell and the dashboard, every 5 minutes, and every minute on the dashboard. There is no "read" and no history: an entry goes when its reason is gone.
-- **Bar of phones:** four pages and "More", which opens the menu. Each portal lists its addresses in `bar`, and a person gets the first four that they may see. A long label has a `short` one. It is not there on a phone on its side.
+- **Bar of phones:** four pages and "More", which opens the menu. Each portal lists its addresses in `bar`, and a person gets the first four that they may see. Labels in it are one word. It is not there on a phone on its side.
 - **Menu for one person:** `menuFor()` hides entries by permission and kind of tenant, and sections that would be empty.
 - **Footer at the bottom of the page body,** not in the menu: year, name of the product or brand, version, and "Developed by Altis Infonet Private Limited" with a link.
 - Accounts of another portal see a page that says so.

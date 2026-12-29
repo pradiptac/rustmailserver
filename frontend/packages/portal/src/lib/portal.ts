@@ -1,13 +1,11 @@
 import type { LucideIcon } from "lucide-react";
 import type { MyBrand, Permission, TenantKind } from "./api-types";
-import { isSupport, viewer, type Viewer } from "./support";
+import { isSupport, viewer, type Viewer } from "./support.ts";
 
 export type MenuItem = {
   label: string;
   href: string;
   icon: LucideIcon;
-  /** One word for the bar of phones, if the label is too long for it. */
-  short?: string;
   /** Hidden from people without all of these. */
   needs?: Permission[];
   /** For rules that permissions cannot express. */
