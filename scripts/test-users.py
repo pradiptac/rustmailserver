@@ -147,7 +147,7 @@ def up():
     docker("restart", f"{P}mail")
     server_ready()
     # As scripts/add-node.sh does. Nothing leaves this machine: nobody listens at the relay.
-    for command in (["limits"], ["sending"], ["bans", HOST], ["webmail"], ["relay", f"{HOST}:2525"], ["peers"]):
+    for command in (["limits"], ["sending"], ["bans", HOST], ["phones", "off", HOST], ["webmail"], ["relay", f"{HOST}:2525"], ["peers"]):
         bootstrap(*command)
     soon = {"@type": "Custom", "intervals": {"0": {"duration": 2000}}}
     provide("MtaDeliverySchedule", "local", {"retry": soon, "expiry": {"@type": "Ttl", "expire": 3_600_000}})

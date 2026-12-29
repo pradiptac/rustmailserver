@@ -33,6 +33,9 @@ const MADE_SCRIPTS: [&str; 2] = ["managed", "vacation"];
 /// An ID that no folder has. For scripts that name a folder which is gone.
 const NO_FOLDER: &str = "9999";
 
+/// For an event that does not say when it was made or changed.
+const UNKNOWN_TIME: &str = "1970-01-01T00:00:00Z";
+
 /// Objects that are inside others.
 struct Kind {
     container: &'static str,
@@ -131,6 +134,30 @@ fn without(value: &Value, dropped: &[&str]) -> Value {
         value.retain(|name, _| !dropped.contains(&name.as_str()));
     }
     value
+}
+
+/// The server adds this to an object that is made by JMAP, but not to one that came by CalDAV,
+/// CardDAV or ActiveSync. So it is there before the copy is made, or the two would differ for ever.
+fn complete(value: &mut Value, object: &str) {
+    if object == "CalendarEvent" {
+        if value["created"].is_null() {
+            let known = value["updated"].as_str().unwrap_or(UNKNOWN_TIME);
+            value["created"] = json!(known);
+        }
+        return;
+    }
+    let ordered = |part: &mut Value| {
+        if part["components"].is_array() && part["isOrdered"].is_null() {
+            part["isOrdered"] = json!(true);
+        }
+    };
+    if let Some(name) = value.get_mut("name") {
+        ordered(name);
+    }
+    let addresses = value.get_mut("addresses").and_then(Value::as_object_mut);
+    if let Some(addresses) = addresses {
+        addresses.values_mut().for_each(ordered);
+    }
 }
 
 /// All `blobId` in an object, however deep.
@@ -301,7 +328,10 @@ impl Kind {
             .iter()
             .map(|c| (c.id.as_str(), c.text.as_str()))
             .collect();
-        let values = list_all(side, self.object).await?;
+        let mut values = list_all(side, self.object).await?;
+        for value in &mut values {
+            complete(value, self.object);
+        }
         let compared = values
             .iter()
             .map(|value| {
@@ -1055,6 +1085,33 @@ impl StalwartMover {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the server answered for objects that came by CalDAV, CardDAV and ActiveSync.
+    #[test]
+    fn what_the_server_adds_to_a_copy_is_there_before() {
+        let mut event = json!({"uid": "a", "updated": "2026-12-29T00:00:00Z"});
+        complete(&mut event, "CalendarEvent");
+        assert_eq!(event["created"], "2026-12-29T00:00:00Z");
+        let mut event = json!({"uid": "a", "created": "2020-01-01T00:00:00Z",
+            "updated": "2026-12-29T00:00:00Z"});
+        complete(&mut event, "CalendarEvent");
+        assert_eq!(event["created"], "2020-01-01T00:00:00Z", "a real one stays");
+        let mut event = json!({"uid": "a"});
+        complete(&mut event, "CalendarEvent");
+        assert_eq!(event["created"], UNKNOWN_TIME);
+
+        let parts = json!([{"kind": "surname", "value": "Bert"}]);
+        let mut card = json!({"name": {"full": "Bert", "components": parts},
+            "addresses": {"k1": {"components": parts}, "k2": {"full": "Street 1"}}});
+        complete(&mut card, "ContactCard");
+        assert_eq!(card["name"]["isOrdered"], true);
+        assert_eq!(card["addresses"]["k1"]["isOrdered"], true);
+        assert!(card["addresses"]["k2"].get("isOrdered").is_none());
+        assert!(card.get("created").is_none());
+        let mut card = json!({"name": {"full": "Bert"}});
+        complete(&mut card, "ContactCard");
+        assert_eq!(card, json!({"name": {"full": "Bert"}}));
+    }
 
     #[test]
     fn folder_ids_in_scripts_are_translated() {

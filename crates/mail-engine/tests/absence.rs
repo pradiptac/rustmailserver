@@ -587,22 +587,62 @@ async fn exchange(on: bool) {
     tokio::time::sleep(Duration::from_secs(1)).await;
 }
 
+async fn as_administrator(calls: Value) -> Value {
+    let body =
+        json!({"using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"], "methodCalls": calls});
+    let request = http().post(format!("{}/jmap/", env("TARGET_URL")));
+    let request = request.basic_auth("recovery", Some(env("ADMIN_PASSWORD")));
+    let answer = request.json(&body).send().await.unwrap();
+    answer.json().await.unwrap()
+}
+
+/// The rule from before. It says which addresses of the mail server answer.
+async fn rule(new: Value) -> Value {
+    let asked = json!([["x:Http/get", {"ids": ["singleton"]}, "0"]]);
+    let mut before = as_administrator(asked).await;
+    let before = before["methodResponses"][0][1]["list"][0]["allowedEndpoints"].take();
+    assert!(before["match"].is_object(), "{before}");
+    rule_back(new).await;
+    before
+}
+
+async fn rule_back(rule: Value) {
+    let done = as_administrator(json!([
+        ["x:Http/set", {"update": {"singleton": {"allowedEndpoints": rule}}}, "0"],
+        ["x:Action/set", {"create": {"a": {"@type": "ReloadSettings"}}}, "1"],
+    ]))
+    .await;
+    let updated = &done["methodResponses"][0][1]["updated"];
+    assert!(updated.is_object(), "{done}");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+}
+
 #[tokio::test]
 #[ignore = "needs scripts/test-move-engine.sh"]
-async fn with_exchange_on_the_key_is_not_used() {
+async fn with_exchange_open_the_key_is_not_used() {
     let mailbox = Mailbox::new().await;
     let id = &mailbox.account;
     let replies = replies();
     let seen = replies.look(id).await.unwrap();
+    let ways = async || {
+        [
+            replies.closed().await.err(),
+            replies.look(id).await.err(),
+            replies.put(id, &seen, &reply(3600)).await.err(),
+            replies.end(id, None).await.err(),
+        ]
+    };
     exchange(true).await;
-    let found = [
-        replies.closed().await.err(),
-        replies.look(id).await.err(),
-        replies.put(id, &seen, &reply(3600)).await.err(),
-        replies.end(id, None).await.err(),
-    ];
+    // For phones Exchange is on, and the rule closes everything that the key could open.
+    let with_rule = ways().await;
+    let rule = rule(json!({"match": {}, "else": "200"})).await;
+    let without = ways().await;
     exchange(false).await;
-    for error in found {
+    rule_back(rule).await;
+    for error in with_rule {
+        assert!(error.is_none(), "{error:?}");
+    }
+    for error in without {
         assert!(
             matches!(error, Some(AbsenceError::Exchange(401))),
             "{error:?}"
