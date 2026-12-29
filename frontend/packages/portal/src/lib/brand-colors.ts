@@ -95,3 +95,13 @@ export function brandColors(text: string): BrandColors | null {
   const dark = onPage(color, DARK, 0.005);
   return own && light && dark ? { color: own.color, text_color: own.text, light, dark } : null;
 }
+
+/**
+ * The colour of the second line in charts, which has to differ from the brand: green next to
+ * most brands, blue next to green ones. Names of variables in styles.css.
+ */
+export function companion(brand: string): "green" | "blue" {
+  const [, a, b] = toLab([1, 3, 5].map((at) => parseInt(brand.slice(at, at + 2), 16)) as unknown as Triple);
+  const hue = ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
+  return Math.hypot(a, b) > 0.03 && hue > 100 && hue < 212 ? "blue" : "green";
+}

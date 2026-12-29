@@ -792,6 +792,7 @@ fn routes() -> BTreeMap<&'static str, Access> {
         ("GET /api/v1/customers/export", Permission),
         ("GET /api/v1/audit-logs/export", Permission),
         ("GET /api/v1/usage", Permission),
+        ("GET /api/v1/usage/total", Permission),
         ("GET /api/v1/usage/export", Permission),
         (
             "GET /api/v1/customers/{id}/usage",
@@ -1258,6 +1259,7 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/customers/{id}/usage",
     "GET /api/v1/customers/{id}/password-help",
     "GET /api/v1/usage",
+    "GET /api/v1/usage/total",
     "GET /api/v1/usage/export",
     "GET /api/v1/mailboxes/export",
     "GET /api/v1/customers/export",

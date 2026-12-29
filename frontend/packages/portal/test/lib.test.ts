@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { actionsFor, actionText } from "../src/features/security/actions.ts";
 import { brandColors } from "../src/lib/brand-colors.ts";
-import { ago, bytes, date, money, paise, words } from "../src/lib/format.ts";
+import { ago, bytes, date, initials, money, paise, words } from "../src/lib/format.ts";
 import { messagesIn, periodsIn, rangeOf } from "../src/lib/periods.ts";
+import { barFor, type MenuItem } from "../src/lib/portal.ts";
 import { safeNext } from "../src/lib/next-page.ts";
 import { grantFor, untilOf } from "../src/lib/support.ts";
 
@@ -127,4 +128,20 @@ test("a look at something and a file of it have different words", () => {
   const words = ["mail_log.searched", "mail_log.unknown_viewed", "mail_log.sign_ins_viewed", "mail_log.sign_ins_exported"].map(actionText);
   assert.equal(new Set(words).size, 4);
   assert(words.every(Boolean));
+});
+
+test("people are shown by their initials, in any script", () => {
+  for (const [name, letters] of [["Asha Verma", "AV"], ["  priya  k. sharma ", "PS"], ["Administrator", "A"], ["आशा वर्मा", "आव"], ["😀 Bo", "😀B"], ["", ""]] as const) {
+    assert.equal(initials(name), letters);
+  }
+});
+
+test("the bar of phones has the first four pages that a person may see", () => {
+  const item = (href: string) => ({ label: href, href }) as MenuItem;
+  const portal = { bar: ["/", "/a", "/b", "/c", "/d"] } as unknown as Parameters<typeof barFor>[0];
+  const bar = (...menu: Parameters<typeof barFor>[1]) => barFor(portal, menu).map(({ href }) => href);
+  assert.deepEqual(bar(item("/d"), item("/c"), item("/b"), item("/a"), item("/")), ["/", "/a", "/b", "/c"], "in the order of the bar");
+  // The menu holds only what the person may see; the next ones move up, also out of a section.
+  const icon = {} as MenuItem["icon"];
+  assert.deepEqual(bar(item("/"), { label: "Mail", icon, items: [item("/b"), item("/d")] }, item("/x")), ["/", "/b", "/d"]);
 });

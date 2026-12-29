@@ -285,7 +285,7 @@ export function OrderForm({ title, customer, change, payer, after, done, cancel 
                 </div>
               </div>
             </Card>
-            <div className="space-y-6 xl:sticky xl:top-20">
+            <div className="space-y-6 xl:sticky xl:top-24">
               <form method="post"
                 onSubmit={(event) => {
                   if (ready) void onSubmit(event);

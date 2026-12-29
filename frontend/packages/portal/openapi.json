@@ -15669,6 +15669,96 @@
         ]
       }
     },
+    "/api/v1/usage/total": {
+      "get": {
+        "tags": [
+          "usage"
+        ],
+        "summary": "The sum of everything in your scope, one entry for each day or month, oldest first.",
+        "description": "For the change since a day and for a chart, without reading the pages of all tenants.\nPeriods without a record are missing.",
+        "operationId": "get_usage_total",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The first day, in Indian time. 30 days or 12 months before the end if absent.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last day, today if absent. At most 400 days with the first one.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "day",
+                "month"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_UsagePoint"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/api/v1/users": {
       "get": {
         "tags": [
@@ -21845,6 +21935,67 @@
                 },
                 "user_agent": {
                   "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_Vec_UsagePoint": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "period",
+                "day",
+                "domains",
+                "mailboxes",
+                "storage_used_bytes",
+                "storage_booked_bytes"
+              ],
+              "properties": {
+                "day": {
+                  "type": "string",
+                  "format": "date",
+                  "description": "The day that the figures are from: of a month the last one that was recorded."
+                },
+                "domains": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "mailboxes": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "As the limit of the plan counts them: without the shared ones that it includes."
+                },
+                "messages_sent": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "In the whole period, counted when a day is over. Absent if nobody counted."
+                },
+                "period": {
+                  "type": "string",
+                  "format": "date",
+                  "description": "The day, or the first day of the month."
+                },
+                "storage_booked_bytes": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Sum of what the mailboxes may use."
+                },
+                "storage_used_bytes": {
+                  "type": "integer",
+                  "format": "int64"
                 }
               }
             }

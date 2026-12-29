@@ -3315,6 +3315,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/usage/total": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The sum of everything in your scope, one entry for each day or month, oldest first.
+         * @description For the change since a day and for a chart, without reading the pages of all tenants.
+         *     Periods without a record are missing.
+         */
+        get: operations["get_usage_total"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users": {
         parameters: {
             query?: never;
@@ -5339,6 +5360,40 @@ export interface components {
                 /** Format: date-time */
                 last_seen_at: string;
                 user_agent: string;
+            }[];
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_Vec_UsagePoint: {
+            data: {
+                /**
+                 * Format: date
+                 * @description The day that the figures are from: of a month the last one that was recorded.
+                 */
+                day: string;
+                /** Format: int64 */
+                domains: number;
+                /**
+                 * Format: int64
+                 * @description As the limit of the plan counts them: without the shared ones that it includes.
+                 */
+                mailboxes: number;
+                /**
+                 * Format: int64
+                 * @description In the whole period, counted when a day is over. Absent if nobody counted.
+                 */
+                messages_sent?: number | null;
+                /**
+                 * Format: date
+                 * @description The day, or the first day of the month.
+                 */
+                period: string;
+                /**
+                 * Format: int64
+                 * @description Sum of what the mailboxes may use.
+                 */
+                storage_booked_bytes: number;
+                /** Format: int64 */
+                storage_used_bytes: number;
             }[];
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -10429,6 +10484,7 @@ export type ApiResponseVecGrantableRole = components['schemas']['ApiResponse_Vec
 export type ApiResponseVecImportProvider = components['schemas']['ApiResponse_Vec_ImportProvider'];
 export type ApiResponseVecMicrosoftTenant = components['schemas']['ApiResponse_Vec_MicrosoftTenant'];
 export type ApiResponseVecSessionInfo = components['schemas']['ApiResponse_Vec_SessionInfo'];
+export type ApiResponseVecUsagePoint = components['schemas']['ApiResponse_Vec_UsagePoint'];
 export type ApiResponseWallet = components['schemas']['ApiResponse_Wallet'];
 export type ApiResponseWalletEntry = components['schemas']['ApiResponse_WalletEntry'];
 export type AppPassword = components['schemas']['AppPassword'];
@@ -20962,6 +21018,55 @@ export interface operations {
                 };
             };
             /** @description Also for more than 100,000 lines */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_usage_total: {
+        parameters: {
+            query?: {
+                by?: "day" | "month";
+                /** @description The first day, in Indian time. 30 days or 12 months before the end if absent. */
+                from?: string;
+                /** @description The last day, today if absent. At most 400 days with the first one. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Vec_UsagePoint"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             422: {
                 headers: {
                     [name: string]: unknown;

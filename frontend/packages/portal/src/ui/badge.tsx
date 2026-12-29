@@ -3,11 +3,11 @@ import type { ReactNode } from "react";
 import { cn } from "./cn";
 
 const TONES = {
-  success: "border-success/20 bg-success/10 text-success-foreground dark:border-success/25 dark:bg-success/15",
-  warning: "border-warning/25 bg-warning/12 text-warning-foreground dark:border-warning/25 dark:bg-warning/15",
-  error: "border-destructive/20 bg-destructive/8 text-destructive-foreground dark:border-destructive/30 dark:bg-destructive/15",
-  info: "border-info/20 bg-info/8 text-info-foreground dark:border-info/25 dark:bg-info/15",
-  neutral: "border-border bg-secondary text-secondary-foreground",
+  success: "text-success-foreground",
+  warning: "text-warning-foreground",
+  error: "text-destructive-foreground",
+  info: "text-info-foreground",
+  neutral: "text-muted-foreground",
 } as const;
 export type Tone = keyof typeof TONES;
 
@@ -23,7 +23,7 @@ export function Badge({ tone = "neutral", dot = true, className, children }: {
     <span
       data-slot="badge"
       data-tone={tone}
-      className={cn("inline-flex min-h-5.5 w-fit items-center gap-1.5 rounded-full border px-2 text-xs font-medium whitespace-nowrap", TONES[tone], className)}
+      className={cn("inline-flex min-h-5.5 w-fit items-center gap-1.5 text-sm font-medium whitespace-nowrap", TONES[tone], !dot && "rounded-full bg-secondary px-2 text-xs text-secondary-foreground", className)}
     >
       {dot && <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden />}
       {children}

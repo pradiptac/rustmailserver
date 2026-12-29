@@ -191,7 +191,7 @@ It shows who writes to whom, so `mail-log:read` is a permission of its own. No A
 
 ## Usage history
 
-`GET /usage` needs `customers:read`: a reseller sees its own customers, a master also those of its resellers. Customers have no access, because the storage of single days says how a team works. After a move the history goes with the customer; the previous reseller no longer sees it.
+`GET /usage` and `GET /usage/total` need `customers:read`: a reseller sees its own customers, a master also those of its resellers. Customers have no access, because the storage of single days says how a team works. After a move the history goes with the customer; the previous reseller no longer sees it.
 
 ## Billing
 

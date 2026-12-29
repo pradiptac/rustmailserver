@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import type { MyBrand, Permission, TenantKind } from "./api-types";
-import { isSupport, viewer, type Viewer } from "./support";
+import { isSupport, viewer, type Viewer } from "./support.ts";
 
 export type MenuItem = {
   label: string;
@@ -28,6 +28,8 @@ export type Portal = {
   /** Whose home this portal is. Everybody else is sent to theirs. */
   tenants: readonly TenantKind[];
   menu: readonly (MenuItem | MenuSection)[];
+  /** For the bar at the bottom of phones: these addresses, the first four that the person may see. */
+  bar: readonly string[];
   /** Pages that are not in the menu but need more than the entry they belong to. */
   inner?: readonly Pick<MenuItem, "label" | "href" | "needs">[];
   /** Page where support staff open a customer, if this portal has one. */
@@ -67,6 +69,12 @@ export function searchFor({ search = {} }: Portal, me: Viewer): SearchPlaces | u
   const kinds = Object.keys(SEARCHED) as (keyof SearchPlaces)[];
   const found = kinds.filter((kind) => search[kind] && me.permissions.includes(SEARCHED[kind]));
   return found.length > 0 ? Object.fromEntries(found.map((kind) => [kind, search[kind]])) : undefined;
+}
+
+/** The shortcuts of one person on a phone. The rest is behind "More". */
+export function barFor(portal: Portal, menu: readonly (MenuItem | MenuSection)[]): MenuItem[] {
+  const items = itemsOf(menu);
+  return portal.bar.flatMap((href) => items.find((item) => item.href === href) ?? []).slice(0, 4);
 }
 
 /** What contains the page: the one with the longest address. */

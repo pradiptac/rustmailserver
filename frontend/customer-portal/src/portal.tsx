@@ -32,6 +32,7 @@ import {
   UserCog,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { useAttention } from "./dashboard";
 
 const LINKS = {
   domain: (id: string) => `/domains/${id}`,
@@ -58,6 +59,7 @@ const LINKS = {
 const PORTAL: Portal = {
   tenants: ["customer"],
   search: { domains: LINKS.domain, mailboxes: LINKS.mailbox },
+  bar: ["/", "/mailboxes", "/domains", "/support", "/subscription", "/invoices"],
   menu: [
     { label: "Dashboard", href: "/", icon: LayoutDashboard },
     {
@@ -114,7 +116,7 @@ const PORTAL: Portal = {
 
 export function PortalShell({ children }: { children: ReactNode }) {
   return (
-    <Shell portal={PORTAL}>
+    <Shell portal={PORTAL} attention={useAttention}>
       <LinksProvider links={LINKS}>{children}</LinksProvider>
     </Shell>
   );

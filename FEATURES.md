@@ -52,7 +52,9 @@ Three more kinds of people:
 - Three portals: admin, reseller and customer. In each a person sees only the entries that they may use.
 - Light and dark look, chosen by the device. For computers and phones.
 - Search with Ctrl K or ⌘ K for resellers, customers, domains, mailboxes and pages, as far as the person may see them.
-- A dashboard that shows first what needs attention, and leads new resellers and customers through the first steps.
+- A dashboard with figures, charts, the newest entries and what needs attention. It leads new resellers and customers through the first steps.
+- A bell on every page with what needs attention, each entry with a link to where it is solved.
+- On phones a bar at the bottom with the four most important pages and the menu.
 - Usable with the keyboard and with screen readers. Every page is tested against WCAG 2.2 AA.
 - Mailboxes can be ticked in the list, also over several searches, and changed together.
 - Owners of mailboxes have pages of their own, without an account in the portal: choose a password, replace a forgotten one, set a private address for that.

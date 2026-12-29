@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import type { ReactNode } from "react";
 import { BrandProvider } from "../components/brand";
 import type { BrandTone } from "../lib/api-types";
+import { companion } from "../lib/brand-colors";
 import { PRODUCT, type Brand } from "../lib/portal";
 import { BRAND_HEADER } from "./brand";
 import { NONCE_HEADER } from "./security-policy";
@@ -17,7 +18,8 @@ export async function readBrand(): Promise<Brand & { css: string | null }> {
   const tone = ({ color, text }: BrandTone) => {
     // They go into a style sheet, so nothing else may be in them.
     if (!COLOR.test(color) || !COLOR.test(text)) throw new Error("not a colour");
-    return `:root:root{--brand:${color};--brand-ink:${text}}`;
+    // The text, the icons and the second line of a chart are chosen for our own accent.
+    return `:root:root{--brand:${color};--brand-ink:${text};--brand-text:var(--any-brand-text);--tile:var(--brand);--chart-2:var(--${companion(color)})}`;
   };
   return {
     name,

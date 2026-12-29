@@ -293,7 +293,68 @@ step("every window gives the focus back to its button");
   await signOut.waitFor({ state: "hidden" });
   step("the account menu closes with Escape, a click beside it and a choice");
 
+  // The person at the bottom of the menu has the same menu.
+  const person = aside.locator("[aria-haspopup=menu]");
+  await person.click();
+  await page.getByRole("menuitem", { name: "Sessions" }).waitFor();
+  await page.keyboard.press("Escape");
+  await signOut.waitFor({ state: "hidden" });
+  assert(await person.evaluate((element) => element === document.activeElement), "the focus goes back to the person");
+
+  // The bell shows on every page what the dashboard shows. Both answers are made up.
+  const bell = page.locator("header [data-slot=bell]");
+  const list = page.locator("[data-slot=popover]");
+  await page.route("**/api/v1/summary", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    Object.assign(body.data.domains, { problems: 3 });
+    Object.assign(body.data.subscriptions, { grace: 0, blocked: 2 });
+    await route.fulfill({ response, json: body });
+  });
+  await go("/account");
+  await page.getByRole("button", { name: "Needs attention: 2" }).waitFor();
+  await bell.click();
+  await list.getByRole("heading", { name: "Needs attention" }).waitFor();
+  const told = await list.getByRole("link").evaluateAll((all) => all.map((link) => link.getAttribute("href")));
+  assert.deepEqual(told, ["/subscriptions?status=blocked", "/domains?status=problems"], "the worst first, and each leads to where it is solved");
+  await page.keyboard.press("Escape");
+  await list.waitFor({ state: "hidden" });
+  assert(await bell.evaluate((element) => element === document.activeElement), "the focus goes back to the bell");
+  await go("/");
+  const card = page.locator("#content [data-slot=card]", { has: page.getByRole("heading", { name: "Needs attention" }) });
+  assert.deepEqual(await card.getByRole("link").evaluateAll((all) => all.map((link) => link.getAttribute("href"))), told, "the dashboard says the same");
+  // What the ring shows is a table next to it.
+  const ring = page.getByRole("table", { name: /^Subscriptions: / });
+  assert.match(await ring.getByRole("row", { name: /^Blocked/ }).innerText(), /^Blocked\s+2\s+\d+%$/);
+  await bell.click();
+  await list.getByRole("link").last().click();
+  await page.waitForURL("**/domains?status=problems");
+  await list.waitFor({ state: "hidden" });
+  await page.unrouteAll();
+  step("the bell: the same as the dashboard, each entry leads somewhere; the ring has a table");
+
   await page.setViewportSize({ width: 390, height: 844 });
+  const bar = page.getByRole("navigation", { name: "Shortcuts" });
+  assert.equal(await bar.getByRole("listitem").count(), 5, "four pages and the menu");
+  assert.equal(await bar.locator("svg").count(), 5, "every entry of the bar has an icon");
+  await bar.getByRole("link", { name: "Customers" }).click();
+  await page.waitForURL("**/customers");
+  assert.equal((await bar.locator("[aria-current=page]").innerText()).trim(), "Customers", "the bar marks the page");
+  // It covers neither the end of the page nor what gets the focus.
+  await settled(page);
+  await page.locator("footer a").last().focus();
+  const free = await page.evaluate(() => document.querySelector("[data-slot=bar]").getBoundingClientRect().top - document.querySelector("footer a:last-of-type").getBoundingClientRect().bottom);
+  assert(free >= 0, `the bar covers the footer: ${free}`);
+  await bar.getByRole("button", { name: "More" }).click();
+  await window_.waitFor();
+  await page.keyboard.press("Escape");
+  await window_.waitFor({ state: "hidden" });
+  assert(await bar.getByRole("button", { name: "More" }).evaluate((element) => element === document.activeElement), "the focus goes back to “More”");
+  await page.setViewportSize({ width: 700, height: 390 });
+  assert.equal(await bar.isVisible(), false, "no bar on a phone on its side");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await go("/domains");
+  step("the bar of phones: four pages and the menu, covers nothing");
   await button("Open menu").click();
   await window_.waitFor();
   await page.waitForTimeout(300);

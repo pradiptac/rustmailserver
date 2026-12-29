@@ -22,18 +22,18 @@ Portals contain no rules. They show what the API allows and explain what it refu
 7. **Secrets** such as new passwords and API keys are shown once, in a `SecretDialog`, and are kept nowhere.
 8. **Look:** first the parts of `src/ui` and `src/components`, then classes of Tailwind. See [Look](#look). Status is never shown by colour alone.
 9. **Every state** has a text: loading, empty (says how to begin), error (with "Try again" if that can help), done (`useNotice`).
-10. **Values over time** use `Chart`, below a heading. `null` stays a gap, and `lines={null}` means that the values could not be read, which is not zero. Each chart can be used with the keyboard and has its values as a table. Lines differ by colour and by dashes.
+10. **Values over time** use `Chart`, below a heading. `null` stays a gap, and `lines={null}` means that the values could not be read, which is not zero. Each chart can be used with the keyboard and has its values as a table. Lines differ by colour and by dashes. The parts of a whole use `Ring`, whose names and numbers stand next to it as a table.
 11. **One word for one thing:** "Two-step sign-in", "Current password", "Your provider" for whoever is above a tenant. Fields that may stay empty end with "(optional)".
 
 ## Look
 
 The look comes from [shadcn/ui](https://ui.shadcn.com), [ReUI](https://reui.io) and [React Bits](https://reactbits.dev). We copied the parts we need and changed them; nothing is loaded from there. Each file in `src/ui` says where it is from, `licences/` has the texts, and the page "Licences" shows them.
 
-- **`src/ui`** has the small parts: buttons, fields, windows, menus, notes, steps. **`src/components`** makes screens of them: `Screen`, `Card`, `Figures`, `Tasks`, `Facts`, `DataTable`, `FormDialog`. A page uses those first.
-- **Colours** are names in `src/styles.css`, for light and dark; the device decides which. A brand changes only `--brand` and `--brand-ink`. It is sure to be seen on every surface (3:1) and to carry `text-primary-foreground` (4.5:1), but not to be readable as text: that is `text-brand-text`. `text-warning-foreground` and the like are readable text in the colour of a state.
-- **`test/look.test.ts`** refuses classes that do not exist, colours of one's own and `style`. Tailwind's palette is switched off.
+- **`src/ui`** has the small parts: buttons, fields, windows, menus, notes, steps. **`src/components`** makes screens of them: `Screen`, `Card`, `Board`, `Figures`, `Tasks`, `ShortList`, `Limits`, `Facts`, `DataTable`, `FormDialog`. A page uses those first.
+- **Colours** are names in `src/styles.css`, for light and dark; the device decides which. Our own look is white with a blue accent, or deep navy with a green one. A brand brings `--brand` and `--brand-ink`; `server/branded.tsx` then also changes the three that are chosen for our own accent only (`--brand-text`, `--tile`, `--chart-2`), because what is right for a blue cannot be read in a pale yellow. The second line of a chart is green, and blue next to a green brand (`companion()`). A brand is sure to be seen on every surface (3:1) and to carry `text-primary-foreground` (4.5:1), but not to be readable as text: that is `text-brand-text`. `text-warning-foreground` and the like are readable text in the colour of a state.
+- **`test/look.test.ts`** refuses classes that do not exist, colours of one's own and `style`. Tailwind's palette is switched off. `test/brand-look.test.ts` calculates the contrast of our own colours and of some thousand brands on every surface. No surface may be darker than `--muted` in the light version or lighter in the dark one: the API makes a brand visible on that one.
 - **The security policy** refuses `style` in pages that the server prepares. Take the browser's own element (`<progress>`, `<details>`) or set the value in an effect.
-- **Behaviour:** windows, side sheets and the account menu use Base UI. Fields for a choice are the browser's own, because phones have better lists than any library. The menu is an accordion of `<details name>`.
+- **Behaviour:** windows, side sheets, the bell and the account menu use Base UI. Fields for a choice are the browser's own, because phones have better lists than any library. The menu is an accordion of `<details name>`.
 - **One main button** per screen. Movement is short, and ends for people who switched it off. The moving background is only on the pages before the sign-in and is loaded after the form.
 - **Marks for tests:** `data-slot` names a part (`dialog`, `alert`, `spinner`, `notices`), because classes change. `common.mjs` has them once, and `behaviour.mjs` sees each of them appear: otherwise "there is no error" would pass because the mark is gone.
 
@@ -57,10 +57,21 @@ The shared parts do this; a new screen gets it by using them.
 ## Frame
 
 - **Menu on the left.** Sections open like an accordion, one at a time (`<details name>`). Every entry has an icon; the type demands it. On phones the menu is a side sheet.
+- **The person** is at the bottom of the menu and at the top right, with initials: nobody uploads a picture. Both open the same menu with profile, security, sessions, licences and "Sign out".
+- **Bell:** what needs this person, the same list as on the dashboard, on every page. Each entry leads to where it is solved. `useAttention` of each portal finds them; `AttentionProvider` asks the API once for the bell and the dashboard, every 5 minutes, and every minute on the dashboard. There is no "read" and no history: an entry goes when its reason is gone.
+- **Bar of phones:** four pages and "More", which opens the menu. Each portal lists its addresses in `bar`, and a person gets the first four that they may see. Each entry is as wide as its label needs, so labels in it are one or two words. It is not there on a phone on its side.
 - **Menu for one person:** `menuFor()` hides entries by permission and kind of tenant, and sections that would be empty.
 - **Footer at the bottom of the page body,** not in the menu: year, name of the product or brand, version, and "Developed by Altis Infonet Private Limited" with a link.
-- **Own account** (profile, security, sessions) is in the menu under the name, at the top right.
 - Accounts of another portal see a page that says so.
+
+## Dashboards
+
+Figures first, then `Board`: charts and short lists, with "Needs attention" beside them, on phones before them. At the end a table with the newest entries. Each part asks only for what the person may read, and is not there otherwise.
+
+- **A change in percent** (`Change`) stands only where the API says what was before. The figure next to it is from the same record: "Mailboxes" counts active ones now, the days count what the plans count, so a change does not belong there. On a young platform it names the days that are known: "in 4 days".
+- **`GET /usage/total`** gives the days of everything in the scope for these changes and for "Storage". Customers have no history of single days ([07](07-authorization.md)), so their dashboard has no line chart: a ring shows how full the mailboxes are, and with more than 200 of them the storage.
+- **Mail in 7 days** in the admin portal comes from the monitoring. Without Prometheus the storage takes its place.
+- **"View all"** at the end of a short list leads to the page with all of them.
 
 ## Version
 
@@ -78,7 +89,7 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 ## Admin portal
 
 - **Two kinds of people**: administrators, and support agents. Agents see names of customers and resellers, mail servers and alarms. They open one customer with a reason for an hour, and read there what the customer sees. A bar at the top shows whom they have opened, how long it lasts, and a button to end it. The access is only in the memory of this tab; after a reload "Go on" takes it up again. Entries with `when: notSupport` are hidden from them, and a page that needs an open customer leads to "Support access". They change nothing. See [07](07-authorization.md#support-access).
-- **Dashboard:** what needs attention comes first: domains with DNS problems, unpaid subscriptions, mail servers that are down, show password hashes or wait to be put into use, moves that wait for the move worker, entries in our own DNS zone that are not right, domains that wait for a server with room. What is zero is not shown. The dashboard and the status page never say that all is well while an urgent alarm is open or the alarms cannot be read.
+- **Dashboard:** "Needs attention" names domains with DNS problems, unpaid subscriptions, mail servers that are down, show password hashes or wait to be put into use, moves that wait for the move worker, entries in our own DNS zone that are not right, domains that wait for a server with room. What is zero is not shown. The dashboard and the status page never say that all is well while an urgent alarm is open or the alarms cannot be read.
 - **Status page:** its headline only says that all is well if every mail server in use runs as well. A server that is down, not checked lately or in maintenance changes it, and so does a failure to read them. Until everything is read, the page shows that it is loading.
 - **Mail servers:** the list and a page for each, with use, health, load and what to check before a new one is put into use, and the domains on it. A server that shows password hashes after a move that was cut off is critical, and both say what it means and which command ends it. Only a super admin has the buttons (`mail-nodes:manage`).
 - **Moves:** plan the move of one domain, or empty a server. Second names go along with their main domain: the list and the page name them, and searching for one finds the move. The page of a move shows eight steps, the progress of the copy and the comparison. Times are those of the browser's time zone. While a move waits for the move worker, the page shows how to start it: twice for each move, or with `--wait` so that it stays. The commands are those of the development system, and the page says so. Whatever stops a move (`cancel_reason`, `problem` of a mailbox, `last_error`) has a sentence in `mail-moves/states.ts` that says what to do.

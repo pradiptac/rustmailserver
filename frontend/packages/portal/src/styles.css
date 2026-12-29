@@ -18,96 +18,112 @@
 }
 
 /*
- * Every colour of the portals. A brand replaces only --brand and --brand-ink
- * (server/branded.tsx); everything that has the colour of the brand derives
- * from these two. A brand is sure to be seen on the page and on --muted (3:1) and to carry
- * --brand-ink (4.5:1), but not to be readable as text: use --brand-text for that.
+ * Every colour of the portals. The product has a blue accent in the light version and a
+ * green one in the dark version. A brand replaces --brand and --brand-ink, and with them
+ * the four colours that are chosen for our own accent only (server/branded.tsx): what is
+ * right for a blue is not readable for a pale yellow. Everything else that has the colour
+ * of the brand derives from the first two. A brand is sure to be seen on every surface
+ * (3:1) and to carry --brand-ink (4.5:1), but not to be readable as text: use --brand-text
+ * for that. That holds for surfaces as light as --muted or lighter in the light version,
+ * and as dark as --muted or darker in the dark one, because the API calculates with it.
  * `x-foreground` is text in the colour of x on the page or on a light tint of x.
  */
 :root {
   color-scheme: light;
-  --brand: oklch(47% 0.1 215);
-  --brand-ink: oklch(99% 0.005 215);
-  --brand-text: color-mix(in oklab, var(--brand) 55%, black);
-  --radius: 0.625rem;
-  --background: oklch(98.4% 0.002 250);
-  --foreground: oklch(24% 0.025 240);
+  --brand: oklch(54.8% 0.138 250);
+  --brand-ink: oklch(100% 0 0);
+  --brand-text: color-mix(in oklab, var(--brand) 84%, black);
+  --any-brand-text: color-mix(in oklab, var(--brand) 55%, black);
+  --tile: oklch(55% 0.105 173);
+  --radius: 0.5rem;
+  --background: oklch(98.7% 0.003 255);
+  --foreground: oklch(25.5% 0.032 260);
   --card: oklch(100% 0 0);
   --popover: oklch(100% 0 0);
-  --secondary: oklch(95.8% 0.006 230);
-  --secondary-foreground: oklch(28% 0.03 240);
-  --muted: oklch(96.2% 0.005 230);
-  --muted-foreground: oklch(46% 0.02 240);
+  --secondary: oklch(95.8% 0.007 255);
+  --secondary-foreground: oklch(32% 0.03 256);
+  --muted: oklch(96.4% 0.006 255);
+  --muted-foreground: oklch(48.5% 0.023 253);
   --accent: color-mix(in oklab, var(--brand) 9%, white);
-  --accent-foreground: oklch(28% 0.04 240);
-  --destructive: oklch(50% 0.19 27);
+  --accent-foreground: oklch(28% 0.04 255);
+  --destructive: oklch(52% 0.185 30);
   --destructive-ink: oklch(100% 0 0);
-  --destructive-foreground: oklch(44% 0.17 27);
-  --success: oklch(52% 0.13 155);
-  --success-foreground: oklch(38% 0.09 155);
-  --warning: oklch(62% 0.14 65);
-  --warning-foreground: oklch(42% 0.09 60);
-  --info: oklch(52% 0.14 250);
-  --info-foreground: oklch(40% 0.12 250);
-  --line: oklch(91% 0.008 230);
-  --input: oklch(65% 0.012 235);
-  --chart-2: oklch(62% 0.14 65);
-  --chart-3: oklch(58% 0.12 285);
-  --sidebar: oklch(100% 0 0);
-  --sidebar-foreground: oklch(35% 0.025 240);
-  --sidebar-accent: color-mix(in oklab, var(--brand) 10%, white);
+  --destructive-foreground: oklch(46% 0.17 30);
+  --success: oklch(56% 0.115 165);
+  --success-foreground: oklch(44% 0.095 163);
+  --warning: oklch(66% 0.145 68);
+  --warning-foreground: oklch(45% 0.115 50);
+  --info: oklch(55% 0.138 250);
+  --info-foreground: oklch(43% 0.12 251);
+  --line: oklch(92.4% 0.006 258);
+  --input: oklch(64.5% 0.02 256);
+  --green: oklch(61.5% 0.111 174);
+  --blue: oklch(60% 0.135 250);
+  --chart-2: var(--green);
+  --chart-3: oklch(67% 0.148 70);
+  --chart-4: oklch(63.4% 0.182 36);
+  --chart-5: oklch(65.7% 0.016 255);
+  --sidebar: oklch(99.4% 0.002 255);
+  --sidebar-foreground: oklch(38% 0.026 253);
+  --sidebar-accent: color-mix(in oklab, var(--brand) 14%, white);
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --brand: oklch(76% 0.1 210);
-    --brand-ink: oklch(20% 0.04 215);
-    --brand-text: color-mix(in oklab, var(--brand) 55%, white);
-    --background: oklch(17.5% 0.008 260);
-    --foreground: oklch(94% 0.008 230);
-    --card: oklch(21.5% 0.01 260);
-    --popover: oklch(24% 0.012 260);
-    --secondary: oklch(29% 0.018 240);
-    --secondary-foreground: oklch(94% 0.008 230);
+    --brand: oklch(65.9% 0.118 174);
+    --brand-ink: oklch(22% 0.036 176);
+    --brand-text: color-mix(in oklab, var(--brand) 80%, white);
+    --any-brand-text: color-mix(in oklab, var(--brand) 55%, white);
+    --tile: oklch(74% 0.128 170);
+    --background: oklch(20.8% 0.022 243);
+    --foreground: oklch(94.9% 0.007 234);
+    --card: oklch(24.2% 0.022 246);
+    --popover: oklch(25.8% 0.023 246);
+    --secondary: oklch(30.5% 0.025 246);
+    --secondary-foreground: oklch(94% 0.008 234);
     --muted: oklch(27% 0.016 240);
-    --muted-foreground: oklch(73% 0.015 235);
-    --accent: color-mix(in oklab, var(--brand) 15%, oklch(24% 0.01 260));
-    --accent-foreground: oklch(95% 0.01 230);
-    --destructive: oklch(72% 0.16 25);
-    --destructive-ink: oklch(18% 0.05 27);
-    --destructive-foreground: oklch(82% 0.1 25);
-    --success: oklch(74% 0.14 155);
-    --success-foreground: oklch(85% 0.1 155);
-    --warning: oklch(80% 0.13 75);
-    --warning-foreground: oklch(88% 0.09 80);
-    --info: oklch(74% 0.11 250);
-    --info-foreground: oklch(86% 0.07 250);
-    --line: oklch(30% 0.01 260);
-    --input: oklch(53% 0.018 240);
-    --chart-2: oklch(80% 0.13 75);
-    --chart-3: oklch(74% 0.11 290);
-    --sidebar: oklch(20% 0.009 260);
-    --sidebar-foreground: oklch(84% 0.012 235);
-    --sidebar-accent: color-mix(in oklab, var(--brand) 17%, oklch(22% 0.01 260));
+    --muted-foreground: oklch(74.1% 0.02 243);
+    --accent: color-mix(in oklab, var(--brand) 15%, oklch(24.2% 0.022 246));
+    --accent-foreground: oklch(95% 0.01 234);
+    --destructive: oklch(71% 0.165 33);
+    --destructive-ink: oklch(18% 0.05 30);
+    --destructive-foreground: oklch(78% 0.13 33);
+    --success: oklch(70% 0.13 165);
+    --success-foreground: oklch(79% 0.13 164);
+    --warning: oklch(79.8% 0.141 77);
+    --warning-foreground: oklch(82% 0.125 68);
+    --info: oklch(70% 0.12 246);
+    --info-foreground: oklch(79% 0.1 244);
+    --line: oklch(31.5% 0.024 246);
+    --input: oklch(55.4% 0.022 248);
+    --green: oklch(65.9% 0.118 174);
+    --blue: oklch(62.5% 0.135 246);
+    --chart-2: var(--blue);
+    --chart-3: oklch(78% 0.143 79);
+    --chart-4: oklch(66% 0.178 34);
+    --chart-5: oklch(62.5% 0.018 245);
+    --sidebar: oklch(21.7% 0.023 246);
+    --sidebar-foreground: oklch(85% 0.014 241);
+    --sidebar-accent: color-mix(in oklab, var(--brand) 24%, oklch(21% 0.022 243));
   }
 }
 
 /* The two pictures on the page "Brand" show one theme each, whatever the device uses. */
 [data-brand="light"] {
   color-scheme: light;
-  --background: oklch(98.4% 0.002 250);
-  --foreground: oklch(24% 0.025 240);
+  --background: oklch(98.7% 0.003 255);
+  --foreground: oklch(25.5% 0.032 260);
   --card: oklch(100% 0 0);
-  --line: oklch(91% 0.008 230);
-  --input: oklch(65% 0.012 235);
+  --line: oklch(92.4% 0.006 258);
+  --input: oklch(64.5% 0.02 256);
 }
 [data-brand="dark"] {
   color-scheme: dark;
-  --background: oklch(17.5% 0.008 260);
-  --foreground: oklch(94% 0.008 230);
-  --card: oklch(21.5% 0.01 260);
-  --line: oklch(30% 0.01 260);
-  --input: oklch(53% 0.018 240);
+  --background: oklch(20.8% 0.022 243);
+  --foreground: oklch(94.9% 0.007 234);
+  --card: oklch(24.2% 0.022 246);
+  --line: oklch(31.5% 0.024 246);
+  --input: oklch(55.4% 0.022 248);
 }
 
 /* Nobody can use a colour that a brand would not change. */
@@ -151,6 +167,9 @@
   --color-chart-1: var(--brand);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-tile: var(--tile);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
@@ -162,11 +181,17 @@
   }
   html {
     /* The header stays at the top and must not cover what has the focus. */
-    scroll-padding-top: 5rem;
+    scroll-padding-top: 5.5rem;
   }
   /* Taller while a customer is open for support. */
   html:has([aria-label="Support access"]) {
-    scroll-padding-top: 11rem;
+    scroll-padding-top: 12rem;
+  }
+  /* Neither must the bar at the bottom of phones. */
+  @media (width < 64rem) and (height >= 30rem) {
+    html:has([data-slot="bar"]) {
+      scroll-padding-bottom: 5rem;
+    }
   }
   body {
     background: var(--background);

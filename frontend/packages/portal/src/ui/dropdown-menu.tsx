@@ -5,10 +5,10 @@ import { Menu } from "@base-ui/react/menu";
 import type { ComponentProps } from "react";
 import { cn } from "./cn";
 
-export function MenuPopup({ className, ...props }: ComponentProps<typeof Menu.Popup>) {
+export function MenuPopup({ className, side, align = "end", ...props }: ComponentProps<typeof Menu.Popup> & Pick<ComponentProps<typeof Menu.Positioner>, "side" | "align">) {
   return (
     <Menu.Portal>
-      <Menu.Positioner align="end" sideOffset={6} collisionPadding={8} className="z-50 outline-none">
+      <Menu.Positioner side={side} align={align} sideOffset={6} collisionPadding={8} className="z-50 outline-none">
         <Menu.Popup
           data-slot="menu"
           className={cn(

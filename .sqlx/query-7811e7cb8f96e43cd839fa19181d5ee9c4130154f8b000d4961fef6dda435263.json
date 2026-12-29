@@ -1,0 +1,75 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH customers AS MATERIALIZED (\n                   SELECT c.id FROM customer.customers c\n                   WHERE $1 OR c.id = $3\n                      OR c.reseller_id IN (SELECT descendant_id\n                          FROM reseller.reseller_hierarchy WHERE ancestor_id = $2)\n               ), days AS (\n                   SELECT u.day, date_trunc($4, u.day::timestamp)::date AS period,\n                          sum(u.domains) AS domains, sum(u.mailboxes) AS mailboxes,\n                          sum(u.storage_used_bytes) AS used, sum(u.storage_booked_bytes) AS booked,\n                          sum(u.messages_sent) AS sent\n                   FROM customers c JOIN tenant.usage_daily u ON u.customer_id = c.id\n                   WHERE u.day BETWEEN $5 AND $6\n                   GROUP BY 1\n               )\n               SELECT DISTINCT ON (period) period AS \"period!\", day AS \"day!\",\n                      domains::bigint AS \"domains!\", mailboxes::bigint AS \"mailboxes!\",\n                      used::bigint AS \"storage_used_bytes!\",\n                      booked::bigint AS \"storage_booked_bytes!\",\n                      (sum(sent) OVER (PARTITION BY period))::bigint AS messages_sent\n               FROM days ORDER BY period, day DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "period!",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "day!",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "tenant.usage_daily",
+            "name": "day"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "domains!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "mailboxes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "storage_used_bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "storage_booked_bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "messages_sent",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "7811e7cb8f96e43cd839fa19181d5ee9c4130154f8b000d4961fef6dda435263"
+}
