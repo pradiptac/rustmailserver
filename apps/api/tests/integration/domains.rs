@@ -1232,9 +1232,10 @@ async fn failures_at_cloudflare_are_told_apart() {
 async fn the_webmail_learns_the_server_of_each_domain() {
     let (w, _, token) = world().await;
     let known = async || {
-        resellermail_nodes::servers_of_domains(w.auth.db())
+        resellermail_nodes::routes(w.auth.db(), true)
             .await
             .unwrap()
+            .domains
     };
     add(&w, &token, "example.org").await.expect(201);
     assert_eq!(known().await, []);

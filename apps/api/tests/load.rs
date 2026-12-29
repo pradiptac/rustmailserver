@@ -140,9 +140,7 @@ async fn jobs_end_in_time() {
     println!("| --- | ---: | ---: | ---: | ---: | ---: | --- |");
     // The first query of a connection reads the catalogue.
     r.job("warm_up", 1, async || {
-        resellermail_nodes::servers_of_domains(&db)
-            .await
-            .map(|_| false)
+        resellermail_nodes::routes(&db, true).await.map(|_| false)
     })
     .await;
     r.job("usage_history", 1, async || {
@@ -152,9 +150,7 @@ async fn jobs_end_in_time() {
     })
     .await;
     r.job("domain_list", 1, async || {
-        resellermail_nodes::servers_of_domains(&db)
-            .await
-            .map(|_| false)
+        resellermail_nodes::routes(&db, true).await.map(|_| false)
     })
     .await;
     r.job("webmail_settings", 1, async || {

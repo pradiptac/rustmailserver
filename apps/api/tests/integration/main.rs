@@ -47,6 +47,7 @@ mod old_mail;
 mod overview;
 mod own_data;
 mod payments;
+mod phones;
 mod plans;
 mod razorpay;
 mod recovery;

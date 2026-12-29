@@ -1988,15 +1988,18 @@ pub(crate) async fn adopt(
     };
     let suspend =
         account.owner_ref.is_none() && settings.access != AccountAccess::Full && !given_away;
+    // Nobody knows whether its owner might use ActiveSync: only the gateway decides that, and it asks
+    // this database.
     sqlx::query!(
         "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, display_name,
              quota_bytes, status, engine_id, suspension_reason, suspension_rank,
              allow_imap, allow_pop3, allow_manage_sieve, kind, release_requested_at,
-             address_free_at, purge_at, allow_dav, two_step_locked, two_step_due_at)
+             address_free_at, purge_at, allow_dav, two_step_locked, two_step_due_at,
+             allow_active_sync)
          VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, CASE WHEN $8 THEN 'admin' END,
              CASE WHEN $8 THEN $9::smallint END, $10, $11, $12, $13, CASE WHEN $14 THEN now() END,
              CASE WHEN $14 THEN now() END, CASE WHEN $14 THEN now() + interval '30 days' END, $15,
-             $16, CASE WHEN $16 THEN now() END)",
+             $16, CASE WHEN $16 THEN now() END, false)",
         id,
         domain.customer,
         domain.id,

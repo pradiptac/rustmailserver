@@ -35,12 +35,13 @@ pub struct Workers {
     pub name: String,
 }
 
-/// With Exchange on, the key for automatic replies would open every mailbox. Whoever switched it
-/// on has to hear of it, also while there is no reply to set.
+/// With an address of Exchange open, the key for automatic replies would open every mailbox. That is
+/// so when somebody switched Exchange on, and when the rule that closes the rest of it is gone while
+/// phones use ActiveSync. Somebody has to hear of it, also while there is no reply to set.
 static EXCHANGE: LazyLock<Gauges> = LazyLock::new(|| {
     Gauges::new(
         "resellermail_absence_exchange",
-        "Whether Exchange is on at a mail server, where the key for automatic replies would \
+        "Whether an address of Exchange is open at a mail server, where the key for automatic replies would \
          then open every mailbox",
         &["node"],
     )

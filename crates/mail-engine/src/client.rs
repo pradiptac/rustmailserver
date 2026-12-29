@@ -6,7 +6,7 @@
 
 use std::{collections::HashMap, time::Duration};
 
-use reqwest::{RequestBuilder, StatusCode, header, redirect};
+use reqwest::{Method, RequestBuilder, StatusCode, header, redirect};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -177,6 +177,21 @@ impl JmapClient {
             using: CONTENT,
             timeout: CONTENT_TIMEOUT,
         }
+    }
+
+    /// What the server has no JMAP object for. The path is one of ours, never a visitor's.
+    pub async fn rest(
+        &self,
+        method: Method,
+        path: &str,
+    ) -> Result<(StatusCode, Vec<u8>), MailError> {
+        let request = self
+            .http
+            .request(method, format!("{}{path}", self.base_url));
+        let answer = self.sign(request).send().await.map_err(transport)?;
+        let status = answer.status();
+        let body = answer.bytes().await.map_err(transport)?;
+        Ok((status, body.to_vec()))
     }
 
     fn sign(&self, request: RequestBuilder) -> RequestBuilder {

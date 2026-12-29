@@ -153,6 +153,14 @@ Owners have no account in the portal. The webmail and our emails lead them to `/
 - **The same words for every address:** whether a mailbox exists, or has a private address for a forgotten password, is never said.
 - **Nothing leads to the sign-in** of the portal, which is not theirs. A link that does not work says what to do instead.
 
+### Phones
+
+- **A password for each phone.** The page asks for an app password first, named after the phone. Without two-step sign-in the password of the mailbox works too, but then a lost phone means a new password for everything.
+- **iPhone:** `POST /mailbox-security/phone-profile` gives an address for a QR code and a button. It works for 10 minutes, and more than once, because the iPhone fetches it again. The profile sets up mail, calendar and contacts, as far as the mailbox may use them, and has no password in it: the iPhone asks for one.
+- **It says "Not Signed" in red.** That is so for every profile without a signature. The page has to say it before, or people stop there. Signing would need a private key in the API, which faces the internet; the only one we have is that of the proxy and stays there. An iPhone then goes to Settings, "Profile Downloaded", Install.
+- **Android:** with ActiveSync, "Exchange" in the app for mail, with `phones.active_sync`. Without it IMAP and SMTP, and for calendar and contacts an app such as DAVx5 with the address in `phones.calendars`.
+- **List of phones** only with ActiveSync. "Remove" ends what the phone has synchronized. It comes back while its password is right, so the dialog also offers to remove the app password. Nothing is ever erased on a phone, and no screen may promise it.
+
 ## Bring old mail
 
 `/imports` in all portals, menu "Bring old mail". "Create many mailboxes" is something else: it makes new ones from a CSV file.

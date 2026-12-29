@@ -36,6 +36,8 @@ use crate::{
         record_own, take, write_link,
     },
     own_work::sealed_for,
+    phone_profile::{self, PhoneProfileLink, PhoneSettings},
+    phones::{self, PhoneServer, Phones},
     recovery::{owner_addresses, usable, within_budget_of},
     told::Post,
 };
@@ -67,6 +69,7 @@ pub struct OwnPage {
     owners: Arc<BTreeMap<String, Arc<dyn Owners>>>,
     /// Without it nobody can set up two-step sign-in.
     sealer: Option<Arc<Sealer>>,
+    phones: PhoneServer,
 }
 
 /// Who says that a mailbox is his.
@@ -120,6 +123,7 @@ pub struct MayUse {
     pub pop3: bool,
     pub sending: bool,
     pub dav: bool,
+    /// All three switches: of the platform, the company and the mailbox.
     pub active_sync: bool,
 }
 
@@ -151,6 +155,8 @@ pub struct MailboxSecurity {
     /// `false`: two-step sign-in has to be set up first.
     pub app_passwords_allowed: bool,
     pub may_use: MayUse,
+    /// What a phone needs, with an app password of its own.
+    pub phones: PhoneSettings,
     /// The mail server does not have the last change yet.
     pub pending: bool,
     #[serde(with = "time::serde::rfc3339")]
@@ -303,7 +309,14 @@ impl OwnPage {
             auth,
             owners: Arc::default(),
             sealer: None,
+            phones: PhoneServer::default(),
         }
+    }
+
+    #[must_use]
+    pub fn with_phones(mut self, server: PhoneServer) -> Self {
+        self.phones = server;
+        self
     }
 
     #[must_use]
@@ -660,20 +673,12 @@ impl OwnPage {
         let found = Self::of(&mut tx, session, client).await?;
         let (proof, private) = Self::proof_needed(&mut tx, session, &found).await?;
         let more = sqlx::query!(
-            r#"SELECT v.allow_imap AS "imap!", v.allow_pop3 AS "pop3!", v.allow_sending AS "sending!",
-                      v.allow_dav AS "dav!", v.allow_active_sync AS "active_sync!",
-                      (SELECT coalesce(
-                           (SELECT h.name FROM infrastructure.mail_names h
-                            WHERE h.domain_id = d.id AND h.works_since IS NOT NULL
-                              AND h.value IS NOT NULL LIMIT 1), n.hostname)
-                       FROM mail.domains d JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
-                       WHERE d.id = m.domain_id) AS mail_server,
-                      m.credentials AS "app_passwords!: sqlx::types::Json<Vec<AppPassword>>",
+            r#"SELECT m.credentials AS "app_passwords!: sqlx::types::Json<Vec<AppPassword>>",
                       (SELECT count(*) FROM mail.mailbox_recovery_codes c
                        WHERE c.mailbox_id = m.id AND c.used_at IS NULL) AS "codes!",
                       m.password_hash IS NOT NULL OR coalesce(s.step IN ('confirmed', 'removing')
                           OR s.place_until IS NOT NULL OR s.removing <> '{}', false) AS "pending!"
-               FROM mail.mailboxes m JOIN mail.mailbox_details v ON v.id = m.id
+               FROM mail.mailboxes m
                LEFT JOIN mail.mailbox_security s ON s.mailbox_id = m.id
                WHERE m.id = $1"#,
             found.id
@@ -681,6 +686,8 @@ impl OwnPage {
         .fetch_one(tx.conn())
         .await?;
         let post = Post::of(tx.conn(), self.auth.emails(), found.customer).await?;
+        let webmail = &post.envelope.webmail;
+        let about = phone_profile::about(&mut tx, found.id, &self.phones, webmail).await?;
         tx.commit().await?;
         Ok(MailboxSecurity {
             two_step: found.two_step,
@@ -694,20 +701,15 @@ impl OwnPage {
             networks_limited: !found.networks.is_empty(),
             app_passwords: more.app_passwords.0,
             app_passwords_allowed: found.past_the_rule() && !session.recovering,
-            may_use: MayUse {
-                imap: more.imap,
-                pop3: more.pop3,
-                sending: more.sending,
-                dav: more.dav,
-                active_sync: more.active_sync,
-            },
+            may_use: about.may,
+            phones: about.settings,
             pending: more.pending,
             ends_at: session.ends_at,
             address: found.address,
             display_name: found.display_name,
             product: post.envelope.product,
             webmail_url: post.envelope.webmail,
-            mail_server: more.mail_server,
+            mail_server: about.mail_server,
         })
     }
 
@@ -1382,6 +1384,80 @@ impl OwnPage {
         Self::wake(&mut tx, owner.id).await?;
         tx.commit().await?;
         self.until_written(owner.id).await
+    }
+
+    // Phones -----------------------------------------------------------------------------------
+
+    pub async fn phones(&self, session: &Session, client: &Client) -> Result<Phones, MailboxError> {
+        let mut tx = self.begin().await?;
+        let found = Self::of(&mut tx, session, client).await?;
+        let seen = phones::of_owner(&mut tx, found.id, &self.phones).await?;
+        tx.commit().await?;
+        Ok(seen)
+    }
+
+    /// Its app password still works, and with it the phone comes back.
+    pub async fn remove_phone(
+        &self,
+        session: &Session,
+        phone: &str,
+        client: &Client,
+    ) -> Result<Phones, MailboxError> {
+        let mut tx = self.begin().await?;
+        let owner = Self::hold(&mut tx, session).await?;
+        let found = Self::of(&mut tx, session, client).await?;
+        if session.recovering {
+            return Err(MailboxError::Conflict(ONLY_SET_UP));
+        }
+        if !found.past_the_rule() && !session.proven {
+            return Err(MailboxError::Conflict(NOT_SET_UP));
+        }
+        let left = phones::remove_as_owner(&mut tx, &owner, phone, &self.phones, client).await?;
+        tx.commit().await?;
+        Ok(left)
+    }
+
+    /// The settings for an iPhone, behind an address for its camera.
+    pub async fn make_phone_profile(
+        &self,
+        session: &Session,
+        client: &Client,
+    ) -> Result<PhoneProfileLink, MailboxError> {
+        let mut tx = self.begin().await?;
+        let owner = Self::hold(&mut tx, session).await?;
+        Self::of(&mut tx, session, client).await?;
+        if session.recovering {
+            return Err(MailboxError::Conflict(ONLY_SET_UP));
+        }
+        let post = Post::of(tx.conn(), self.auth.emails(), owner.customer).await?;
+        let link = phone_profile::make_link(&mut tx, &owner, &self.phones, &post).await?;
+        let action = Action::MailboxPhoneProfile;
+        record_own(tx.conn(), action, &owner, client, json!({})).await?;
+        tx.commit().await?;
+        Ok(link)
+    }
+
+    /// The profile behind such a link, made anew from what holds now.
+    pub async fn phone_profile(&self, token: &SecretString) -> Result<String, MailboxError> {
+        let mut tx = self.begin().await?;
+        let mailbox = phone_profile::open_link(&mut tx, token.expose_secret()).await?;
+        let customer = sqlx::query_scalar!(
+            "SELECT customer_id FROM mail.mailboxes WHERE id = $1",
+            mailbox
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        let post = Post::of(tx.conn(), self.auth.emails(), customer).await?;
+        let webmail = &post.envelope.webmail;
+        let about = phone_profile::about(&mut tx, mailbox, &self.phones, webmail).await?;
+        tx.commit().await?;
+        let (settings, name) = (&about.settings, about.display_name.as_deref());
+        Ok(phone_profile::profile(
+            mailbox,
+            settings,
+            &post.envelope.product,
+            name,
+        ))
     }
 
     // Shared -----------------------------------------------------------------------------------

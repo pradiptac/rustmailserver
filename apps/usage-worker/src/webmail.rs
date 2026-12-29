@@ -24,6 +24,15 @@ const CLOSED: &str = "PathRegexp(`(?i)^/+(admin|setup|connector|api/(setup|metri
 /// The webmail has one address for this link, and each brand a portal of its own.
 const SECURITY: &str = "Path(`/mailbox-security`)";
 const MAIL: &str = "(Path(`/jmap`) || PathPrefix(`/jmap/`) || Path(`/.well-known/jmap`))";
+/// Calendars and contacts for phones and programs. Both short addresses are where they begin to
+/// look. The gateway decides what of it is open, see `domains.lua`.
+const DAV: &str = "(Path(`/dav`) || PathPrefix(`/dav/`) || Path(`/.well-known/caldav`) \
+     || Path(`/.well-known/carddav`))";
+
+/// The one address of ActiveSync, which phones write in different ways.
+const ACTIVE_SYNC: &str = "PathRegexp(`(?i)^/microsoft-server-activesync$`)";
+/// Of the gateway, see `haproxy.cfg`.
+const PHONES_PORT: u16 = 8082;
 
 #[derive(Debug, thiserror::Error)]
 pub enum WebmailError {
@@ -99,6 +108,26 @@ impl Site {
             forgot: format!("{portal}/mailbox/forgot"),
             security: format!("{portal}/mailbox/security"),
             look: None,
+        })
+    }
+}
+
+/// Where phones find ActiveSync, if the operator offers it.
+#[derive(Clone, Debug)]
+pub struct PhoneSite {
+    site: Site,
+    /// The gateway.
+    url: String,
+}
+
+impl PhoneSite {
+    pub fn new(origin: &str, mail_url: &str) -> Result<Self, WebmailError> {
+        let wrong = || WebmailError::Origin(mail_url.to_owned());
+        let mut url = Url::parse(mail_url).map_err(|_| wrong())?;
+        url.set_port(Some(PHONES_PORT)).map_err(|()| wrong())?;
+        Ok(Self {
+            site: Site::new(origin, "")?,
+            url: url.origin().ascii_serialization(),
         })
     }
 }
@@ -182,7 +211,7 @@ fn in_rule(host: &str) -> String {
 }
 
 /// Rules for Traefik. Whatever they do not name is not found.
-fn traefik(sites: &[&Site], settings: &WebmailSettings) -> Value {
+fn traefik(sites: &[&Site], settings: &WebmailSettings, phones: Option<&PhoneSite>) -> Value {
     if sites.is_empty() {
         return json!({});
     }
@@ -207,16 +236,20 @@ fn traefik(sites: &[&Site], settings: &WebmailSettings) -> Value {
     // A downloaded attachment is never a page of the webmail.
     mail["Content-Security-Policy"] = json!("default-src 'none'; frame-ancestors 'none'; sandbox");
     mail["Referrer-Policy"] = json!("no-referrer");
+    // Programs for calendars need the question for a password, which the next line takes away.
+    let dav = mail.clone();
     // Without it, browsers do not open a sign-in window of their own.
     mail["WWW-Authenticate"] = json!("");
     let mut rules = json!({"http": {
         "routers": {
             "mail": router(format!("{known} && {MAIL}"), "mail", "mail"),
+            "dav": router(format!("{known} && {DAV}"), "mail", "dav"),
             "webmail": router(
-                format!("{known} && !{MAIL} && !{SECURITY} && !({CLOSED})"), "webmail", "webmail"),
+                format!("{known} && !{MAIL} && !{DAV} && !{SECURITY} && !({CLOSED})"), "webmail", "webmail"),
         },
         "middlewares": {
             "mail": {"headers": {"customResponseHeaders": mail}},
+            "dav": {"headers": {"customResponseHeaders": dav}},
             "webmail": {"headers": {"customResponseHeaders": common}},
         },
         "services": {
@@ -238,6 +271,11 @@ fn traefik(sites: &[&Site], settings: &WebmailSettings) -> Value {
         // Not for ever: the brand can take an old name again.
         rules["http"]["middlewares"][&name] = json!({"redirectRegex": {
             "regex": "^https?://[^/]+(.*)$", "replacement": format!("{}${{1}}", site.origin)}});
+    }
+    if let Some(phones) = phones {
+        let rule = format!("{} && {ACTIVE_SYNC}", in_rule(&phones.site.host));
+        rules["http"]["routers"]["phones"] = router(rule, "phones", "dav");
+        rules["http"]["services"]["phones"] = service(&phones.url);
     }
     rules
 }
@@ -289,13 +327,14 @@ pub fn replace(path: &Path, text: &str) -> io::Result<()> {
 /// Brings both programs to `sites`. Can be interrupted at any point and repeated.
 async fn write(
     settings: &WebmailSettings,
+    phones: Option<&PhoneSite>,
     sites: &[Site],
     noticed: Duration,
 ) -> Result<bool, WebmailError> {
     let config = settings.config_dir.join("config.json");
     let proxy = settings.proxy_dir.join("webmail.yml");
     let read = |path: &Path| std::fs::read_to_string(path).unwrap_or_default();
-    let rules = |sites: &[&Site]| traefik(sites, settings).to_string();
+    let rules = |sites: &[&Site]| traefik(sites, settings, phones).to_string();
 
     let new_config = bulwark(sites, &settings.mail_url).to_string();
     let new_proxy = rules(&sites.iter().collect::<Vec<_>>());
@@ -332,13 +371,14 @@ async fn write(
 /// Keeps both files as `sites` says. Never ends.
 pub async fn keep_written(
     settings: &WebmailSettings,
+    phones: Option<PhoneSite>,
     sites: impl AsyncFn() -> anyhow::Result<Vec<Site>>,
 ) -> anyhow::Result<()> {
     let job = Job::new("webmail_settings", EVERY);
     loop {
         let step = async {
             let sites = sites().await?;
-            if write(settings, &sites, NOTICED).await? {
+            if write(settings, phones.as_ref(), &sites, NOTICED).await? {
                 tracing::info!(hosts = sites.len(), "configuration of the webmail written");
             }
             anyhow::Ok(())
@@ -437,7 +477,7 @@ mod tests {
         assert_eq!(sites[1].former, ["old-mail.example.com"]);
 
         let settings = settings(&std::env::temp_dir().join("p7-former"));
-        let rules = traefik(&sites.iter().collect::<Vec<_>>(), &settings);
+        let rules = traefik(&sites.iter().collect::<Vec<_>>(), &settings, None);
         let name = "former-acme-mail_example_com";
         let (router, to) = (
             &rules["http"]["routers"][name],
@@ -452,7 +492,7 @@ mod tests {
     fn owners_get_from_the_webmail_to_the_page_of_their_own_brand() {
         let settings = settings(&std::env::temp_dir().join("p14-security"));
         let sites = both();
-        let rules = traefik(&sites.iter().collect::<Vec<_>>(), &settings);
+        let rules = traefik(&sites.iter().collect::<Vec<_>>(), &settings, None);
         for (host, page) in [
             (
                 "webmail.example.com",
@@ -551,7 +591,7 @@ mod tests {
         let settings = settings(&std::env::temp_dir().join("p7-rules"));
         let sites = ["https://a.example.com", "https://b.example.com"];
         let sites = sites.map(|origin| Site::new(origin, "").unwrap());
-        let rules = traefik(&sites.iter().collect::<Vec<_>>(), &settings);
+        let rules = traefik(&sites.iter().collect::<Vec<_>>(), &settings, None);
         let rule = |name: &str| rules["http"]["routers"][name]["rule"].as_str().unwrap();
         let both = "(Host(`a.example.com`) || Host(`b.example.com`)) && ";
         assert!(rule("mail").starts_with(both) && rule("webmail").starts_with(both));
@@ -559,7 +599,45 @@ mod tests {
             rules["http"]["routers"]["mail"]["entryPoints"][0],
             "websecure"
         );
-        assert_eq!(traefik(&[], &settings), json!({}));
+        assert_eq!(traefik(&[], &settings, None), json!({}));
+
+        // Calendars and contacts go to the gateway too, and ask for a password.
+        assert!(
+            rule("dav").starts_with(both) && rule("dav").contains("Path(`/.well-known/caldav`)")
+        );
+        assert!(rule("webmail").contains("!(Path(`/dav`) || PathPrefix(`/dav/`)"));
+        assert_eq!(rules["http"]["routers"]["dav"]["service"], "mail");
+        let headers = |name: &str| {
+            rules["http"]["middlewares"][name]["headers"]["customResponseHeaders"].clone()
+        };
+        assert_eq!(headers("mail")["WWW-Authenticate"], "");
+        assert!(headers("dav").get("WWW-Authenticate").is_none());
+        assert_eq!(
+            headers("dav")["Content-Security-Policy"],
+            headers("mail")["Content-Security-Policy"]
+        );
+    }
+
+    #[test]
+    fn phones_have_a_host_with_one_address() {
+        let settings = settings(&std::env::temp_dir().join("p14-phones"));
+        let sites = both();
+        let sites: Vec<_> = sites.iter().collect();
+        let phones = PhoneSite::new("https://phones.example.com", "http://gateway:8080").unwrap();
+        let rules = traefik(&sites, &settings, Some(&phones));
+        let router = &rules["http"]["routers"]["phones"];
+        assert_eq!(
+            router["rule"],
+            "Host(`phones.example.com`) && PathRegexp(`(?i)^/microsoft-server-activesync$`)"
+        );
+        assert_eq!(router["entryPoints"][0], "websecure");
+        let to = &rules["http"]["services"]["phones"]["loadBalancer"]["servers"][0]["url"];
+        assert_eq!(to, "http://gateway:8082");
+        let off = traefik(&sites, &settings, None).to_string();
+        assert!(
+            !off.contains("phones") && !off.contains("activesync"),
+            "{off}"
+        );
     }
 
     /// A new host is open last, one that is gone is closed first.
@@ -576,18 +654,24 @@ mod tests {
         let long = Duration::from_secs(60);
         let soon = Duration::from_millis(300);
 
-        assert!(write(&settings, &main_only, Duration::ZERO).await.unwrap());
-        assert!(!write(&settings, &main_only, long).await.unwrap());
+        assert!(
+            write(&settings, None, &main_only, Duration::ZERO)
+                .await
+                .unwrap()
+        );
+        assert!(!write(&settings, None, &main_only, long).await.unwrap());
         // Interrupted while it waits, and repeated.
-        let _ = tokio::time::timeout(soon, write(&settings, &both, long)).await;
+        let _ = tokio::time::timeout(soon, write(&settings, None, &both, long)).await;
         assert_eq!(state(), (true, false));
         assert!(read("proxy/webmail.yml").contains("webmail.example.com"));
-        write(&settings, &both, Duration::ZERO).await.unwrap();
+        write(&settings, None, &both, Duration::ZERO).await.unwrap();
         assert_eq!(state(), (true, true));
         assert!(logo());
-        let _ = tokio::time::timeout(soon, write(&settings, &main_only, long)).await;
+        let _ = tokio::time::timeout(soon, write(&settings, None, &main_only, long)).await;
         assert_eq!(state(), (true, false));
-        write(&settings, &main_only, Duration::ZERO).await.unwrap();
+        write(&settings, None, &main_only, Duration::ZERO)
+            .await
+            .unwrap();
         assert_eq!(state(), (false, false));
         assert!(!logo());
         std::fs::remove_dir_all(dir).unwrap();

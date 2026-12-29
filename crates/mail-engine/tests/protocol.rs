@@ -1571,6 +1571,7 @@ async fn reports_of_others_are_read_and_deleted() {
 }
 
 /// With Exchange on, the key for automatic replies would open every mailbox. Then it is never sent.
+/// One open address is enough: its parts are closed one by one.
 #[tokio::test]
 async fn the_key_for_replies_stays_unused_unless_exchange_is_off() {
     let nothing = AbsenceNow {
@@ -1584,10 +1585,21 @@ async fn the_key_for_replies_stays_unused_unless_exchange_is_off() {
         },
         filters: None,
     };
-    for status in [200, 302, 400, 401, 403, 405, 500, 503] {
+    let addresses = [
+        "/ews/exchange.asmx",
+        "/mapi/emsmdb",
+        "/oab/oab.xml",
+        "/autodiscover/autodiscover.xml",
+        "/Microsoft-Server-ActiveSync",
+    ];
+    let answers = [200, 302, 400, 401, 403, 405, 500, 503];
+    for (status, open) in answers
+        .into_iter()
+        .flat_map(|status| addresses.map(|open| (status, open)))
+    {
         let server = MockServer::start().await;
         let answer = ResponseTemplate::new(status).insert_header("location", "/elsewhere");
-        Mock::given(path("/ews/exchange.asmx"))
+        Mock::given(path(open))
             .respond_with(answer)
             .mount(&server)
             .await;
@@ -1607,7 +1619,7 @@ async fn the_key_for_replies_stays_unused_unless_exchange_is_off() {
             }
         }
         for request in server.received_requests().await.unwrap() {
-            assert_eq!(request.url.path(), "/ews/exchange.asmx");
+            assert!(addresses.contains(&request.url.path()));
             assert!(!request.headers.contains_key("authorization"));
         }
     }
@@ -1642,4 +1654,46 @@ async fn a_filter_that_the_server_did_not_switch_on_is_an_error() {
         matches!(end, Err(AbsenceError::Mail(MailError::Busy))),
         "{end:?}"
     );
+}
+
+/// As the server of version 1.3.2 answers.
+#[tokio::test]
+async fn phones_are_read_and_removed_by_their_place() {
+    let whose = || ("x:Account/get", account("bob@example.test"));
+    let server = server((0..5).map(|_| whose()).collect()).await;
+    let devices = "/Microsoft-Server-ActiveSync/devices";
+    let list = json!([
+        {"createdAt": "2026-12-29T09:34:16Z", "deviceId": "APPL1", "deviceType": "iPhone", "id": "0",
+         "lastSeenAt": "2026-12-29T10:00:00Z", "wipe": "none"},
+        {"createdAt": "2026-12-29T09:34:16Z", "deviceId": "SEC2", "deviceType": "SAMSUNG", "id": "3",
+         "wipe": "none"}]);
+    let answers = [
+        ResponseTemplate::new(200).set_body_json(list),
+        ResponseTemplate::new(404),
+        ResponseTemplate::new(503),
+    ];
+    for answer in answers {
+        let get = Mock::given(method("GET")).and(path(devices));
+        let once = get.respond_with(answer).up_to_n_times(1);
+        once.mount(&server).await;
+    }
+    let remove = Mock::given(method("DELETE")).and(path(format!("{devices}/3")));
+    let gone = remove.respond_with(ResponseTemplate::new(204)).expect(1);
+    gone.mount(&server).await;
+    let (engine, bob) = (engine(&server), bob());
+    let phones = engine.phones(&bob).await.unwrap().unwrap();
+    let seen = phones.iter().map(|one| (one.slot, one.device_id.as_str()));
+    assert_eq!(seen.collect::<Vec<_>>(), [(0, "APPL1"), (3, "SEC2")]);
+    assert!(phones[0].last_seen_at.is_some() && phones[1].last_seen_at.is_none());
+    engine.remove_phone(&bob, 3).await.unwrap();
+    assert!(engine.phones(&bob).await.unwrap().is_none(), "it is off");
+    let failed = engine.phones(&bob).await.unwrap_err();
+    assert!(matches!(failed, MailError::Unavailable(_)), "{failed:?}");
+    // Of somebody else: nothing is asked at all.
+    let other = AccountRef {
+        address: "carol@example.test".into(),
+        ..bob
+    };
+    let refused = engine.phones(&other).await.unwrap_err();
+    assert!(matches!(refused, MailError::NotFound), "{refused:?}");
 }

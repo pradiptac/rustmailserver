@@ -525,6 +525,10 @@ pub struct FakeEngine {
     pub waiting_to: Mutex<BTreeMap<u64, String>>,
     pub cannot_cancel: Mutex<Option<MailError>>,
     pub calls: Mutex<Vec<String>>,
+    /// By the ID of the account. No entry: ActiveSync is off at this server.
+    pub phones: Mutex<BTreeMap<String, Vec<EnginePhone>>>,
+    /// It answers everything except questions about phones.
+    pub no_phones: Mutex<bool>,
 }
 
 impl FakeEngine {
@@ -1329,6 +1333,22 @@ impl MailEngine for FakeEngine {
             self.mirrored.lock().unwrap().remove(&id.0);
         }
         self.answer().await;
+        Ok(())
+    }
+    async fn phones(&self, account: &AccountRef) -> Result<Option<Vec<EnginePhone>>, MailError> {
+        self.called(format!("phones {}", account.address))?;
+        if *self.no_phones.lock().unwrap() {
+            return Err(MailError::Unavailable("HTTP 503".into()));
+        }
+        self.with_account(account, |_| ())?;
+        Ok(self.phones.lock().unwrap().get(&account.id).cloned())
+    }
+    async fn remove_phone(&self, account: &AccountRef, slot: u16) -> Result<(), MailError> {
+        self.called(format!("remove phone {slot} of {}", account.address))?;
+        self.with_account(account, |_| ())?;
+        if let Some(phones) = self.phones.lock().unwrap().get_mut(&account.id) {
+            phones.retain(|phone| phone.slot != slot);
+        }
         Ok(())
     }
 }

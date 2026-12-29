@@ -158,6 +158,8 @@ def wrong(known):
                 elif key == other_key and other != name:
                     say(both, f"have the same key twice, as {other_id} and {key_id}", "Make another one with: openssl rand -base64 32")
             seen.append((name, key_id, key))
+    if known.get("ACTIVE_SYNC", "").strip() not in ("", "on", "off"):
+        say("ACTIVE_SYNC", "is neither on nor off", "docs/10-docker-deployment.md, \"Phones with ActiveSync\", says what has to be clear before it is on")
     if known.get("MICROSOFT_CLIENT_SECRET", "").strip() and not known.get("MICROSOFT_CLIENT_ID", "").strip():
         say("MICROSOFT_CLIENT_SECRET", "is there without MICROSOFT_CLIENT_ID", "Set both, or none")
     signing = known.get("AUTH_SIGNING_KEY", "").strip()

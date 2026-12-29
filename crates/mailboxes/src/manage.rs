@@ -132,6 +132,7 @@ struct Row {
     allow_pop3: bool,
     allow_manage_sieve: bool,
     allow_dav: bool,
+    allow_active_sync: bool,
     allow_sending: bool,
     two_step: Option<bool>,
     two_step_due_at: Option<OffsetDateTime>,
@@ -175,6 +176,7 @@ impl Row {
                 pop3: self.allow_pop3,
                 manage_sieve: self.allow_manage_sieve,
                 dav: self.allow_dav,
+                active_sync: self.allow_active_sync && kind == MailboxKind::Person,
                 sending: self.allow_sending,
             },
             sending_block: self
@@ -234,7 +236,7 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, Mailbox
                domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!",
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
                allow_manage_sieve AS "allow_manage_sieve!", allow_dav AS "allow_dav!",
-               allow_sending AS "allow_sending!",
+               allow_active_sync AS "allow_active_sync!", allow_sending AS "allow_sending!",
                two_step, two_step_due_at, two_step_exempt AS "two_step_exempt!",
                two_step_locked AS "two_step_locked!", networks_exempt AS "networks_exempt!",
                sending_blocked_at, password_lost_at, customer_sending_blocked_at,
@@ -361,7 +363,7 @@ async fn select(
                domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!",
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
                allow_manage_sieve AS "allow_manage_sieve!", allow_dav AS "allow_dav!",
-               allow_sending AS "allow_sending!",
+               allow_active_sync AS "allow_active_sync!", allow_sending AS "allow_sending!",
                two_step, two_step_due_at, two_step_exempt AS "two_step_exempt!",
                two_step_locked AS "two_step_locked!", networks_exempt AS "networks_exempt!",
                sending_blocked_at, password_lost_at, customer_sending_blocked_at,
@@ -428,7 +430,7 @@ async fn select(
                domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!",
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
                allow_manage_sieve AS "allow_manage_sieve!", allow_dav AS "allow_dav!",
-               allow_sending AS "allow_sending!",
+               allow_active_sync AS "allow_active_sync!", allow_sending AS "allow_sending!",
                two_step, two_step_due_at, two_step_exempt AS "two_step_exempt!",
                two_step_locked AS "two_step_locked!", networks_exempt AS "networks_exempt!",
                sending_blocked_at, password_lost_at, customer_sending_blocked_at,
@@ -650,9 +652,10 @@ pub(crate) async fn insert_nameless(
     sqlx::query!(
         "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, display_name,
              quota_bytes, password_hash, import_id, request_key, next_run_at,
-             allow_imap, allow_pop3, allow_manage_sieve, allow_sending, kind, allow_dav)
+             allow_imap, allow_pop3, allow_manage_sieve, allow_sending, kind, allow_dav,
+             allow_active_sync)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + make_interval(secs => $10),
-             $11, $12, $13, $14, $15, $16)",
+             $11, $12, $13, $14, $15, $16, $17)",
         id.as_uuid(),
         place.customer,
         place.domain,
@@ -668,7 +671,8 @@ pub(crate) async fn insert_nameless(
         spec.allowed.manage_sieve,
         spec.allowed.sending,
         spec.kind.as_str(),
-        spec.allowed.dav
+        spec.allowed.dav,
+        spec.allowed.active_sync
     )
     .execute(tx.conn())
     .await?;
@@ -1207,6 +1211,7 @@ impl Mailboxes {
             "UPDATE mail.mailboxes SET display_name = $2, quota_bytes = $3, allow_imap = $4,
                  allow_pop3 = $5, allow_manage_sieve = $6, allow_sending = $7,
                  allow_dav = $8, two_step_exempt = $9, networks_exempt = $10,
+                 allow_active_sync = $11,
                  -- Whoever is no longer exempt has the whole time that the rule gives.
                  two_step_due_at = CASE WHEN $9 THEN NULL WHEN NOT two_step_exempt THEN two_step_due_at
                      ELSE (SELECT now() + make_interval(days => r.mailbox_two_step_days)
@@ -1222,7 +1227,8 @@ impl Mailboxes {
             allowed.sending,
             allowed.dav,
             two_step_exempt,
-            networks_exempt
+            networks_exempt,
+            allowed.active_sync
         )
         .execute(tx.conn())
         .await?;

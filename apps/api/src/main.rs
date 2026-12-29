@@ -10,6 +10,7 @@ use resellermail_dns::Cloudflare;
 use resellermail_domains::{Domains, ReservedNames};
 use resellermail_mail_engine::{Owners, StalwartOwners, StalwartQueue};
 use resellermail_mail_imports::{Imports, Setup};
+use resellermail_mailboxes::PhoneServer;
 use resellermail_monitoring::{Monitoring, Prometheus};
 use resellermail_nodes::{Nodes, Queues};
 use resellermail_payments::WebhookSecrets;
@@ -359,6 +360,11 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
         tracing::info!("no mailboxes.encryption_keys: owners cannot set up two-step sign-in");
     }
     state = state.with_owners(owners(&settings)?, sealer);
+    if settings.phones.offered() {
+        let address = portals.phones();
+        let host = address.split_once("://").map_or("", |(_, host)| host);
+        state = state.with_phones(PhoneServer::at(host));
+    }
 
     match import_setup(&settings)? {
         Some(setup) => state = state.with_mail_imports(setup),

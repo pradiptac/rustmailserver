@@ -69,7 +69,8 @@ async fn main() -> anyhow::Result<()> {
                 }
             };
             let mut mailboxes =
-                resellermail_mailboxes::Worker::new(db.clone(), engine.clone(), name);
+                resellermail_mailboxes::Worker::new(db.clone(), engine.clone(), name)
+                    .with_phones(settings.phones.offered());
             if let Some(own) = &settings.mailboxes {
                 mailboxes = mailboxes.with_sealer(Sealer::new(&own.encryption_keys)?);
             }

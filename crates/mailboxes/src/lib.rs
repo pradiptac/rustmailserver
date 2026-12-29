@@ -28,6 +28,8 @@ mod old_mail;
 mod own_page;
 mod own_work;
 mod password_told;
+mod phone_profile;
+mod phones;
 mod recovery;
 mod shared;
 mod sign_in_rules;
@@ -53,9 +55,13 @@ pub use lists::{ChangeList, List, ListMembers, NewList};
 pub use lost_passwords::tell_lost_passwords;
 pub use manage::{Changes, MailboxFilter, NewMailbox, PasswordReset, TwoStepFilter};
 pub use own_page::{
-    Claim, MadeForOwner, MailboxSecurity, OwnPage, Proof, SecurityLink, SentTo, Session,
+    Claim, MadeForOwner, MailboxSecurity, MayUse, OwnPage, Proof, SecurityLink, SentTo, Session,
     TwoStepSetup,
 };
+pub use phone_profile::{
+    PhoneActiveSync, PhoneDav, PhoneMail, PhoneMailServer, PhoneProfileLink, PhoneSettings,
+};
+pub use phones::{Phone, PhoneRules, PhoneServer, Phones};
 pub use recovery::{RecoveryLink, address_requested, code_requested, tell_recovered_passwords};
 pub use shared::{Member, Members, Membership, Memberships};
 pub use sign_in_rules::{
@@ -297,6 +303,9 @@ pub struct MailboxUses {
     pub manage_sieve: bool,
     /// Calendar and contacts for phones and other programs. Webmail does not need it.
     pub dav: bool,
+    /// Phones that synchronize by ActiveSync. Works only while the platform offers it and the
+    /// company allows it as well.
+    pub active_sync: bool,
     /// From mail programs and from webmail.
     pub sending: bool,
 }
@@ -309,6 +318,7 @@ impl MailboxUses {
         pop3: false,
         manage_sieve: true,
         dav: true,
+        active_sync: true,
         sending: true,
     };
 
@@ -318,6 +328,7 @@ impl MailboxUses {
         pop3: false,
         manage_sieve: false,
         dav: true,
+        active_sync: false,
         sending: true,
     };
 
@@ -327,6 +338,7 @@ impl MailboxUses {
             pop3: change.pop3.unwrap_or(self.pop3),
             manage_sieve: change.manage_sieve.unwrap_or(self.manage_sieve),
             dav: change.dav.unwrap_or(self.dav),
+            active_sync: change.active_sync.unwrap_or(self.active_sync),
             sending: change.sending.unwrap_or(self.sending),
         }
     }
@@ -337,6 +349,7 @@ impl MailboxUses {
             || (other.pop3 && !self.pop3)
             || (other.manage_sieve && !self.manage_sieve)
             || (other.dav && !self.dav)
+            || (other.active_sync && !self.active_sync)
             || (other.sending && !self.sending)
     }
 }
@@ -366,6 +379,8 @@ pub struct ChangeUses {
     pub manage_sieve: Option<bool>,
     /// Calendar and contacts for phones and other programs.
     pub dav: Option<bool>,
+    /// Phones that synchronize by ActiveSync.
+    pub active_sync: Option<bool>,
     /// From mail programs and from webmail.
     pub sending: Option<bool>,
 }
@@ -381,6 +396,7 @@ impl ChangeUses {
             && self.pop3.is_none()
             && self.manage_sieve.is_none()
             && self.dav.is_none()
+            && self.active_sync.is_none()
     }
 }
 
@@ -559,11 +575,16 @@ pub struct Mailboxes {
     auth: Arc<Auth>,
     /// Set for one row of an action for many mailboxes.
     bulk: Option<bulk::Row>,
+    phones: PhoneServer,
 }
 
 impl Mailboxes {
-    pub const fn new(auth: Arc<Auth>) -> Self {
-        Self { auth, bulk: None }
+    pub fn new(auth: Arc<Auth>) -> Self {
+        Self {
+            auth,
+            bulk: None,
+            phones: PhoneServer::default(),
+        }
     }
 
     async fn begin(&self, actor: &Identity, needs: Permission) -> Result<ScopedTx, MailboxError> {

@@ -5,7 +5,7 @@ use resellermail_core::{CustomerId, DomainId, MailboxId};
 use resellermail_mailboxes::{
     AbsenceOf, AppPasswords, ChangeUses, Changes, HandOver, Import, ImportResult, Mailbox,
     MailboxError, MailboxFilter, MailboxKind, MailboxStatus, Members, Memberships, NewAbsence,
-    NewMailbox, PasswordReset, TwoStepFilter,
+    NewMailbox, PasswordReset, PhoneSettings, TwoStepFilter,
 };
 use resellermail_rbac::Permission;
 use secrecy::SecretString;
@@ -529,6 +529,8 @@ pub struct Connection {
     servers: Vec<MailServer>,
     /// With the brand that the customer sees.
     webmail_url: String,
+    /// What a phone needs besides, or instead. What is absent is switched off, or not offered.
+    phones: PhoneSettings,
 }
 
 /// What the owner of a mailbox enters in a mail program, and their webmail. A shared mailbox
@@ -575,11 +577,18 @@ pub async fn connection(
             encryption,
         })
     });
+    let webmail_url = state.brands.webmail_of(customer).await?;
+    let mail_server = host.as_ref().map(ToString::to_string);
+    let phones = state
+        .mailboxes
+        .phone_settings(&actor, &mailbox, mail_server.as_deref(), &webmail_url)
+        .await?;
     Ok(ApiResponse {
         data: Connection {
             username: mailbox.address,
             servers: servers.collect(),
-            webmail_url: state.brands.webmail_of(customer).await?,
+            webmail_url,
+            phones,
         },
     })
 }

@@ -172,7 +172,7 @@ fn cookie(headers: &HeaderMap) -> Option<SecretString> {
 }
 
 /// The session of the owner. Every request counts, before the mail server is asked anything.
-async fn owner(state: &AppState, headers: &HeaderMap) -> Result<Session> {
+pub(super) async fn owner(state: &AppState, headers: &HeaderMap) -> Result<Session> {
     let token = cookie(headers).unwrap_or_default();
     let session = state.own_page.session(&token).await?;
     let who = session.mailbox.to_string();

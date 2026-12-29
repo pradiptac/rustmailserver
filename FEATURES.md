@@ -120,6 +120,7 @@ Three more kinds of people:
 - A new password from an administrator, or by an invitation, also removes that address, so that a person who has left does not come back with a code. The administrator can keep it for the same person.
 - Set a new password. This also ends all app passwords. If somebody outside the company does it, the company's administrators get an email.
 - See and remove the app passwords of a mailbox, and remove its two-step sign-in after a lost phone.
+- **Phones with ActiveSync,** if the operator offers it: a switch for the company and one for each mailbox. See the phones of a mailbox and remove one.
 - **Two-step sign-in for all mailboxes of a company:** each owner has 3 to 30 days to set it up and gets reminders 7, 3 and 1 day before the end; the administrators get a summary. After that the password alone opens nothing until it is set up. Mail still arrives, and app passwords from before go on working. A single mailbox can be exempt. When the company stops asking, everything opens again.
 - **Only from certain networks:** up to 20 networks from which the mailboxes of a company can be opened, also with app passwords. A single mailbox can be exempt.
 - See, filter and export who has two-step sign-in, who has not, who waits and who is exempt; remind up to 100 owners at once; give an owner a link to set it up again after a lost phone.
@@ -176,6 +177,9 @@ Three more kinds of people:
 - Webmail (Bulwark 1.25.1, unchanged) at one address for the customers of all mail servers, and at an address of its own for each brand.
 - Owners set there: automatic replies, filters and forwarding.
 - **Security of my mailbox,** a page under the brand, without an account in the portal, linked in the webmail: two-step sign-in with an app and 10 recovery codes, app passwords for phones and mail programs, a new password. Every change is told in the mailbox and at the private address. A stolen password alone sets up nothing there while the company asks for two-step sign-in.
+- **Calendar and contacts** in other programs and on phones, by CalDAV and CardDAV. The programs find them with the address and password alone. An administrator can switch it off for a mailbox.
+- **iPhone:** a QR code that sets up mail, calendar and contacts. It works for 10 minutes and has no password in it. The iPhone calls the profile "Not Signed".
+- **ActiveSync** for mail, calendar and contacts on phones, if the operator, the company and the mailbox allow it. The owner sees the phones and can remove one.
 - Replace a forgotten password without an administrator, with a code to a confirmed private address. The link is on the sign-in page of the webmail. The administrators get one email a day about it. Not for mailboxes that also open a portal.
 - Set or change that address with a link that is sent into the mailbox. A changed one works after 7 days, and until then the old one can take the change back.
 - Nobody sees when somebody else is busy, not even colleagues, unless that person shares the calendar.
@@ -332,7 +336,7 @@ An accountant has to confirm the tax documents, and a lawyer the licences and ho
 
 - **Everyday work:** administrators cannot set forwarding inside a mailbox.
 - **Sign-in:** no sign-in with a company account (SAML, Active Directory).
-- **Phones:** no ActiveSync and no app of our own. Phones use IMAP or the webmail.
+- **Phones:** no app of our own. Nobody can erase a phone from here.
 - **Rules for a whole company:** no disclaimers, copies of all mail, blocked senders or attachments, and no virus scanner.
 - **Address book:** no list of all colleagues.
 - **Keeping mail:** no archive with a fixed period, no search through all mail of a company, no export of a mailbox and no recovery of deleted mail in the portal.

@@ -420,7 +420,20 @@ The domain, the mailboxes and the forwarding addresses are made with the provisi
 
 **The key** (`create-absence-keys` in `scripts/stalwart_bootstrap.py`) may sign in, act for a mailbox (`impersonate`), read and change automatic replies, and read and delete filters. Deleting is what the server asks for before it switches a script on. It must **never** get `jmapSieveScriptCreate` or `jmapSieveScriptUpdate`: with these it could send all mail of every mailbox to a stranger. What it can do nevertheless is in [11](11-security-assessment.md#the-key-for-automatic-replies). `crates/mail-engine/tests/absence.rs` tries it on a running server.
 
-**Exchange must be off,** as it is after the installation. That interface looks only at `impersonate`, so it would open every mailbox to this key. The worker therefore asks `/ews/exchange.asmx` without a key before each use: `404` means off. Anything else, and the key is not sent; the alarm `ExchangeIsOn` says so.
+**The addresses of Exchange must be closed,** as they are after the installation. That interface looks only at `impersonate`, so it would open every mailbox to this key. The worker therefore asks five addresses without a key before each use (`/ews`, `/mapi`, `/oab`, `/autodiscover` and ActiveSync, `EXCHANGE` in `crates/mail-engine/src/absence.rs`): `404` means closed. Anything else, and the key is not sent; the alarm `ExchangeIsOn` says so.
+
+## Phones with ActiveSync
+
+Tried with 1.3.2 on a running server; `scripts/test-phones.py` repeats it.
+
+- **One switch for everything.** `x:Exchange.enable` turns on ActiveSync, EWS, MAPI, the address book and autodiscover together. There is no switch for ActiveSync alone, and none for a mailbox. An API key opens EWS for every mailbox.
+- **`x:Http.allowedEndpoints` closes the rest.** Our rule (`ENDPOINTS` in `scripts/stalwart_bootstrap.py`) answers 404 at every port except 8082, and there everything except ActiveSync. It works after `ReloadSettings`. Requests from the server itself (loopback) pass, and so does everything in recovery mode.
+- **The order matters.** `phones on` writes the rule, then asks an address that only this rule answers with 403. Only then does it turn Exchange on, and then it asks all addresses again. If one is open, it turns Exchange off and fails.
+- **Port 8082 believes the gateway** about the address of the visitor, as 8081 does. A new port needs a restart, and so does `x:Jmap.maxConcurrentRequests`, which is 32 instead of 4: each phone that waits for mail holds one request.
+- **Phones of a mailbox:** `GET` and `DELETE /Microsoft-Server-ActiveSync/devices[/n]?account=` at port 8080, with the provisioning key. 404 while Exchange is off. At most 16 for a mailbox. The numbers are places in a list and move up, so the worker looks for the ID of the phone right before it removes one.
+- **Erasing a phone** would be `PATCH` at the same address. The rule refuses this method, and the gateway stops an answer that orders it.
+- **A removed phone comes back** while its password is right. The server does not say which app password a phone uses.
+- **A move does not carry the list of phones.** They synchronize anew at the other server by themselves.
 
 ## Licence
 

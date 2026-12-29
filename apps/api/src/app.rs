@@ -23,7 +23,7 @@ use resellermail_mail_engine::Owners;
 use resellermail_mail_imports::{Imports, Setup};
 use resellermail_mail_log::MailLog;
 use resellermail_mail_moves::Moves;
-use resellermail_mailboxes::{Mailboxes, OwnPage};
+use resellermail_mailboxes::{Mailboxes, OwnPage, PhoneServer};
 use resellermail_monitoring::Monitoring;
 use resellermail_nodes::Nodes;
 use resellermail_payments::{Payments, WebhookSecrets};
@@ -155,6 +155,14 @@ impl AppState {
         self
     }
 
+    /// Lets phones use ActiveSync, at this host.
+    #[must_use]
+    pub fn with_phones(mut self, server: PhoneServer) -> Self {
+        self.mailboxes = self.mailboxes.with_phones(server.clone());
+        self.own_page = self.own_page.with_phones(server);
+        self
+    }
+
     /// Lets people pay online. The secrets check what Razorpay reports.
     #[must_use]
     pub fn with_online_payment(mut self, secrets: WebhookSecrets) -> Self {
@@ -264,6 +272,16 @@ pub fn router(state: AppState, checks: Checks) -> Router {
 }
 
 /// Query strings are left out because they may carry personal data.
+/// The only address with a secret in it: a camera opens it, and sends nothing else along.
+fn loggable(path: &str) -> &str {
+    const PROFILE: &str = "/api/v1/mailbox-phone-profile/";
+    if path.starts_with(PROFILE) {
+        PROFILE
+    } else {
+        path
+    }
+}
+
 fn request_span<B>(request: &Request<B>) -> tracing::Span {
     let request_id = request
         .headers()
@@ -273,7 +291,7 @@ fn request_span<B>(request: &Request<B>) -> tracing::Span {
     tracing::error_span!(
         "request",
         method = %request.method(),
-        path = request.uri().path(),
+        path = loggable(request.uri().path()),
         request_id
     )
 }

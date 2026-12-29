@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.allow_active_sync AND v.customer_active_sync AND v.kind = 'person' AND $2\n                      AS \"active_sync!\",\n                  p.phones AS \"phones?: Json<Vec<Seen>>\", p.removing AS \"removing?\", p.checked_at,\n                  m.status IN ('provisioning', 'active')\n                      AND (m.server_work OR m.next_run_at <= now()) AS \"checking!\"\n           FROM mail.mailboxes m JOIN mail.mailbox_details v ON v.id = m.id\n           LEFT JOIN mail.mailbox_phones p ON p.mailbox_id = m.id\n           WHERE m.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "active_sync!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "phones?: Json<Vec<Seen>>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_phones",
+            "name": "phones"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "removing?",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_phones",
+            "name": "removing"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "checked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_phones",
+            "name": "checked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "checking!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null,
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "a7f9e10960a4554ace1b234aaf93b03ef7297d629281d70b55d9158d1ddeec6a"
+}

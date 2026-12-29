@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce((SELECT active_sync FROM customer.sign_in_rules\n                            WHERE customer_id = $1), false) AS \"active_sync!\",\n                  count(*) AS \"people!\", count(*) FILTER (WHERE allow_active_sync) AS \"allowed!\"\n           FROM mail.mailboxes\n           WHERE customer_id = $1 AND kind = 'person' AND status IN ('provisioning', 'active')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "active_sync!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "people!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "allowed!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "90f871083ab040db17033dc247dcbb7d3c723edc520646f754bf5c1a5de4dc8c"
+}

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET display_name = $2, quota_bytes = $3, allow_imap = $4,\n                 allow_pop3 = $5, allow_manage_sieve = $6, allow_sending = $7,\n                 allow_dav = $8, two_step_exempt = $9, networks_exempt = $10,\n                 allow_active_sync = $11,\n                 -- Whoever is no longer exempt has the whole time that the rule gives.\n                 two_step_due_at = CASE WHEN $9 THEN NULL WHEN NOT two_step_exempt THEN two_step_due_at\n                     ELSE (SELECT now() + make_interval(days => r.mailbox_two_step_days)\n                           FROM customer.sign_in_rules r\n                           WHERE r.customer_id = mail.mailboxes.customer_id) END\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "03b7dc7e4f10409dd23098995529d591fca4b9f1780cc2eff1531c1f3c3bb6e6"
+}

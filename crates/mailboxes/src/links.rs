@@ -46,7 +46,9 @@ pub(crate) const CONFIRM: &str = "confirm";
 pub(crate) const UNDO: &str = "undo";
 /// Opens the page of [`crate::own_page`] and stands for the owner there.
 pub(crate) const SECURITY: &str = "security";
-pub(crate) const ALL: [&str; 7] = [INVITE, CODE, RESET, ADDRESS, CONFIRM, UNDO, SECURITY];
+/// Gives the profile for an iPhone, see [`crate::phone_profile`].
+pub(crate) const PHONE: &str = "phone";
+pub(crate) const ALL: [&str; 8] = [INVITE, CODE, RESET, ADDRESS, CONFIRM, UNDO, SECURITY, PHONE];
 
 const PASSWORD_PAGE: &str = "/mailbox/password";
 

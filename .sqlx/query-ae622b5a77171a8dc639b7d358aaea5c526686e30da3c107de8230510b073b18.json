@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.address AS \"address!\"\n           FROM customer.sign_in_rules r\n           JOIN mail.mailbox_details v ON v.customer_id = r.customer_id\n           WHERE $1 AND r.active_sync AND v.allow_active_sync AND v.kind = 'person'\n             AND v.access IN ('full', 'no_sending')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "address"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ae622b5a77171a8dc639b7d358aaea5c526686e30da3c107de8230510b073b18"
+}
