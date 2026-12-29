@@ -181,7 +181,7 @@ export function Chart({ title, heading: Heading = "h3", unit, times, lines, kind
                 <li key={nameOf(line)} className="flex min-w-0 items-center gap-1.5">
                   <Key index={index} bars={bars} />
                   <span className="truncate text-muted-foreground">{nameOf(line)}</span>
-                  {latest && <span className="font-medium">{valueAt(line, end) ?? "–"} <span className="sr-only">{latest}</span></span>}
+                  {latest && <span className="font-medium">{valueAt(line, end) ?? "–"} <span className="font-normal text-muted-foreground">{latest}</span></span>}
                 </li>
               ))}
             </ul>
