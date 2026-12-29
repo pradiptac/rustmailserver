@@ -1,0 +1,103 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.address AS \"address!\", v.display_name,\n                  v.allow_imap AS \"imap!\", v.allow_pop3 AS \"pop3!\", v.allow_sending AS \"sending!\",\n                  v.allow_dav AS \"dav!\",\n                  v.allow_active_sync AND v.customer_active_sync AND $2 AS \"active_sync!\",\n                  (SELECT coalesce(\n                       (SELECT h.name FROM infrastructure.mail_names h\n                        WHERE h.domain_id = d.id AND h.works_since IS NOT NULL\n                          AND h.value IS NOT NULL LIMIT 1), n.hostname)\n                   FROM mail.domains d JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n                   WHERE d.id = v.domain_id) AS mail_server\n           FROM mail.mailbox_details v WHERE v.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "imap!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "allow_imap"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "pop3!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "allow_pop3"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "sending!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "allow_sending"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "dav!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "allow_dav"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "active_sync!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "mail_server",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "ad07cb1a1ee8e560886cfcdb159017fbd920464d2d721e1e4ad54fd50c738939"
+}

@@ -303,7 +303,7 @@ It has six permissions: `authenticate`, `impersonate`, reading and changing auto
 - download a message **if it knows the full ID of its content**, as with the key of the import worker. It learns no such ID
 - see whether an address exists
 
-**With Exchange switched on, it would open every mailbox,** because that interface asks only for `impersonate`. It is off after the installation. The worker asks before each use and stops with an urgent alarm, and `scripts/doctor.sh` says it too. That protects against a mistake, not against somebody with the key **and** administrator rights at the mail server, who needs no key.
+**With an address of Exchange open, it would open every mailbox,** because that interface asks only for `impersonate`. They are closed after the installation, and stay closed when phones may use ActiveSync (below). The worker asks five of them before each use and stops with an urgent alarm, and `scripts/doctor.sh` says it too. That protects against a mistake, not against somebody with the key **and** administrator rights at the mail server, who needs no key.
 
 What limits the risk: the key works only from our network, and only the provisioning worker has it. That one also holds the key that sets passwords, which is worse.
 
@@ -340,6 +340,24 @@ What limits the risk: the key works only from our network, and only the provisio
 **What stays:** whoever can read the private address can take over the mailbox, as with every provider; a company can switch this off. Whoever has the password of a mailbox can ask for the link inside it. If the mailbox of a portal user passes its mail on to another mailbox by a filter that its owner made in the webmail, the platform does not know that, and the other mailbox gets codes. Only the key for automatic replies could read such filters, and they can be written in too many ways to be understood reliably. What limits it: everybody with a permission in a portal needs two-step sign-in, which a new password does not remove. An invitation that nobody has accepted yet has none.
 
 **A person who has left cannot come back with a private address:** a new password from an administrator removes it, a locking invitation at once, another one when the next person has chosen a password. Until then the old password works as well. The administrator can keep the address with a tick; that is wrong if the person has left, and the dialog says so.
+
+## Phase 14: calendar, contacts and phones
+
+| Risk | Answer |
+|---|---|
+| ActiveSync needs Exchange, and Exchange opens every mailbox to an API key | Off unless the operator sets `ACTIVE_SYNC=on`. A rule of the mail server closes everything else, is checked before Exchange goes on, and then every minute by the worker, with an urgent alarm (tried with every key against every address) |
+| The rule disappears while Exchange is on | Only our network reaches port 8080. The key for automatic replies is not used any more, and the alarm comes within minutes |
+| Somebody erases a phone | Not possible through us: no route for it, `PATCH` closed at the mail server and at the gateway, and an answer that orders it never reaches the phone (tried with an order inside the mail server) |
+| Somebody finds out which mailboxes exist | A mailbox without ActiveSync, an unknown address and a wrong password get the same answer; the password is asked first. `/dav/pal/<address>` works only for the own address (both compared, also headers) |
+| Companies see each other's calendar | The mail server takes all customers for one company. `shareFreeBusy` is off, `scripts/doctor.sh` asks for it, and the gateway refuses to ask for free times |
+| A lost phone | With CalDAV, CardDAV and IMAP: its app password is removed, on the page of the owner or by an administrator. What is on the phone stays there: only the maker of the phone can erase it (Find My) |
+| Somebody gets the link to the profile | No password is in it, only the address and names of servers. 10 minutes, for this purpose only, and never in a log or an audit entry (tested) |
+| A forged profile | Ours is not signed, so an iPhone cannot tell it from another one. The page of the owner is the only place that offers it. Signing needs the key of the certificate of the proxy, and the API faces the internet and must not have that |
+| A phone that waits for mail is switched off | It gets nothing any more, but its open request ends only after 14 minutes at most |
+
+**Open: ActiveSync does not work with an app password.** The mail server shows a phone only what its password may read by JMAP, and an app password may read nothing there, so that it does not lead round the two-step sign-in. Tried with four sets of rights: with mail, calendar and contacts only, the phone gets no folders and sending answers 130. It works only with `jmapMailboxGet` and `jmapEmailGet` as well, and then the password also reads the mailbox by JMAP. So ActiveSync works today only with the password of the mailbox, and not at all with two-step sign-in. A lost phone then means a new password. Decide this before `ACTIVE_SYNC=on`; `scripts/test-phones.py` fails at two checks until then.
+
+**What stays:** the mail server does not say which app password a phone uses, so removing a phone from the list is not enough to keep it out. A phone that has mail keeps it.
 
 ## How long records are kept
 

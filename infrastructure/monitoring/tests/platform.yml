@@ -579,8 +579,8 @@ tests:
         exp_alerts:
           - exp_labels: { severity: urgent, node: node02 }
             exp_annotations:
-              summary: "Exchange is on at the mail server node02. The key for automatic replies would open every mailbox there."
-              action: "Switch it off in the settings of the mail server, then set new keys with scripts/deploy.sh mail. docs/11, \"The key for automatic replies\"."
+              summary: "An address of Microsoft Exchange is open at the mail server node02. The key for automatic replies would open every mailbox there."
+              action: "Run scripts/deploy.sh mail. It closes them, checks that and sets new keys. ActiveSync for phones may stay on: only its own address is open then. docs/11, \"The key for automatic replies\"."
       - { eval_time: 29m, alertname: AutomaticRepliesStandStill, exp_alerts: [] }
       - eval_time: 31m
         alertname: AutomaticRepliesStandStill

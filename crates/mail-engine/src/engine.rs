@@ -4,7 +4,7 @@ use secrecy::SecretString;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{DnsRecord, MailError, OldMail, QueuedMessageId};
+use crate::{DnsRecord, EnginePhone, MailError, OldMail, QueuedMessageId};
 
 /// Identifier assigned by the mail server to a domain.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -610,4 +610,11 @@ pub trait MailEngine: Send + Sync {
         id: &EngineForwarderId,
         owner_ref: Uuid,
     ) -> Result<(), MailError>;
+
+    /// The phones that synchronize this mailbox by ActiveSync. `None`: the server does not offer
+    /// it.
+    async fn phones(&self, account: &AccountRef) -> Result<Option<Vec<EnginePhone>>, MailError>;
+    /// Ends what the phone and the server had in common. It begins anew by itself while its
+    /// password is right. Nothing is erased on the phone.
+    async fn remove_phone(&self, account: &AccountRef, slot: u16) -> Result<(), MailError>;
 }

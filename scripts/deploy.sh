@@ -330,7 +330,7 @@ set_up_mail_server() {
   stalwart resolver "$subnet.1.253"
   mail_certificate
   # New keys: this has to be the last step.
-  put STALWART_SETUP "$mail_setup"
+  put STALWART_SETUP "$(mail_setup_wanted)"
 }
 # Every time, so that a new password in .env needs nothing else. Those of the platform itself
 # are not among them: PLATFORM_APP_PASSWORD and PLATFORM_OWNER_PASSWORD are changed by hand.
@@ -666,7 +666,7 @@ install() {
   }
   not_restored
 
-  if [[ "$(setting STALWART_SETUP)" != "$mail_setup" ]]; then
+  if [[ "$(setting STALWART_SETUP)" != "$(mail_setup_wanted)" ]]; then
     step "Mail server"
     with_administrator set_up_mail_server
     scripts/render-secrets.py >/dev/null
@@ -854,7 +854,7 @@ renew_settings() {
   make_secrets
   scripts/render-secrets.py >/dev/null
   scripts/render-monitoring.py 2>/dev/null
-  [[ "$(setting STALWART_SETUP)" == "$mail_setup" ]] || {
+  [[ "$(setting STALWART_SETUP)" == "$(mail_setup_wanted)" ]] || {
     step "New settings for the mail server"
     scripts/deploy.sh mail-settings
   }
@@ -900,15 +900,25 @@ knows_absences() { # version
   local settings; settings="$(sed -n 's/^mail_setup=//p' "releases/$1/scripts/lib.sh")"
   ((${settings:-0} >= 18))
 }
+# Rules for signing in, two-step sign-in of mailboxes from the portal, and phones came with these.
+knows_sign_in_rules() { # version
+  local settings; settings="$(sed -n 's/^mail_setup=//p' "releases/$1/scripts/lib.sh")"
+  ((${settings:-0} >= 22))
+}
 # What the version before does to them, as tried with 0.11.0: scripts/test-way-back.sh. Says
 # nothing if there are none, or if the upgrade never came to the database.
 unknown_to() { # version
   local what count found
-  ! knows_absences "$1" || return 0
+  ! knows_sign_in_rules "$1" || return 0
   found="$(sql "SELECT to_regprocedure('infrastructure.unknown_before()') IS NOT NULL")" || return 1
   [[ "$found" == t ]] || return 0
   found="$(sql "SELECT what, how_many FROM infrastructure.unknown_before()")" || return 1
-  ! knows_groups "$1" || found="$(sed -n '/^automatic replies|/p' <<<"$found")"
+  local newest='companies and resellers with rules|two-step sign-in|companies whose phones'
+  if knows_absences "$1"; then
+    found="$(grep -E "$newest" <<<"$found" || true)"
+  elif knows_groups "$1"; then
+    found="$(grep -E "^automatic replies\||$newest" <<<"$found" || true)"
+  fi
   [[ -n "$found" ]] || return 0
   echo "Version $1 does not know all that people have here:"
   while IFS='|' read -r what count; do
@@ -918,6 +928,8 @@ unknown_to() { # version
       "shared mailboxes") what+=". They go on, but nobody can add or take out people" ;;
       "imports of old mail") what+=". They stand still" ;;
       "automatic replies") what+=". Those that are on answer until their last day, but none begins, and filters of their owners that rest for them do not come back" ;;
+      "companies and resellers with rules for signing in") what+=". Nobody enforces them until the next upgrade, except the networks and locks that the mail server has already" ;;
+      "companies whose phones synchronize by ActiveSync") what+=". These phones get nothing until the next upgrade" ;;
       "mailboxes that wait for the password of their owner") what+=". Their links do not work until the next upgrade, and may have expired by then. An administrator can set a password" ;;
     esac
     echo "  $count $what."
@@ -1029,6 +1041,12 @@ apply() {
   local works=yes
   lock
   may_change
+  # ACTIVE_SYNC was changed. The mail server closes the other addresses of Exchange before it
+  # lets phones in.
+  if [[ "$(setting STALWART_SETUP)" =~ ^[0-9]+(-phones)?$ && "$(setting STALWART_SETUP)" != "$(mail_setup_wanted)" ]]; then
+    step "New settings for the mail server"
+    with_administrator set_up_mail_server
+  fi
   scripts/render-secrets.py >/dev/null
   scripts/render-monitoring.py
   metrics_roles && scripts/backup-reporters.sh && start_all || works=''

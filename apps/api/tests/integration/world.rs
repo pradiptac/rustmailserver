@@ -27,7 +27,7 @@ use resellermail_mail_engine::{
     MailEngine, MailError, MailQueue, Owners, QueuePage, QueuedMessage, QueuedMessageId,
 };
 use resellermail_mail_imports::Setup;
-use resellermail_mailboxes::{Lane, address_requested, code_requested};
+use resellermail_mailboxes::{Lane, PhoneServer, address_requested, code_requested};
 use resellermail_monitoring::Monitoring;
 use resellermail_nodes::{Node, Nodes, check};
 use resellermail_notifications::{Job, Message, claim, finish};
@@ -75,6 +75,8 @@ impl Drop for Database {
 
 /// Name of the mail node that the API of the tests is connected to.
 pub const NODE: &str = "node01";
+/// Where phones find ActiveSync.
+pub const PHONES: &str = "phones.platform.test";
 
 /// A mail server that does what the test wants and remembers its calls.
 pub struct FakeQueue {
@@ -514,7 +516,9 @@ impl World {
         });
         let engine = Arc::<FakeEngine>::default();
         let owners = Arc::new(FakeOwners(Arc::clone(&engine))) as Arc<dyn Owners>;
-        let state = state.with_owners([(NODE.to_owned(), owners)].into(), Some(mailbox_sealer()));
+        let state = state
+            .with_owners([(NODE.to_owned(), owners)].into(), Some(mailbox_sealer()))
+            .with_phones(PhoneServer::at(PHONES));
         Self {
             auth: Arc::clone(&state.auth),
             router: router(state.clone(), Arc::default()),
@@ -604,6 +608,12 @@ impl World {
         );
     }
 
+    /// As if the operator did not offer ActiveSync.
+    pub fn without_active_sync(&mut self) {
+        let state = self.state.clone().with_phones(PhoneServer::default());
+        self.router = router(state, Arc::default());
+    }
+
     pub fn switch_online_payment_off(&mut self) {
         self.router = self.offline.clone();
     }
@@ -649,6 +659,7 @@ impl World {
         let engine = Arc::clone(engine) as Arc<dyn MailEngine>;
         resellermail_mailboxes::Worker::new(self.auth.db().clone(), engine, node)
             .with_sealer(mailbox_sealer())
+            .with_phones(true)
     }
 
     pub fn absence_worker(&self) -> resellermail_mailboxes::AbsenceWorker {

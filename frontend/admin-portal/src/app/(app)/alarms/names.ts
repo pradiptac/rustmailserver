@@ -16,7 +16,7 @@ export const ALARMS: readonly (readonly [group: string, names: Readonly<Record<s
     MoveStuck: "Move does not end",
     MovesHeld: "Moves wait after a restore",
     ImportStandsStill: "Old mail does not come over",
-    ExchangeIsOn: "Exchange is on",
+    ExchangeIsOn: "An address of Exchange is open",
     AutomaticRepliesStandStill: "Automatic replies stand still",
   }],
   ["Abuse", {

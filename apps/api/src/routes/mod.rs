@@ -28,6 +28,7 @@ mod mailboxes;
 mod mailboxes_bulk;
 mod monitoring;
 mod payments;
+mod phones;
 mod plans;
 mod portal_rules;
 mod prices;
@@ -209,6 +210,13 @@ fn mailbox_security() -> OpenApiRouter<AppState> {
             mailbox_security::remove_all_app_passwords
         ))
         .routes(routes!(mailbox_security::remove_app_password))
+        .routes(routes!(phones::rules, phones::set_rules))
+        .routes(routes!(phones::phones))
+        .routes(routes!(phones::remove))
+        .routes(routes!(phones::own))
+        .routes(routes!(phones::remove_own))
+        .routes(routes!(phones::make_profile))
+        .routes(routes!(phones::profile))
 }
 
 fn others() -> OpenApiRouter<AppState> {

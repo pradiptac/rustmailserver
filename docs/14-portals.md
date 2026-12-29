@@ -155,6 +155,15 @@ Owners have no account in the portal. The webmail and our emails lead them to `/
 
 - **"Security of my mailbox"** (`pages/mailbox/security`): two-step sign-in, app passwords and the password. It has a session of its own, 15 minutes in a cookie that scripts cannot read; `ownerCall()` in `lib/session.ts` speaks to it, and `expired` leads back to the sign-in with a word about why. One thing at a time: `Step` replaces what was there, gives its heading the focus, and a mailbox that waits shows nothing but the way out. What the owner has to prove first is `proof` of the API: a link, a code, or the administrator. Nobody can scan the screen of a phone with the same phone, so there is also a button that opens the app. Recovery codes and app passwords exist only in memory; the browser asks before it leaves the codes.
 
+### Phones
+
+- **A password for each phone.** The page asks for an app password first, named after the phone. Without two-step sign-in the password of the mailbox works too, but then a lost phone means a new password for everything.
+- **iPhone:** `POST /mailbox-security/phone-profile` gives an address for a QR code and a button. It works for 10 minutes, and more than once, because the iPhone fetches it again. The profile sets up mail, calendar and contacts, as far as the mailbox may use them, and has no password in it: the iPhone asks for one.
+- **It says "Not Signed" in red.** That is so for every profile without a signature. The page has to say it before, or people stop there. Signing would need a private key in the API, which faces the internet; the only one we have is that of the proxy and stays there. An iPhone then goes to Settings, "Profile Downloaded", Install.
+- **ActiveSync takes only the password of the mailbox today,** no app password, and does not work with two-step sign-in (docs/11). The page must not offer it as a use of an app password.
+- **Android:** with ActiveSync, "Exchange" in the app for mail, with `phones.active_sync`. Without it IMAP and SMTP, and for calendar and contacts an app such as DAVx5 with the address in `phones.calendars`.
+- **List of phones** only with ActiveSync. "Remove" ends what the phone has synchronized. It comes back while its password is right, so the dialog also offers to remove the app password. Nothing is ever erased on a phone, and no screen may promise it.
+
 ## Signing in
 
 - **"Confirm it is you":** some changes need the own password once more (403 `CONFIRMATION_NEEDED`). No screen has to know which: `answerOf()` in `lib/session.ts` sends each request through `confirmed()` (`lib/confirm.ts`). It asks, sends the same request again with `confirm`, and gives the screen only the last answer. The window opens above the one that has sent the request (`ConfirmPlace` in each `Dialog` and in the page), so that the focus stays inside and Escape closes only the top one. Cancel ends the request with `CANCELLED`, which `useSubmit` does not show: the form is as it was.

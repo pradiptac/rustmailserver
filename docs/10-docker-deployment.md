@@ -37,7 +37,7 @@ It ends by itself when no move needs it within the next ten minutes. With `--wai
 
 In development the first four are in `.env.move`. It also needs `RM__EMAILS__ENCRYPTION_KEYS` and the addresses of the portals, for its emails.
 
-**Automatic replies.** The provisioning worker sets them with a key of its own for each mail server, `RM__ABSENCE_NODES__<NAME>__API_KEY`. There is nothing to set up: `dev-up.sh` and `deploy.sh`, also as part of an upgrade, put them into `.env.absence`. **Never switch Exchange on in the settings of a mail server:** with it, this key would open every mailbox. `scripts/doctor.sh` and the alarm `ExchangeIsOn` look after it.
+**Automatic replies.** The provisioning worker sets them with a key of its own for each mail server, `RM__ABSENCE_NODES__<NAME>__API_KEY`. There is nothing to set up: `dev-up.sh` and `deploy.sh`, also as part of an upgrade, put them into `.env.absence`. **Never switch Exchange on by hand in the settings of a mail server:** with it, this key would open every mailbox. For phones there is `ACTIVE_SYNC`, see [Phones with ActiveSync](#phones-with-activesync). `scripts/doctor.sh` and the alarm `ExchangeIsOn` look after it.
 
 **Import worker.** It brings old mail along from other providers and always runs. It is the only process that connects to servers that customers name, so it is alone in the network `import-out`. There is nothing to set up: `dev-up.sh` and `deploy.sh`, also as part of an upgrade, make `IMPORTS_ENCRYPTION_KEYS` and the keys in `.env.import`.
 
@@ -239,7 +239,7 @@ A domain that serves nothing else, such as `mailzone.example`, for what is descr
 ```mermaid
 flowchart LR
   B[Browser] --> T[Traefik]
-  T -->|/jmap, /.well-known/jmap| G[Gateway]
+  T -->|/jmap, /dav, /.well-known| G[Gateway]
   T -->|everything else| W[Bulwark]
   W --> G
   G -->|by domain| S1[Stalwart node01]
@@ -255,12 +255,13 @@ flowchart LR
 - **Only known hosts answer.** Bulwark shows the list of all brands to a host it does not know. New hosts therefore get to Bulwark first and to Traefik last, and those that end the other way round.
 - **Former addresses of a brand** redirect to the current one.
 - **One address for the customers of all mail servers.** The gateway (HAProxy, `infrastructure/webmail/gateway`) reads the address of the person from the password sign-in, the token or the sign-in form, and picks the server by the domain. The second step of a two-step sign-in names nobody; there the gateway remembers the challenge (PKCE) of the first step for 15 minutes. If the server of a person is down, the person gets an error and never another server.
-- **The list of domains** comes from the usage worker as a file, every 3 seconds if it changed. A small Lua script in HAProxy looks for a new file every 2 seconds. So nobody needs access to HAProxy's control socket, it never restarts, and no upload or event stream breaks. A domain that moved is served by its new server within about 5 seconds.
+- **The lists of domains, of names and of phones** (each further address of a mailbox with its first one, and who may use ActiveSync) come from the usage worker as files, every 3 seconds if they changed. A small Lua script in HAProxy looks for new files every 2 seconds. So nobody needs access to HAProxy's control socket, it never restarts, and no upload or event stream breaks. A domain that moved is served by its new server within about 5 seconds.
 - **An unknown domain** goes to the first server and gets the same answer as a wrong password.
 - **The gateway refuses our own API keys,** whatever address the visitor claims, and logs only method, first part of the path, status, server and time.
 - **Two-step sign-in** needs an OAuth client at the mail server. Every server has the same one, `resellermail-webmail`. Its only redirect address is a fixed one of Bulwark that no browser ever opens, so new addresses of brands change nothing and no process needs the right to change clients. Bulwark asks to register a client; the gateway answers with this one. Bulwark shows the address of the gateway in `/api/config`; it is a name inside our network that nobody reaches from outside.
 - **Passwords, two-step sign-in and app passwords** are not in the webmail (`STALWART_FEATURES=false`), because the people have no right to change them at the mail server. The link "Security of my mailbox" in the settings leads to `/mailbox-security`, and Traefik sends that on to the portal of the same brand. With that page masked addresses, API keys and the link for the mobile app are gone too.
-- **Of the mail server only JMAP is reachable,** not its administration, sign-in pages or `/api`.
+- **Of the mail server only JMAP, calendars and contacts are reachable,** not its administration, sign-in pages or `/api`.
+- **Calendar and contacts** (CalDAV and CardDAV) use every host name of the webmail, below `/dav`; `/.well-known/caldav` and `/.well-known/carddav` lead there. Everybody finds the own ones and what others share. The mail server answers differently for an address that exists and one that does not, so the gateway steps in (`dav` in `domains.lua`): `/dav/pal/<address>` works only for the own address, and a calendar of somebody else that is not shared is always 404. Asking for the free times of others and changing who may read a calendar are refused here; the webmail does the second. Each mailbox has the switch `allowed.dav`.
 - **Traefik overwrites `X-Forwarded-For`,** sets the usual security headers, and HSTS with HTTPS. The portals set their own headers, see [14-portals.md](14-portals.md). Bulwark brings its own content security policy.
 - **Bulwark** runs read-only, without root and capabilities, without its administration, telemetry and update check. `WEBMAIL_SESSION_SECRET` encrypts "stay signed in"; a new one signs those people out.
 - **AGPL:** everybody who uses it must be able to get its source. "About" in the webmail links to the exact version (`SOURCE_CODE_URL`). If we ever change the code, the link must lead to our version. **Needs legal review before launch.**
@@ -274,6 +275,20 @@ flowchart LR
 | `RM__WEBMAIL__DOMAINS_DIR` | Volume for the gateway |
 
 It also needs the addresses of the portals above.
+
+### Phones with ActiveSync
+
+**Not ready for customers:** it does not work with an app password, so not with two-step sign-in either. See the open point in [docs/11](11-security-assessment.md).
+
+Off by default. The protocol belongs to Microsoft: **ask a lawyer before you switch it on.** Mail, calendar and contacts work on phones without it, and the page of the owner makes a profile for iPhones.
+
+1. Write `ACTIVE_SYNC=on` into `.env`, then `scripts/deploy.sh apply`. It gives the mail server its settings again, with new keys and a restart of less than a minute. A second mail server needs `scripts/add-node.sh` once more, as after an upgrade. In development: `scripts/dev-up.sh`.
+2. `scripts/doctor.sh` has to say that the addresses of Exchange are closed.
+3. Each company switches it on for itself, under the rules for signing in. Each mailbox has a switch of its own, which is on.
+
+Phones use the server `phones.<BRAND_ZONE>`, which the certificate and the DNS entry of the brands cover. Traefik passes on only `/Microsoft-Server-ActiveSync` there, to port 8082 of the gateway. The gateway lets in whom the list `phones` names, which comes from the usage worker like the other lists. Everybody else gets the answer to a wrong password, or 403 if the password was right.
+
+`ACTIVE_SYNC=off` and `apply` closes it again: the gateway within seconds, the mail server with its new settings. The switches of the companies stay as they are.
 
 ### Updating the webmail
 

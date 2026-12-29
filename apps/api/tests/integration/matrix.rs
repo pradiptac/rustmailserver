@@ -621,6 +621,26 @@ fn routes() -> BTreeMap<&'static str, Access> {
             "POST /api/v1/mailboxes/{id}/two-step/link",
             On(Mailbox, "mailboxes:manage", json!({"link": true})),
         ),
+        (
+            "GET /api/v1/customers/{id}/sign-in-rules/phones",
+            On(Customer, "mailboxes:read", none.clone()),
+        ),
+        (
+            "PUT /api/v1/customers/{id}/sign-in-rules/phones",
+            On(Customer, "mailboxes:manage", json!({"active_sync": true})),
+        ),
+        (
+            "GET /api/v1/mailboxes/{id}/phones",
+            On(Mailbox, "mailboxes:manage", none.clone()),
+        ),
+        (
+            "DELETE /api/v1/mailboxes/{id}/phones/{phone}",
+            On(Mailbox, "mailboxes:manage", none.clone()),
+        ),
+        ("GET /api/v1/mailbox-security/phones", Public),
+        ("DELETE /api/v1/mailbox-security/phones/{phone}", Public),
+        ("POST /api/v1/mailbox-security/phone-profile", Public),
+        ("GET /api/v1/mailbox-phone-profile/{token}", Public),
         // The password of the mailbox, and then a cookie, is the proof.
         ("GET /api/v1/mailbox-security", Public),
         ("POST /api/v1/mailbox-security/link", Public),
@@ -1196,6 +1216,9 @@ fn any_body(route: &str) -> Value {
     {
         return json!({"link": true});
     }
+    if route == "PUT /api/v1/customers/{id}/sign-in-rules/phones" {
+        return json!({"active_sync": false});
+    }
     if route == "PUT /api/v1/customers/{id}/sign-in-rules/mailboxes" {
         return json!({"two_step_days": null, "networks": []});
     }
@@ -1346,6 +1369,7 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/customers/{id}/usage",
     "GET /api/v1/customers/{id}/password-help",
     "GET /api/v1/customers/{id}/sign-in-rules/mailboxes",
+    "GET /api/v1/customers/{id}/sign-in-rules/phones",
     "POST /api/v1/customers/{id}/sign-in-rules/mailboxes/preview",
     "GET /api/v1/customers/{id}/sign-in-rules/countries",
     "GET /api/v1/usage",
@@ -1401,6 +1425,8 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/abuse-cases/{id}",
     "GET /api/v1/mailboxes/{id}/app-passwords",
     "DELETE /api/v1/mailboxes/{id}/app-passwords",
+    "GET /api/v1/mailboxes/{id}/phones",
+    "DELETE /api/v1/mailboxes/{id}/phones/{phone}",
     "POST /api/v1/mailboxes/{id}/suspend",
     "POST /api/v1/mailboxes/{id}/restore",
     "GET /api/v1/mailboxes/{id}/absence",
@@ -3232,7 +3258,25 @@ async fn the_same_requests_work_inside_the_scope() {
                 }
                 _ => {}
             }
-            let route = caller.fill(route);
+            let mut route = caller.fill(route);
+            if route.ends_with("/phones/{phone}") {
+                for sql in [
+                    "INSERT INTO customer.sign_in_rules (customer_id, active_sync)
+                     SELECT customer_id, true FROM mail.mailboxes WHERE id = $1
+                     ON CONFLICT (customer_id) DO UPDATE SET active_sync = true",
+                    "INSERT INTO mail.mailbox_phones (mailbox_id, customer_id, phones)
+                     SELECT id, customer_id, '[{\"device_id\": \"TEST1234567890\", \"kind\": \"iPhone\",
+                         \"first_seen_at\": null, \"last_seen_at\": null}]'
+                     FROM mail.mailboxes WHERE id = $1
+                     ON CONFLICT (mailbox_id) DO UPDATE SET phones = excluded.phones, removing = '{}'",
+                ] {
+                    sqlx::query(sql).bind(id).execute(&w.root).await.unwrap();
+                }
+                let path = format!("/api/v1/mailboxes/{id}/phones");
+                let phones = w.get(&path).token(&token).send().await.expect(200);
+                let phone = phones.data()["items"][0]["id"].as_str().unwrap();
+                route = route.replace("{phone}", phone);
+            }
             let body = match body {
                 Value::Null => Value::Null,
                 body => serde_json::from_str(&caller.fill(&body.to_string())).unwrap(),

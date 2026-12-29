@@ -412,17 +412,38 @@ check_own_domain() {
     LOOK "MAIL_POSTMASTER_TO is empty. Who reads what is sent to postmaster@ and abuse@ of the own domain?"
 }
 
-# With it on, the key for automatic replies could open every mailbox (docs/11). The workers then
-# stop using it, but nobody else has to have it either.
+# Open to a key, they open every mailbox to the one for automatic replies (docs/11). The workers
+# then stop using it, but nobody else has to have it either. With ACTIVE_SYNC=on, Exchange is on
+# at the mail server, and a rule closes all of this. The gateway alone reaches ActiveSync, at a
+# port of its own.
+exchange_addresses=(/ews/exchange.asmx /mapi/emsmdb /oab/oab.xml /autodiscover/autodiscover.xml /Microsoft-Server-ActiveSync)
 check_exchange() {
-  local name at code
+  local name at code address
   while read -r name at _; do
     [[ -n "$name" && "$name" != \#* ]] || continue
-    code="$(curl -s -k -m 10 -o /dev/null -w '%{http_code}' --noproxy '*' "$at/ews/exchange.asmx" 2>/dev/null)" || code="${code:-000}"
+    for address in "${exchange_addresses[@]}"; do
+      code="$(curl -s -k -m 10 -o /dev/null -w '%{http_code}' --noproxy '*' "$at$address" 2>/dev/null)" || code="${code:-000}"
+      [[ "$code" == 404 ]] || break
+    done
     case "$code" in
-      404) ok "Exchange is off at $name" ;;
-      000) LOOK "$name does not answer at $at, so nobody knows whether Exchange is off. It has to be." ;;
-      *) WRONG "Exchange is on at $name (HTTP $code). Switch it off in the settings of the mail server, then set new keys with $set_up: with it on, the key for automatic replies opens every mailbox." ;;
+      404) ok "The addresses of Exchange are closed at $name" ;;
+      000) LOOK "$name does not answer at $at, so nobody knows whether the addresses of Exchange are closed. They have to be." ;;
+      *) WRONG "Exchange is open at $name: $address answers HTTP $code. Set up the mail server again with $set_up, which closes it and sets new keys: with it open, the key for automatic replies opens every mailbox." ;;
+    esac
+  done < <(cat .mail-nodes 2>/dev/null)
+}
+# The mail server takes all its customers for one company.
+check_busy_times() {
+  local name url prefix now
+  while read -r name url _; do
+    [[ -n "$name" && "$name" != \#* ]] || continue
+    prefix="$([[ "$name" == node01 ]] && echo STALWART || echo "STALWART_${name^^}")"
+    now="$(STALWART_URL="$url" STALWART_KEY="$(setting "${prefix}_API_KEY")" STALWART_NODE="$name" \
+      python3 "$self/stalwart_bootstrap.py" busy-times 2>/dev/null)" || now=''
+    case "$now" in
+      off) ok "Nobody at $name sees when people of another customer are busy" ;;
+      on) WRONG "At $name everybody with a mailbox can ask when people of other customers are busy. Set it again with $set_up." ;;
+      *) LOOK "$name does not say whether people see when those of other customers are busy. If the key is from an older version, set new keys with $set_up." ;;
     esac
   done < <(cat .mail-nodes 2>/dev/null)
 }
@@ -452,6 +473,7 @@ check_mail() {
     for address in ${at//,/ }; do mail_server "$address" "$public"; done
   done
   check_exchange
+  check_busy_times
   check_session_limit
   # Many hosts block it until somebody asks them.
   local there

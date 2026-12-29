@@ -1813,6 +1813,55 @@ async fn has(node: Node, account: &str, subject: &str) -> usize {
     emails.iter().filter(|e| e["subject"] == subject).count()
 }
 
+/// Programs leave things out that the server adds to everything that is made by JMAP.
+#[tokio::test]
+#[ignore = "needs two running servers; use scripts/test-move-engine.sh"]
+async fn what_came_by_caldav_and_carddav_moves_too() {
+    let mut world = World::new(&["anna"]).await;
+    let anna = world.items[0].address.clone();
+    let event = |id: &str, more: &str| {
+        format!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//test//EN\r\nBEGIN:VEVENT\r\n\
+             UID:{id}\r\n{more}DTSTART:20310105T100000Z\r\nDTEND:20310105T110000Z\r\n\
+             SUMMARY:{id}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        )
+    };
+    let card = |id: &str, more: &str| {
+        format!("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:{id}\r\n{more}FN:{id}\r\nEND:VCARD\r\n")
+    };
+    let stamp = "DTSTAMP:20261229T000000Z\r\n";
+    let made = format!("{stamp}CREATED:20200101T000000Z\r\n");
+    let weekly = format!("{stamp}RRULE:FREQ=WEEKLY;COUNT=4\r\n");
+    let address = "N:Doe;Jane;M;Dr;\r\nADR;TYPE=HOME:;;Street 1;Town;;123;India\r\n";
+    let all = [
+        ("cal", "one.ics", "text/calendar", event("one", stamp)),
+        ("cal", "two.ics", "text/calendar", event("two", "")),
+        ("cal", "three.ics", "text/calendar", event("three", &made)),
+        ("cal", "four.ics", "text/calendar", event("four", &weekly)),
+        ("card", "one.vcf", "text/vcard", card("one", address)),
+        ("card", "two.vcf", "text/vcard", card("two", "")),
+        (
+            "card",
+            "three.vcf",
+            "text/vcard",
+            card("three", "N:Bert;;;;\r\n"),
+        ),
+    ];
+    for (kind, name, content, text) in all {
+        let url = format!("{}/dav/{kind}/{anna}/default/{name}", Source.env("URL"));
+        let put = http().put(url).basic_auth(&anna, Some(PASSWORD));
+        let answer = put.header("Content-Type", content).body(text).send().await;
+        assert_eq!(answer.unwrap().status(), 201, "{name}");
+    }
+    let mover = world.prepare().await;
+    world.copy(&*mover).await;
+    world.check(&*mover).await;
+    assert_eq!(Target.get("CalendarEvent", world.t(0)).await.len(), 4);
+    assert_eq!(Target.get("ContactCard", world.t(0)).await.len(), 3);
+    mover.end().await.unwrap();
+    world.remove().await;
+}
+
 #[tokio::test]
 #[ignore = "needs two running servers; use scripts/test-move-engine.sh"]
 async fn a_domain_moves_with_everything() {

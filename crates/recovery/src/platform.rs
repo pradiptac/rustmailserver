@@ -234,10 +234,10 @@ async fn mailbox_owners(step: &mut Step, since: OffsetDateTime) -> Result<(), Re
         .await?;
     }
     step.check(format!(
-        "After {since}: what companies changed about two-step sign-in and allowed networks of \
-         their mailboxes, and which mailboxes are exempt, is as before. Ask those who may have \
-         changed it: a mailbox may be open from more networks than its company wants, or wait \
-         for two-step sign-in without need."
+        "After {since}: what companies changed about two-step sign-in, allowed networks and phones \
+         of their mailboxes, and which mailboxes are exempt, is as before. Ask those who may have \
+         changed it: a mailbox may be open from more networks or to more phones than its company \
+         wants, or wait for two-step sign-in without need."
     ));
     let codes = sqlx::query_scalar!(
         r#"SELECT count(DISTINCT mailbox_id) AS "count!" FROM mail.mailbox_recovery_codes

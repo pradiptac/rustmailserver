@@ -75,6 +75,8 @@ pub struct Worker {
     pub(crate) node: Arc<str>,
     /// Opens what the owner of a mailbox set up two-step sign-in with.
     pub(crate) sealer: Option<Arc<Sealer>>,
+    /// The operator offers ActiveSync.
+    pub(crate) phones: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -412,7 +414,15 @@ impl Worker {
             engine,
             node: node.into(),
             sealer: None,
+            phones: false,
         }
+    }
+
+    /// Whether it asks the mail server for the phones of each mailbox.
+    #[must_use]
+    pub const fn with_phones(mut self, offered: bool) -> Self {
+        self.phones = offered;
+        self
     }
 
     /// Without it, no owner of a mailbox can set up two-step sign-in.
@@ -765,12 +775,17 @@ impl Worker {
             }
             self.own_work_done(mailbox, &own, state).await?;
         }
+        // Without its password a phone never comes back.
+        let phones = match &done {
+            Ok(_) => {
+                let all_go = mailbox.password_hash.is_some() || revoke;
+                self.see_phones(mailbox, &account, all_go).await?
+            }
+            Err(_) => None,
+        };
         let next = self.finish(mailbox, done).await?;
-        Ok(if own.opens_a_place {
-            next.min(PLACE_SECONDS)
-        } else {
-            next
-        })
+        let place = own.opens_a_place.then_some(PLACE_SECONDS);
+        Ok([place, phones].into_iter().flatten().fold(next, f64::min))
     }
 
     /// A shared mailbox and who can open it. While it is closed nobody can.

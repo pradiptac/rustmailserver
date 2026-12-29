@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes m SET next_run_at = now()\n         WHERE m.id = $1 AND m.status = 'active' AND m.failures = 0 AND m.next_run_at > now()\n           AND m.checked_at < now() - make_interval(secs => CASE\n               WHEN EXISTS (SELECT 1 FROM mail.mailbox_phones p WHERE p.mailbox_id = m.id)\n               THEN $2::float8 ELSE $3 END)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "89382776496de0b02a4a43b8b6178b326dd34920e1760a5fe06b5e9df1f8e181"
+}

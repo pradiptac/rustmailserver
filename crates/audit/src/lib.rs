@@ -127,9 +127,12 @@ actions! {
     MailboxAppPasswordCreated = "mailbox.app_password_created", "security", "Owner made an app password";
     MailboxAppPasswordRemoved = "mailbox.app_password_removed", "security", "Owner removed an app password";
     MailboxPasswordChangedByOwner = "mailbox.password_changed_by_owner", "security", "Owner changed the mailbox password";
+    MailboxPhoneRemoved = "mailbox.phone_removed", "security", "Removed a phone from a mailbox";
+    MailboxPhoneProfile = "mailbox.phone_profile_made", "security", "Owner asked for the settings for an iPhone";
     MailboxTwoStepReminded = "mailbox.two_step_reminded", "admin", "Reminded the owner of a mailbox of two-step sign-in";
     MailboxLocked = "mailbox.locked", "security", "Mailbox waits for two-step sign-in";
     MailboxUnlocked = "mailbox.unlocked", "security", "Mailbox no longer waits for two-step sign-in";
+    PhoneRulesChanged = "sign_in_rules.phones_changed", "security", "Changed whether phones can use ActiveSync";
     MailboxesSignInRulesChanged = "sign_in_rules.mailboxes_changed", "security", "Changed how owners of mailboxes sign in";
     MailboxesImported = "mailbox.imported", "admin", "Created many mailboxes";
     ForwarderCreated = "forwarder.created", "admin", "Created a forwarding address";

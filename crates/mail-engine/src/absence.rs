@@ -58,11 +58,22 @@ pub struct Filters {
     pub with_reply: bool,
 }
 
+/// One switch of the mail server turns on all of them. If phones may use ActiveSync, a rule of the
+/// server closes these, and ActiveSync itself at every port except the one for phones.
+/// `scripts/stalwart_bootstrap.py` sets the rule, and `scripts/doctor.sh` asks the same.
+const EXCHANGE: [&str; 5] = [
+    "/ews/exchange.asmx",
+    "/mapi/emsmdb",
+    "/oab/oab.xml",
+    "/autodiscover/autodiscover.xml",
+    "/Microsoft-Server-ActiveSync",
+];
+
 #[derive(Debug, thiserror::Error)]
 pub enum AbsenceError {
-    /// With Exchange on, the key would open all mailboxes.
+    /// With an address of Exchange open, the key would open all mailboxes.
     #[error(
-        "Exchange is not switched off at this mail server (HTTP {0}), so the key for automatic replies is not used"
+        "Exchange is not closed at this mail server (HTTP {0}), so the key for automatic replies is not used"
     )]
     Exchange(u16),
     #[error(transparent)]
@@ -91,7 +102,7 @@ pub struct StalwartAbsences {
     client: JmapClient,
     /// Without the key.
     visitor: reqwest::Client,
-    exchange: String,
+    exchange: [String; EXCHANGE.len()],
 }
 
 #[derive(Deserialize)]
@@ -221,7 +232,7 @@ impl StalwartAbsences {
         Ok(Self {
             client: JmapClient::for_content(base_url, api_key, ca_certificate)?,
             visitor: visitor.build().map_err(setup)?,
-            exchange: format!("{}/ews/exchange.asmx", base_url.trim_end_matches('/')),
+            exchange: EXCHANGE.map(|path| format!("{}{path}", base_url.trim_end_matches('/'))),
         })
     }
 
@@ -240,21 +251,24 @@ impl StalwartAbsences {
 #[async_trait::async_trait]
 impl Absences for StalwartAbsences {
     async fn closed(&self) -> Result<(), AbsenceError> {
-        let answer = self.visitor.get(&self.exchange).send().await.map_err(|_| {
-            // Nobody knows, and then the key is not used either.
-            MailError::Unreached("no answer about Exchange".into())
-        })?;
-        match answer.status() {
-            StatusCode::NOT_FOUND => Ok(()),
-            // Between the server and us, or while it starts.
-            StatusCode::BAD_GATEWAY
-            | StatusCode::SERVICE_UNAVAILABLE
-            | StatusCode::GATEWAY_TIMEOUT
-            | StatusCode::TOO_MANY_REQUESTS => {
-                Err(MailError::Unreached("no answer about Exchange".into()).into())
+        for address in &self.exchange {
+            let answer = self.visitor.get(address).send().await.map_err(|_| {
+                // Nobody knows, and then the key is not used either.
+                MailError::Unreached("no answer about Exchange".into())
+            })?;
+            match answer.status() {
+                StatusCode::NOT_FOUND => {}
+                // Between the server and us, or while it starts.
+                StatusCode::BAD_GATEWAY
+                | StatusCode::SERVICE_UNAVAILABLE
+                | StatusCode::GATEWAY_TIMEOUT
+                | StatusCode::TOO_MANY_REQUESTS => {
+                    return Err(MailError::Unreached("no answer about Exchange".into()).into());
+                }
+                status => return Err(AbsenceError::Exchange(status.as_u16())),
             }
-            status => Err(AbsenceError::Exchange(status.as_u16())),
         }
+        Ok(())
     }
 
     async fn look(&self, account: &str) -> Result<AbsenceNow, AbsenceError> {

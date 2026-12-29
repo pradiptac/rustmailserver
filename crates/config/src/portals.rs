@@ -11,6 +11,8 @@ const PLACEHOLDER: &str = "{brand}";
 /// Follows the subdomain of a brand in the address of its webmail. No brand may
 /// have a subdomain that ends like this.
 const WEBMAIL: &str = "-mail";
+/// The subdomain for phones.
+const PHONES: &str = "phones";
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct PortalSettings {
@@ -182,6 +184,12 @@ impl Portals {
     pub fn brand_webmail(&self, subdomain: &str) -> String {
         let label = format!("{subdomain}{WEBMAIL}");
         branded(&self.webmail_base, &self.base_host, &label)
+    }
+
+    /// The host for phones that use ActiveSync, and its address. The certificate of the brands
+    /// covers it, and no brand can have this name.
+    pub fn phones(&self) -> String {
+        branded(&self.base, &self.base_host, PHONES)
     }
 
     /// The domain above all brands.

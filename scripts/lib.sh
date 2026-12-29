@@ -54,7 +54,12 @@ reload_monitoring() {
 # Raise the number when stalwart_bootstrap.py sets something new: the next start or upgrade
 # gives every mail server all settings again.
 # shellcheck disable=SC2034 # for dev-up.sh and deploy.sh
-mail_setup=21
+mail_setup=22
+# What STALWART_SETUP says when a mail server has all of them. Whether phones may use ActiveSync
+# is a setting of the mail server too, so a change of ACTIVE_SYNC gives it all settings again.
+mail_setup_wanted() {
+  if [[ "$(setting ACTIVE_SYNC off)" == on ]]; then echo "$mail_setup-phones"; else echo "$mail_setup"; fi
+}
 # Percent of a disk. The alarm (infrastructure/monitoring/rules/servers.yml), doctor.sh and
 # `deploy.sh status` say the same about it.
 # shellcheck disable=SC2034

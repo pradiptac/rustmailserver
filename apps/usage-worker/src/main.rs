@@ -1,5 +1,5 @@
-//! Usage worker: writes the hosts and brands of the webmail, the mail server of each
-//! domain, and what every customer has on each day, makes the tables for the next days of the
+//! Usage worker: writes the hosts and brands of the webmail, what its gateway knows of domains
+//! and addresses, and what every customer has on each day, makes the tables for the next days of the
 //! mail log, and deletes old records. It has neither a key of the mail server nor one that
 //! reads emails to users.
 
@@ -23,19 +23,23 @@ async fn main() -> anyhow::Result<()> {
     resellermail_runtime::run_worker("usage-worker", &[], |settings, pool| {
         let portals = settings.portals()?;
         let mail_log_days = settings.mail_log.days;
+        let phones = settings.phones.offered();
         let settings = settings
             .webmail
             .clone()
             .context("the webmail section is missing")?;
+        let phone_site = phones
+            .then(|| webmail::PhoneSite::new(&portals.phones(), &settings.mail_url))
+            .transpose()?;
         let db = Db::new(pool);
         Ok(Parts::jobs(async move {
             tokio::try_join!(
-                webmail::keep_written(&settings, async || {
+                webmail::keep_written(&settings, phone_site, async || {
                     let brands = resellermail_brands::live(&db).await?;
                     Ok(webmail::sites(brands, &portals)?)
                 }),
                 domains::keep_written(&settings.domains_dir, async || {
-                    Ok(resellermail_nodes::servers_of_domains(&db).await?)
+                    Ok(resellermail_nodes::routes(&db, phones).await?)
                 }),
                 repeat::<_, _, anyhow::Result<()>, _>("usage_history", USAGE_EVERY, async || {
                     resellermail_tenants::record_usage(&db)

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.mailbox_phones AS p (mailbox_id, customer_id, phones, checked_at)\n             SELECT id, customer_id, $3, now() FROM mail.mailboxes\n             WHERE id = $1 AND leased_until = $2\n             ON CONFLICT (mailbox_id) DO UPDATE SET phones = excluded.phones, checked_at = now(),\n                 -- What came after we looked stays for the next visit.\n                 removing = ARRAY(SELECT unnest(p.removing) EXCEPT SELECT unnest($4::text[]))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Jsonb",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "da6ada7d33f5162da35fcf753864c18ec929018cb4baf04287230b1648df6fd8"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailbox_phones SET removing =\n             ARRAY(SELECT unnest(removing) UNION SELECT $2) WHERE mailbox_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "09c6a6e327815582913a6b159837df64de304bab259d4b87315f181f652b9db5"
+}

@@ -199,7 +199,7 @@ for node in "${nodes[@]}"; do
   prefix=STALWART
   [[ "$node" == node01 ]] || prefix="STALWART_${node^^}"
   keys="$(grep -cE "^${prefix}_(API|QUEUE|MONITOR|REPORTS)_KEY=." .env || true)"
-  [[ "$keys" == 4 ]] && grep -qx "${prefix}_SETUP=$mail_setup" .env || incomplete+=("$node")
+  [[ "$keys" == 4 ]] && grep -qx "${prefix}_SETUP=$(mail_setup_wanted)" .env || incomplete+=("$node")
 done
 if ((${#incomplete[@]})); then
   echo "==> Setting up mail servers: ${incomplete[*]}"
@@ -263,7 +263,7 @@ if ((${#incomplete[@]})); then
   for node in "${incomplete[@]}"; do
     name=STALWART_SETUP
     [[ "$node" == node01 ]] || name="STALWART_${node^^}_SETUP"
-    change "$name" "$mail_setup"
+    change "$name" "$(mail_setup_wanted)"
   done
   trap - EXIT
   end_recovery

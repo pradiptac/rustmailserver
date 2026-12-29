@@ -152,6 +152,7 @@ settings() { # node
   stalwart "$name" webmail
   if [[ -n "${MAIL_GATEWAY:-}" ]]; then
     stalwart "$name" visitors "$MAIL_GATEWAY"
+    stalwart "$name" phones "$(setting ACTIVE_SYNC off)" "$MAIL_GATEWAY"
   else
     echo "Without MAIL_GATEWAY nobody of $name can use the webmail." >&2
   fi

@@ -163,6 +163,7 @@ wrong EMAILS_ENCRYPTION_KEYS "e1:${AUTH#k1:}" "the same key twice"
 wrong IMPORTS_ENCRYPTION_KEYS "i1:${EMAILS#e1:}" "the same key twice"
 wrong MAILBOXES_ENCRYPTION_KEYS "m1:${EMAILS#e1:}" "the same key twice"
 wrong MICROSOFT_CLIENT_SECRET "$(openssl rand -hex 20)" "is there without MICROSOFT_CLIENT_ID"
+wrong ACTIVE_SYNC maybe "neither on nor off"
 wrong AUTH_SIGNING_KEY "$(key)" "openssl genpkey"
 wrong AUTH_PREVIOUS_PUBLIC_KEYS "$(key),abc" "Replacing secrets"
 wrong BACKUP_S3_KEY_SECRET 'wJalr"XUtnFEMI' "quotation mark"
@@ -377,6 +378,28 @@ if part "a new password of the mail server"; then
   ok "$what: the database and the mail server have it before the start"
 fi
 
+if part "phones with ActiveSync, on and off"; then
+  setup="$(sed -n 's/^mail_setup=//p' scripts/lib.sh)"
+  set_to STALWART_SETUP "$setup"
+  # Instead of a mail server: what it is told.
+  printf '#!/bin/bash\n. scripts/lib.sh\necho "phones $(setting ACTIVE_SYNC off)" >> "$W/world/told"\n' > "$W/site/scripts/add-node.sh"
+  echo > "$W/site/scripts/stalwart_bootstrap.py"
+  told() { [[ "$(cat "$W/world/told" 2>/dev/null)" == "$1" ]] || fail "$what: the mail server was told: $(cat "$W/world/told" 2>/dev/null)"; }
+  run scripts/deploy.sh apply || fail "$what: apply does not work"
+  told ""
+  set_to ACTIVE_SYNC on
+  run scripts/deploy.sh apply || fail "$what: apply does not work with it on"
+  told "phones on"
+  grep -qx "STALWART_SETUP=$setup-phones" "$W/site/.env" || fail "$what: the settings are not noted"
+  run scripts/deploy.sh apply || fail "$what: apply does not work a second time"
+  told "phones on"
+  set_to ACTIVE_SYNC off
+  run scripts/deploy.sh apply || fail "$what: apply does not work with it off"
+  told $'phones on\nphones off'
+  grep -qx "STALWART_SETUP=$setup" "$W/site/.env" || fail "$what: the settings are not noted after it is off"
+  ok "$what: the mail server is told with every change, and only then"
+fi
+
 if part "a new key of the storage"; then
   run scripts/deploy.sh apply || fail "$what: apply does not work"
   set_to BACKUP_S3_KEY_SECRET NewKeyOfTheStorage
@@ -438,6 +461,19 @@ if part "a way back that forgets automatic replies"; then
   says "2 automatic replies"
   says "filters"
   never_says "3 lists"
+  ok "$what: says which, and not what the version before knows"
+fi
+
+if part "a way back that forgets rules for signing in, and phones"; then
+  versions 19
+  echo 0.11.0 > "$W/site/releases/previous"
+  printf '%s\n' "lists|3" "automatic replies|2" "companies and resellers with rules for signing in|4" \
+    "companies whose phones synchronize by ActiveSync|5" > "$W/world/groups"
+  refuses scripts/deploy.sh rollback
+  says "4 companies and resellers with rules for signing in. Nobody enforces them"
+  says "5 companies whose phones synchronize by ActiveSync. These phones get nothing"
+  never_says "3 lists"
+  never_says "2 automatic replies"
   ok "$what: says which, and not what the version before knows"
 fi
 

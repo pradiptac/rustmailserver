@@ -117,6 +117,31 @@ pub struct Settings {
     pub support: SupportSettings,
     #[serde(default)]
     pub monitoring: MonitoringSettings,
+    /// The API, the provisioning worker and the usage worker, always the same.
+    #[serde(default)]
+    pub phones: PhoneSettings,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Switch {
+    On,
+    #[default]
+    Off,
+}
+
+/// Whether the platform offers ActiveSync. The operator decides that here and in no screen,
+/// because a lawyer has to look at the patents first (docs/16).
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct PhoneSettings {
+    pub active_sync: Switch,
+}
+
+impl PhoneSettings {
+    pub fn offered(self) -> bool {
+        self.active_sync == Switch::On
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

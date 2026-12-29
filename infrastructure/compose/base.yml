@@ -365,6 +365,7 @@ services:
       RM__IMPORTS__MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
       # Seals what sets up two-step sign-in of a mailbox, until the mail server has it.
       RM__MAILBOXES__ENCRYPTION_KEYS: ${MAILBOXES_ENCRYPTION_KEYS:-}
+      RM__PHONES__ACTIVE_SYNC: ${ACTIVE_SYNC:-off}
     networks: [data, cache, mail-admin, edge, way-out, monitoring]
     depends_on:
       <<: *data-ready
@@ -385,6 +386,7 @@ services:
       # Can redirect the mail of all customers, so no other process gets it.
       RM__MAIL_NAMES__CLOUDFLARE_TOKEN: ${MAIL_NAMES_CLOUDFLARE_TOKEN:-}
       RM__MAILBOXES__ENCRYPTION_KEYS: ${MAILBOXES_ENCRYPTION_KEYS:-}
+      RM__PHONES__ACTIVE_SYNC: ${ACTIVE_SYNC:-off}
     # Keys for automatic replies: they set the reply of every mailbox, and open none.
     env_file:
       - { path: ../../.env.absence, required: false }
@@ -460,6 +462,8 @@ services:
       RM__WEBMAIL__CONFIG_DIR: /var/lib/resellermail/webmail
       RM__WEBMAIL__PROXY_DIR: /var/lib/resellermail/proxy
       RM__WEBMAIL__DOMAINS_DIR: /var/lib/resellermail/domains
+      # Whether the proxy and the gateway let phones in at all.
+      RM__PHONES__ACTIVE_SYNC: ${ACTIVE_SYNC:-off}
     volumes:
       - webmail-config:/var/lib/resellermail/webmail
       - proxy-config:/var/lib/resellermail/proxy

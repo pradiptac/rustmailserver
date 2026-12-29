@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.credentials AS \"app_passwords!: sqlx::types::Json<Vec<AppPassword>>\",\n                      (SELECT count(*) FROM mail.mailbox_recovery_codes c\n                       WHERE c.mailbox_id = m.id AND c.used_at IS NULL) AS \"codes!\",\n                      m.password_hash IS NOT NULL OR coalesce(s.step IN ('confirmed', 'removing')\n                          OR s.place_until IS NOT NULL OR s.removing <> '{}', false) AS \"pending!\"\n               FROM mail.mailboxes m\n               LEFT JOIN mail.mailbox_security s ON s.mailbox_id = m.id\n               WHERE m.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "app_passwords!: sqlx::types::Json<Vec<AppPassword>>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "credentials"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "codes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "pending!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "39e5ada390674e3ce363cacb5781d964acfa87b9c7498a629cd36d898dfde862"
+}

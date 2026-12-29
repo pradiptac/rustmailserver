@@ -16,6 +16,8 @@ own-domain  gives the signing keys of the platform's own domain names that no ot
             and for "postmaster" without a domain, goes to it
 session-limit  prints after how many seconds the server ends a connection that hands in
             mail, or "unknown". Needs only the provisioning key, in STALWART_KEY
+busy-times  prints whether people see when others are busy, "on" or "off". Needs only the
+            provisioning key, in STALWART_KEY
 own-keys    prints the DNS records of these keys, as NAME=VALUE. Needs only the
             provisioning key, in STALWART_KEY
 events      reports sign-ins and sent mail to the address given, that of
@@ -25,6 +27,10 @@ mail-log    reports what became of each message, and sign-ins, to the address gi
             of /hooks/mail-log/<name of the server>. With the same secret
 visitors    opens port 8081 for the gateway of the webmail, whose address is given: it
             says there which address a visitor has. Needs a restart
+phones      closes the addresses of Microsoft Exchange, and with "on" opens one of them,
+            ActiveSync, for the gateway whose address is given: phones on|off ADDRESS. It is
+            reached only on port 8082, which needs a restart, and only the gateway decides whose
+            phone comes in. "off" turns all of Exchange off
 reports     takes in complaints and DMARC reports at the address given, or none
             without one. An address in the domain of the platform is created
 bans        takes the address of webmail users from the reverse proxy, gives
@@ -57,7 +63,7 @@ create-import-keys creates the account of the import worker with its key, the sa
 create-absence-keys creates the account for automatic replies with its key, the same way. The
             key works only from the given addresses and networks. It sets the automatic reply
             of every mailbox and says which filters run. It can neither open nor send mail, nor
-            write a filter. Never switch Exchange on at a server that has it: docs/11
+            write a filter. Exchange may be on only with the rule of `phones`: docs/11
 new-imap-numbers only after the database of this server was restored, and before
             anybody signs in: mail programs would take new messages for lost
             ones with the same number. They load all mailboxes anew. Restart
@@ -81,6 +87,7 @@ import secrets
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
 NODE = os.environ.get("STALWART_NODE", "node01")
@@ -549,6 +556,10 @@ def print_session_limit():
     print(round(max(int(part[1]) * units[part[2]] for part in parts)) if known else "unknown")
 
 
+def print_busy_times():
+    print("on" if call("x:Calendar/get", {"ids": ["singleton"]})["list"][0]["shareFreeBusy"] else "off")
+
+
 def own_keys():
     """Name and value of the DNS record of each signing key of the own domain."""
     domain = call("x:Domain/query", {"filter": {"name": DOMAIN}})["ids"][0]
@@ -655,6 +666,90 @@ def visitors(gateway):
     # It stands for the webmail itself, see haproxy.cfg. A ban would shut out everybody.
     never_ban("ResellerMail: gateway of the webmail", [gateway])
     print("believes", gateway, "the address of a visitor, after a restart")
+
+
+# One switch of the mail server opens all of these, and with them each key that acts for others
+# could read mail. So all are closed on every port, whether the switch is on or off:
+#   8082  only the gateway, and only ActiveSync
+#   8080  only the list of phones, and how one is removed. Never PATCH, which would erase it
+# The first condition is there to see from outside whether the rule works at all: without it that
+# address is not there (404). The server lets everything through that comes from itself.
+CLOSED_ADDRESS = "/resellermail/closed"
+ACTIVE_SYNC = "/microsoft-server-activesync"
+PATH = "to_lowercase(path)"
+ENDPOINTS = {
+    "match": {
+        "0": {"if": f"path == '{CLOSED_ADDRESS}'", "then": "403"},
+        "1": {"if": f"local_port == 8082 && {PATH} == '{ACTIVE_SYNC}'", "then": "200"},
+        "2": {"if": "local_port == 8082", "then": "404"},
+        "3": {
+            "if": "local_port == 8080 && (method == 'GET' || method == 'DELETE')"
+            f" && starts_with({PATH}, '{ACTIVE_SYNC}/devices')",
+            "then": "200",
+        },
+        "4": {
+            "if": f"matches('^/+(ews|mapi|oab|microsoft-server-activesync|autodiscover)(/|$)', {PATH})",
+            "then": "404",
+        },
+    },
+    "else": "200",
+}
+EXCHANGE = ("/ews/exchange.asmx", "/mapi/emsmdb", "/oab/oab.xml", "/autodiscover/autodiscover.xml",
+            "/Microsoft-Server-ActiveSync")
+
+
+def answers(path):
+    request = urllib.request.Request(os.environ["STALWART_URL"] + path)
+    try:
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            return answer.status
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
+def exchange(on):
+    settings = {
+        "enable": on,
+        # A phone asks to be told of new mail for as long as this. The gateway and the proxy
+        # before it cut a silent connection after 15 minutes.
+        "maxHeartbeat": 14 * 60 * 1000,
+    }
+    call("x:Exchange/set", {"update": {"singleton": settings}})
+
+
+def phones(state, gateway):
+    if state not in ("on", "off"):
+        sys.exit(f"ACTIVE_SYNC is on or off, not {state}")
+    if state == "off":
+        exchange(False)
+    # A phone, a tablet and the webmail of one person ask at the same time, and each phone that
+    # waits for mail holds one request. The default is 4.
+    call("x:Jmap/set", {"update": {"singleton": {"maxConcurrentRequests": 32}}})
+    provide("NetworkListener", "phones", {
+        "bind": {"[::]:8082": True},
+        "protocol": "http",
+        "useTls": False,
+        "implicitTls": False,
+        "overrideProxyTrustedNetworks": {gateway: True},
+    })
+    call("x:Http/set", {"update": {"singleton": {"allowedEndpoints": ENDPOINTS}}})
+    # Stored is not the same as in use.
+    call("x:Action/set", {"create": {"new": {"@type": "ReloadSettings"}}})
+    for _ in range(20):
+        if answers(CLOSED_ADDRESS) == 403:
+            break
+        time.sleep(0.5)
+    else:
+        exchange(False)
+        sys.exit("The mail server does not use the rule that closes the addresses of Exchange. ActiveSync stays off.")
+    if state == "on":
+        exchange(True)
+        call("x:Action/set", {"create": {"new": {"@type": "ReloadSettings"}}})
+        time.sleep(1)
+    if open_ones := [path for path in EXCHANGE if answers(path) != 404]:
+        exchange(False)
+        sys.exit(f"The mail server still answers at {', '.join(open_ones)}. ActiveSync was turned off.")
+    print("ActiveSync is", state + ", and the other addresses of Exchange are closed")
 
 
 def reports(address=""):
@@ -1037,6 +1132,8 @@ def provisioning():
         "sysMtaOutboundStrategyGet": True,
         # After how long it ends a connection: doctor.sh asks.
         "sysMtaInboundSessionGet": True,
+        # For scripts/doctor.sh.
+        "sysCalendarGet": True,
     }
 
 
@@ -1241,10 +1338,12 @@ if __name__ == "__main__":
         "sending": (sending, 0),
         "own-domain": (own_domain, None),
         "session-limit": (print_session_limit, 0),
+        "busy-times": (print_busy_times, 0),
         "own-keys": (print_own_keys, 0),
         "events": (events, 1),
         "mail-log": (mail_log, 1),
         "visitors": (visitors, 1),
+        "phones": (phones, 2),
         "reports": (reports, None),
         "bans": (bans, None),
         "peers": (peers, None),

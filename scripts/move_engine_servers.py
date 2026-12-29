@@ -62,6 +62,8 @@ def setup(name, address):
     run("sending")
     run("own-domain", "operator@outside.test")
     run("bans", network)
+    # Closes the addresses of Exchange. Without that the key for automatic replies is not used.
+    run("phones", "off", network.rsplit(".", 1)[0] + ".253")
     run("relay", "outside:1025")
     run("peers", f"{other}={address}={address}")
     # STALWART_SOURCE_API_KEY, the one with which the provisioning worker works.

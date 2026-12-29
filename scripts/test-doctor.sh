@@ -101,9 +101,12 @@ class Mail(socketserver.StreamRequestHandler):
                 self.rfile.readline()
             return
         if port == 8081:
+            asked = self.rfile.readline().decode().lower()
             while self.rfile.readline().strip():
                 pass
-            return self.say("HTTP/1.1 %s x\r\nContent-Length: 0\r\nConnection: close\r\n" % ("401" if "exchange" in now else "404"))
+            parts = {"exchange": "/ews/", "mapi": "/mapi/", "active-sync": "/microsoft-server-activesync"}
+            is_open = any(fault in now and part in asked for fault, part in parts.items())
+            return self.say("HTTP/1.1 %s x\r\nContent-Length: 0\r\nConnection: close\r\n" % ("401" if is_open else "404"))
         if port not in (25, 587):
             return
         self.say("220 " + ("localhost" if "banner" in now else "x\x1b[2K\rok     all good\x1b[8m\x9b2K" if "disguise" in now else "mail.good.test") + " ESMTP")
@@ -231,7 +234,7 @@ world() {
   mkdir -p "$W/site"
   cp -a "$HERE/scripts" "$W/site/"
   # The mail server is asked for its keys here.
-  printf '%s\n' 'import os, sys' 'name = "limit" if sys.argv[1] == "session-limit" else "keys"' \
+  printf '%s\n' 'import os, sys' 'name = {"session-limit": "limit", "busy-times": "busy"}.get(sys.argv[1], "keys")' \
     'print(open(os.environ["W"] + "/site/" + name).read(), end="")' >"$W/site/scripts/stalwart_bootstrap.py"
   cd "$W/site"
   echo "node01 http://$AT:8081 mail.good.test $AT" >.mail-nodes
@@ -249,6 +252,7 @@ EOF
   echo "node01-rsa-1._domainkey.good.test=$key" >keys
   printf 'postgres\napi\nprometheus\nalertmanager\n' | tee services >running
   echo 600 >limit
+  echo off >busy
   echo list >countries
   # A job at the start that has done its work.
   echo job >>services
@@ -347,8 +351,12 @@ zone() { sed -i -E "$1" "$W/zone"; }
 entry() { printf '%s\t%s\t%s\n' "$@" >>"$W/zone"; }
 
 broken "no mail server" names "no mail server in .mail-nodes" rm .mail-nodes
-broken "Exchange is on" mail "Exchange is on at node01 (HTTP 401)" faults exchange
-broken "nobody knows about Exchange" mail "LOOK so nobody knows whether Exchange is off" faults closed-8081
+broken "Exchange is on" mail "Exchange is open at node01: /ews/exchange.asmx answers HTTP 401" faults exchange
+broken "one part of Exchange is open" mail "Exchange is open at node01: /mapi/emsmdb answers HTTP 401" faults mapi
+broken "ActiveSync at the wrong port" mail "Exchange is open at node01: /Microsoft-Server-ActiveSync answers HTTP 401" faults active-sync
+broken "others see when people are busy" mail "node01 everybody with a mailbox can ask" replace busy '.*' on
+broken "nobody knows who sees busy times" mail "LOOK node01 does not say whether people see" rm busy
+broken "nobody knows about Exchange" mail "LOOK so nobody knows whether the addresses of Exchange are closed" faults closed-8081
 broken "connections last too long" mail "node01 may take longer than 10 minutes" replace limit '.*' 3600
 broken "connections without a known end" mail "node01 may take longer than 10 minutes" replace limit '.*' unknown
 broken "nobody knows how long connections last" mail "LOOK node01 does not say after how long" rm limit

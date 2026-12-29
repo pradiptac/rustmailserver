@@ -14,11 +14,12 @@ use crate::{
     AccountAccess, AccountCredential, AccountKind, AccountRef, AccountSettings, AccountState,
     AccountUses, CreateAccountRequest, CreateDomainRequest, CreateGroupRequest, CredentialKind,
     DnsRecord, DomainRef, EngineAccount, EngineDomain, EngineDomainId, EngineForwarder,
-    EngineForwarderId, ForwarderRequest, HiddenName, ListWriters, Lookups, MailEngine, MailError,
-    MirroredName, OldMail, Provisioned, QueuedMessageId, RULES, TakenOut, TwoStep,
+    EngineForwarderId, EnginePhone, ForwarderRequest, HiddenName, ListWriters, Lookups, MailEngine,
+    MailError, MirroredName, OldMail, Provisioned, QueuedMessageId, RULES, TakenOut, TwoStep,
     client::{JmapClient, SetResponse, ignore_missing},
     dns,
     engine::{HIDDEN, mark, read_mark},
+    phones,
     queue::BATCH,
 };
 
@@ -2154,6 +2155,16 @@ impl MailEngine for StalwartEngine {
             }
             result => ignore_missing(result.map(drop)),
         }
+    }
+
+    async fn phones(&self, account: &AccountRef) -> Result<Option<Vec<EnginePhone>>, MailError> {
+        self.own_account(account).await?;
+        phones::list(&self.client, account).await
+    }
+
+    async fn remove_phone(&self, account: &AccountRef, slot: u16) -> Result<(), MailError> {
+        self.own_account(account).await?;
+        phones::remove(&self.client, account, slot).await
     }
 }
 

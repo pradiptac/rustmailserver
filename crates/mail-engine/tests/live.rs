@@ -1551,6 +1551,9 @@ async fn uses_and_app_passwords_of_a_mailbox() {
     );
     assert!(seen.created_at.is_some() && seen.expires_at.is_none());
     assert!(!format!("{state:?}").contains(&app));
+    // No phone has signed in, or ActiveSync is off. scripts/test-phones.py has some.
+    let phones = engine.phones(account).await.unwrap();
+    assert!(phones.is_none_or(|all| all.is_empty()));
     for _ in 0..2 {
         engine.revoke_app_passwords(account).await.unwrap();
     }
