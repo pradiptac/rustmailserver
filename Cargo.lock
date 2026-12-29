@@ -3763,13 +3763,16 @@ dependencies = [
  "native-tls",
  "proptest",
  "reqwest",
+ "resellermail-crypto",
  "secrecy",
  "serde",
  "serde_json",
  "thiserror",
  "time",
  "tokio",
+ "totp-rs",
  "tracing",
+ "url",
  "uuid",
  "wiremock",
 ]
@@ -3899,6 +3902,7 @@ dependencies = [
  "thiserror",
  "time",
  "tokio",
+ "totp-rs",
  "tracing",
  "utoipa",
  "uuid",
@@ -4070,6 +4074,7 @@ name = "resellermail-provisioning-worker"
 version = "0.13.0"
 dependencies = [
  "anyhow",
+ "resellermail-crypto",
  "resellermail-dns",
  "resellermail-domains",
  "resellermail-mail-engine",

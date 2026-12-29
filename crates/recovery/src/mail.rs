@@ -128,6 +128,18 @@ fn nobodys_password() -> String {
     format!("$argon2id$v=19$m=19456,t=2,p=1${salt}${hash}")
 }
 
+/// The mail server writes a single address without its length.
+fn same(ours: &[String], there: &[String]) -> bool {
+    let plain = |all: &[String]| -> BTreeSet<String> {
+        let one = |network: &String| {
+            let single = if network.contains(':') { "/128" } else { "/32" };
+            network.strip_suffix(single).unwrap_or(network).to_owned()
+        };
+        all.iter().map(one).collect()
+    };
+    plain(ours) == plain(there)
+}
+
 /// Makes sure that nobody signs in with what an older server has: neither with the
 /// password nor with an app password.
 pub(crate) async fn shut_out(
@@ -864,6 +876,12 @@ impl<'a> Work<'a> {
                    v.access AS "access!", v.state AS "state!",
                    (m.sending_blocked_at IS NOT NULL OR v.customer_sending_blocked_at IS NOT NULL)
                        AS "no_sending!",
+                   -- An older server may have lost what the owner had set up in time.
+                   m.two_step_locked OR coalesce(m.two_step AND m.two_step_due_at <= now(), false)
+                       AS "locked!",
+                   CASE WHEN m.kind = 'person'
+                        THEN mail.networks_of(m.customer_id, m.networks_exempt)::text[]
+                        ELSE '{}' END AS "networks!",
                    m.revoke_requested_at IS NOT NULL AS "revoke!",
                    m.cancel_mail_requested_at IS NOT NULL AS "cancel!",
                    ARRAY(SELECT a.local_part || '@' || d.name FROM mail.addresses a
@@ -898,10 +916,22 @@ impl<'a> Work<'a> {
                 _ => AccountAccess::Full,
             };
             let sends = wanted.no_sending && account.settings.allowed.sending;
-            let closes = sends || closedness(account.settings.access) < closedness(access);
+            // Its owner has not set up two-step sign-in, or signs in from the office only. An older
+            // server does not know. One that is locked stays so: only its worker opens it.
+            let limited = wanted.locked && !account.settings.locked
+                || !wanted.networks.is_empty()
+                    && !same(&wanted.networks, &account.settings.networks);
+            let closes =
+                sends || limited || closedness(account.settings.access) < closedness(access);
             if step.apply && closes {
                 let mut settings = account.settings.clone();
-                settings.access = access;
+                if sends || closedness(settings.access) < closedness(access) {
+                    settings.access = access;
+                }
+                settings.locked |= wanted.locked;
+                if !wanted.networks.is_empty() {
+                    settings.networks.clone_from(&wanted.networks);
+                }
                 let closed = engine.configure_account(&account.account, &settings).await;
                 closed.map_err(|error| Run::unreachable(found.node, error))?;
                 if account.kind == AccountKind::Shared && closedness(access) > 0 {
@@ -1620,6 +1650,22 @@ async fn take_over(
     {
         changes.push("what it may be used for".into());
     }
+    // The platform may not even know the rule any more. It stays locked until its owner sets up
+    // two-step sign-in, or an administrator exempts it.
+    let locked = settings.locked
+        && sqlx::query!(
+            "UPDATE mail.mailboxes SET two_step_locked = true,
+                 two_step_due_at = least(two_step_due_at, now())
+             WHERE id = $1 AND NOT two_step_locked AND NOT two_step_exempt",
+            mailbox.id
+        )
+        .execute(step.conn())
+        .await?
+        .rows_affected()
+            > 0;
+    if locked {
+        changes.push("it waits for two-step sign-in".into());
+    }
     if changes.is_empty() {
         return Ok(());
     }
@@ -1946,10 +1992,11 @@ pub(crate) async fn adopt(
         "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, display_name,
              quota_bytes, status, engine_id, suspension_reason, suspension_rank,
              allow_imap, allow_pop3, allow_manage_sieve, kind, release_requested_at,
-             address_free_at, purge_at, allow_dav)
+             address_free_at, purge_at, allow_dav, two_step_locked, two_step_due_at)
          VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, CASE WHEN $8 THEN 'admin' END,
              CASE WHEN $8 THEN $9::smallint END, $10, $11, $12, $13, CASE WHEN $14 THEN now() END,
-             CASE WHEN $14 THEN now() END, CASE WHEN $14 THEN now() + interval '30 days' END, $15)",
+             CASE WHEN $14 THEN now() END, CASE WHEN $14 THEN now() + interval '30 days' END, $15,
+             $16, CASE WHEN $16 THEN now() END)",
         id,
         domain.customer,
         domain.id,
@@ -1968,7 +2015,8 @@ pub(crate) async fn adopt(
             "person"
         },
         given_away,
-        settings.allowed.dav
+        settings.allowed.dav,
+        settings.locked
     )
     .execute(step.conn())
     .await?;

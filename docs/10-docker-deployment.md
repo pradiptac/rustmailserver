@@ -694,6 +694,7 @@ The database has to learn the password too. `\password` asks for it twice and sh
 |---|---|---|---|---|
 | `AUTH_SIGNING_KEY` | API | [Below](#the-key-that-signs-sessions) | Nothing | Yes |
 | `AUTH_ENCRYPTION_KEYS`, `EMAILS_ENCRYPTION_KEYS` | API; the second also the notification, billing, monitoring, move and import worker | [Below](#encryption-keys) | Nothing | Yes |
+| `MAILBOXES_ENCRYPTION_KEYS` | API, provisioning worker | Put the new key in front (`m202712:<new>,m202612:<old>`), run `scripts/deploy.sh apply`, wait 15 minutes, remove the old one. **After a leak** nothing else: what it seals lives for minutes | Nothing. Without it, owners of mailboxes cannot set up two-step sign-in | In the integration tests |
 | `IMPORTS_ENCRYPTION_KEYS` | API, import worker | [Below](#encryption-keys). **After a leak** ask the customers to change the passwords of their old mailboxes | Nothing | In the integration tests |
 | `STALWART_API_KEY`, `STALWART_QUEUE_KEY`, `STALWART_MONITOR_KEY`, `STALWART_REPORTS_KEY`, and the keys in `.env.move`, `.env.import` and `.env.absence` | One process each | `scripts/deploy.sh mail`. It makes new ones for all and puts them into `.env`; the old ones stop at once | Mail server and portals are away for about a minute. Work that waits goes on | Not in Phase 10 |
 | `STALWART_EVENT_SECRET`, `STALWART_METRICS_PASSWORD` | Mail server and monitoring worker; mail server and Prometheus | Remove the line from `.env`, then `scripts/deploy.sh mail` | The same | No |

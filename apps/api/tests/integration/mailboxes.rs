@@ -75,7 +75,7 @@ pub async fn ready() -> (World, Uuid, String, String) {
 }
 
 /// The same with a mailbox anna@example.com on the server.
-async fn with_anna() -> (World, Uuid, String, String) {
+pub async fn with_anna() -> (World, Uuid, String, String) {
     let (w, customer, token, _) = ready().await;
     let anna = create(&w, &token, "anna@example.com").await.expect(202);
     w.provision().await;
@@ -1894,6 +1894,7 @@ fn owner_adds(w: &World, description: &str) {
     let account = accounts.get_mut(ANNA).unwrap();
     account.two_step = true;
     account.credentials.push(AccountCredential {
+        id: description.trim_end_matches('\0').into(),
         kind: CredentialKind::AppPassword,
         description: description.into(),
         created_at: time::OffsetDateTime::from_unix_timestamp(1_800_000_000).ok(),
@@ -1940,14 +1941,14 @@ async fn app_passwords_are_listed_and_revoked() {
     );
     w.provision().await;
     let seen = list().await;
-    let phone = json!([{"kind": "app_password", "description": "phone",
+    let phone = json!([{"id": "phone", "kind": "app_password", "description": "phone",
         "created_at": "2027-01-15T08:00:00Z", "expires_at": null}]);
     assert_eq!(seen["items"], phone);
     assert_eq!(
         (&seen["two_step"], &seen["checking"]),
         (&json!(true), &json!(false))
     );
-    assert_eq!(show(&w, &token, &anna).await["two_step"], true);
+    assert_eq!(show(&w, &token, &anna).await["two_step"], "on");
 
     // Failing work keeps its pause, whoever looks.
     w.sql("UPDATE mail.mailboxes SET checked_at = now() - interval '2 minutes', failures = 1")
@@ -2006,14 +2007,14 @@ async fn a_reset_removes_two_step_only_when_asked() {
     w.provision().await;
     assert!(two_step());
     assert!(w.engine.account(ANNA).unwrap().credentials.is_empty());
-    assert_eq!(show(&w, &token, &anna).await["two_step"], true);
+    assert_eq!(show(&w, &token, &anna).await["two_step"], "on");
 
     // Asked for once, a second reset before the worker comes does not undo it.
     reset(json!({"password": "violet-lantern-orbit-78", "remove_two_step": true})).await;
     reset(json!({"password": "violet-lantern-orbit-79"})).await;
     w.provision().await;
     assert!(!two_step());
-    assert_eq!(show(&w, &token, &anna).await["two_step"], false);
+    assert_eq!(show(&w, &token, &anna).await["two_step"], "off");
     assert!(audit_text(&w).await.contains("remove_two_step"));
     // It does not stay for the next one.
     owner_adds(&w, "phone");

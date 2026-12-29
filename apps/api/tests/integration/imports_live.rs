@@ -74,6 +74,8 @@ impl Owner {
             allowed: AccountUses::ALL,
             locked: false,
             networks: Vec::new(),
+            programs_only: false,
+            app_password_place: false,
         };
         let done = self
             .engine

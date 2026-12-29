@@ -363,6 +363,8 @@ services:
       # Seals the passwords of old mailboxes. It never opens a connection to one.
       RM__IMPORTS__ENCRYPTION_KEYS: ${IMPORTS_ENCRYPTION_KEYS:-}
       RM__IMPORTS__MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
+      # Seals what sets up two-step sign-in of a mailbox, until the mail server has it.
+      RM__MAILBOXES__ENCRYPTION_KEYS: ${MAILBOXES_ENCRYPTION_KEYS:-}
     networks: [data, cache, mail-admin, edge, way-out, monitoring]
     depends_on:
       <<: *data-ready
@@ -382,6 +384,7 @@ services:
       RM__MAIL_NAMES__ZONE: ${MAIL_NAMES_ZONE:-}
       # Can redirect the mail of all customers, so no other process gets it.
       RM__MAIL_NAMES__CLOUDFLARE_TOKEN: ${MAIL_NAMES_CLOUDFLARE_TOKEN:-}
+      RM__MAILBOXES__ENCRYPTION_KEYS: ${MAILBOXES_ENCRYPTION_KEYS:-}
     # Keys for automatic replies: they set the reply of every mailbox, and open none.
     env_file:
       - { path: ../../.env.absence, required: false }

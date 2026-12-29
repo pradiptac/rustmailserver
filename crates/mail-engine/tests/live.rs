@@ -18,7 +18,7 @@ use lettre::{
     },
 };
 use resellermail_mail_engine::*;
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -42,25 +42,70 @@ fn argon2id(password: &str) -> String {
         .to_string()
 }
 
-/// Creates a password for an app, as the owner of the mailbox can.
-async fn app_password(user: &str, password: &str) -> String {
-    let client = reqwest::Client::builder().no_proxy().build().unwrap();
-    let create = json!({"create": {"a": {"description": "phone"}}});
-    let reply: Value = client
-        .post(format!("{}/jmap/", env("LIVE_MAIL_URL")))
-        .basic_auth(user, Some(password))
-        .json(&json!({
-            "using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
-            "methodCalls": [["x:AppPassword/set", create, "0"]],
-        }))
-        .send()
-        .await
-        .unwrap()
-        .json()
+/// As the page for owners and the worker do it together.
+async fn app_password(
+    engine: &StalwartEngine,
+    account: &AccountRef,
+    settings: &AccountSettings,
+    code: Option<String>,
+) -> MadeAppPassword {
+    let place = AccountSettings {
+        app_password_place: true,
+        ..settings.clone()
+    };
+    engine.configure_account(account, &place).await.unwrap();
+    let new = NewAppPassword {
+        description: "phone".into(),
+        networks: settings.networks.clone(),
+        expires_at: None,
+    };
+    let made = owners()
+        .make_app_password(&owner(&account.address, PASSWORD, code), &account.id, &new)
         .await
         .unwrap();
-    let secret = &reply["methodResponses"][0][1]["created"]["a"]["secret"];
-    secret.as_str().unwrap_or_else(|| panic!("{reply}")).into()
+    engine.configure_account(account, settings).await.unwrap();
+    made
+}
+
+fn owners() -> StalwartOwners {
+    StalwartOwners::new(&env("LIVE_MAIL_URL"), None).unwrap()
+}
+
+fn owner(address: &str, password: &str, code: Option<String>) -> OwnerSignIn {
+    // Each has an address of his own, so that no test shuts out another.
+    let last = Uuid::new_v4().as_bytes()[0];
+    OwnerSignIn {
+        address: address.into(),
+        password: password.into(),
+        code: code.map(Into::into),
+        from: format!("198.51.100.{last}").parse().unwrap(),
+    }
+}
+
+/// The app with the codes.
+struct Phone(totp_rs::Totp);
+
+impl Phone {
+    fn new() -> (Self, SecretString) {
+        let bytes = [*Uuid::new_v4().as_bytes(), *Uuid::new_v4().as_bytes()].concat();
+        let secret = totp_rs::Secret::from(&bytes[..20]);
+        let text = secret.to_base32();
+        let phone = totp_rs::Builder::new()
+            .with_algorithm(totp_rs::Algorithm::SHA1)
+            .with_digits(6)
+            .with_skew(1)
+            .with_step_duration(30)
+            .with_secret(secret)
+            .with_account_name("mailbox")
+            .build()
+            .unwrap();
+        (Self(phone), text.into())
+    }
+    fn code(&self) -> String {
+        let now = std::time::SystemTime::now();
+        let now = now.duration_since(std::time::UNIX_EPOCH).unwrap();
+        self.0.generate(now.as_secs()).to_string()
+    }
 }
 
 /// As a program that signs in with OAuth gets it.
@@ -425,6 +470,8 @@ async fn domain_and_mailbox_lifecycle() {
         allowed: AccountUses::ALL,
         locked: false,
         networks: Vec::new(),
+        programs_only: false,
+        app_password_place: false,
     };
     let alice_account = engine.create_account(account("alice")).await.unwrap().value;
     engine
@@ -472,6 +519,8 @@ async fn domain_and_mailbox_lifecycle() {
         },
         locked: false,
         networks: Vec::new(),
+        programs_only: false,
+        app_password_place: false,
     };
     for access in [
         AccountAccess::Blocked,
@@ -670,7 +719,8 @@ async fn domain_and_mailbox_lifecycle() {
 
     // Password reset, with a hash as the platform does it. It also ends
     // passwords that somebody who knew the old one gave to apps.
-    let app = app_password(&bob, PASSWORD).await;
+    let app = app_password(&engine, &bob_account, &x, None).await;
+    let app = app.password.expose_secret().to_owned();
     assert!(inbox(&bob, &app).is_ok());
     let token = OauthToken::of(&bob, PASSWORD).await;
     assert_eq!(token.session().await, 200);
@@ -784,6 +834,8 @@ async fn shared_mailbox_lifecycle() {
         allowed: AccountUses::ALL,
         locked: false,
         networks: Vec::new(),
+        programs_only: false,
+        app_password_place: false,
     };
     let mut people = Vec::new();
     for person in ["anna", "ben", "eve"] {
@@ -1074,6 +1126,8 @@ impl Fixture {
                 allowed: AccountUses::ALL,
                 locked: false,
                 networks: Vec::new(),
+                programs_only: false,
+                app_password_place: false,
             };
             engine.configure_account(&account, &open).await.unwrap();
             accounts.push(account);
@@ -1408,6 +1462,8 @@ async fn a_mailbox_reaches_100_recipients_an_hour() {
         allowed: AccountUses::ALL,
         locked: false,
         networks: Vec::new(),
+        programs_only: false,
+        app_password_place: false,
     };
     let engine = &world.engine;
     engine
@@ -1438,6 +1494,8 @@ async fn uses_and_app_passwords_of_a_mailbox() {
             allowed,
             locked: false,
             networks: Vec::new(),
+            programs_only: false,
+            app_password_place: false,
         };
         engine.configure_account(account, &settings).await.unwrap()
     };
@@ -1467,7 +1525,20 @@ async fn uses_and_app_passwords_of_a_mailbox() {
     send(&alice, PASSWORD, &bob, "two".into()).unwrap();
 
     // App passwords are seen without their secret, and end on their own.
-    let app = app_password(&alice, PASSWORD).await;
+    let usual = AccountSettings {
+        display_name: None,
+        quota_bytes: 10 * MIB,
+        aliases: Vec::new(),
+        mirrored: Vec::new(),
+        access: AccountAccess::Full,
+        allowed: AccountUses::ALL,
+        locked: false,
+        networks: Vec::new(),
+        programs_only: false,
+        app_password_place: false,
+    };
+    let app = app_password(engine, account, &usual, None).await;
+    let app = app.password.expose_secret().to_owned();
     assert_eq!(inbox(&alice, &app), Ok(0));
     let state = configure(AccountAccess::Full, AccountUses::ALL).await;
     assert!(!state.changed && !state.two_step);
@@ -1493,6 +1564,210 @@ async fn uses_and_app_passwords_of_a_mailbox() {
         .unwrap();
     assert_eq!(inbox(&alice, NEW_PASSWORD), Ok(0));
     world.remove().await;
+}
+
+/// The time of its owner to set up two-step sign-in is over.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a running Stalwart; use scripts/test-live.sh"]
+async fn a_locked_mailbox_waits_for_its_owner() {
+    let world = Fixture::new(&["alice", "bob"]).await;
+    let (alice, bob) = (world.address("alice"), world.address("bob"));
+    let (engine, account) = (&world.engine, &world.accounts[0]);
+    let usual = AccountSettings {
+        display_name: None,
+        quota_bytes: 10 * MIB,
+        aliases: Vec::new(),
+        mirrored: Vec::new(),
+        access: AccountAccess::Full,
+        allowed: AccountUses::ALL,
+        locked: false,
+        networks: Vec::new(),
+        programs_only: true,
+        app_password_place: false,
+    };
+    let page = owners();
+    let check = async |password: &str, code| page.check(&owner(&alice, password, code)).await;
+    assert_eq!(check(PASSWORD, None).await, Ok(OwnerCheck::Right));
+
+    // Nobody makes a way in of his own, whoever knows the password.
+    for (method, new) in [
+        (
+            "x:AppPassword/set",
+            json!({"create": {"a": {"description": "x"}}}),
+        ),
+        (
+            "x:ApiKey/set",
+            json!({"create": {"a": {"description": "x"}}}),
+        ),
+        (
+            "x:AccountPassword/set",
+            json!({"update": {"singleton": {"currentSecret": PASSWORD, "secret": NEW_PASSWORD}}}),
+        ),
+        (
+            "x:AccountPassword/set",
+            json!({"update": {"singleton": {"currentSecret": PASSWORD,
+                "otpUrl": "otpauth://totp/a?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"}}}),
+        ),
+    ] {
+        let answer = manage(&alice, method, new).await;
+        assert!(
+            answer["created"]
+                .as_object()
+                .is_none_or(|all| all.is_empty()),
+            "{answer}"
+        );
+        assert!(
+            answer["updated"]
+                .as_object()
+                .is_none_or(|all| all.is_empty()),
+            "{answer}"
+        );
+    }
+    let nowhere = NewAppPassword {
+        description: "phone".into(),
+        networks: Vec::new(),
+        expires_at: None,
+    };
+    let alone = owner(&alice, PASSWORD, None);
+    let refused = page.make_app_password(&alone, &account.id, &nowhere);
+    assert_eq!(refused.await.unwrap_err(), MailError::Busy);
+
+    let app = app_password(engine, account, &usual, None).await;
+    let app = app.password.expose_secret().to_owned();
+    assert_eq!(inbox(&alice, &app), Ok(0));
+    assert!(!opens_the_webmail(&alice, &app).await, "round the code");
+    let token = OauthToken::of(&alice, PASSWORD).await;
+    assert_eq!(token.session().await, 200);
+
+    let locked = AccountSettings {
+        locked: true,
+        ..usual.clone()
+    };
+    for _ in 0..2 {
+        let state = engine.configure_account(account, &locked).await.unwrap();
+        assert!(state.locked && !state.two_step && !state.changed);
+    }
+    let closed = async |password: &str| {
+        assert!(inbox(&alice, password).is_err());
+        assert!(send(&alice, password, &bob, "no".into()).is_err());
+        assert!(!opens_the_webmail(&alice, password).await);
+        assert_eq!(check(password, None).await, Ok(OwnerCheck::CodeNeeded));
+        let guess = Some("123456".to_owned());
+        assert_eq!(check(password, guess).await, Ok(OwnerCheck::Wrong));
+    };
+    closed(PASSWORD).await;
+    assert_eq!(check("something else", None).await, Ok(OwnerCheck::Wrong));
+    assert_eq!(token.session().await, 401);
+    assert!(!token.refreshes().await);
+    // Mail arrives, and devices go on.
+    send(&bob, PASSWORD, &alice, "arrives".into()).unwrap();
+    wait_for_inbox(&alice, &app, 1);
+    send(&alice, &app, &bob, "from the phone".into()).unwrap();
+    // Nothing but the settings opens it, whatever happens to the password.
+    let (phone, secret) = Phone::new();
+    for two_step in [TwoStep::Keep, TwoStep::Remove, TwoStep::Lock] {
+        let password = argon2id(NEW_PASSWORD).into();
+        engine
+            .set_password(account, &password, two_step)
+            .await
+            .unwrap();
+        closed(NEW_PASSWORD).await;
+    }
+    let password = SecretString::from(argon2id(PASSWORD));
+    engine.set_two_step(account, &password, None).await.unwrap();
+    closed(PASSWORD).await;
+    let state = engine.configure_account(account, &usual).await.unwrap();
+    assert!(!state.locked);
+    assert_eq!(inbox(&alice, PASSWORD), Ok(1));
+
+    // The owner sets it up while it is locked. His devices go on.
+    let app = app_password(engine, account, &usual, None).await;
+    let app = app.password.expose_secret().to_owned();
+    engine.configure_account(account, &locked).await.unwrap();
+    closed(PASSWORD).await;
+    engine
+        .set_two_step(account, &password, Some(&secret))
+        .await
+        .unwrap();
+    assert_eq!(
+        check(PASSWORD, Some(phone.code())).await,
+        Ok(OwnerCheck::Right)
+    );
+    assert_eq!(check(PASSWORD, None).await, Ok(OwnerCheck::CodeNeeded));
+    let state = engine.configure_account(account, &locked).await.unwrap();
+    assert!(state.two_step && !state.locked);
+    assert_eq!(
+        check(PASSWORD, Some(phone.code())).await,
+        Ok(OwnerCheck::Right)
+    );
+    assert_eq!(inbox(&alice, &app), Ok(1));
+    assert!(inbox(&alice, PASSWORD).is_err());
+    // One more device, with the code.
+    let second = app_password(engine, account, &locked, Some(phone.code())).await;
+    let state = engine.configure_account(account, &locked).await.unwrap();
+    let ids: Vec<&str> = state.credentials.iter().map(|one| &*one.id).collect();
+    assert!(ids.len() == 2 && ids.contains(&&*second.id), "{ids:?}");
+    engine
+        .remove_app_passwords(account, &[second.id])
+        .await
+        .unwrap();
+    assert!(inbox(&alice, second.password.expose_secret()).is_err());
+    assert_eq!(inbox(&alice, &app), Ok(1));
+
+    // Only from the office, and from everywhere again.
+    let office = AccountSettings {
+        networks: vec!["192.0.2.0/24".into(), "2001:db8::/32".into()],
+        ..usual.clone()
+    };
+    for _ in 0..2 {
+        assert!(
+            !engine
+                .configure_account(account, &office)
+                .await
+                .unwrap()
+                .changed
+        );
+    }
+    assert!(inbox(&alice, &app).is_err());
+    assert_eq!(
+        check(PASSWORD, Some(phone.code())).await,
+        Ok(OwnerCheck::Wrong)
+    );
+    let mut at_work = owner(&alice, PASSWORD, Some(phone.code()));
+    at_work.from = "192.0.2.9".parse().unwrap();
+    assert_eq!(page.check(&at_work).await, Ok(OwnerCheck::Right));
+    engine.configure_account(account, &usual).await.unwrap();
+    assert_eq!(inbox(&alice, &app), Ok(1));
+    // And without the code again.
+    engine.set_two_step(account, &password, None).await.unwrap();
+    assert_eq!(inbox(&alice, PASSWORD), Ok(1));
+    assert_eq!(inbox(&alice, &app), Ok(1));
+    world.remove().await;
+}
+
+/// One request about his own account, with the password.
+async fn manage(user: &str, method: &str, arguments: Value) -> Value {
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let request = client.post(format!("{}/jmap/", env("LIVE_MAIL_URL")));
+    let body = json!({"using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
+        "methodCalls": [[method, arguments, "0"]]});
+    let answer = request.basic_auth(user, Some(PASSWORD)).json(&body).send();
+    let answer: Value = answer.await.unwrap().json().await.unwrap();
+    answer["methodResponses"][0][1].clone()
+}
+
+async fn opens_the_webmail(user: &str, password: &str) -> bool {
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let request = client.post(format!("{}/jmap/", env("LIVE_MAIL_URL")));
+    let body = json!({"using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+        "methodCalls": [["Mailbox/get", {"ids": null}, "0"]]});
+    let answer = request.basic_auth(user, Some(password)).json(&body).send();
+    let answer = answer.await.unwrap();
+    if !answer.status().is_success() {
+        return false;
+    }
+    let answer: Value = answer.json().await.unwrap();
+    answer["methodResponses"][0][0] == "Mailbox/get"
 }
 
 /// A company whose scanner or alerts write to one mailbox all day.
@@ -1620,6 +1895,8 @@ async fn a_mailbox_that_may_not_send_invites_nobody() {
             },
             locked: false,
             networks: Vec::new(),
+            programs_only: false,
+            app_password_place: false,
         };
         let account = &world.accounts[0];
         let configure = world.engine.configure_account(account, &settings);
@@ -1693,6 +1970,8 @@ async fn second_domain_catch_all_and_lists_of_the_rules() {
         allowed: AccountUses::ALL,
         locked: false,
         networks: Vec::new(),
+        programs_only: false,
+        app_password_place: false,
     };
     let wrong = DomainRef {
         id: other.id.clone(),
@@ -1822,6 +2101,8 @@ async fn an_address_changes_and_goes_to_somebody_else() {
         allowed: AccountUses::ALL,
         locked: false,
         networks: Vec::new(),
+        programs_only: false,
+        app_password_place: false,
     };
     let engine = &world.engine;
     engine.configure_account(&account, &settings).await.unwrap();
@@ -2056,6 +2337,8 @@ async fn a_transfer_that_began_before_reaches_no_new_holder() {
         allowed: AccountUses::ALL,
         locked: false,
         networks: Vec::new(),
+        programs_only: false,
+        app_password_place: false,
     };
     let domain = world.domain.name.clone();
     for account in &mut world.accounts[1..] {
@@ -2262,6 +2545,8 @@ async fn old_mail_of_somebody_who_left_goes_to_the_colleagues() {
             allowed: AccountUses::ALL,
             locked: false,
             networks: Vec::new(),
+            programs_only: false,
+            app_password_place: false,
         };
         engine.configure_account(&group, &open).await.unwrap();
         groups.push(group);
@@ -2327,7 +2612,20 @@ async fn old_mail_of_somebody_who_left_goes_to_the_colleagues() {
     let group = Mail::of(&ben.address, &before.id).await;
     let place = group.role("inbox").await;
     group.put(&place, "of the others", 703, json!({})).await;
-    let app = app_password(&ann.address, PASSWORD).await;
+    let mut usual = AccountSettings {
+        display_name: None,
+        quota_bytes: 10 * MIB,
+        aliases: Vec::new(),
+        mirrored: Vec::new(),
+        access: AccountAccess::Full,
+        allowed: AccountUses::ALL,
+        locked: false,
+        networks: Vec::new(),
+        programs_only: false,
+        app_password_place: false,
+    };
+    let app = app_password(&engine, &ann, &usual, None).await;
+    let app = app.password.expose_secret().to_owned();
     assert!(self::inbox(&ann.address, &app).is_ok());
 
     // How it has to look there.
@@ -2337,6 +2635,12 @@ async fn old_mail_of_somebody_who_left_goes_to_the_colleagues() {
         *one = one.replacen("[\"", "[\"Ann/", 1);
     }
     expected.sort();
+
+    // The person never set up two-step sign-in, and the company allows only its office. Neither
+    // stops the copy, which comes from here and with a password of its own.
+    usual.locked = true;
+    usual.networks = vec!["192.0.2.0/24".into()];
+    engine.configure_account(&ann, &usual).await.unwrap();
 
     // Closed, as the platform leaves it.
     let closed = AccountSettings {
@@ -2348,6 +2652,8 @@ async fn old_mail_of_somebody_who_left_goes_to_the_colleagues() {
         allowed: AccountUses::ALL,
         locked: false,
         networks: Vec::new(),
+        programs_only: false,
+        app_password_place: false,
     };
     engine.configure_account(&ann, &closed).await.unwrap();
     engine.refresh().await.unwrap();

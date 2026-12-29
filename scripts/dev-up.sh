@@ -60,6 +60,7 @@ add AUTH_SIGNING_KEY signing_key
 add AUTH_ENCRYPTION_KEYS encryption_key dev1
 add EMAILS_ENCRYPTION_KEYS encryption_key emails1
 add IMPORTS_ENCRYPTION_KEYS encryption_key imports1
+add MAILBOXES_ENCRYPTION_KEYS encryption_key mailboxes1
 add WEBMAIL_SESSION_SECRET secret
 add MAIL_REPORTS_TO echo reports@platform.test
 # Somebody outside: here Mailpit.

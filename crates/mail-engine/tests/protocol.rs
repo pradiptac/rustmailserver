@@ -134,6 +134,8 @@ async fn object_errors_inside_http_200_are_reported() {
         allowed: AccountUses::ALL,
         locked: false,
         networks: Vec::new(),
+        programs_only: false,
+        app_password_place: false,
     };
     let error = engine(&server)
         .configure_account(&bob, &settings)
@@ -357,12 +359,38 @@ fn plain(access: AccountAccess, aliases: &[&str]) -> AccountSettings {
         allowed: AccountUses::ALL,
         locked: false,
         networks: Vec::new(),
+        programs_only: false,
+        app_password_place: false,
     }
 }
 
+/// As this version leaves an account.
 fn with_quota(mut account: Value) -> Value {
-    account["quotas"] = json!({"maxDiskQuota": 7});
+    account["quotas"] = json!({"maxDiskQuota": 7, "maxAppPasswords": 0, "maxApiKeys": 0});
+    account["permissions"] = usual();
     account
+}
+
+/// What nobody can do with his own mailbox: our page does it, which knows the rules.
+const OWNERS: [&str; 6] = [
+    "sysAccountPasswordUpdate",
+    "sysApiKeyCreate",
+    "sysApiKeyUpdate",
+    "sysAppPasswordUpdate",
+    "sysPasskeyCreate",
+    "sysPasskeyUpdate",
+];
+
+fn without(names: &[&str]) -> Value {
+    let off: serde_json::Map<String, Value> = names
+        .iter()
+        .map(|name| ((*name).into(), true.into()))
+        .collect();
+    json!({"@type": "Merge", "enabledPermissions": {}, "disabledPermissions": off})
+}
+
+fn usual() -> Value {
+    without(&OWNERS)
 }
 
 fn caches() -> (&'static str, ResponseTemplate) {

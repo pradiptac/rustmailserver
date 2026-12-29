@@ -376,6 +376,12 @@ pub fn import_sealer() -> Sealer {
     Sealer::new(&key.into()).unwrap()
 }
 
+/// Of what sets up two-step sign-in of mailboxes, until the mail server has it.
+pub fn mailbox_sealer() -> Sealer {
+    let key = format!("m:{}", STANDARD.encode([6; 32]));
+    Sealer::new(&key.into()).unwrap()
+}
+
 /// As the API starts with these keys.
 pub fn auth_with(
     app: &PgPool,
@@ -626,6 +632,7 @@ impl World {
     ) -> resellermail_mailboxes::Worker {
         let engine = Arc::clone(engine) as Arc<dyn MailEngine>;
         resellermail_mailboxes::Worker::new(self.auth.db().clone(), engine, node)
+            .with_sealer(mailbox_sealer())
     }
 
     pub fn absence_worker(&self) -> resellermail_mailboxes::AbsenceWorker {

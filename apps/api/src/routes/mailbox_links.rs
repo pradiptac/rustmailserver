@@ -251,6 +251,12 @@ pub struct LinkToken {
     token: SecretString,
 }
 
+impl LinkToken {
+    pub const fn token(&self) -> &SecretString {
+        &self.token
+    }
+}
+
 /// Look at a link that chooses the password of a mailbox. Does not use it up.
 #[utoipa::path(post, path = "/api/v1/mailbox-password/open", tag = "mailbox owners",
     request_body = LinkToken,

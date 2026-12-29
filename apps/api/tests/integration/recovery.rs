@@ -974,6 +974,7 @@ fn stolen(lab: &Lab, name: &str) -> String {
 
 fn app_password() -> AccountCredential {
     AccountCredential {
+        id: "phone".into(),
         kind: CredentialKind::AppPassword,
         description: "telephone".into(),
         created_at: None,

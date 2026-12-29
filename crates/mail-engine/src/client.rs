@@ -477,7 +477,7 @@ pub(crate) fn ignore_missing(result: Result<(), MailError>) -> Result<(), MailEr
     }
 }
 
-fn check_status(status: StatusCode) -> Result<(), MailError> {
+pub(crate) fn check_status(status: StatusCode) -> Result<(), MailError> {
     match status {
         status if status.is_success() => Ok(()),
         StatusCode::UNAUTHORIZED => Err(MailError::Unauthorized),
@@ -488,7 +488,7 @@ fn check_status(status: StatusCode) -> Result<(), MailError> {
     }
 }
 
-fn transport(error: reqwest::Error) -> MailError {
+pub(crate) fn transport(error: reqwest::Error) -> MailError {
     if error.is_decode() && !error.is_timeout() {
         return MailError::Protocol("response is not valid JMAP".into());
     }

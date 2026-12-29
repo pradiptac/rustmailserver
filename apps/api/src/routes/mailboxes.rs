@@ -4,7 +4,7 @@ use resellermail_core::{CustomerId, DomainId, MailboxId};
 use resellermail_mailboxes::{
     AbsenceOf, AppPasswords, ChangeUses, Changes, HandOver, Import, ImportResult, Mailbox,
     MailboxError, MailboxFilter, MailboxKind, MailboxStatus, Members, Memberships, NewAbsence,
-    NewMailbox, PasswordReset,
+    NewMailbox, PasswordReset, TwoStepFilter,
 };
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
@@ -48,6 +48,8 @@ pub struct ListParams {
     absence: Option<bool>,
     /// Only those whose owner has not chosen a password yet.
     awaiting_password: Option<bool>,
+    /// Mailboxes of people by two-step sign-in. `missing`: neither set up, nor locked, nor exempt.
+    two_step: Option<TwoStepFilter>,
 }
 
 /// Mailboxes in your scope, newest first.
@@ -79,6 +81,7 @@ pub async fn list(
         unused_since: params.unused_since,
         absence: params.absence.unwrap_or_default(),
         awaiting_password: params.awaiting_password.unwrap_or_default(),
+        two_step: params.two_step,
     };
     let page = state.mailboxes.list(&actor, &filter, page, &client).await?;
     Ok(ListResponse {
@@ -178,6 +181,11 @@ pub struct ChangeMailbox {
     #[serde(default)]
     #[schema(value_type = Option<ChangeUses>)]
     allowed: ChangeUses,
+    /// Its owner does not need two-step sign-in, whatever the company asks for: a scanner, for
+    /// example, that only knows a password. Off again, the owner has the whole time once more.
+    two_step_exempt: Option<bool>,
+    /// It can be opened from everywhere, whatever networks the company allows.
+    networks_exempt: Option<bool>,
 }
 
 /// Change the name, the size or the allowed uses of a mailbox.
@@ -206,6 +214,8 @@ pub async fn change(
         display_name: body.display_name,
         quota_bytes: body.quota_bytes,
         allowed: body.allowed,
+        two_step_exempt: body.two_step_exempt,
+        networks_exempt: body.networks_exempt,
     };
     let data = state.mailboxes.change(&actor, id, changes, &client).await?;
     Ok(ApiResponse { data })

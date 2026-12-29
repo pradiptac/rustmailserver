@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
@@ -17,11 +17,13 @@ use resellermail_api_common::{
 use resellermail_auth::Auth;
 use resellermail_billing::{Billing, tenants::Subscriptions, wallets::Wallets};
 use resellermail_brands::{Brands, Reserved};
+use resellermail_crypto::Sealer;
 use resellermail_domains::Domains;
+use resellermail_mail_engine::Owners;
 use resellermail_mail_imports::{Imports, Setup};
 use resellermail_mail_log::MailLog;
 use resellermail_mail_moves::Moves;
-use resellermail_mailboxes::Mailboxes;
+use resellermail_mailboxes::{Mailboxes, OwnPage};
 use resellermail_monitoring::Monitoring;
 use resellermail_nodes::Nodes;
 use resellermail_payments::{Payments, WebhookSecrets};
@@ -56,6 +58,7 @@ pub struct AppState {
     pub tenants: Tenants,
     pub domains: Domains,
     pub mailboxes: Mailboxes,
+    pub own_page: OwnPage,
     pub nodes: Nodes,
     pub imports: Imports,
     pub moves: Moves,
@@ -88,6 +91,7 @@ impl AppState {
             users: Users::new(Arc::clone(&auth)),
             tenants: Tenants::new(Arc::clone(&auth), Arc::new(Subscriptions)),
             mailboxes: Mailboxes::new(Arc::clone(&auth)),
+            own_page: OwnPage::new(Arc::clone(&auth)),
             imports: Imports::new(Arc::clone(&auth), None),
             moves: Moves::new(Arc::clone(&auth)),
             monitoring: Monitoring::new(auth.db().clone(), None),
@@ -132,6 +136,18 @@ impl AppState {
     #[must_use]
     pub fn with_mail_imports(mut self, setup: Setup) -> Self {
         self.imports = Imports::new(Arc::clone(&self.auth), Some(setup));
+        self
+    }
+
+    /// Lets owners of mailboxes sign in to their own page. Without a sealer nobody can set up
+    /// two-step sign-in there.
+    #[must_use]
+    pub fn with_owners(
+        mut self,
+        owners: BTreeMap<String, Arc<dyn Owners>>,
+        sealer: Option<Sealer>,
+    ) -> Self {
+        self.own_page = self.own_page.with(owners, sealer);
         self
     }
 

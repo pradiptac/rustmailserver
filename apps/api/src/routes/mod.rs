@@ -23,6 +23,7 @@ mod mail_moves;
 mod mail_names;
 mod mail_nodes;
 mod mailbox_links;
+mod mailbox_security;
 mod mailboxes;
 mod mailboxes_bulk;
 mod monitoring;
@@ -176,6 +177,31 @@ fn mailbox_links() -> OpenApiRouter<AppState> {
         .routes(routes!(mailbox_links::name_address))
         .routes(routes!(mailbox_links::confirm_address))
         .routes(routes!(mailbox_links::undo_address))
+        .merge(mailbox_security())
+}
+
+fn mailbox_security() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(
+            mailbox_security::rules,
+            mailbox_security::set_rules
+        ))
+        .routes(routes!(mailbox_security::link))
+        .routes(routes!(mailbox_security::state))
+        .routes(routes!(mailbox_security::look_at_link))
+        .routes(routes!(mailbox_security::open))
+        .routes(routes!(mailbox_security::close))
+        .routes(routes!(mailbox_security::send_link))
+        .routes(routes!(mailbox_security::begin))
+        .routes(routes!(mailbox_security::confirm))
+        .routes(routes!(mailbox_security::remove))
+        .routes(routes!(mailbox_security::renew_codes))
+        .routes(routes!(mailbox_security::password))
+        .routes(routes!(
+            mailbox_security::create_app_password,
+            mailbox_security::remove_all_app_passwords
+        ))
+        .routes(routes!(mailbox_security::remove_app_password))
 }
 
 fn others() -> OpenApiRouter<AppState> {

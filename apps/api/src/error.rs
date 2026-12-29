@@ -165,6 +165,24 @@ impl From<MailboxError> for Failure {
                 ),
             ),
             MailboxError::Rows(rows) => ApiError::invalid_fields(rows),
+            MailboxError::Refused => ApiError::new(
+                ErrorCode::InvalidCredentials,
+                "The address, the password or the code is wrong, or the mailbox cannot be opened from here.",
+            ),
+            MailboxError::CodeNeeded => ApiError::new(
+                ErrorCode::MfaRequired,
+                "Enter the code from the app on your phone.",
+            ),
+            MailboxError::MailServer(error) => {
+                tracing::warn!(%error, "the page of owners got no answer from the mail server");
+                ApiError {
+                    retry_after: Some(FILE_SECONDS),
+                    ..ApiError::new(
+                        ErrorCode::ServiceUnavailable,
+                        "The mail server does not answer. Try again in a minute.",
+                    )
+                }
+            }
             MailboxError::Rbac(error) => return error.into(),
             MailboxError::Auth(error) => return error.into(),
             other => ApiError::internal(other),

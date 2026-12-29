@@ -67,7 +67,7 @@ chmod 755 "$W/bin/"*
 export W PATH="$W/bin:$PATH" DEPLOY_WAIT=1 TMPDIR="$W"
 
 key() { openssl rand -base64 32; }
-AUTH="k1:$(key)" EMAILS="e1:$(key)" IMPORTS="i1:$(key)"
+AUTH="k1:$(key)" EMAILS="e1:$(key)" IMPORTS="i1:$(key)" MAILBOXES="m1:$(key)"
 begin() {
   rm -rf "${W:?}/site" "${W:?}/world" "${W:?}/said"
   mkdir "$W/site" "$W/world"
@@ -91,6 +91,7 @@ AUTH_SIGNING_KEY=$(openssl genpkey -algorithm ed25519 -outform DER | openssl bas
 AUTH_ENCRYPTION_KEYS=$AUTH
 EMAILS_ENCRYPTION_KEYS=$EMAILS
 IMPORTS_ENCRYPTION_KEYS=$IMPORTS
+MAILBOXES_ENCRYPTION_KEYS=$MAILBOXES
 ALERTS_SECRET=$(openssl rand -hex 24)
 BACKUP_REPORT_PASSWORD_PLATFORM=$(openssl rand -hex 24)
 BACKUP_REPORT_PASSWORD_FILES=$(openssl rand -hex 24)
@@ -160,6 +161,7 @@ wrong AUTH_ENCRYPTION_KEYS "k1:$(key),k1:$(key)" "the ID k1 twice"
 wrong EMAILS_ENCRYPTION_KEYS "k1:$(key)" "AUTH_ENCRYPTION_KEYS and EMAILS_ENCRYPTION_KEYS have the ID k1 twice"
 wrong EMAILS_ENCRYPTION_KEYS "e1:${AUTH#k1:}" "the same key twice"
 wrong IMPORTS_ENCRYPTION_KEYS "i1:${EMAILS#e1:}" "the same key twice"
+wrong MAILBOXES_ENCRYPTION_KEYS "m1:${EMAILS#e1:}" "the same key twice"
 wrong MICROSOFT_CLIENT_SECRET "$(openssl rand -hex 20)" "is there without MICROSOFT_CLIENT_ID"
 wrong AUTH_SIGNING_KEY "$(key)" "openssl genpkey"
 wrong AUTH_PREVIOUS_PUBLIC_KEYS "$(key),abc" "Replacing secrets"
