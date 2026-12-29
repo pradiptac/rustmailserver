@@ -268,7 +268,8 @@ async fn lists_and_searches_are_limited() {
         ("/aliases?search=a", 60),
         ("/users?search=a", 60),
         ("/search?q=ab", 60),
-        ("/summary", 60),
+        // The bell on every page asks for it.
+        ("/summary", 120),
     ] {
         s.w.reset_limits(s.t.master_admin.id).await;
         for _ in 0..limit {

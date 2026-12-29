@@ -156,6 +156,7 @@ def counted(mailbox, what="messages"):
 def owner_of(customer):
     """Signs in as an administrator of the customer and returns the token."""
     address = f"owner-{RUN}@platform.test"
+    confirm_all()
     call("POST", "/users", {"email": address, "display_name": "Owner", "role": "CUSTOMER_ADMIN",
                             "tenant": {"kind": "customer", "id": customer}}, 201)
     find = lambda: mailpit("GET", f"/search?query=to:{address}")["messages"]

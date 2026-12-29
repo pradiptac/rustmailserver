@@ -442,11 +442,7 @@ async fn a_worker_that_dies_is_replaced_at_every_step() {
 
     // The mail server creates the domain, but the worker dies before the answer.
     let die = async || {
-        *w.engine.hangs.lock().unwrap() = true;
-        let worker = w.worker();
-        let step = tokio::time::timeout(Duration::from_millis(500), worker.run_once());
-        assert!(step.await.is_err());
-        *w.engine.hangs.lock().unwrap() = false;
+        w.engine.cut_off(w.worker().run_once()).await;
         // Until its lease ends nobody else touches the domain.
         assert!(!w.worker().run_once().await.unwrap());
         w.sql("UPDATE mail.domains SET leased_until = now() - interval '1 second'")
@@ -484,11 +480,7 @@ async fn a_lost_answer_does_not_leave_a_suspension_undone() {
             w.provision().await;
         }
         act(&w, &boss, &id, first).await.expect(200);
-        *w.engine.hangs.lock().unwrap() = true;
-        let worker = w.worker();
-        let step = tokio::time::timeout(Duration::from_millis(500), worker.run_once());
-        assert!(step.await.is_err());
-        *w.engine.hangs.lock().unwrap() = false;
+        w.engine.cut_off(w.worker().run_once()).await;
         assert_eq!(w.engine.has("example.com"), Some(!enabled));
         act(&w, &boss, &id, then).await.expect(200);
         w.provision_later().await;
@@ -524,11 +516,7 @@ async fn nothing_counts_before_the_server_forgets_the_old_state() {
         assert!(w.worker().run_once().await.unwrap());
     };
     let cut_off = async || {
-        *w.engine.hangs.lock().unwrap() = true;
-        let worker = w.worker();
-        let step = tokio::time::timeout(Duration::from_millis(500), worker.run_once());
-        assert!(step.await.is_err());
-        *w.engine.hangs.lock().unwrap() = false;
+        w.engine.cut_off(w.worker().run_once()).await;
     };
     assert_eq!(refreshes(), 0);
     assert_eq!(state().await, ("active".into(), Some(true), false));

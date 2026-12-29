@@ -25,12 +25,12 @@
 
 A stolen session must not become a lasting way in. So some routes need the own password again, and a code for whoever has two-step sign-in (`Auth::confirm`, field `confirm`):
 
-- resetting the two-step sign-in of a person, changing a role or permissions;
+- inviting a person, resetting the two-step sign-in of one, changing a role or permissions;
 - a new password for a mailbox, also when it removes the two-step sign-in, and an invitation to one, by email as well as with a link to show;
 - a hand-over that copies old mail;
 - the rules for signing in.
 
-Without it, or if it is wrong, the answer is `403 CONFIRMATION_NEEDED`, and `fields` names `password` and `code`. The session remembers it for ten minutes (`user_sessions.confirmed_at`), and a new session begins without it. A time ahead of the clock does not count. Wrong passwords count as at the sign-in, and there are at most 20 tries in ten minutes. An API key has no password to give and is always refused. Not covered: inviting a new person, also an administrator.
+Without it, or if it is wrong, the answer is `403 CONFIRMATION_NEEDED`, and `fields` names `password` and `code`. The session remembers it for ten minutes (`user_sessions.confirmed_at`), and a new session begins without it. A time ahead of the clock does not count. Wrong passwords count as at the sign-in, and there are at most 20 tries in ten minutes. An API key has no password to give and is always refused.
 
 ## Rules of a company
 

@@ -529,6 +529,22 @@ pub struct FakeEngine {
 }
 
 impl FakeEngine {
+    /// Lets the worker reach the server, which does what it is asked, and cuts it off
+    /// before the answer. Waits for the call itself: on a busy machine it takes a while.
+    pub async fn cut_off<T: std::fmt::Debug>(&self, work: impl Future<Output = T>) {
+        let hung = self.hung.notified();
+        *self.hangs.lock().unwrap() = true;
+        tokio::select! {
+            done = work => {
+                let calls = self.calls.lock().unwrap().clone();
+                panic!("the worker finished: {done:?} {calls:?}");
+            }
+            () = hung => {}
+            () = tokio::time::sleep(Duration::from_secs(30)) => panic!("nothing asked the server"),
+        }
+        *self.hangs.lock().unwrap() = false;
+    }
+
     fn called(&self, call: String) -> Result<(), MailError> {
         self.calls.lock().unwrap().push(call);
         self.fails.lock().unwrap().clone().map_or(Ok(()), Err)

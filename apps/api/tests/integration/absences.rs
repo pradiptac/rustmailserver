@@ -52,6 +52,8 @@ pub struct FakeAbsences {
     pub fails: Mutex<Option<MailError>>,
     /// Changes take effect, but the answer never comes.
     pub hangs: Mutex<bool>,
+    /// Told when a call begins to hang.
+    pub hung: tokio::sync::Notify,
     pub calls: Mutex<Vec<String>>,
 }
 
@@ -73,6 +75,7 @@ impl FakeAbsences {
     async fn answer(&self) {
         let hangs = *self.hangs.lock().unwrap();
         if hangs {
+            self.hung.notify_waiters();
             std::future::pending::<()>().await;
         }
     }
@@ -532,10 +535,15 @@ async fn a_dead_worker_loses_nothing() {
     let s = Scene::new().await;
     s.has_filters(false);
     let dies = async || {
+        // Waits for the call itself: on a busy machine it takes a while.
+        let hung = s.w.replies.hung.notified();
         *s.w.replies.hangs.lock().unwrap() = true;
         let worker = s.w.absence_worker();
-        let step = tokio::time::timeout(Duration::from_millis(500), worker.run_once());
-        assert!(step.await.is_err(), "the worker finished");
+        tokio::select! {
+            done = worker.run_once() => panic!("the worker finished: {done:?}"),
+            () = hung => {}
+            () = tokio::time::sleep(Duration::from_secs(30)) => panic!("nothing asked the server"),
+        }
         *s.w.replies.hangs.lock().unwrap() = false;
         assert!(!s.w.absence_worker().run_once().await.unwrap(), "held");
     };

@@ -633,11 +633,7 @@ async fn a_lost_answer_about_the_way_of_mail_is_repeated() {
     let record = json!({"type": "MX", "name": "example.com", "value": MX});
     w.internet.publish_instead(&[0, 1], &record);
     w.sql("UPDATE mail.domains SET next_run_at = now()").await;
-    *w.engine.hangs.lock().unwrap() = true;
-    let worker = w.worker();
-    let cut = tokio::time::timeout(std::time::Duration::from_millis(500), worker.run_once()).await;
-    assert!(cut.is_err());
-    *w.engine.hangs.lock().unwrap() = false;
+    w.engine.cut_off(w.worker().run_once()).await;
     let known: Option<bool> = sqlx::query_scalar("SELECT sent_elsewhere FROM mail.domains")
         .fetch_one(&w.root)
         .await

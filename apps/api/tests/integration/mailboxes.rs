@@ -115,13 +115,7 @@ async fn audit_text(w: &World) -> String {
 
 /// The worker dies in every lane while the server works; another continues.
 pub async fn dies_and_is_replaced(w: &World, lane: Lane) {
-    *w.engine.hangs.lock().unwrap() = true;
-    let worker = w.mailbox_worker();
-    let step = tokio::time::timeout(Duration::from_millis(400), worker.run_once(lane));
-    let step = step.await;
-    let calls = w.engine.calls.lock().unwrap().clone();
-    assert!(step.is_err(), "the worker finished: {step:?} {calls:?}");
-    *w.engine.hangs.lock().unwrap() = false;
+    w.engine.cut_off(w.mailbox_worker().run_once(lane)).await;
     // Until its lease ends nobody else touches the row.
     assert!(!w.mailbox_worker().run_once(lane).await.unwrap());
     w.sql(

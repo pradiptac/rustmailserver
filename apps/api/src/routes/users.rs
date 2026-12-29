@@ -75,6 +75,9 @@ pub struct InviteUser {
     role: Role,
     /// Your own tenant if absent.
     tenant: Option<TenantRef>,
+    /// Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last
+    /// time.
+    confirm: Option<Confirm>,
 }
 
 /// Invite a user by email.
@@ -88,6 +91,8 @@ pub async fn invite(
     ClientInfo(client): ClientInfo,
     Body(body): Body<InviteUser>,
 ) -> Result<(StatusCode, ApiResponse<User>)> {
+    let given = body.confirm.as_ref();
+    confirmed(&state, &actor, Permission::UsersManage, given, &client).await?;
     let who = actor.user_id.to_string();
     state.limits.check(limits::INVITE, &who).await?;
     let invitation = Invitation {

@@ -63,9 +63,9 @@ def person(name, email, display, role, tenant=None, permissions=None):
     if tenant:
         body["tenant"] = {"kind": tenant[0], "id": tenant[1]}
     known = call("GET", f"/users?search={email}")
+    live.confirm_all()
     user = known[0]["id"] if known else call("POST", "/users", body, 201)["id"]
     if permissions:
-        live.confirm_all()
         call("PUT", f"/users/{user}/permissions", {"permissions": permissions})
     keep = live.token
     live.token = None

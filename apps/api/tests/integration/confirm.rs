@@ -41,7 +41,11 @@ async fn requests(w: &World, customer: Uuid, anna: Uuid) -> Vec<(&'static str, S
     let staff = w.user(Home::Customer(customer), "CUSTOMER_STAFF").await.id;
     let grant = json!({"permissions": ["mailboxes:read"]});
     let reset = json!({"password": "harbour-quilt-meadow-77", "remove_two_step": true});
+    let friend = json!({"email": "x@other.test", "display_name": "X", "role": "CUSTOMER_ADMIN",
+        "tenant": {"kind": "customer", "id": customer}});
     vec![
+        // An administrator of the visitor's own is as lasting as a role.
+        ("POST", "/users".into(), friend),
         ("PUT", format!("/users/{staff}/permissions"), grant),
         ("POST", format!("/users/{staff}/mfa/reset"), Value::Null),
         (

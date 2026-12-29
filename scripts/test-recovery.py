@@ -341,6 +341,7 @@ def before():
     # Somebody who is told what happens to its mailboxes.
     chief = {"email": CHIEF, "display_name": "Chief", "role": "CUSTOMER_ADMIN",
              "tenant": {"kind": "customer", "id": customer}}
+    confirm_all()
     chief = call("POST", "/users", chief, 201)["id"]
     sql(f"""UPDATE identity.users SET status = 'active', password_hash = (
         SELECT password_hash FROM identity.users WHERE email = '{ADMIN}') WHERE id = '{chief}'""")
@@ -1490,6 +1491,7 @@ def groups_part():
     customer = call("POST", "/customers", {"name": f"Recovery {RUN}"}, 201)["id"]
     chief = {"email": CHIEF, "display_name": "Chief", "role": "CUSTOMER_ADMIN",
              "tenant": {"kind": "customer", "id": customer}}
+    confirm_all()
     call("POST", "/users", chief, 201)
     sql(f"""UPDATE identity.users SET status = 'active', password_hash = (
         SELECT password_hash FROM identity.users WHERE email = '{ADMIN}') WHERE email = '{CHIEF}'""")

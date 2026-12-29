@@ -211,7 +211,8 @@ class Life:
     def invite(self, number):
         address = f"u{number}-{RUN}@guest.test"
         body = {"email": address, "display_name": "Guest", "role": "CUSTOMER_ADMIN",
-                "tenant": {"kind": "customer", "id": customers[number % len(CHIEFS)]}}
+                "tenant": {"kind": "customer", "id": customers[number % len(CHIEFS)]},
+                "confirm": {"password": PASSWORD}}
         status, data = self.request("POST", "/users", body, number)
         if status == 201:
             with self.lock:
@@ -957,6 +958,7 @@ def prepare():
     sql(f"UPDATE mail.domains SET sending_since = now() - interval '90 days' WHERE name = '{DOMAIN}'")
     for address in SENDERS + READERS:
         make_mailbox(address)
+    confirm_all()
     for address, customer in zip(CHIEFS, customers):
         call("POST", "/users", {"email": address, "display_name": "Chief", "role": "CUSTOMER_ADMIN",
                                 "tenant": {"kind": "customer", "id": customer}}, 201)

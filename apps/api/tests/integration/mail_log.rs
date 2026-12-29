@@ -1178,7 +1178,7 @@ async fn lists_as_files() {
     let mailboxes = file(&s, &s.seller, "mailboxes/export").await;
     assert_eq!(
         mailboxes[0],
-        "Address,Name,Kind,Customer,State,Aliases,Used (MB),Allowed (MB),Used (%),Last sign-in (IST),Created (IST),Automatic reply"
+        "Address,Name,Kind,Customer,State,Aliases,Used (MB),Allowed (MB),Used (%),Last sign-in (IST),Created (IST),Automatic reply,Two-step sign-in,Two-step sign-in until (IST),Allowed networks"
     );
     assert_eq!(mailboxes.len(), 4);
     let anna = mailboxes
@@ -1411,9 +1411,9 @@ async fn sign_ins_in_lists_need_the_right_to_the_log() {
         let lines = file(&s, token, "mailboxes/export").await;
         assert_eq!(
             lines[0],
-            "Address,Name,Kind,Customer,State,Aliases,Used (MB),Allowed (MB),Used (%),Created (IST),Automatic reply"
+            "Address,Name,Kind,Customer,State,Aliases,Used (MB),Allowed (MB),Used (%),Created (IST),Automatic reply,Two-step sign-in,Two-step sign-in until (IST),Allowed networks"
         );
-        assert!(lines.iter().all(|line| line.split(',').count() == 11));
+        assert!(lines.iter().all(|line| line.split(',').count() == 14));
     }
     let looks = "SELECT count(*) FROM audit.audit_logs WHERE action LIKE 'mail_log.%'";
     assert_eq!(s.number(looks).await, 0);
