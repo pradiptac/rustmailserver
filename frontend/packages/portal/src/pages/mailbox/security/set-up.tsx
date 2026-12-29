@@ -183,7 +183,7 @@ export function Codes({ address, codes, step, done }: { address: string; codes: 
 }
 
 function Ready({ state, go }: Part) {
-  const programs = state.may_use.imap || state.may_use.pop3 || state.may_use.dav || state.may_use.sending;
+  const programs = state.may_use.imap || state.may_use.pop3 || state.may_use.dav || state.may_use.active_sync || state.may_use.sending;
   return (
     <Step title="Two-step sign-in is on">
       <Alert role="status" tone="success">From now on webmail asks for the password and a code from your app.</Alert>

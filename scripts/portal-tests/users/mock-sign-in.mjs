@@ -9,7 +9,7 @@ export const SOURCE = { text: "IP geolocation by DB-IP", url: "https://db-ip.com
 export const MINE = "203.0.113.20";
 const inside = (networks, address) => networks.length === 0 || networks.some((one) => one.replace(/\/\d+$/, "").split(".").slice(0, 3).join(".") === address.split(".").slice(0, 3).join("."));
 
-export function signInRoutes({ boxes, one, person, link, opened, links, mail, hint, shown, later, strong, holder, at, Refused, conflict, invalid, PEOPLE, ACCOUNTS, brand, WEBMAIL, CUSTOMER }) {
+export function signInRoutes({ boxes, one, person, link, opened, links, mail, hint, shown, later, strong, holder, at, Refused, conflict, invalid, PEOPLE, ACCOUNTS, brand, WEBMAIL, CUSTOMER, phones }) {
   /** What a test changes to get to a state: people with a second step, who comes from a forbidden network. */
   const world = {
     confirmed: new Set(), tries: 0, second: new Set(), elsewhere: new Set(), required_from: null, warnings: true, countries: true, server: "mail.bluewave.example",
@@ -79,7 +79,7 @@ export function signInRoutes({ boxes, one, person, link, opened, links, mail, hi
       address: box.address, product: brand.name, display_name: box.display_name, webmail_url: WEBMAIL, mail_server: world.server, two_step: on, asked, due_at: box.two_step_due_at ?? null,
       locked: Boolean(box.two_step_locked), recovering: came === "recovery", proof, recovery_codes_left: secrets(box).codes.length, recovery_hint: usable(box) ? box.recovery.email_hint : null,
       networks_limited: world.boxes.networks.length > 0 && !box.networks_exempt, app_passwords: secrets(box).apps, app_passwords_allowed: on || !asked,
-      may_use: { imap: box.allowed.imap, pop3: box.allowed.pop3, sending: box.allowed.sending, dav: box.allowed.dav, active_sync: false }, pending: Date.now() < box.busy, ends_at: new Date(ends).toISOString(),
+      may_use: { imap: box.allowed.imap, pop3: box.allowed.pop3, sending: box.allowed.sending, dav: box.allowed.dav, active_sync: phones().on(box) }, phones: phones().settings(box), pending: Date.now() < box.busy, ends_at: new Date(ends).toISOString(),
     };
   };
   const proven = (box, body) => {
@@ -134,6 +134,12 @@ export function signInRoutes({ boxes, one, person, link, opened, links, mail, hi
       countries: [{ country: "IN", first_at: at(-19 * DAY), last_at: at(-3_600_000) }],
     }],
     "GET /api/v1/users": () => [200, people, { page: { next_cursor: null } }],
+    "POST /api/v1/users"(body, _, __, who) {
+      confirm(who, body);
+      const made = { ...people[1], id: randomUUID(), email: body.email, display_name: body.display_name, role: body.role, status: "invited", last_sign_in_at: null };
+      people.push(made);
+      return [201, made];
+    },
     "GET /api/v1/users/{id}": (_, [id]) => [200, somebody(id)],
     "GET /api/v1/users/{id}/permissions": (_, [id]) => [200, { granted: somebody(id).permissions, grantable: ["mailboxes:read", "domains:read"] }],
     "PUT /api/v1/users/{id}/permissions"(body, [id], __, who) {
@@ -250,5 +256,5 @@ export function signInRoutes({ boxes, one, person, link, opened, links, mail, hi
       return [200, state(now)];
     },
   };
-  return { world, routes, confirm, sessions, secrets, find: (local) => boxes.find((box) => box.address.startsWith(`${local}@`)), one };
+  return { world, routes, confirm, session, sessions, secrets, find: (local) => boxes.find((box) => box.address.startsWith(`${local}@`)), one };
 }

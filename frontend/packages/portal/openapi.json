@@ -17715,125 +17715,6 @@
         ]
       }
     },
-    "/api/v1/customers/{id}/sign-in-rules/countries": {
-      "get": {
-        "tags": [
-          "customers"
-        ],
-        "summary": "Whether people are told about sign-ins from a new country.",
-        "operationId": "get_customers_id_sign_in_rules_countries",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_CountryWarnings"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "access_token": []
-          },
-          {
-            "api_key": []
-          }
-        ]
-      },
-      "put": {
-        "tags": [
-          "customers"
-        ],
-        "summary": "Tell people about sign-ins from a new country, or not.",
-        "operationId": "put_customers_id_sign_in_rules_countries",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ChangeCountryWarnings"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_CountryWarnings"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "access_token": []
-          }
-        ]
-      }
-    },
     "/api/v1/customers/{id}/sign-in-rules/mailboxes": {
       "get": {
         "tags": [
@@ -17968,83 +17849,6 @@
         "security": [
           {
             "access_token": []
-          }
-        ]
-      }
-    },
-    "/api/v1/customers/{id}/sign-in-rules/mailboxes/preview": {
-      "post": {
-        "tags": [
-          "customers"
-        ],
-        "summary": "Who signed in from outside a list of networks in the last 30 days.",
-        "description": "Changes nothing. Ask before you save the list: these people could not open their mailboxes\nany more. Without `mail-log:read` the answer has only numbers.",
-        "operationId": "post_customers_id_sign_in_rules_mailboxes_preview",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PreviewNetworks"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_NetworksPreview"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "access_token": []
-          },
-          {
-            "api_key": []
           }
         ]
       }
@@ -18931,6 +18735,471 @@
         "security": [
           {
             "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{id}/sign-in-rules/phones": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Whether the phones of a customer may synchronize by ActiveSync.",
+        "operationId": "get_customers_id_sign_in_rules_phones",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PhoneRules"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Change whether the phones of a customer may synchronize by ActiveSync.",
+        "description": "Each mailbox has a switch of its own, `allowed.active_sync`, which is on at first. A phone\nthat synchronizes is refused within seconds after this is off; IMAP, calendar and contacts go\non.",
+        "operationId": "put_customers_id_sign_in_rules_phones",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePhoneRules"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PhoneRules"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mailbox-phone-profile/{token}": {
+      "get": {
+        "tags": [
+          "mailbox owners"
+        ],
+        "summary": "Get the settings of a mailbox for an iPhone, from the link in the QR code.",
+        "operationId": "get_mailbox_phone_profile_token",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-apple-aspen-config": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The link is over or wrong. Plain text."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mailbox-security/phone-profile": {
+      "post": {
+        "tags": [
+          "mailbox owners"
+        ],
+        "summary": "Make the settings of a mailbox for an iPhone: mail, calendar and contacts, as far as they are\nallowed. Never with a password, for which the iPhone asks.",
+        "operationId": "post_mailbox_security_phone_profile",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PhoneProfile"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mailbox-security/phones": {
+      "get": {
+        "tags": [
+          "mailbox owners"
+        ],
+        "summary": "Phones that synchronize the mailbox of the owner by ActiveSync.",
+        "operationId": "get_mailbox_security_phones",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Phones"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mailbox-security/phones/{phone}": {
+      "delete": {
+        "tags": [
+          "mailbox owners"
+        ],
+        "summary": "Remove a phone from the mailbox of the owner.",
+        "description": "Nothing is erased on it. It comes back by itself while its app password is right: remove that\nas well.",
+        "operationId": "delete_mailbox_security_phones_phone",
+        "parameters": [
+          {
+            "name": "phone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Phones"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mailboxes/{id}/phones": {
+      "get": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "Phones that synchronize a mailbox by ActiveSync, as the mail server last had them.",
+        "description": "If the last check is older than a minute, this request asks for a new one: `checking` is then\ntrue, and the list is current a few seconds later.",
+        "operationId": "get_mailboxes_id_phones",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Phones"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mailboxes/{id}/phones/{phone}": {
+      "delete": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "Remove a phone from a mailbox.",
+        "description": "It gets nothing more, and what it has stays on it: nothing is erased. While its app password\nis right it comes back by itself, so the owner removes that as well, or `allowed.active_sync`\nis turned off.",
+        "operationId": "delete_mailboxes_id_phones_phone",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "phone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Phones"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
           }
         ]
       }
@@ -19880,7 +20149,8 @@
             "required": [
               "username",
               "servers",
-              "webmail_url"
+              "webmail_url",
+              "phones"
             ],
             "properties": {
               "servers": {
@@ -19897,6 +20167,10 @@
               "webmail_url": {
                 "type": "string",
                 "description": "With the brand that the customer sees."
+              },
+              "phones": {
+                "$ref": "#/components/schemas/PhoneSettings",
+                "description": "What a phone needs besides, or instead. What is absent is switched off, or not offered."
               }
             }
           }
@@ -24766,19 +25040,19 @@
           "warnings"
         ],
         "properties": {
+          "warnings": {
+            "type": "boolean"
+          },
           "confirm": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Confirm",
-                "description": "Your own password, unless this session was confirmed just before."
+                "type": "null"
               },
               {
-                "type": "null"
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last time."
               }
             ]
-          },
-          "warnings": {
-            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -25036,6 +25310,13 @@
               "null"
             ],
             "description": "From mail programs and from webmail."
+          },
+          "active_sync": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Phones that synchronize by ActiveSync."
           }
         },
         "additionalProperties": false
@@ -25410,7 +25691,8 @@
         "required": [
           "username",
           "servers",
-          "webmail_url"
+          "webmail_url",
+          "phones"
         ],
         "properties": {
           "servers": {
@@ -25427,6 +25709,10 @@
           "webmail_url": {
             "type": "string",
             "description": "With the brand that the customer sees."
+          },
+          "phones": {
+            "$ref": "#/components/schemas/PhoneSettings",
+            "description": "What a phone needs besides, or instead. What is absent is switched off, or not offered."
           }
         }
       },
@@ -27546,6 +27832,17 @@
               {
                 "$ref": "#/components/schemas/TenantRef",
                 "description": "Your own tenant if absent."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last\ntime."
               },
               {
                 "type": "null"
@@ -33490,7 +33787,8 @@
           "pop3",
           "manage_sieve",
           "dav",
-          "sending"
+          "sending",
+          "active_sync"
         ],
         "properties": {
           "dav": {
@@ -33512,6 +33810,10 @@
           "sending": {
             "type": "boolean",
             "description": "From mail programs and from webmail."
+          },
+          "active_sync": {
+            "type": "boolean",
+            "description": "Phones that synchronize by ActiveSync. Works only while the platform offers it and the\ncompany allows it as well."
           }
         }
       },
@@ -37563,44 +37865,6 @@
           }
         }
       },
-      "Confirm": {
-        "type": "object",
-        "description": "Who is signed in proves it again.",
-        "required": [
-          "password"
-        ],
-        "properties": {
-          "code": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Six digits from your app, or a recovery code. Needed if you have two-step sign-in."
-          },
-          "password": {
-            "type": "string",
-            "format": "password",
-            "description": "Your own password."
-          }
-        },
-        "additionalProperties": false
-      },
-      "OnlyConfirm": {
-        "type": "object",
-        "description": "The body of a route that had none before. Other keys are ignored, as the whole body was.",
-        "properties": {
-          "confirm": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Confirm"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
       "PortalRules": {
         "type": "object",
         "required": [
@@ -37697,38 +37961,6 @@
             }
           }
         ]
-      },
-      "ApiResponse_CountryWarnings": {
-        "type": "object",
-        "description": "Success envelope: `{\"data\": ...}`.",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "type": "object",
-            "required": [
-              "warnings"
-            ],
-            "properties": {
-              "country_source": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/CountrySource",
-                    "description": "Absent: this platform has no list of countries, so nobody is warned."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "warnings": {
-                "type": "boolean",
-                "description": "Owners of mailboxes, administrators and people with an account get an email when\nsomebody signs in from a country that is new for them."
-              }
-            }
-          }
-        }
       },
       "ApiResponse_CreatedAppPassword": {
         "type": "object",
@@ -37843,7 +38075,8 @@
               "app_passwords_allowed",
               "may_use",
               "pending",
-              "ends_at"
+              "ends_at",
+              "phones"
             ],
             "properties": {
               "address": {
@@ -37929,6 +38162,10 @@
               },
               "webmail_url": {
                 "type": "string"
+              },
+              "phones": {
+                "$ref": "#/components/schemas/PhoneSettings",
+                "description": "What a phone needs, with an app password of its own."
               }
             }
           }
@@ -37994,87 +38231,6 @@
                 ],
                 "format": "int32",
                 "description": "Days that each owner has to set up two-step sign-in. Absent: it is not asked for."
-              }
-            }
-          }
-        }
-      },
-      "ApiResponse_NetworksPreview": {
-        "type": "object",
-        "description": "Success envelope: `{\"data\": ...}`.",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "type": "object",
-            "required": [
-              "networks",
-              "your_address",
-              "covers_you",
-              "days",
-              "mailboxes_limited",
-              "mailboxes_outside"
-            ],
-            "properties": {
-              "country_source": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/CountrySource",
-                    "description": "To be shown wherever a country is. Absent: this platform has no list of countries."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "covers_you": {
-                "type": "boolean"
-              },
-              "days": {
-                "type": "integer",
-                "format": "int32",
-                "description": "So many days the mail log was looked at: 30, or fewer if it is not kept for so long.",
-                "minimum": 0
-              },
-              "mailboxes_limited": {
-                "type": "integer",
-                "format": "int64",
-                "description": "Mailboxes that the list would hold for."
-              },
-              "mailboxes_outside": {
-                "type": "integer",
-                "format": "int64",
-                "description": "How many of them were opened from outside the list in these days."
-              },
-              "networks": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "As they would be stored."
-              },
-              "sign_ins": {
-                "type": [
-                  "array",
-                  "null"
-                ],
-                "items": {
-                  "$ref": "#/components/schemas/OutsideSignIn"
-                },
-                "description": "Newest first, at most 200: one for each mailbox, way and network. Absent without the\nright to see the mail log."
-              },
-              "total": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int64",
-                "description": "How many there are. Absent as well."
-              },
-              "your_address": {
-                "type": "string",
-                "description": "From where you are asking."
               }
             }
           }
@@ -38198,29 +38354,6 @@
         },
         "additionalProperties": false
       },
-      "ChangeCountryWarnings": {
-        "type": "object",
-        "required": [
-          "warnings"
-        ],
-        "properties": {
-          "warnings": {
-            "type": "boolean"
-          },
-          "confirm": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/Confirm",
-                "description": "Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last time."
-              }
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
       "ChangeSignInRules": {
         "type": "object",
         "required": [
@@ -38268,53 +38401,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "CountrySource": {
-        "type": "object",
-        "description": "The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country is shown.",
-        "required": [
-          "text",
-          "url",
-          "date"
-        ],
-        "properties": {
-          "date": {
-            "type": "string",
-            "format": "date",
-            "description": "The day of the list."
-          },
-          "text": {
-            "type": "string",
-            "example": "IP Geolocation by DB-IP"
-          },
-          "url": {
-            "type": "string",
-            "example": "https://db-ip.com"
-          }
-        }
-      },
-      "CountryWarnings": {
-        "type": "object",
-        "required": [
-          "warnings"
-        ],
-        "properties": {
-          "country_source": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/CountrySource",
-                "description": "Absent: this platform has no list of countries, so nobody is warned."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "warnings": {
-            "type": "boolean",
-            "description": "Owners of mailboxes, administrators and people with an account get an email when\nsomebody signs in from a country that is new for them."
-          }
-        }
       },
       "CreateAppPassword": {
         "type": "object",
@@ -38430,7 +38516,8 @@
           "app_passwords_allowed",
           "may_use",
           "pending",
-          "ends_at"
+          "ends_at",
+          "phones"
         ],
         "properties": {
           "address": {
@@ -38516,6 +38603,10 @@
           },
           "webmail_url": {
             "type": "string"
+          },
+          "phones": {
+            "$ref": "#/components/schemas/PhoneSettings",
+            "description": "What a phone needs, with an app password of its own."
           }
         }
       },
@@ -38586,7 +38677,8 @@
         ],
         "properties": {
           "active_sync": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "All three switches: of the platform, the company and the mailbox."
           },
           "dav": {
             "type": "boolean"
@@ -38599,78 +38691,6 @@
           },
           "sending": {
             "type": "boolean"
-          }
-        }
-      },
-      "NetworksPreview": {
-        "type": "object",
-        "required": [
-          "networks",
-          "your_address",
-          "covers_you",
-          "days",
-          "mailboxes_limited",
-          "mailboxes_outside"
-        ],
-        "properties": {
-          "country_source": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/CountrySource",
-                "description": "To be shown wherever a country is. Absent: this platform has no list of countries."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "covers_you": {
-            "type": "boolean"
-          },
-          "days": {
-            "type": "integer",
-            "format": "int32",
-            "description": "So many days the mail log was looked at: 30, or fewer if it is not kept for so long.",
-            "minimum": 0
-          },
-          "mailboxes_limited": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Mailboxes that the list would hold for."
-          },
-          "mailboxes_outside": {
-            "type": "integer",
-            "format": "int64",
-            "description": "How many of them were opened from outside the list in these days."
-          },
-          "networks": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "As they would be stored."
-          },
-          "sign_ins": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/OutsideSignIn"
-            },
-            "description": "Newest first, at most 200: one for each mailbox, way and network. Absent without the\nright to see the mail log."
-          },
-          "total": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "How many there are. Absent as well."
-          },
-          "your_address": {
-            "type": "string",
-            "description": "From where you are asking."
           }
         }
       },
@@ -38769,109 +38789,6 @@
         },
         "additionalProperties": false
       },
-      "OutsideSignIn": {
-        "type": "object",
-        "description": "Somebody who signed in from outside the list.",
-        "required": [
-          "mailbox",
-          "address",
-          "way",
-          "network",
-          "last_address",
-          "last_at"
-        ],
-        "properties": {
-          "address": {
-            "type": "string"
-          },
-          "country": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Two letters. Absent if it is not known."
-          },
-          "last_address": {
-            "type": "string"
-          },
-          "last_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "mailbox": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "network": {
-            "type": "string",
-            "description": "The network around the address: mobile phones change the rest all the time."
-          },
-          "way": {
-            "type": "string",
-            "enum": [
-              "webmail",
-              "imap",
-              "pop3",
-              "sending",
-              "other"
-            ]
-          }
-        }
-      },
-      "OwnSessions": {
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "country_source": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/CountrySource",
-                "description": "To be shown wherever a country is. Absent: this platform has no list of countries."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SessionInfo"
-            }
-          }
-        }
-      },
-      "OwnSignIns": {
-        "type": "object",
-        "required": [
-          "data",
-          "page"
-        ],
-        "properties": {
-          "country_source": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/CountrySource",
-                "description": "To be shown wherever a country is. Absent: this platform has no list of countries."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LoginRecord"
-            }
-          },
-          "page": {
-            "$ref": "#/components/schemas/PageInfo"
-          }
-        }
-      },
       "OwnerProof": {
         "type": "object",
         "required": [
@@ -38889,22 +38806,6 @@
             "type": "string",
             "format": "password",
             "description": "The present one, once more."
-          }
-        },
-        "additionalProperties": false
-      },
-      "PreviewNetworks": {
-        "type": "object",
-        "required": [
-          "networks"
-        ],
-        "properties": {
-          "networks": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "At most 20 addresses or networks. Empty: from everywhere."
           }
         },
         "additionalProperties": false
@@ -38938,29 +38839,6 @@
           },
           "product": {
             "type": "string"
-          }
-        }
-      },
-      "SeenCountry": {
-        "type": "object",
-        "required": [
-          "country",
-          "first_at",
-          "last_at"
-        ],
-        "properties": {
-          "country": {
-            "type": "string",
-            "description": "Two letters."
-          },
-          "first_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "last_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Up to an hour late."
           }
         }
       },
@@ -39021,6 +38899,405 @@
           "url": {
             "type": "string",
             "description": "`otpauth://` address for the QR code."
+          }
+        }
+      },
+      "ApiResponse_PhoneProfile": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "url",
+              "expires_at"
+            ],
+            "properties": {
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "url": {
+                "type": "string",
+                "description": "Show it as a QR code. It works for ten minutes; a new one ends the one before."
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_PhoneRules": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Whether the phones of a company may use ActiveSync.",
+            "required": [
+              "active_sync",
+              "offered",
+              "people",
+              "allowed"
+            ],
+            "properties": {
+              "active_sync": {
+                "type": "boolean",
+                "description": "The switch of the company."
+              },
+              "allowed": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Those whose own switch is on."
+              },
+              "offered": {
+                "type": "boolean",
+                "description": "That of the platform, which only its operator turns on. Without it nothing below works."
+              },
+              "people": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Mailboxes of people."
+              },
+              "server": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What people enter on the phone. Absent while it is not offered."
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_Phones": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "active_sync",
+              "items",
+              "checking"
+            ],
+            "properties": {
+              "active_sync": {
+                "type": "boolean",
+                "description": "Whether phones can sign in to this mailbox now: all three switches are on."
+              },
+              "checked_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When the mail server had these. Absent before the first check."
+              },
+              "checking": {
+                "type": "boolean",
+                "description": "A newer check is on its way. Ask again in a few seconds."
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Phone"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ChangePhoneRules": {
+        "type": "object",
+        "required": [
+          "active_sync"
+        ],
+        "properties": {
+          "active_sync": {
+            "type": "boolean",
+            "description": "Can be turned on only while the platform offers it, and off at any time."
+          },
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last\ntime."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "Phone": {
+        "type": "object",
+        "description": "One that has signed in to a mailbox by ActiveSync.",
+        "required": [
+          "id",
+          "name",
+          "device_id",
+          "removing"
+        ],
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "description": "The beginning and the end of the number that it shows in its settings."
+          },
+          "first_seen_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "description": "To remove this one."
+          },
+          "last_seen_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "name": {
+            "type": "string",
+            "description": "What it says about itself, for example `iPhone`. May be empty."
+          },
+          "removing": {
+            "type": "boolean",
+            "description": "About to go."
+          }
+        }
+      },
+      "PhoneActiveSync": {
+        "type": "object",
+        "required": [
+          "server",
+          "username",
+          "domain"
+        ],
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "Always empty. Many phones have a field for it."
+          },
+          "server": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "PhoneDav": {
+        "type": "object",
+        "description": "For CalDAV or CardDAV.",
+        "required": [
+          "server",
+          "url",
+          "username"
+        ],
+        "properties": {
+          "server": {
+            "type": "string",
+            "description": "For programs that ask for the name of a server."
+          },
+          "url": {
+            "type": "string",
+            "description": "For programs that ask for an address."
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "PhoneMail": {
+        "type": "object",
+        "properties": {
+          "imap": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PhoneMailServer",
+                "description": "Absent if reading by IMAP is switched off."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "smtp": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PhoneMailServer",
+                "description": "Absent if sending is switched off."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PhoneMailServer": {
+        "type": "object",
+        "required": [
+          "server",
+          "port"
+        ],
+        "properties": {
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Encrypted from the first byte (SSL/TLS).",
+            "minimum": 0
+          },
+          "server": {
+            "type": "string"
+          }
+        }
+      },
+      "PhoneProfile": {
+        "type": "object",
+        "required": [
+          "url",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "url": {
+            "type": "string",
+            "description": "Show it as a QR code. It works for ten minutes; a new one ends the one before."
+          }
+        }
+      },
+      "PhoneRules": {
+        "type": "object",
+        "description": "Whether the phones of a company may use ActiveSync.",
+        "required": [
+          "active_sync",
+          "offered",
+          "people",
+          "allowed"
+        ],
+        "properties": {
+          "active_sync": {
+            "type": "boolean",
+            "description": "The switch of the company."
+          },
+          "allowed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those whose own switch is on."
+          },
+          "offered": {
+            "type": "boolean",
+            "description": "That of the platform, which only its operator turns on. Without it nothing below works."
+          },
+          "people": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Mailboxes of people."
+          },
+          "server": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What people enter on the phone. Absent while it is not offered."
+          }
+        }
+      },
+      "PhoneSettings": {
+        "type": "object",
+        "description": "What a phone needs. What is absent is switched off.",
+        "required": [
+          "username",
+          "mail"
+        ],
+        "properties": {
+          "active_sync": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PhoneActiveSync",
+                "description": "Mail, calendar and contacts in one, called \"Exchange\" on most phones."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "calendars": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PhoneDav"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contacts": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PhoneDav"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mail": {
+            "$ref": "#/components/schemas/PhoneMail"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "Phones": {
+        "type": "object",
+        "required": [
+          "active_sync",
+          "items",
+          "checking"
+        ],
+        "properties": {
+          "active_sync": {
+            "type": "boolean",
+            "description": "Whether phones can sign in to this mailbox now: all three switches are on."
+          },
+          "checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the mail server had these. Absent before the first check."
+          },
+          "checking": {
+            "type": "boolean",
+            "description": "A newer check is on its way. Ask again in a few seconds."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Phone"
+            }
           }
         }
       }

@@ -12,6 +12,7 @@ node scripts/portal-tests/behaviour.mjs # what people rely on without seeing it:
 node scripts/portal-tests/order.mjs # ordering with the amount that appears at once
 node scripts/portal-tests/accessibility.mjs # WCAG 2.2 AA of all screens, ONLY=customer,guest limits it
 MOCK=yes node scripts/portal-tests/sign-in-rules.mjs # rules for signing in, own password once more, page of mailbox owners; needs pnpm build only
+MOCK=yes node scripts/portal-tests/phones.mjs # phones: ActiveSync, "Set up a phone", also only a made-up API
 node scripts/test-webmail.mjs # webmail, proxy and brands (Playwright)
 node scripts/portal-tests/admin.mjs # each portal in a browser; also customer.mjs, reseller-portal.mjs, groups.mjs, imports.mjs, reports.mjs, users.mjs, one after another
 python3 scripts/demo-data.py # demo resellers, customers and mailboxes for development

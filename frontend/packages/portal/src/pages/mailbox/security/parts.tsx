@@ -10,7 +10,7 @@ import { Button } from "../../../ui/button";
 import { Title } from "../../title";
 
 export type { State };
-export type View = "main" | "two-step" | "app-passwords" | "password" | "codes";
+export type View = "main" | "two-step" | "app-passwords" | "password" | "codes" | "phone" | "phones";
 export type Part = {
   state: State;
   /** Shows what the API says now. */

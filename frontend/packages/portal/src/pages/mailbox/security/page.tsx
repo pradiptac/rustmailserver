@@ -1,10 +1,11 @@
 "use client";
 
-import { ChevronRight, KeyRound, LifeBuoy, LockKeyhole, Smartphone, type LucideIcon } from "lucide-react";
+import { ChevronRight, KeyRound, LifeBuoy, LockKeyhole, ScanQrCode, Smartphone, TabletSmartphone, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { FormDialog } from "../../../components/dialog";
 import { ErrorAlert, SubmitButton, useSubmit } from "../../../components/form";
 import { Loading } from "../../../components/ui";
+import { phonesCan } from "../../../features/mail/phone-help";
 import type { MailboxRecoveryCodes, SecurityLink } from "../../../lib/api-types";
 import { longDate } from "../../../lib/format";
 import { useLinkToken } from "../../../lib/link-token";
@@ -16,6 +17,7 @@ import { Title } from "../../title";
 import { ForgotLink, Opened } from "../opened";
 import { AppPasswords } from "./app-passwords";
 import { Name, NewPassword, newPasswordOf, Proof, proofOf, said, Step, within, type Part, type State, type View } from "./parts";
+import { MyPhones, SetUpPhone } from "./phone";
 import { Codes, SetUp } from "./set-up";
 import { PAGE, SignIn } from "./sign-in";
 
@@ -112,6 +114,10 @@ function Owner({ link }: { link?: SecurityLink & { token: string } }) {
       return <SetUp {...part} />;
     case "app-passwords":
       return <AppPasswords {...part} />;
+    case "phone":
+      return <SetUpPhone {...part} />;
+    case "phones":
+      return <MyPhones {...part} />;
     case "password":
       return <ChangePassword {...part} />;
     case "codes":
@@ -182,9 +188,11 @@ function Main({ state, go, changed, expired, leave }: Part & { leave: (note?: Re
       )}
       {!only && (
         <ul className="-mx-2 divide-y border-t">
+          {phonesCan(state.phones) && <Row icon={Smartphone} title="Set up a phone" hint="Mail, calendar and contacts on an iPhone or Android phone." open={() => go("phone")} />}
+          {state.may_use.active_sync && <Row icon={TabletSmartphone} title="Phones with my mailbox" hint="See which ones use it, and remove one." open={() => go("phones")} />}
           <Row icon={KeyRound} title="App passwords" hint={count === 0 ? "For phones and mail programs. You have none." : `For phones and mail programs. You have ${count}.`} open={() => go("app-passwords")} />
           {(on || !asked) && <Row icon={LockKeyhole} title="New password" hint="Change the password of your mailbox." open={() => go("password")} />}
-          {on && <Row icon={Smartphone} title="Another phone" hint="Move two-step sign-in to a new phone." open={() => go("two-step")} />}
+          {on && <Row icon={ScanQrCode} title="Another phone for codes" hint="Move two-step sign-in to a new phone." open={() => go("two-step")} />}
           {on && <Row icon={LifeBuoy} title="Recovery codes" hint={`${left} left, for a lost phone.`} open={() => go("codes")} />}
         </ul>
       )}

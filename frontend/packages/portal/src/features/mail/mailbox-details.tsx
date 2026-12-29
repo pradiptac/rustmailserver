@@ -16,6 +16,7 @@ import { ApiFailure } from "../../lib/session";
 import { useApi } from "../../lib/use-api";
 import { Alert } from "../../ui/alert";
 import { Button } from "../../ui/button";
+import { Disclosure } from "../../ui/disclosure";
 import { Progress } from "../../ui/progress";
 import { Spinner } from "../../ui/spinner";
 import { BlockSending } from "../abuse/block";
@@ -28,7 +29,9 @@ import { AppPasswords } from "./app-passwords";
 import { HandedOverNote, HandOver, TakeBack } from "./handover";
 import { OwnerAccess } from "./invite";
 import { NewMailbox } from "./mailbox-list";
-import { Choice, CopyValue, NAME_OF_PERSON, NAME_OF_SHARED, PasswordChoice, Webmail, chosenPassword, fromGigabytes, inGigabytes, newPassword, useIsCustomer } from "./parts";
+import { Choice, CopyValue, NAME_OF_PERSON, NAME_OF_SHARED, PasswordChoice, OwnerPage, Webmail, chosenPassword, fromGigabytes, inGigabytes, newPassword, useIsCustomer } from "./parts";
+import { AndroidByHand, IphoneByHand, phonesCan } from "./phone-help";
+import { PhonesOf, useActiveSyncOffered } from "./phones";
 import { PasswordShown } from "./password-shown";
 import { LinkForOwner, SecurityLinkShown, TwoStepOf } from "./two-step";
 import { BelongsTo, CameFrom, Members, MembersWrite, WhatEnds, WhereToFind } from "./shared-details";
@@ -69,6 +72,7 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
   const [password, setPassword] = useState<string | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const close = () => setOpen(null);
+  const activeSync = useActiveSyncOffered(shared ? undefined : box.customer);
   const reports = useMailboxReports(box);
   const deleted = box.status === "deleting" || box.status === "purging";
   const { handed_over: over } = box;
@@ -113,9 +117,9 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
         )}
         {!closed && !shared && (
           <>
-            {/* Read again with a new address: it is the user name. */}
-            <Connection key={box.address} box={box} />
-            <Allowed key={JSON.stringify(box.allowed)} box={box} changed={changed} readOnly={fixed} />
+            {/* Read again with a new address, which is the user name, and when something else is allowed. */}
+            <Connection key={`${box.address} ${JSON.stringify(box.allowed)}`} box={box} />
+            <Allowed key={JSON.stringify(box.allowed)} box={box} changed={changed} readOnly={fixed} activeSync={activeSync} />
           </>
         )}
         {!closed && <Sent box={box} />}
@@ -130,6 +134,7 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
           <BelongsTo box={box} />
           {/* Read again once a new password or a revocation has reached the mail server. */}
           {manage && !shared && <AppPasswords key={String(box.pending)} box={box} changed={changed} />}
+          {manage && !shared && activeSync && <PhonesOf key={`phones ${box.allowed.active_sync}`} box={box} changed={changed} />}
           {!shared && <OwnerSets />}
         </div>
       )}
@@ -331,10 +336,10 @@ function Quiet({ pending, children }: { pending: boolean; children: ReactNode })
 
 type Part = { box: Mailbox; changed: (box: Mailbox) => void };
 
-function Allowed({ box, changed, readOnly }: Part & { readOnly: boolean }) {
+function Allowed({ box, changed, readOnly, activeSync }: Part & { readOnly: boolean; activeSync: boolean }) {
   const notify = useNotice();
   const { onSubmit, pending, message } = useSubmit(async (data) => {
-    changed(await api("patch", "/api/v1/mailboxes/{id}", { path: { id: box.id }, body: { allowed: chosenUses(data) } }));
+    changed(await api("patch", "/api/v1/mailboxes/{id}", { path: { id: box.id }, body: { allowed: chosenUses(data, activeSync) } }));
     notify("Saved. Mail programs connect again by themselves.");
   });
   return (
@@ -343,7 +348,7 @@ function Allowed({ box, changed, readOnly }: Part & { readOnly: boolean }) {
         <ErrorAlert>{message}</ErrorAlert>
         <fieldset disabled={readOnly}>
           <legend className="sr-only">Allowed uses</legend>
-          <AllowedFields allowed={box.allowed} />
+          <AllowedFields allowed={box.allowed} activeSync={activeSync} />
         </fieldset>
         <div className="max-w-prose space-y-2 text-sm text-muted-foreground">
           <p>
@@ -374,7 +379,7 @@ function Connection({ box }: { box: Mailbox }) {
   return (
     <Card title="Set up a mail program">
       <Loaded from={settings}>
-        {({ username, servers, webmail_url }) => {
+        {({ username, servers, webmail_url, phones }) => {
           const usable = servers.filter(({ protocol }) => box.allowed[PROTOCOLS[protocol].use]);
           const ways = (["imap", "pop3", "smtp"] as const).map((protocol) => usable.filter((server) => server.protocol === protocol));
           return (
@@ -405,6 +410,17 @@ function Connection({ box }: { box: Mailbox }) {
                     )}
                   </div>
                 </>
+              )}
+              {phonesCan(phones) && (
+                <div className="space-y-3 border-t pt-5">
+                  <h3 className="font-medium">Phones</h3>
+                  <p>
+                    The easiest way for the owner is “Set up a phone” on the page <OwnerPage />. It makes the app password and explains each step, and an iPhone
+                    gets its settings from a QR code.
+                  </p>
+                  <Disclosure name="phone" title="iPhone or iPad by hand"><IphoneByHand phones={phones} named={usable.length > 0} /></Disclosure>
+                  <Disclosure name="phone" title="Android phone by hand"><AndroidByHand phones={phones} named={usable.length > 0} /></Disclosure>
+                </div>
               )}
             </div>
           );
