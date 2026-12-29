@@ -118,6 +118,9 @@ Three more kinds of people:
 - A new password from an administrator, or by an invitation, also removes that address, so that a person who has left does not come back with a code. The administrator can keep it for the same person.
 - Set a new password. This also ends all app passwords. If somebody outside the company does it, the company's administrators get an email.
 - See and remove the app passwords of a mailbox, and remove its two-step sign-in after a lost phone.
+- **Two-step sign-in for all mailboxes of a company:** each owner has 3 to 30 days to set it up and gets reminders 7, 3 and 1 day before the end; the administrators get a summary. After that the password alone opens nothing until it is set up. Mail still arrives, and app passwords from before go on working. A single mailbox can be exempt. When the company stops asking, everything opens again.
+- **Only from certain networks:** up to 20 networks from which the mailboxes of a company can be opened, also with app passwords. A single mailbox can be exempt.
+- See, filter and export who has two-step sign-in, who has not, who waits and who is exempt; remind up to 100 owners at once; give an owner a link to set it up again after a lost phone.
 - Set an automatic reply for a mailbox, with a first and a last day if wanted. The owner sees it in the webmail and can turn it off. Filters of the owner that have to rest for it come back at its end. If a reseller or the platform sets it, the customer gets an email.
 - A list of the mailboxes with an automatic reply, also as a CSV file. The list of all mailboxes says who is away, and until when.
 - Allow or forbid for each mailbox: IMAP, POP3, filters from mail programs, and sending. POP3 is off at first.
@@ -169,7 +172,8 @@ Three more kinds of people:
 ## Webmail and mail programs
 
 - Webmail (Bulwark 1.25.1, unchanged) at one address for the customers of all mail servers, and at an address of its own for each brand.
-- Owners set there: automatic replies, filters, forwarding, their password, app passwords and two-step sign-in.
+- Owners set there: automatic replies, filters and forwarding.
+- **Security of my mailbox,** a page under the brand, without an account in the portal, linked in the webmail: two-step sign-in with an app and 10 recovery codes, app passwords for phones and mail programs, a new password. Every change is told in the mailbox and at the private address. A stolen password alone sets up nothing there while the company asks for two-step sign-in.
 - Replace a forgotten password without an administrator, with a code to a confirmed private address. The link is on the sign-in page of the webmail. The administrators get one email a day about it. Not for mailboxes that also open a portal.
 - Set or change that address with a link that is sent into the mailbox. A changed one works after 7 days, and until then the old one can take the change back.
 - Nobody sees when somebody else is busy, not even colleagues, unless that person shares the calendar.
@@ -325,7 +329,7 @@ An accountant has to confirm the tax documents, and a lawyer the licences and ho
 **Missing**
 
 - **Everyday work:** administrators cannot set forwarding inside a mailbox.
-- **Sign-in:** two-step sign-in cannot be required for all users of a company. No limit to certain networks, no sign-in with a company account (SAML, Active Directory).
+- **Sign-in:** no sign-in with a company account (SAML, Active Directory).
 - **Phones:** no ActiveSync and no app of our own. Phones use IMAP or the webmail.
 - **Rules for a whole company:** no disclaimers, copies of all mail, blocked senders or attachments, and no virus scanner.
 - **Address book:** no list of all colleagues.

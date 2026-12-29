@@ -33,6 +33,7 @@ mod mail_log;
 mod mail_names;
 mod mail_nodes;
 mod mailbox_links;
+mod mailbox_security;
 mod mailboxes;
 mod mailboxes_bulk;
 mod matrix;

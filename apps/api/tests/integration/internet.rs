@@ -1332,3 +1332,84 @@ impl MailEngine for FakeEngine {
         Ok(())
     }
 }
+
+/// How owners sign in to the same mail server.
+pub struct FakeOwners(pub Arc<FakeEngine>);
+
+fn is_password(password: &str, hash: &str) -> bool {
+    use argon2::PasswordVerifier;
+    let hash = argon2::password_hash::phc::PasswordHash::new(hash).unwrap();
+    argon2::Argon2::default()
+        .verify_password(password.as_bytes(), &hash)
+        .is_ok()
+}
+
+#[async_trait::async_trait]
+impl Owners for FakeOwners {
+    async fn check(&self, who: &OwnerSignIn) -> Result<OwnerCheck, MailError> {
+        self.0
+            .called(format!("owner {} {}", who.address, who.from))?;
+        let Some(account) = self.0.account(&who.address) else {
+            return Ok(OwnerCheck::Wrong);
+        };
+        let inside = account.settings.networks.is_empty()
+            || account.settings.networks.iter().any(|network| {
+                let network: ipnet::IpNet = network.parse().unwrap();
+                network.contains(&who.from)
+            });
+        let open = matches!(
+            account.settings.access,
+            AccountAccess::Full | AccountAccess::NoSending
+        );
+        if !inside || !open || !is_password(who.password.expose_secret(), &account.password) {
+            return Ok(OwnerCheck::Wrong);
+        }
+        let Some(code) = &who.code else {
+            let more = account.two_step || account.locked;
+            return Ok(if more {
+                OwnerCheck::CodeNeeded
+            } else {
+                OwnerCheck::Right
+            });
+        };
+        let secret = account.two_step_secret.unwrap_or_default();
+        let right = !account.locked
+            && (!account.two_step || crate::world::code(&secret, 0) == code.expose_secret());
+        Ok(if right {
+            OwnerCheck::Right
+        } else {
+            OwnerCheck::Wrong
+        })
+    }
+
+    async fn make_app_password(
+        &self,
+        who: &OwnerSignIn,
+        account: &str,
+        new: &NewAppPassword,
+    ) -> Result<MadeAppPassword, MailError> {
+        if self.check(who).await? != OwnerCheck::Right {
+            return Err(MailError::Unauthorized);
+        }
+        let mut accounts = self.0.accounts.lock().unwrap();
+        let found = accounts.get_mut(&who.address).unwrap();
+        assert_eq!(found.id, account);
+        if found.places == 0 {
+            return Err(MailError::Busy);
+        }
+        found.places -= 1;
+        assert_eq!(found.settings.networks, new.networks);
+        let id = Uuid::new_v4().to_string();
+        found.credentials.push(AccountCredential {
+            id: id.clone(),
+            kind: CredentialKind::AppPassword,
+            description: new.description.clone(),
+            created_at: Some(time::OffsetDateTime::now_utc()),
+            expires_at: new.expires_at,
+        });
+        Ok(MadeAppPassword {
+            password: format!("app_{id}").into(),
+            id,
+        })
+    }
+}

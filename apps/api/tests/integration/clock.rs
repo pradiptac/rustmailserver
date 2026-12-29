@@ -710,6 +710,9 @@ const LEFT_ALONE: &[(&str, &str)] = &[
         "requested_at address_moved_at undone_at reached_at",
     ),
     ("mail.mailbox_links", "created_at used_at"),
+    // Used or not is all that counts.
+    ("mail.mailbox_recovery_codes", "used_at"),
+    ("mail.mailbox_sessions", "created_at"),
     ("mail.mailbox_members", "created_at"),
     // A person says when, and the end asks whether the time is sure. The rest is only shown, or
     // the row stays for longer.
@@ -815,6 +818,11 @@ const OLD: &[(&str, &str)] = &[
         "INSERT INTO mail.mailbox_links (token_hash, mailbox_id, customer_id, purpose, email, expires_at)
          SELECT sha256('x'), id, customer_id, 'invite', 'a@b.test', now() - interval '8 days' FROM mail.mailboxes LIMIT 1",
         "mail.mailbox_links",
+    ),
+    (
+        "INSERT INTO mail.mailbox_sessions (token_hash, mailbox_id, customer_id, created_at, expires_at)
+         SELECT sha256('x'), id, customer_id, now() - interval '2 days', now() - interval '2 days' FROM mail.mailboxes LIMIT 1",
+        "mail.mailbox_sessions",
     ),
     (
         "INSERT INTO mail.mailbox_recovery (mailbox_id, customer_id, email, confirmed_at, usable_from,

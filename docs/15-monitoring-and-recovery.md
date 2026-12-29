@@ -422,6 +422,7 @@ It first shows a report and asks. `change` means it does this now, `check` that 
 | Payment that Razorpay has and we do not | Entered, if the platform had asked for it |
 | Numbers of invoices | 1000 left out in each series, so that none is given twice. 2000 after the second restore of the platform, 3000 after the third |
 | Sessions, links for a new password, support access | Ended. Everybody signs in again |
+| Two-step sign-in and networks of mailboxes, platform went back | What owners had begun on their page, and their open pages, have ended. `check`: rules and exemptions are those from before the moment, and recovery codes that were used or replaced since work again, only together with the password |
 | Settings of a restored mail server: limits, events, reports, password for figures | Set to those of today, from `.env` |
 | Keys of a restored mail server | All new. Those from before stop working |
 

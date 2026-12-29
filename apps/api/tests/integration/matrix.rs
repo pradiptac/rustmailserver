@@ -588,6 +588,39 @@ fn routes() -> BTreeMap<&'static str, Access> {
             "PUT /api/v1/customers/{id}/sign-in-rules/countries",
             On(Customer, "mailboxes:manage", json!({"warnings": false})),
         ),
+        (
+            "GET /api/v1/customers/{id}/sign-in-rules/mailboxes",
+            On(Customer, "mailboxes:read", none.clone()),
+        ),
+        (
+            "PUT /api/v1/customers/{id}/sign-in-rules/mailboxes",
+            On(
+                Customer,
+                "mailboxes:manage",
+                json!({"two_step_days": 14, "networks": []}),
+            ),
+        ),
+        (
+            "POST /api/v1/mailboxes/{id}/two-step/link",
+            On(Mailbox, "mailboxes:manage", json!({"link": true})),
+        ),
+        // The password of the mailbox, and then a cookie, is the proof.
+        ("GET /api/v1/mailbox-security", Public),
+        ("POST /api/v1/mailbox-security/link", Public),
+        ("POST /api/v1/mailbox-security/open", Public),
+        ("POST /api/v1/mailbox-security/close", Public),
+        ("POST /api/v1/mailbox-security/two-step/link", Public),
+        ("POST /api/v1/mailbox-security/two-step/begin", Public),
+        ("POST /api/v1/mailbox-security/two-step/confirm", Public),
+        ("POST /api/v1/mailbox-security/two-step/remove", Public),
+        ("POST /api/v1/mailbox-security/recovery-codes", Public),
+        ("POST /api/v1/mailbox-security/password", Public),
+        ("POST /api/v1/mailbox-security/app-passwords", Public),
+        ("DELETE /api/v1/mailbox-security/app-passwords", Public),
+        (
+            "DELETE /api/v1/mailbox-security/app-passwords/{app_password}",
+            Public,
+        ),
         // The link or the code is the proof.
         ("POST /api/v1/mailbox-password/open", Public),
         ("POST /api/v1/mailbox-password/set", Public),
@@ -1134,8 +1167,13 @@ fn any_body(route: &str) -> Value {
         return json!({"subject": "Away", "text": "Back soon"});
     }
     // Refuses what it does not know: a `lock` with a typing mistake would keep a password.
-    if route == "POST /api/v1/mailboxes/{id}/invitation" {
+    if route == "POST /api/v1/mailboxes/{id}/invitation"
+        || route == "POST /api/v1/mailboxes/{id}/two-step/link"
+    {
         return json!({"link": true});
+    }
+    if route == "PUT /api/v1/customers/{id}/sign-in-rules/mailboxes" {
+        return json!({"two_step_days": null, "networks": []});
     }
     let mut body = json!({"email": "a@example.com", "password": PASSWORD, "current_password": PASSWORD,
            "code": "000000", "token": "x", "display_name": "A", "role": "CUSTOMER_STAFF",
@@ -1273,6 +1311,7 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/customers/{id}",
     "GET /api/v1/customers/{id}/usage",
     "GET /api/v1/customers/{id}/password-help",
+    "GET /api/v1/customers/{id}/sign-in-rules/mailboxes",
     "POST /api/v1/customers/{id}/sign-in-rules/mailboxes/preview",
     "GET /api/v1/customers/{id}/sign-in-rules/countries",
     "GET /api/v1/usage",

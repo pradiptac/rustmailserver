@@ -169,7 +169,13 @@ BEGIN
     UNION ALL
     SELECT 'customer.sign_in_rules', ARRAY['mailbox_summary_at'], 'now() + interval ''10 minutes''', 'now()', 'true', false, false
     UNION ALL
-    -- When something happened. Ten minutes$$)
+    -- When something happened. Ten minutes$$),
+        -- The version before would leave it half done.
+        ('infrastructure.unknown_before', ') x (what, how_many)',
+            $$, ('mailboxes whose owners change two-step sign-in or app passwords right now, wait some minutes', (
+        SELECT count(*) FROM mail.mailbox_security
+        WHERE step IN ('confirmed', 'removing') OR place_until IS NOT NULL OR removing <> '{}'))
+    ) x (what, how_many)$$)
     ) v(name, old, new) LOOP
         body := pg_get_functiondef(f.name::regproc);
         IF strpos(body, f.old) = 0 THEN RAISE EXCEPTION '% is another function', f.name; END IF;

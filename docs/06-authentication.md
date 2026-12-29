@@ -38,6 +38,21 @@ Most people only have a mailbox. Whoever can choose its password can read all of
 | Emails that strangers cause | For each mailbox and day 3 from one network and 10 from all networks where its owner never signed in, and 5 from the others. So a stranger cannot use up those of the owner |
 | Afterwards | App passwords end, two-step sign-in stays. Mailbox and private address are told, with the names of the shared mailboxes that open as well. Administrators get one email a day |
 
+### Security of my mailbox
+
+Two-step sign-in, app passwords and a new password have a page of ours (`/mailbox/security`, `crates/mailboxes/src/own_page.rs`), and the webmail and the mail server do not offer them: there a stolen password would be enough for all three. No person has the right to change these things at the mail server.
+
+| Topic | Design |
+|---|---|
+| Sign-in | Address and password are checked by the mail server, with the address of the visitor: otherwise it would ban our own. Limits for the network, for the mailbox and for both together come before that. Unknown address, wrong password, closed mailbox and wrong network get one answer, after at least a second. The cookie `__Host-rm_mailbox` lasts 15 minutes, and every change asks for the password again, and for a code |
+| Setting it up | The password is not enough where the company asks for two-step sign-in, or where there is a private address: a link is needed too. It goes to the private address; without one into the mailbox, as long as that is not locked; after that only an administrator can give one. Whoever has two-step sign-in needs the code of the present app or a recovery code |
+| What is left | Before the time is over, and without a private address, whoever has the password can also read the link in the mailbox. So can a thief. The owner and the administrators see it: the change is told, and the owner's own sign-ins end |
+| The secret | We make it and check the first code before the mail server gets it. Until then it is sealed with a key that only the API and the provisioning worker have (`RM__MAILBOXES__ENCRYPTION_KEYS`), for at most 15 minutes |
+| Recovery codes | 10, each once, only their hashes are stored. One opens the page only together with the password, and then nothing is possible but a new set-up with a new password |
+| App passwords | None while two-step sign-in is asked for and not set up. The mail server allows nobody to make one; the worker opens a place for one, the API makes it as the owner, and the worker closes the place and removes whatever else came meanwhile, also after a crash |
+| Locked | The mail server has a second factor that nobody knows. A new password, a restore, a move or a hand-over does not open it, only the owner, an exemption or the end of the rule. Nothing is locked while the time is not sure |
+| Networks | At the main password and at every app password, checked by the mail server at each sign-in |
+
 ## Mailboxes with another address
 
 The mail server checks the sign-in of a mailbox. After a new address the old one signs in as well, because it is an alias. Once an address is given away it signs in to nothing, and whoever gets it next has his own password: nothing of the mailbox before goes along, see [09](09-provisioning-workflow.md#another-address).

@@ -24,7 +24,7 @@ use resellermail_crypto::{OpaqueToken, Sealer};
 use resellermail_dns::{Cloudflare, DnsSettings, Resolver};
 use resellermail_domains::{Domains, Names, Pace, ReservedNames, Worker};
 use resellermail_mail_engine::{
-    MailEngine, MailError, MailQueue, QueuePage, QueuedMessage, QueuedMessageId,
+    MailEngine, MailError, MailQueue, Owners, QueuePage, QueuedMessage, QueuedMessageId,
 };
 use resellermail_mail_imports::Setup;
 use resellermail_mailboxes::{Lane, address_requested, code_requested};
@@ -44,7 +44,7 @@ use uuid::Uuid;
 
 use crate::{
     absences::FakeAbsences,
-    internet::{FakeEngine, Internet, OWN_TOKEN, OWN_ZONE},
+    internet::{FakeEngine, FakeOwners, Internet, OWN_TOKEN, OWN_ZONE},
     razorpay::{OLD_WEBHOOK_SECRET, Razorpay, WEBHOOK_SECRET},
     two_servers::{FakeMovers, Servers},
 };
@@ -512,13 +512,16 @@ impl World {
             current: WEBHOOK_SECRET.into(),
             previous: Some(OLD_WEBHOOK_SECRET.into()),
         });
+        let engine = Arc::<FakeEngine>::default();
+        let owners = Arc::new(FakeOwners(Arc::clone(&engine))) as Arc<dyn Owners>;
+        let state = state.with_owners([(NODE.to_owned(), owners)].into(), Some(mailbox_sealer()));
         Self {
             auth: Arc::clone(&state.auth),
             router: router(state.clone(), Arc::default()),
             state,
             offline: router(offline, Arc::default()),
             queue,
-            engine: Arc::default(),
+            engine,
             replies: Arc::default(),
             internet,
             razorpay: Razorpay::start().await,
@@ -784,6 +787,22 @@ impl World {
             Lane::Mailboxes,
         ] {
             while worker.run_once(lane).await.unwrap() {}
+        }
+    }
+
+    /// As the provisioning worker does what is urgent while a request waits for it.
+    pub async fn while_working<T>(&self, request: impl Future<Output = T>) -> T {
+        let worker = self.mailbox_worker();
+        let work = async {
+            loop {
+                if !worker.run_once(Lane::Urgent).await.unwrap() {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            }
+        };
+        tokio::select! {
+            done = request => done,
+            () = work => unreachable!(),
         }
     }
 

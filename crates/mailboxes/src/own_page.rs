@@ -186,10 +186,28 @@ pub struct MadeForOwner {
     pub address: String,
 }
 
+/// What the worker does while the page waits.
+#[derive(Clone, Copy)]
+enum Wait<'a> {
+    Written,
+    /// The mail server takes one more app password.
+    Place,
+    /// It has this one, with its rights, and no place is left.
+    AppPassword(&'a str),
+}
+
+impl<'a> Wait<'a> {
+    const fn app_password(self) -> Option<&'a str> {
+        match self {
+            Self::AppPassword(id) => Some(id),
+            Self::Written | Self::Place => None,
+        }
+    }
+}
+
 struct Found {
     id: Uuid,
     customer: Uuid,
-    domain: Uuid,
     address: String,
     display_name: Option<String>,
     /// On the mail server.
@@ -320,7 +338,7 @@ impl OwnPage {
         let ip = IpNetwork::from(ip.to_canonical());
         sqlx::query_as!(
             Found,
-            r#"SELECT m.id, m.customer_id AS customer, m.domain_id AS domain,
+            r#"SELECT m.id, m.customer_id AS customer,
                       m.local_part || '@' || d.name AS "address!", m.display_name,
                       m.engine_id AS account, n.name AS "node?",
                       coalesce(m.two_step, false) OR EXISTS (
@@ -878,7 +896,7 @@ impl OwnPage {
             .map_err(|_| MailboxError::Data("a sealed secret"))?;
         let totp = totp(secret.as_ref().to_vec(), &owner.address, "")?;
         let now = u64::try_from(OffsetDateTime::now_utc().unix_timestamp()).unwrap_or_default();
-        if !totp.check(&code, now) {
+        if totp.check(&code, now).is_none() {
             return Err(wrong());
         }
         sqlx::query!(
@@ -1225,19 +1243,9 @@ impl OwnPage {
         client: &Client,
     ) -> Result<MadeForOwner, MailboxError> {
         let slow = || MailboxError::MailServer(MailError::Unavailable("no place in time".into()));
-        self.until(async || {
-            let mut tx = self.begin().await?;
-            let open = sqlx::query_scalar!(
-                "SELECT place_open FROM mail.mailbox_security WHERE mailbox_id = $1",
-                owner.id
-            )
-            .fetch_optional(tx.conn())
-            .await?;
-            Ok(open.unwrap_or(false))
-        })
-        .await?
-        .then_some(())
-        .ok_or_else(slow)?;
+        if !self.until(owner.id, Wait::Place).await? {
+            return Err(slow());
+        }
         let account = found.account.as_deref().unwrap_or_default();
         let who = Self::sign_in(found, proof, client);
         let made = self
@@ -1272,24 +1280,7 @@ impl OwnPage {
         self.tell(&mut tx, &owner, &subject, &text).await?;
         Self::wake(&mut tx, owner.id).await?;
         tx.commit().await?;
-        let id = made.id.clone();
-        let there = self
-            .until(async || {
-                let mut tx = self.begin().await?;
-                let done = sqlx::query_scalar!(
-                    r#"SELECT s.place_until IS NULL AND EXISTS (
-                           SELECT 1 FROM jsonb_array_elements(m.credentials) c
-                           WHERE c ->> 'id' = $2) AS "there!"
-                       FROM mail.mailbox_security s JOIN mail.mailboxes m ON m.id = s.mailbox_id
-                       WHERE s.mailbox_id = $1"#,
-                    owner.id,
-                    id
-                )
-                .fetch_optional(tx.conn())
-                .await?;
-                Ok(done.unwrap_or(false))
-            })
-            .await?;
+        let there = self.until(owner.id, Wait::AppPassword(&made.id)).await?;
         if !there {
             tracing::warn!(mailbox_id = %owner.id, "an app password was made, and the mail server has it late");
         }
@@ -1417,14 +1408,16 @@ impl OwnPage {
         Ok(())
     }
 
+    async fn until_written(&self, mailbox: Uuid) -> Result<(), MailboxError> {
+        self.until(mailbox, Wait::Written).await?;
+        Ok(())
+    }
+
     /// `false`: it takes too long. The page then says that it is still being done.
-    async fn until(
-        &self,
-        done: impl AsyncFn() -> Result<bool, MailboxError>,
-    ) -> Result<bool, MailboxError> {
+    async fn until(&self, mailbox: Uuid, what: Wait<'_>) -> Result<bool, MailboxError> {
         let end = Instant::now() + PATIENCE;
         loop {
-            if done().await? {
+            if self.is_done(mailbox, what).await? {
                 return Ok(true);
             }
             if Instant::now() > end {
@@ -1434,21 +1427,26 @@ impl OwnPage {
         }
     }
 
-    async fn until_written(&self, mailbox: Uuid) -> Result<(), MailboxError> {
-        self.until(async || {
-            let mut tx = self.begin().await?;
-            let waits = sqlx::query_scalar!(
-                r#"SELECT m.password_hash IS NOT NULL OR coalesce(
-                       s.step IN ('confirmed', 'removing') OR s.removing <> '{}', false) AS "waits!"
-                   FROM mail.mailboxes m
-                   LEFT JOIN mail.mailbox_security s ON s.mailbox_id = m.id WHERE m.id = $1"#,
-                mailbox
-            )
-            .fetch_optional(tx.conn())
-            .await?;
-            Ok(!waits.unwrap_or(false))
-        })
+    async fn is_done(&self, mailbox: Uuid, what: Wait<'_>) -> Result<bool, MailboxError> {
+        let mut tx = self.begin().await?;
+        let row = sqlx::query!(
+            r#"SELECT m.password_hash IS NOT NULL OR coalesce(
+                   s.step IN ('confirmed', 'removing') OR s.removing <> '{}', false) AS "waits!",
+                   coalesce(s.place_open, false) AS "open!", s.place_until IS NULL AS "closed!",
+                   EXISTS (SELECT 1 FROM jsonb_array_elements(m.credentials) c
+                           WHERE c ->> 'id' = $2) AS "there!"
+               FROM mail.mailboxes m
+               LEFT JOIN mail.mailbox_security s ON s.mailbox_id = m.id WHERE m.id = $1"#,
+            mailbox,
+            what.app_password()
+        )
+        .fetch_one(tx.conn())
         .await?;
-        Ok(())
+        tx.commit().await?;
+        Ok(match what {
+            Wait::Written => !row.waits,
+            Wait::Place => row.open,
+            Wait::AppPassword(_) => row.closed && row.there,
+        })
     }
 }

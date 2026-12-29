@@ -530,6 +530,11 @@ services:
       ALLOW_CUSTOM_JMAP_ENDPOINT: "false"
       # No administration: neither with a password nor for mail administrators.
       STALWART_ADMIN_ACCESS: "off"
+      # Its own page for passwords and two-step sign-in needs rights that owners do not have.
+      # The link leads to the page of the portal, see webmail.rs of the usage worker.
+      STALWART_FEATURES: "false"
+      ACCOUNT_MANAGEMENT_URL: /mailbox-security
+      ACCOUNT_MANAGEMENT_LABEL: Security of my mailbox
       NO_THIRD_PARTY_TRAFFIC: "true"
       BULWARK_TELEMETRY: "off"
       BULWARK_UPDATE_CHECK: "off"

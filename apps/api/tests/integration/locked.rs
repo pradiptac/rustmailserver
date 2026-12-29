@@ -183,7 +183,7 @@ async fn neither_a_new_password_nor_a_killed_worker_opens_a_locked_mailbox() {
             body,
         )
         .await
-        .expect(200);
+        .expect(202);
         dies_and_is_replaced(&w, Lane::Urgent).await;
         w.provision().await;
         assert!(account(&w).locked);
@@ -325,7 +325,7 @@ async fn a_new_password_from_above_ends_what_the_one_before_has_begun() {
         body,
     )
     .await
-    .expect(200);
+    .expect(202);
     assert_eq!(w.count(SECRETS, anna).await, 0);
     w.provision().await;
     assert!(account(&w).locked && !account(&w).two_step);
