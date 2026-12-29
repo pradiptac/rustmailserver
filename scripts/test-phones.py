@@ -150,6 +150,16 @@ def call(node, method, arguments):
     return json.loads(text)["methodResponses"][0][1]
 
 
+def webmail_says(address, password, method, arguments):
+    """What the interface of the webmail answers: the name of the method, or an error."""
+    account = next(one["id"] for one in call("node01", "x:Account/get", {"ids": None})["list"] if one.get("emailAddress") == address)
+    body = {"using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission",
+                      "urn:ietf:params:jmap:vacationresponse", "urn:ietf:params:jmap:sieve"],
+            "methodCalls": [[method, {"accountId": account, **arguments}, "0"]]}
+    status, _, text = visit(WEBMAIL, "POST", "/jmap/", (address, password), json.dumps(body), headers={"Content-Type": "application/json"})
+    return json.loads(text)["methodResponses"][0][0] if status == 200 else str(status)
+
+
 def mail_server(node, small):
     sql(f"CREATE ROLE stalwart_{node} LOGIN PASSWORD 'test'")
     sql(f"CREATE DATABASE stalwart_mail_{node} OWNER stalwart_{node}")
@@ -250,20 +260,21 @@ def ask(method, path, body=None, token=None, status=None, cookie=None):
 
 
 def administrator():
+    global secret_of_admin
     email = "phones@platform.test"
     link = run(API, "create-admin", email)
     ask("POST", "/auth/invitation/accept", {"token": re.search(r"#token=(\S+)", link)[1], "password": PASSWORD})
     token = ask("POST", "/auth/login", {"email": email, "password": PASSWORD})["access_token"]
     code = run(API, "mfa-setup-code", email).strip().split("\n")[-1]
-    secret = ask("POST", "/me/mfa/setup", {"email_code": code}, token)["secret"].replace(" ", "")
-    return ask("POST", "/me/mfa/confirm", {"code": totp(secret)}, token)["sign_in"]["access_token"]
+    secret_of_admin = ask("POST", "/me/mfa/setup", {"email_code": code}, token)["secret"].replace(" ", "")
+    return ask("POST", "/me/mfa/confirm", {"code": totp(secret_of_admin)}, token)["sign_in"]["access_token"]
 
 
 def make_domain(name):
     """The proof of ownership and the DNS are not what this is about."""
     for node in MAIL:
-        sql(f"INSERT INTO infrastructure.mail_nodes (id, name, hostname) VALUES (uuidv7(), '{node}', '{node}.platform.test') "
-            "ON CONFLICT (name) DO UPDATE SET hostname = excluded.hostname")
+        sql(f"INSERT INTO infrastructure.mail_nodes (id, name, hostname, status) VALUES (uuidv7(), '{node}', '{node}.platform.test', 'active') "
+            "ON CONFLICT (name) DO UPDATE SET hostname = excluded.hostname, status = excluded.status")
     customer = sql(f"INSERT INTO customer.customers (id, name, billing_exempt) VALUES (uuidv7(), '{name}', true) RETURNING id").split("\n")[0]
     ours = str(uuid.uuid4())
     at = call("node01", "x:Domain/set", {"create": {"new": {"name": name, "description": f"resellermail:{ours}"}}})["created"]["new"]["id"]
@@ -290,9 +301,19 @@ def change(id, **body):
     settled(id)
 
 
+def rule(customer, name, **rules):
+    """Needs the password of the administrator and a code that was not used before."""
+    path = f"/customers/{customer}/sign-in-rules/{name}"
+    for _ in range(4):
+        said = ask("PUT", path, {**rules, "confirm": {"password": PASSWORD, "code": totp(secret_of_admin)}}, token, status=403)
+        if not said or "code" not in said:
+            return
+        time.sleep(31 - time.time() % 30)
+    sys.exit(f"{path}: {said}")
+
+
 def company(customer, on):
-    # A session that just began needs no password again. Else this says so.
-    ask("PUT", f"/customers/{customer}/sign-in-rules/phones", {"active_sync": on, "confirm": {"password": PASSWORD}}, token)
+    rule(customer, "phones", active_sync=on)
 
 
 def letter(sender, to, subject, password=PASSWORD, node="node01"):
@@ -448,6 +469,26 @@ def texts(rows, name):
     return [text for path, text in rows if path[-1] == name and text is not None] if isinstance(rows, list) else []
 
 
+# The first question of every phone.
+POLICY = ("Provision:Provision", [("Provision:Policies", [("Provision:Policy", [("Provision:PolicyType", "MS-EAS-Provisioning-WBXML")])])])
+
+
+def ask_server(node, method, address, device=None):
+    """The phones of a mailbox as the mail server has them, with the key of the platform."""
+    at, key = f"http://{MAIL[node]}:8080", keys[f"{node} API_KEY"]
+    status, _, text = request(at, "GET", f"{ACTIVE_SYNC}/devices?account={address}", key)
+    if status != 200:
+        sys.exit(f"phones of {address}: {status} {text[:200]}")
+    phones = json.loads(text)
+    if method == "GET":
+        return [one["deviceId"] for one in phones]
+    for one in phones:
+        if one["deviceId"] == device:
+            status, _, _ = request(at, "DELETE", f"{ACTIVE_SYNC}/devices/{one['id']}?account={address}", key)
+            if status not in (200, 204):
+                sys.exit(f"removal of a phone of {address}: {status}")
+
+
 def only(rows, name):
     return next(iter(texts(rows, name)), None)
 
@@ -487,14 +528,18 @@ class Dav:
         if status != 207:
             return status
         principal = re.search(r"current-user-principal>\s*<[^>]*href>([^<]+)", text.decode())[1]
-        _, _, text = self.look(principal, f"<C:{self.home}/>")
+        status, _, text = self.look(principal, f"<C:{self.home}/>")
+        if status != 207:
+            return status
         home = re.search(rf"{self.home}[^>]*>\s*<[^>]*href>([^<]+)", text.decode())[1]
-        _, _, text = self.look(home, "<D:resourcetype/>", "1")
-        for part in re.split(r"<[^>/]*response>", text.decode())[1:]:
-            if re.search(rf"<[^>]*:{self.type}\s*/>", part):
-                self.place = re.search(r"href>([^<]+)", part)[1]
-                return self
-        return "no collection"
+        status, _, text = self.look(home, "<D:resourcetype/>", "1")
+        if status != 207:
+            return status
+        parts = re.split(r"<[^>/]*response>", text.decode())[1:]
+        # A phone with ActiveSync makes a second one, for its tasks.
+        self.places = [re.search(r"href>([^<]+)", part)[1] for part in parts if re.search(rf"<[^>]*:{self.type}\s*/>", part)]
+        self.place = next(iter(sorted(self.places, key=lambda place: "/default/" not in place)), None)
+        return self if self.place else "no collection"
 
     def put(self, id, title):
         body = event(id, title) if self.kind == "caldav" else card(id, title)
@@ -503,8 +548,10 @@ class Dav:
     def all(self):
         body = f'<C:{self.query} xmlns:D="DAV:" xmlns:C="{self.space}"><D:prop><D:getetag/><C:{self.data}/></D:prop>'
         body += '<C:filter><C:comp-filter name="VCALENDAR"/></C:filter>' if self.kind == "caldav" else ""
-        status, _, text = self.go("REPORT", self.place, body + f"</C:{self.query}>", "1")
-        return sorted(re.findall(r"(?:SUMMARY|FN)[^:\r\n]*:([^\r\n&]+)", text.decode())) if status == 207 else status
+        answers = [self.go("REPORT", place, body + f"</C:{self.query}>", "1") for place in self.places]
+        if any(status != 207 for status, _, _ in answers):
+            return [status for status, _, _ in answers]
+        return sorted(name for _, _, text in answers for name in re.findall(r"(?:SUMMARY|FN)[^:\r\n]*:([^\r\n&]+)", text.decode()))
 
 
 # ------------------------------------------------------------------ tests
@@ -638,8 +685,12 @@ def never_erased():
 
 def many_phones():
     print("\n50 phones wait for mail")
-    phones = [Phone(address, device=f"M{number:013}").begin() for number in range(25) for address in (ANNA, BEN)][:16 * 2]
-    phones += [Phone(address).begin() for address in crowd for _ in range(9)]
+    # The server takes 16 of a mailbox, and some have signed in above.
+    phones = [Phone(address).begin() for address, count in ((ANNA, 9), (BEN, 9), *((name, 8) for name in crowd)) for _ in range(count)]
+    for _ in range(8):
+        Phone(crowd[0]).begin()
+    # 177: the largest number of phones.
+    check("a mailbox has 16 phones at most", "177" in texts(Phone(crowd[0]).ask("Provision", POLICY), "Status"))
     said = []
 
     def wait(phone):
@@ -659,6 +710,9 @@ def many_phones():
     hears = [phone for phone in phones if phone.who[0] == ANNA]
     check("those of one mailbox hear of its letter, the others wait", sorted(status for status, _ in said), ["1"] * (50 - len(hears)) + ["2"] * len(hears))
     check("until their time is over", max(took for _, took in said) < 70)
+    # The other parts need places.
+    for phone in phones:
+        ask_server("node01", "DELETE", phone.who[0], phone.device)
 
 
 def devices():
@@ -684,7 +738,18 @@ def devices():
 
     made = ask("POST", "/mailbox-security/app-passwords", {"password": PASSWORD, "description": "iPhone of Anna"}, cookie=cookie)
     own = Phone(ANNA, made["password"])
+    # Open, see "Phones with ActiveSync" in docs/11: the mail server shows a phone only what its
+    # password may read by JMAP, and an app password may read nothing there. These two fail until
+    # that is decided.
     check("a password for one phone", own.begin().send(BEN, "with its own password"), "sent")
+    check("it finds its folders with it", sorted(own.places), ["calendar", "contacts", "inbox", "sent"])
+    if "contacts" in own.places:
+        own.sync("contacts", [("Contacts:FileAs", "Zoe"), ("Contacts:FirstName", "Zoe"), ("Contacts:Email1Address", "zoe@example.org")])
+        until("it writes as well", lambda: "Zoe" in str(Dav("carddav", ANNA).begin().all()))
+    # Else it would lead round the two-step sign-in.
+    for name, more in (("Mailbox/get", {"ids": None}), ("Email/query", {}), ("Email/get", {"ids": []}), ("Identity/get", {"ids": None}),
+                       ("EmailSubmission/set", {"create": {}}), ("VacationResponse/set", {"update": {}}), ("SieveScript/set", {"create": {}})):
+        check(f"but not in the webmail: {name}", webmail_says(ANNA, made["password"], name, more) != name)
     ask("DELETE", f"/mailbox-security/app-passwords/{made['id']}", cookie=cookie)
     until("without it that phone is out", lambda: own.status() == 401, 20)
     check("and the others are not", Phone(ANNA).status(), 200)
@@ -714,11 +779,11 @@ def blocks():
     ask("POST", f"/mailboxes/{ben}/restore", {}, token)
     settled(ben)
     until("and back", lambda: phone.status() == 200, 15)
-    ask("PUT", f"/customers/{one}/sign-in-rules/mailboxes", {"two_step_days": None, "networks": ["198.51.100.0/24"], "confirm": {"password": PASSWORD}}, token)
+    rule(one, "mailboxes", two_step_days=None, networks=["198.51.100.0/24"])
     until("only from the networks of the company", lambda: phone.status() in (401, 403), 40)
     allowed = lambda _host, *args, headers=None, **more: request(f"http://{GATEWAY}:8082", *args, headers={**headers, "X-Forwarded-For": "198.51.100.7"}, **more)
     check("and from there it gets in", phone.raw("FolderSync", ("Folders:FolderSync", [("Folders:SyncKey", "0")]), way=allowed)[0], 200)
-    ask("PUT", f"/customers/{one}/sign-in-rules/mailboxes", {"two_step_days": None, "networks": [], "confirm": {"password": PASSWORD}}, token)
+    rule(one, "mailboxes", two_step_days=None, networks=[])
     until("from everywhere again", lambda: phone.status() == 200, 40)
 
 
@@ -784,7 +849,7 @@ if __name__ == "__main__":
         token = administrator()
         (_, one), (_, two) = make_domain("one.test"), make_domain("two.test")
         start(WORKER, 8002)
-        ANNA, BEN, EMIL, crowd = "anna@one.test", "ben@one.test", "emil@two.test", ["p1@one.test", "p2@one.test"]
+        ANNA, BEN, EMIL, crowd = "anna@one.test", "ben@one.test", "emil@two.test", [f"p{number}@one.test" for number in range(1, 5)]
         anna, ben, emil = make_mailbox(ANNA, aliases=["info"]), make_mailbox(BEN), make_mailbox(EMIL)
         for address in crowd:
             make_mailbox(address)

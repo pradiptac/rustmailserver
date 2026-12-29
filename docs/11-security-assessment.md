@@ -350,10 +350,12 @@ What limits the risk: the key works only from our network, and only the provisio
 | Somebody erases a phone | Not possible through us: no route for it, `PATCH` closed at the mail server and at the gateway, and an answer that orders it never reaches the phone (tried with an order inside the mail server) |
 | Somebody finds out which mailboxes exist | A mailbox without ActiveSync, an unknown address and a wrong password get the same answer; the password is asked first. `/dav/pal/<address>` works only for the own address (both compared, also headers) |
 | Companies see each other's calendar | The mail server takes all customers for one company. `shareFreeBusy` is off, `scripts/doctor.sh` asks for it, and the gateway refuses to ask for free times |
-| A lost phone | Its app password is removed, on the page of the owner or by an administrator. What is on the phone stays there: only the maker of the phone can erase it (Find My) |
+| A lost phone | With CalDAV, CardDAV and IMAP: its app password is removed, on the page of the owner or by an administrator. What is on the phone stays there: only the maker of the phone can erase it (Find My) |
 | Somebody gets the link to the profile | No password is in it, only the address and names of servers. 10 minutes, for this purpose only, and never in a log or an audit entry (tested) |
 | A forged profile | Ours is not signed, so an iPhone cannot tell it from another one. The page of the owner is the only place that offers it. Signing needs the key of the certificate of the proxy, and the API faces the internet and must not have that |
 | A phone that waits for mail is switched off | It gets nothing any more, but its open request ends only after 14 minutes at most |
+
+**Open: ActiveSync does not work with an app password.** The mail server shows a phone only what its password may read by JMAP, and an app password may read nothing there, so that it does not lead round the two-step sign-in. Tried with four sets of rights: with mail, calendar and contacts only, the phone gets no folders and sending answers 130. It works only with `jmapMailboxGet` and `jmapEmailGet` as well, and then the password also reads the mailbox by JMAP. So ActiveSync works today only with the password of the mailbox, and not at all with two-step sign-in. A lost phone then means a new password. Decide this before `ACTIVE_SYNC=on`; `scripts/test-phones.py` fails at two checks until then.
 
 **What stays:** the mail server does not say which app password a phone uses, so removing a phone from the list is not enough to keep it out. A phone that has mail keeps it.
 

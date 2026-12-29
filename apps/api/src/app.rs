@@ -302,7 +302,14 @@ mod tests {
 
     use resellermail_rbac::{Permission, Role, TenantKind};
 
-    use super::contract;
+    use super::{contract, loggable};
+
+    #[test]
+    fn the_link_for_a_phone_never_reaches_the_log() {
+        let secret = "/api/v1/mailbox-phone-profile/a-token-that-nobody-may-read";
+        assert_eq!(loggable(secret), "/api/v1/mailbox-phone-profile/");
+        assert_eq!(loggable("/api/v1/mailboxes"), "/api/v1/mailboxes");
+    }
 
     #[test]
     fn operations_have_names_of_their_own() {

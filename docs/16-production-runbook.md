@@ -153,6 +153,7 @@ The answer is in "Find an email". Customers can look themselves: customer portal
 
 - **Nothing was found:** compare the spelling of both addresses first. Then it never reached us, or it was refused at the door as spam: that is not in the log. In both cases the sender got a message back, and its text says why. Ask for it.
 - **The log goes back 30 days** (`MAIL_LOG_DAYS`), and not further than the day it was switched on.
+- **The alarm `ExchangeIsOn`:** an address of Exchange answers at a mail server, and with it an API key could open every mailbox. Run `scripts/deploy.sh mail` at once: it sets the rule again, and switches Exchange off unless `ACTIVE_SYNC=on`. Then `scripts/doctor.sh` must say that all five addresses are closed.
 - **"Network not allowed"** at the sign-ins: the password is right, but the company lets its mailboxes be opened only from certain networks. Add the network, or exempt the mailbox.
 - **Somebody asks about an email "from a new country":** ask whether the owner was there, or uses a VPN. If not, set a new password at once. The addresses are at the sign-ins of the mailbox.
 - **"The log has a gap"** means that our reporting was down at that time. The mail was delivered all the same and can be missing in the list. Do not tell the customer that it never came.

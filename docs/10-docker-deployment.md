@@ -255,7 +255,7 @@ flowchart LR
 - **Only known hosts answer.** Bulwark shows the list of all brands to a host it does not know. New hosts therefore get to Bulwark first and to Traefik last, and those that end the other way round.
 - **Former addresses of a brand** redirect to the current one.
 - **One address for the customers of all mail servers.** The gateway (HAProxy, `infrastructure/webmail/gateway`) reads the address of the person from the password sign-in, the token or the sign-in form, and picks the server by the domain. The second step of a two-step sign-in names nobody; there the gateway remembers the challenge (PKCE) of the first step for 15 minutes. If the server of a person is down, the person gets an error and never another server.
-- **The lists of domains and of names** (each further address of a mailbox with its first one) come from the usage worker as files, every 3 seconds if they changed. A small Lua script in HAProxy looks for new files every 2 seconds. So nobody needs access to HAProxy's control socket, it never restarts, and no upload or event stream breaks. A domain that moved is served by its new server within about 5 seconds.
+- **The lists of domains, of names and of phones** (each further address of a mailbox with its first one, and who may use ActiveSync) come from the usage worker as files, every 3 seconds if they changed. A small Lua script in HAProxy looks for new files every 2 seconds. So nobody needs access to HAProxy's control socket, it never restarts, and no upload or event stream breaks. A domain that moved is served by its new server within about 5 seconds.
 - **An unknown domain** goes to the first server and gets the same answer as a wrong password.
 - **The gateway refuses our own API keys,** whatever address the visitor claims, and logs only method, first part of the path, status, server and time.
 - **Two-step sign-in** needs an OAuth client at the mail server. Every server has the same one, `resellermail-webmail`. Its only redirect address is a fixed one of Bulwark that no browser ever opens, so new addresses of brands change nothing and no process needs the right to change clients. Bulwark asks to register a client; the gateway answers with this one. Bulwark shows the address of the gateway in `/api/config`; it is a name inside our network that nobody reaches from outside.
@@ -277,6 +277,8 @@ flowchart LR
 It also needs the addresses of the portals above.
 
 ### Phones with ActiveSync
+
+**Not ready for customers:** it does not work with an app password, so not with two-step sign-in either. See the open point in [docs/11](11-security-assessment.md).
 
 Off by default. The protocol belongs to Microsoft: **ask a lawyer before you switch it on.** Mail, calendar and contacts work on phones without it, and the page of the owner makes a profile for iPhones.
 

@@ -432,6 +432,7 @@ Tried with 1.3.2 on a running server; `scripts/test-phones.py` repeats it.
 - **Port 8082 believes the gateway** about the address of the visitor, as 8081 does. A new port needs a restart, and so does `x:Jmap.maxConcurrentRequests`, which is 32 instead of 4: each phone that waits for mail holds one request.
 - **Phones of a mailbox:** `GET` and `DELETE /Microsoft-Server-ActiveSync/devices[/n]?account=` at port 8080, with the provisioning key. 404 while Exchange is off. At most 16 for a mailbox. The numbers are places in a list and move up, so the worker looks for the ID of the phone right before it removes one.
 - **Erasing a phone** would be `PATCH` at the same address. The rule refuses this method, and the gateway stops an answer that orders it.
+- **The rights of JMAP count for ActiveSync too:** without `jmapMailboxGet`, `jmapEmailGet` and the same for calendars and contacts the server hides these folders, and without `jmapEmailCreate` and `jmapEmailUpdate` it changes nothing. Our app passwords have none of them, so a phone gets nothing with one (docs/11).
 - **A removed phone comes back** while its password is right. The server does not say which app password a phone uses.
 - **A move does not carry the list of phones.** They synchronize anew at the other server by themselves.
 
