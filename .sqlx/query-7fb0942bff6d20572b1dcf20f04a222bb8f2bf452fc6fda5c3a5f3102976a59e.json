@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                   SELECT 1 FROM identity.user_sessions\n                   WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL\n                     AND confirmed_at BETWEEN now() - make_interval(mins => $3) AND now()\n               ) AS \"confirmed!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "confirmed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7fb0942bff6d20572b1dcf20f04a222bb8f2bf452fc6fda5c3a5f3102976a59e"
+}

@@ -5,6 +5,7 @@
 
 mod account_emails;
 mod address;
+mod confirm;
 mod countries;
 mod delay;
 mod emails;
@@ -29,6 +30,7 @@ use secrecy::ExposeSecret;
 use sqlx::PgConnection;
 
 pub use account_emails::AccountEmails;
+pub use confirm::{CONFIRMED_MINUTES, Confirm};
 pub use countries::tell_new_countries;
 pub use emails::{Notice, moment};
 pub use keys::{API_KEY_PREFIX, ApiKey, NewApiKey, revoke_all as revoke_all_api_keys};
@@ -52,6 +54,12 @@ pub enum AuthError {
     InvalidCode,
     #[error("too many attempts; try again in {retry_after} seconds")]
     Delayed { retry_after: u64 },
+    /// What to enter, or what was wrong, for each of the two.
+    #[error("the own password has to be entered again")]
+    ConfirmationNeeded {
+        password: Option<&'static str>,
+        code: Option<&'static str>,
+    },
     #[error("the session has ended")]
     SessionEnded,
     #[error("the link is invalid, used or expired")]

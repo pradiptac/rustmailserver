@@ -2,7 +2,7 @@
 
 <!-- Written by scripts/api-md.py. Do not change it by hand: run scripts/api-types.sh. -->
 
-Version 0.13.0, 241 operations. The API describes itself at `/api/v1/openapi.json`, and this page is made from that. Rules and reasons are in [docs/05](docs/05-api-specification.md), what the product can do is in [FEATURES.md](FEATURES.md).
+Version 0.13.0, 244 operations. The API describes itself at `/api/v1/openapi.json`, and this page is made from that. Rules and reasons are in [docs/05](docs/05-api-specification.md), what the product can do is in [FEATURES.md](FEATURES.md).
 
 ## How it works
 
@@ -18,7 +18,7 @@ Version 0.13.0, 241 operations. The API describes itself at `/api/v1/openapi.jso
 - [Users](#users) (14)
 - [API keys](#api-keys) (3)
 - [Resellers](#resellers) (7)
-- [Customers](#customers) (12)
+- [Customers](#customers) (15)
 - [Domains](#domains) (15)
 - [Mailboxes](#mailboxes) (30)
 - [Owners of mailboxes, without a sign-in](#owners-of-mailboxes-without-a-sign-in) (9)
@@ -165,7 +165,7 @@ Sign-in attempts on your own account, newest first.
 - **Query:**
   - `limit`: integer; 1 to 200, 50 by default
   - `cursor`: uuid; `next_cursor` of the previous page
-- **Answer:** `200` list of [LoginRecord](#loginrecord)
+- **Answer:** `200` [OwnSignIns](#ownsignins)
 
 ### `POST /api/v1/me/mfa/confirm`
 
@@ -226,7 +226,7 @@ Change your own password. Ends all sessions and starts a new one here.
 Own active sessions, most recent first.
 
 - **Access:** session
-- **Answer:** `200` list of [SessionInfo](#sessioninfo)
+- **Answer:** `200` [OwnSessions](#ownsessions)
 
 ### `DELETE /api/v1/me/sessions`
 
@@ -377,8 +377,9 @@ Send a new invitation; the old link stops working.
 Remove a user's second factor, for example after a lost phone.
 
 - **Access:** session
+- **Body:** [OnlyConfirm](#onlyconfirm) or null
 - **Answer:** `204` no content
-- **Refusals:** `404`
+- **Refusals:** `403`, `404`
 
 ### `GET /api/v1/users/{id}/permissions`
 
@@ -641,6 +642,35 @@ Undo a suspension or closure.
 - **Access:** session or API key
 - **Answer:** `200` [Customer](#customer)
 - **Refusals:** `403`, `404`, `409`
+
+### `GET /api/v1/customers/{id}/sign-in-rules/countries`
+
+Whether people are told about sign-ins from a new country.
+
+- **Access:** session or API key
+- **Answer:** `200` [CountryWarnings](#countrywarnings)
+- **Refusals:** `403`, `404`
+
+### `PUT /api/v1/customers/{id}/sign-in-rules/countries`
+
+Tell people about sign-ins from a new country, or not.
+
+- **Access:** session
+- **Body:** [ChangeCountryWarnings](#changecountrywarnings)
+- **Answer:** `200` [CountryWarnings](#countrywarnings)
+- **Refusals:** `403`, `404`
+
+### `POST /api/v1/customers/{id}/sign-in-rules/mailboxes/preview`
+
+Who signed in from outside a list of networks in the last 30 days.
+
+Changes nothing. Ask before you save the list: these people could not open their mailboxes
+any more. Without `mail-log:read` the answer has only numbers.
+
+- **Access:** session or API key
+- **Body:** [PreviewNetworks](#previewnetworks)
+- **Answer:** `200` [NetworksPreview](#networkspreview)
+- **Refusals:** `403`, `404`, `422`
 
 ### `POST /api/v1/customers/{id}/suspend`
 
@@ -3213,6 +3243,13 @@ The mailbox of the person whose address a shared mailbox got.
 | `contact_email` | string or null | Empty text removes it; optional |
 | `contact_phone` | string or null | Empty text removes it; optional |
 
+### ChangeCountryWarnings
+
+| Field | Type | Notes |
+|---|---|---|
+| `confirm` | [Confirm](#confirm) or null | optional |
+| `warnings` | boolean |  |
+
 ### ChangeEmail
 
 | Field | Type | Notes |
@@ -3276,6 +3313,7 @@ Absent fields stay as they are; of a new mailbox, all but `pop3` are on.
 
 | Field | Type | Notes |
 |---|---|---|
+| `dav` | boolean or null | Calendar and contacts for phones and other programs; optional |
 | `imap` | boolean or null | Reading with mail programs; optional |
 | `manage_sieve` | boolean or null | Editing filters from mail programs; optional |
 | `pop3` | boolean or null | Downloading with mail programs; optional |
@@ -3403,6 +3441,15 @@ What a write would do. It holds until `fingerprint` changes.
 |---|---|---|
 | `token` | string | For `/mailbox-password/open` and `/mailbox-password/set`, within 15 minutes |
 
+### Confirm
+
+Who is signed in proves it again.
+
+| Field | Type | Notes |
+|---|---|---|
+| `code` | string or null | Six digits from your app, or a recovery code. Needed if you have two-step sign-in; optional |
+| `password` | password | Your own password |
+
 ### ConfirmEmail
 
 | Field | Type | Notes |
@@ -3416,6 +3463,23 @@ What a write would do. It holds until `fingerprint` changes.
 | `servers` | list of [MailServer](#mailserver) | Whether each of them is allowed says `allowed` of the mailbox. Of several with the same protocol the first is the better one. The host is the permanent name of the domain if there is one, else its mail server |
 | `username` | string | The user name for all of them |
 | `webmail_url` | string | With the brand that the customer sees |
+
+### CountrySource
+
+The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country is shown.
+
+| Field | Type | Notes |
+|---|---|---|
+| `date` | date | The day of the list |
+| `text` | string |  |
+| `url` | string |  |
+
+### CountryWarnings
+
+| Field | Type | Notes |
+|---|---|---|
+| `country_source` | [CountrySource](#countrysource) or null | optional |
+| `warnings` | boolean | Owners of mailboxes, administrators and people with an account get an email when somebody signs in from a country that is new for them |
 
 ### CreateApiKey
 
@@ -3823,7 +3887,7 @@ When something that was ordered begins.
 
 Stable, machine-readable error codes. Clients may match on these.
 
-`VALIDATION_FAILED`, `UNAUTHENTICATED`, `INVALID_CREDENTIALS`, `INVALID_CODE`, `INVALID_LINK`, `MFA_REQUIRED`, `FORBIDDEN`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `CONFLICT`, `ADDRESS_TAKEN`, `RATE_LIMITED`, `SERVICE_UNAVAILABLE`, `INTERNAL`
+`VALIDATION_FAILED`, `UNAUTHENTICATED`, `INVALID_CREDENTIALS`, `INVALID_CODE`, `INVALID_LINK`, `MFA_REQUIRED`, `CONFIRMATION_NEEDED`, `FORBIDDEN`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `CONFLICT`, `ADDRESS_TAKEN`, `RATE_LIMITED`, `SERVICE_UNAVAILABLE`, `INTERNAL`
 
 ### Figure
 
@@ -3919,6 +3983,7 @@ A mailbox that belongs to a shared mailbox or a list.
 
 | Field | Type | Notes |
 |---|---|---|
+| `confirm` | [Confirm](#confirm) or null | optional |
 | `display_name` | string or null | Name of the shared mailbox. Absent: that of the person. Empty: none; optional |
 | `members` | list of uuid | 1 to 20 people of the same domain, who open the shared mailbox |
 | `old_mail` | boolean | Whether they get a copy of the old mail, without junk and trash |
@@ -4018,6 +4083,7 @@ How far an import is.
 
 | Field | Type | Notes |
 |---|---|---|
+| `confirm` | [Confirm](#confirm) or null | optional |
 | `email` | string or null | An address that the owner can read already, not one of this mailbox; optional |
 | `link` | boolean | `true`: the answer has the link, once, and you pass it on. The owner is told; optional |
 | `lock` | boolean | `true`: the present password and all app passwords stop working at once. Otherwise when the owner has chosen a new one; optional |
@@ -4115,6 +4181,7 @@ A link from an email or from an administrator.
 
 | Field | Type | Notes |
 |---|---|---|
+| `country` | string or null | Two letters. Absent if it is not known; optional |
 | `created_at` | date-time |  |
 | `id` | uuid |  |
 | `ip` | string |  |
@@ -4787,10 +4854,11 @@ Of a mailbox whose owner is to choose the password.
 | `address` | string or null | Absent if it is not known, and for further ones after the first of a day; optional |
 | `app_password` | string or null | The ID of the app password that was used; optional |
 | `count` | integer |  |
+| `country` | string or null | Two letters. Absent if it is not known; optional |
 | `day` | date |  |
 | `first_at` | date-time |  |
 | `last_at` | date-time |  |
-| `result` | `ok`, `wrong_password`, `code_missing`, `suspended` |  |
+| `result` | `ok`, `wrong_password`, `code_missing`, `suspended`, `wrong_network` |  |
 | `way` | `webmail`, `imap`, `pop3`, `sending`, `other` |  |
 
 ### MailboxSignIns
@@ -4800,6 +4868,8 @@ Of a mailbox whose owner is to choose the password.
 | `gaps` | list of [MailLogGap](#mailloggap) | Always show them |
 | `kept_days` | integer | For how many days the log is kept; at least 0 |
 | `since` | date-time or null | Nothing is known before. Absent if nothing was ever reported; optional |
+| `countries` | list of [SeenCountry](#seencountry) | From which countries somebody has signed in, the last one first. Kept for a year after that, longer than the log |
+| `country_source` | [CountrySource](#countrysource) or null | optional |
 | `last` | list of [MailboxLastSignIn](#mailboxlastsignin) | One for each way. Kept longer than the log |
 | `sign_ins` | list of [MailboxSignIn](#mailboxsignin) | Newest first, at most 500 |
 
@@ -4814,6 +4884,7 @@ applies as well: whatever one of the two forbids is forbidden.
 
 | Field | Type | Notes |
 |---|---|---|
+| `dav` | boolean | Calendar and contacts for phones and other programs. Webmail does not need it |
 | `imap` | boolean | Reading with mail programs. Webmail does not need it |
 | `manage_sieve` | boolean | Editing filters from mail programs. Webmail does not need it |
 | `pop3` | boolean | Downloading with mail programs, which usually deletes the mail here |
@@ -4966,6 +5037,20 @@ For somebody who is signed in.
 | `email` | string | At another provider: none of a domain on this platform |
 | `token` | string | From the link that came into the mailbox |
 
+### NetworksPreview
+
+| Field | Type | Notes |
+|---|---|---|
+| `country_source` | [CountrySource](#countrysource) or null | optional |
+| `covers_you` | boolean |  |
+| `days` | integer | So many days the mail log was looked at: 30, or fewer if it is not kept for so long; at least 0 |
+| `mailboxes_limited` | integer | Mailboxes that the list would hold for |
+| `mailboxes_outside` | integer | How many of them were opened from outside the list in these days |
+| `networks` | list of string | As they would be stored |
+| `sign_ins` | list of [OutsideSignIn](#outsidesignin) or null | Newest first, at most 200: one for each mailbox, way and network. Absent without the right to see the mail log; optional |
+| `total` | integer or null | How many there are. Absent as well; optional |
+| `your_address` | string | From where you are asking |
+
 ### NewMailMove
 
 | Field | Type | Notes |
@@ -4985,6 +5070,7 @@ For somebody who is signed in.
 
 | Field | Type | Notes |
 |---|---|---|
+| `confirm` | [Confirm](#confirm) or null | optional |
 | `keep_recovery` | boolean | The private address for a forgotten password goes on helping, if it is older than 30 days. Without it the address is removed: whoever had the mailbox until now could get a code there and be in again; optional |
 | `password` | password |  |
 | `remove_two_step` | boolean | Also turns off the two-step sign-in of the mailbox, for someone who has lost the phone. Without it, signing in still needs the code; optional |
@@ -5060,6 +5146,14 @@ Either `mailboxes` or `csv`, at most 200 at once.
 | `csv` | string or null | The first row names the columns: `address`, `password` and, if needed, `user`; optional |
 | `mailboxes` | list of [OldMailbox](#oldmailbox) or null | optional |
 
+### OnlyConfirm
+
+The body of a route that had none before. Other keys are ignored, as the whole body was.
+
+| Field | Type | Notes |
+|---|---|---|
+| `confirm` | [Confirm](#confirm) or null | optional |
+
 ### OpenPayment
 
 Something to pay online.
@@ -5087,6 +5181,35 @@ Something to pay online.
 | `plan` | uuid |  |
 | `amount_minor` | integer | As the preview showed it. The order is refused if it has changed |
 | `customer` | uuid or null | Your own customer if absent; optional |
+
+### OutsideSignIn
+
+Somebody who signed in from outside the list.
+
+| Field | Type | Notes |
+|---|---|---|
+| `address` | string |  |
+| `country` | string or null | Two letters. Absent if it is not known; optional |
+| `last_address` | string |  |
+| `last_at` | date-time |  |
+| `mailbox` | uuid |  |
+| `network` | string | The network around the address: mobile phones change the rest all the time |
+| `way` | `webmail`, `imap`, `pop3`, `sending`, `other` |  |
+
+### OwnSessions
+
+| Field | Type | Notes |
+|---|---|---|
+| `country_source` | [CountrySource](#countrysource) or null | optional |
+| `data` | list of [SessionInfo](#sessioninfo) |  |
+
+### OwnSignIns
+
+| Field | Type | Notes |
+|---|---|---|
+| `country_source` | [CountrySource](#countrysource) or null | optional |
+| `data` | list of [LoginRecord](#loginrecord) |  |
+| `page` | [PageInfo](#pageinfo) |  |
 
 ### OwnSubscription
 
@@ -5260,6 +5383,12 @@ What you ask from your buyers, without tax.
 ### PlanStatus
 
 `active`, `retired`
+
+### PreviewNetworks
+
+| Field | Type | Notes |
+|---|---|---|
+| `networks` | list of string | At most 20 addresses or networks. Empty: from everywhere |
 
 ### PreviewOrder
 
@@ -5455,6 +5584,14 @@ newest. A list is empty as well if you may not read its kind.
 | `mailboxes` | list of [MailboxHit](#mailboxhit) |  |
 | `resellers` | list of [TenantHit](#tenanthit) | Without your own |
 
+### SeenCountry
+
+| Field | Type | Notes |
+|---|---|---|
+| `country` | string | Two letters |
+| `first_at` | date-time |  |
+| `last_at` | date-time | Up to an hour late |
+
 ### Sending
 
 What a mailbox sent. Counted from the reports of the mail server, a few seconds late.
@@ -5520,6 +5657,7 @@ What a mailbox did in an hour.
 
 | Field | Type | Notes |
 |---|---|---|
+| `country` | string or null | Two letters. Absent if it is not known; optional |
 | `created_at` | date-time |  |
 | `current` | boolean | The session that made this request |
 | `id` | uuid |  |
@@ -5572,6 +5710,7 @@ What a mailbox did in an hour.
 
 | Field | Type | Notes |
 |---|---|---|
+| `confirm` | [Confirm](#confirm) or null | optional |
 | `permissions` | list of [Permission](#permission) | Everything this person gets on top of the role. An empty list removes all |
 
 ### SetPrice
@@ -5590,6 +5729,7 @@ What a mailbox did in an hour.
 
 | Field | Type | Notes |
 |---|---|---|
+| `confirm` | [Confirm](#confirm) or null | optional |
 | `role` | [Role](#role) |  |
 
 ### SharedMailboxMembers

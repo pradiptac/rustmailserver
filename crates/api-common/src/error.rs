@@ -20,6 +20,9 @@ pub enum ErrorCode {
     InvalidLink,
     /// The sign-in is not finished: the second factor is missing.
     MfaRequired,
+    /// Send your own password, and a code if you have two-step sign-in, in `confirm`. `fields`
+    /// says for `password` and `code` what is missing or wrong.
+    ConfirmationNeeded,
     Forbidden,
     NotFound,
     MethodNotAllowed,
@@ -38,7 +41,7 @@ impl ErrorCode {
                 StatusCode::UNPROCESSABLE_ENTITY
             }
             Self::Unauthenticated | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
-            Self::Forbidden | Self::MfaRequired => StatusCode::FORBIDDEN,
+            Self::Forbidden | Self::MfaRequired | Self::ConfirmationNeeded => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::Conflict | Self::AddressTaken => StatusCode::CONFLICT,

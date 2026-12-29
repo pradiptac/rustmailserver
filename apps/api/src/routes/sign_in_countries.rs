@@ -3,14 +3,17 @@
 
 use axum::extract::State;
 use resellermail_api_common::{ApiError, ApiResponse};
+use resellermail_auth::Confirm;
 use resellermail_core::CustomerId;
 use resellermail_countries::CountrySource;
 use resellermail_mailboxes::networks::NetworksPreview;
+use resellermail_rbac::Permission;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::{
     app::AppState,
+    confirm::confirmed,
     error::Result,
     extract::{Body, Caller, ClientInfo, Id, SignedIn},
     limits,
@@ -63,6 +66,8 @@ pub struct CountryWarnings {
 #[serde(deny_unknown_fields)]
 pub struct ChangeCountryWarnings {
     warnings: bool,
+    /// Your own password, unless this session was confirmed just before.
+    confirm: Option<Confirm>,
 }
 
 /// Whether people are told about sign-ins from a new country.
@@ -93,6 +98,8 @@ pub async fn set_warnings(
     Id(id): Id,
     Body(body): Body<ChangeCountryWarnings>,
 ) -> Result<ApiResponse<CountryWarnings>> {
+    let needs = Permission::MailboxesManage;
+    confirmed(&state, &actor, needs, body.confirm.as_ref(), &client).await?;
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let id = CustomerId::from_uuid(id);

@@ -1,5 +1,6 @@
 use axum::{extract::State, http::StatusCode};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
+use resellermail_auth::Confirm;
 use resellermail_core::UserId;
 use resellermail_rbac::{Permission, Role};
 use resellermail_tenants::TenantRef;
@@ -13,8 +14,9 @@ use uuid::Uuid;
 use super::account::Ended;
 use crate::{
     app::AppState,
+    confirm::{OnlyConfirm, confirmed},
     error::Result,
-    extract::{Body, ClientInfo, Id, Params, SignedIn, page_request},
+    extract::{Body, ClientInfo, Id, MaybeBody, Params, SignedIn, page_request},
     limits,
 };
 
@@ -157,6 +159,9 @@ pub async fn cancel_invitation(
 pub struct SetPermissions {
     /// Everything this person gets on top of the role. An empty list removes all.
     permissions: Vec<Permission>,
+    /// Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last
+    /// time.
+    confirm: Option<Confirm>,
 }
 
 /// Set the permissions of a staff member.
@@ -218,6 +223,8 @@ pub async fn set_permissions(
     Id(id): Id,
     Body(body): Body<SetPermissions>,
 ) -> Result<ApiResponse<User>> {
+    let given = body.confirm.as_ref();
+    confirmed(&state, &actor, Permission::UsersManage, given, &client).await?;
     let id = UserId::from_uuid(id);
     let user = state
         .users
@@ -229,6 +236,9 @@ pub async fn set_permissions(
 #[derive(Deserialize, ToSchema)]
 pub struct SetRole {
     role: Role,
+    /// Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last
+    /// time.
+    confirm: Option<Confirm>,
 }
 
 /// Change a user's role. Ends the user's sessions.
@@ -243,6 +253,8 @@ pub async fn set_role(
     Id(id): Id,
     Body(body): Body<SetRole>,
 ) -> Result<ApiResponse<User>> {
+    let given = body.confirm.as_ref();
+    confirmed(&state, &actor, Permission::UsersManage, given, &client).await?;
     let id = UserId::from_uuid(id);
     let user = state.users.set_role(&actor, id, body.role, &client).await?;
     Ok(ApiResponse { data: user })
@@ -304,14 +316,25 @@ pub async fn invite_again(
 
 /// Remove a user's second factor, for example after a lost phone.
 #[utoipa::path(post, path = "/api/v1/users/{id}/mfa/reset", tag = "users",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
-    responses((status = 204), (status = 404, body = ApiError)))]
+    params(("id" = Uuid, Path)), request_body = Option<OnlyConfirm>,
+    security(("access_token" = [])),
+    responses((status = 204), (status = 403, body = ApiError), (status = 404, body = ApiError)))]
 pub async fn reset_mfa(
     State(state): State<AppState>,
     SignedIn(actor): SignedIn,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
+    MaybeBody(body): MaybeBody<OnlyConfirm>,
 ) -> Result<StatusCode> {
+    let given = body.and_then(|body| body.confirm);
+    confirmed(
+        &state,
+        &actor,
+        Permission::UsersSupport,
+        given.as_ref(),
+        &client,
+    )
+    .await?;
     state
         .users
         .reset_mfa(&actor, UserId::from_uuid(id), &client)

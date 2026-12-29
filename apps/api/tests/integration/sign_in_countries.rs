@@ -698,6 +698,7 @@ async fn people_in_the_portal_hear_of_a_new_country() {
         assert!(rows.iter().any(|row| row["country"] == "IN"), "{path}");
     }
     // The switch of the company holds for its people as well.
+    o.w.set_confirmed(&token, "now()").await;
     o.send(&token, "PUT", "countries", json!({"warnings": false}))
         .await
         .expect(200);

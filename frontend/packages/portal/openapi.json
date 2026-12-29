@@ -3372,6 +3372,202 @@
         ]
       }
     },
+    "/api/v1/customers/{id}/sign-in-rules/countries": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Whether people are told about sign-ins from a new country.",
+        "operationId": "get_customers_id_sign_in_rules_countries",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CountryWarnings"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Tell people about sign-ins from a new country, or not.",
+        "operationId": "put_customers_id_sign_in_rules_countries",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeCountryWarnings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CountryWarnings"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{id}/sign-in-rules/mailboxes/preview": {
+      "post": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Who signed in from outside a list of networks in the last 30 days.",
+        "description": "Changes nothing. Ask before you save the list: these people could not open their mailboxes\nany more. Without `mail-log:read` the answer has only numbers.",
+        "operationId": "post_customers_id_sign_in_rules_mailboxes_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewNetworks"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_NetworksPreview"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/api/v1/customers/{id}/suspend": {
       "post": {
         "tags": [
@@ -11562,7 +11758,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListResponse_LoginRecord"
+                  "$ref": "#/components/schemas/OwnSignIns"
                 }
               }
             }
@@ -11843,7 +12039,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_Vec_SessionInfo"
+                  "$ref": "#/components/schemas/OwnSessions"
                 }
               }
             }
@@ -16214,8 +16410,33 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OnlyConfirm"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "404": {
             "content": {
               "application/json": {
@@ -18172,6 +18393,38 @@
           }
         }
       },
+      "ApiResponse_CountryWarnings": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "warnings"
+            ],
+            "properties": {
+              "country_source": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CountrySource",
+                    "description": "Absent: this platform has no list of countries, so nobody is warned."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "warnings": {
+                "type": "boolean",
+                "description": "Owners of mailboxes, administrators and people with an account get an email when\nsomebody signs in from a country that is new for them."
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_CreatedApiKey": {
         "type": "object",
         "description": "Success envelope: `{\"data\": ...}`.",
@@ -19700,9 +19953,28 @@
                 "type": "object",
                 "required": [
                   "last",
-                  "sign_ins"
+                  "sign_ins",
+                  "countries"
                 ],
                 "properties": {
+                  "countries": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/SeenCountry"
+                    },
+                    "description": "From which countries somebody has signed in, the last one first. Kept for a year after\nthat, longer than the log."
+                  },
+                  "country_source": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/CountrySource",
+                        "description": "To be shown wherever a country is. Absent: this platform has no list of countries."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "last": {
                     "type": "array",
                     "items": {
@@ -20142,6 +20414,87 @@
               }
             ],
             "description": "For somebody who is signed in."
+          }
+        }
+      },
+      "ApiResponse_NetworksPreview": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "networks",
+              "your_address",
+              "covers_you",
+              "days",
+              "mailboxes_limited",
+              "mailboxes_outside"
+            ],
+            "properties": {
+              "country_source": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CountrySource",
+                    "description": "To be shown wherever a country is. Absent: this platform has no list of countries."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "covers_you": {
+                "type": "boolean"
+              },
+              "days": {
+                "type": "integer",
+                "format": "int32",
+                "description": "So many days the mail log was looked at: 30, or fewer if it is not kept for so long.",
+                "minimum": 0
+              },
+              "mailboxes_limited": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Mailboxes that the list would hold for."
+              },
+              "mailboxes_outside": {
+                "type": "integer",
+                "format": "int64",
+                "description": "How many of them were opened from outside the list in these days."
+              },
+              "networks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "As they would be stored."
+              },
+              "sign_ins": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "$ref": "#/components/schemas/OutsideSignIn"
+                },
+                "description": "Newest first, at most 200: one for each mailbox, way and network. Absent without the\nright to see the mail log."
+              },
+              "total": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "How many there are. Absent as well."
+              },
+              "your_address": {
+                "type": "string",
+                "description": "From where you are asking."
+              }
+            }
           }
         }
       },
@@ -21894,53 +22247,6 @@
           }
         }
       },
-      "ApiResponse_Vec_SessionInfo": {
-        "type": "object",
-        "description": "Success envelope: `{\"data\": ...}`.",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": [
-                "id",
-                "ip",
-                "user_agent",
-                "created_at",
-                "last_seen_at",
-                "current"
-              ],
-              "properties": {
-                "created_at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "current": {
-                  "type": "boolean",
-                  "description": "The session that made this request."
-                },
-                "id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "ip": {
-                  "type": "string"
-                },
-                "last_seen_at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "user_agent": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      },
       "ApiResponse_Vec_UsagePoint": {
         "type": "object",
         "description": "Success envelope: `{\"data\": ...}`.",
@@ -22898,6 +23204,29 @@
           }
         }
       },
+      "ChangeCountryWarnings": {
+        "type": "object",
+        "required": [
+          "warnings"
+        ],
+        "properties": {
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, unless this session was confirmed just before."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "ChangeEmail": {
         "type": "object",
         "required": [
@@ -23092,6 +23421,13 @@
         "type": "object",
         "description": "Absent fields stay as they are; of a new mailbox, all but `pop3` are on.",
         "properties": {
+          "dav": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Calendar and contacts for phones and other programs."
+          },
           "imap": {
             "type": [
               "boolean",
@@ -23454,6 +23790,28 @@
           }
         }
       },
+      "Confirm": {
+        "type": "object",
+        "description": "Who is signed in proves it again.",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Six digits from your app, or a recovery code. Needed if you have two-step sign-in."
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "description": "Your own password."
+          }
+        },
+        "additionalProperties": false
+      },
       "ConfirmEmail": {
         "type": "object",
         "required": [
@@ -23533,6 +23891,53 @@
             "type": "integer",
             "format": "int64",
             "description": "Per mailbox."
+          }
+        }
+      },
+      "CountrySource": {
+        "type": "object",
+        "description": "The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country is shown.",
+        "required": [
+          "text",
+          "url",
+          "date"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "The day of the list."
+          },
+          "text": {
+            "type": "string",
+            "example": "IP Geolocation by DB-IP"
+          },
+          "url": {
+            "type": "string",
+            "example": "https://db-ip.com"
+          }
+        }
+      },
+      "CountryWarnings": {
+        "type": "object",
+        "required": [
+          "warnings"
+        ],
+        "properties": {
+          "country_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CountrySource",
+                "description": "Absent: this platform has no list of countries, so nobody is warned."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "type": "boolean",
+            "description": "Owners of mailboxes, administrators and people with an account get an email when\nsomebody signs in from a country that is new for them."
           }
         }
       },
@@ -24870,6 +25275,7 @@
           "INVALID_CODE",
           "INVALID_LINK",
           "MFA_REQUIRED",
+          "CONFIRMATION_NEEDED",
           "FORBIDDEN",
           "NOT_FOUND",
           "METHOD_NOT_ALLOWED",
@@ -25160,6 +25566,17 @@
           "old_mail"
         ],
         "properties": {
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Needed with `old_mail`, unless you entered\nit in the last ten minutes. Then an API key cannot do this."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "display_name": {
             "type": [
               "string",
@@ -25478,6 +25895,17 @@
       "InviteAgain": {
         "type": "object",
         "properties": {
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last\ntime."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "email": {
             "type": [
               "string",
@@ -26823,51 +27251,6 @@
                 },
                 "status": {
                   "$ref": "#/components/schemas/ForwarderStatus"
-                }
-              }
-            }
-          },
-          "page": {
-            "$ref": "#/components/schemas/PageInfo"
-          }
-        }
-      },
-      "ListResponse_LoginRecord": {
-        "type": "object",
-        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
-        "required": [
-          "data",
-          "page"
-        ],
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": [
-                "id",
-                "outcome",
-                "ip",
-                "user_agent",
-                "created_at"
-              ],
-              "properties": {
-                "created_at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "ip": {
-                  "type": "string"
-                },
-                "outcome": {
-                  "type": "string"
-                },
-                "user_agent": {
-                  "type": "string"
                 }
               }
             }
@@ -29048,6 +29431,13 @@
           "created_at"
         ],
         "properties": {
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Two letters. Absent if it is not known."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -31348,6 +31738,13 @@
             "type": "integer",
             "format": "int32"
           },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Two letters. Absent if it is not known."
+          },
           "day": {
             "type": "string",
             "format": "date"
@@ -31366,7 +31763,8 @@
               "ok",
               "wrong_password",
               "code_missing",
-              "suspended"
+              "suspended",
+              "wrong_network"
             ]
           },
           "way": {
@@ -31390,9 +31788,28 @@
             "type": "object",
             "required": [
               "last",
-              "sign_ins"
+              "sign_ins",
+              "countries"
             ],
             "properties": {
+              "countries": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SeenCountry"
+                },
+                "description": "From which countries somebody has signed in, the last one first. Kept for a year after\nthat, longer than the log."
+              },
+              "country_source": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CountrySource",
+                    "description": "To be shown wherever a country is. Absent: this platform has no list of countries."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "last": {
                 "type": "array",
                 "items": {
@@ -31428,9 +31845,14 @@
           "imap",
           "pop3",
           "manage_sieve",
+          "dav",
           "sending"
         ],
         "properties": {
+          "dav": {
+            "type": "boolean",
+            "description": "Calendar and contacts for phones and other programs. Webmail does not need it."
+          },
           "imap": {
             "type": "boolean",
             "description": "Reading with mail programs. Webmail does not need it."
@@ -31911,6 +32333,78 @@
           }
         }
       },
+      "NetworksPreview": {
+        "type": "object",
+        "required": [
+          "networks",
+          "your_address",
+          "covers_you",
+          "days",
+          "mailboxes_limited",
+          "mailboxes_outside"
+        ],
+        "properties": {
+          "country_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CountrySource",
+                "description": "To be shown wherever a country is. Absent: this platform has no list of countries."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "covers_you": {
+            "type": "boolean"
+          },
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "So many days the mail log was looked at: 30, or fewer if it is not kept for so long.",
+            "minimum": 0
+          },
+          "mailboxes_limited": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Mailboxes that the list would hold for."
+          },
+          "mailboxes_outside": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many of them were opened from outside the list in these days."
+          },
+          "networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "As they would be stored."
+          },
+          "sign_ins": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/OutsideSignIn"
+            },
+            "description": "Newest first, at most 200: one for each mailbox, way and network. Absent without the\nright to see the mail log."
+          },
+          "total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many there are. Absent as well."
+          },
+          "your_address": {
+            "type": "string",
+            "description": "From where you are asking."
+          }
+        }
+      },
       "NewMailMove": {
         "type": "object",
         "required": [
@@ -31957,6 +32451,17 @@
           "password"
         ],
         "properties": {
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last\ntime."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "keep_recovery": {
             "type": "boolean",
             "description": "The private address for a forgotten password goes on helping, if it is older than 30\ndays. Without it the address is removed: whoever had the mailbox until now could get a\ncode there and be in again."
@@ -32146,6 +32651,22 @@
           }
         }
       },
+      "OnlyConfirm": {
+        "type": "object",
+        "description": "The body of a route that had none before. Other keys are ignored, as the whole body was.",
+        "properties": {
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "OpenPayment": {
         "type": "object",
         "description": "Something to pay online.",
@@ -32220,6 +32741,109 @@
             }
           }
         ]
+      },
+      "OutsideSignIn": {
+        "type": "object",
+        "description": "Somebody who signed in from outside the list.",
+        "required": [
+          "mailbox",
+          "address",
+          "way",
+          "network",
+          "last_address",
+          "last_at"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Two letters. Absent if it is not known."
+          },
+          "last_address": {
+            "type": "string"
+          },
+          "last_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "mailbox": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "network": {
+            "type": "string",
+            "description": "The network around the address: mobile phones change the rest all the time."
+          },
+          "way": {
+            "type": "string",
+            "enum": [
+              "webmail",
+              "imap",
+              "pop3",
+              "sending",
+              "other"
+            ]
+          }
+        }
+      },
+      "OwnSessions": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "country_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CountrySource",
+                "description": "To be shown wherever a country is. Absent: this platform has no list of countries."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionInfo"
+            }
+          }
+        }
+      },
+      "OwnSignIns": {
+        "type": "object",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "country_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CountrySource",
+                "description": "To be shown wherever a country is. Absent: this platform has no list of countries."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LoginRecord"
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
       },
       "OwnSubscription": {
         "type": "object",
@@ -32799,6 +33423,22 @@
           "active",
           "retired"
         ]
+      },
+      "PreviewNetworks": {
+        "type": "object",
+        "required": [
+          "networks"
+        ],
+        "properties": {
+          "networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "At most 20 addresses or networks. Empty: from everywhere."
+          }
+        },
+        "additionalProperties": false
       },
       "PreviewOrder": {
         "allOf": [
@@ -33385,6 +34025,29 @@
           }
         }
       },
+      "SeenCountry": {
+        "type": "object",
+        "required": [
+          "country",
+          "first_at",
+          "last_at"
+        ],
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "Two letters."
+          },
+          "first_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Up to an hour late."
+          }
+        }
+      },
       "Sending": {
         "type": "object",
         "description": "What a mailbox sent. Counted from the reports of the mail server, a few seconds late.",
@@ -33592,6 +34255,13 @@
           "current"
         ],
         "properties": {
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Two letters. Absent if it is not known."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -33732,6 +34402,17 @@
           "permissions"
         ],
         "properties": {
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last\ntime."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "permissions": {
             "type": "array",
             "items": {
@@ -33800,6 +34481,17 @@
           "role"
         ],
         "properties": {
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last\ntime."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "role": {
             "$ref": "#/components/schemas/Role"
           }

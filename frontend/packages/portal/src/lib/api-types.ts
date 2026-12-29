@@ -702,6 +702,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customers/{id}/sign-in-rules/countries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether people are told about sign-ins from a new country. */
+        get: operations["get_customers_id_sign_in_rules_countries"];
+        /** Tell people about sign-ins from a new country, or not. */
+        put: operations["put_customers_id_sign_in_rules_countries"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customers/{id}/sign-in-rules/mailboxes/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Who signed in from outside a list of networks in the last 30 days.
+         * @description Changes nothing. Ask before you save the list: these people could not open their mailboxes
+         *     any more. Without `mail-log:read` the answer has only numbers.
+         */
+        post: operations["post_customers_id_sign_in_rules_mailboxes_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customers/{id}/suspend": {
         parameters: {
             query?: never;
@@ -4044,6 +4083,17 @@ export interface components {
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_CountryWarnings: {
+            data: {
+                country_source?: components["schemas"]["CountrySource"] | null;
+                /**
+                 * @description Owners of mailboxes, administrators and people with an account get an email when
+                 *     somebody signs in from a country that is new for them.
+                 */
+                warnings: boolean;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_CreatedApiKey: {
             data: components["schemas"]["ApiKey"] & {
                 /** @description Shown only now. Send it as `Authorization: Bearer rm_live_...`. */
@@ -4375,6 +4425,12 @@ export interface components {
         /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_MailboxSignIns: {
             data: components["schemas"]["MailLogLimits"] & {
+                /**
+                 * @description From which countries somebody has signed in, the last one first. Kept for a year after
+                 *     that, longer than the log.
+                 */
+                countries: components["schemas"]["SeenCountry"][];
+                country_source?: components["schemas"]["CountrySource"] | null;
                 /** @description One for each way. Kept longer than the log. */
                 last: components["schemas"]["MailboxLastSignIn"][];
                 /** @description Newest first, at most 500. */
@@ -4753,6 +4809,42 @@ export interface components {
                 portal_url: string;
                 /** @description Webmail under this brand. */
                 webmail_url: string;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_NetworksPreview: {
+            data: {
+                country_source?: components["schemas"]["CountrySource"] | null;
+                covers_you: boolean;
+                /**
+                 * Format: int32
+                 * @description So many days the mail log was looked at: 30, or fewer if it is not kept for so long.
+                 */
+                days: number;
+                /**
+                 * Format: int64
+                 * @description Mailboxes that the list would hold for.
+                 */
+                mailboxes_limited: number;
+                /**
+                 * Format: int64
+                 * @description How many of them were opened from outside the list in these days.
+                 */
+                mailboxes_outside: number;
+                /** @description As they would be stored. */
+                networks: string[];
+                /**
+                 * @description Newest first, at most 200: one for each mailbox, way and network. Absent without the
+                 *     right to see the mail log.
+                 */
+                sign_ins?: components["schemas"]["OutsideSignIn"][] | null;
+                /**
+                 * Format: int64
+                 * @description How many there are. Absent as well.
+                 */
+                total?: number | null;
+                /** @description From where you are asking. */
+                your_address: string;
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -5348,21 +5440,6 @@ export interface components {
             }[];
         };
         /** @description Success envelope: `{"data": ...}`. */
-        ApiResponse_Vec_SessionInfo: {
-            data: {
-                /** Format: date-time */
-                created_at: string;
-                /** @description The session that made this request. */
-                current: boolean;
-                /** Format: uuid */
-                id: string;
-                ip: string;
-                /** Format: date-time */
-                last_seen_at: string;
-                user_agent: string;
-            }[];
-        };
-        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_Vec_UsagePoint: {
             data: {
                 /**
@@ -5747,6 +5824,10 @@ export interface components {
             /** @description Empty text removes it. */
             contact_phone?: string | null;
         };
+        ChangeCountryWarnings: {
+            confirm?: components["schemas"]["Confirm"] | null;
+            warnings: boolean;
+        };
         ChangeEmail: {
             /** Format: password */
             current_password: string;
@@ -5781,6 +5862,8 @@ export interface components {
         };
         /** @description Absent fields stay as they are; of a new mailbox, all but `pop3` are on. */
         ChangeMailboxUses: {
+            /** @description Calendar and contacts for phones and other programs. */
+            dav?: boolean | null;
             /** @description Reading with mail programs. */
             imap?: boolean | null;
             /** @description Editing filters from mail programs. */
@@ -5932,6 +6015,16 @@ export interface components {
             /** @description For `/mailbox-password/open` and `/mailbox-password/set`, within 15 minutes. */
             token: string;
         };
+        /** @description Who is signed in proves it again. */
+        Confirm: {
+            /** @description Six digits from your app, or a recovery code. Needed if you have two-step sign-in. */
+            code?: string | null;
+            /**
+             * Format: password
+             * @description Your own password.
+             */
+            password: string;
+        };
         ConfirmEmail: {
             /** @description From the link in the email. */
             token: string;
@@ -5975,6 +6068,26 @@ export interface components {
              * @description Per mailbox.
              */
             storage_bytes: number;
+        };
+        /** @description The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country is shown. */
+        CountrySource: {
+            /**
+             * Format: date
+             * @description The day of the list.
+             */
+            date: string;
+            /** @example IP Geolocation by DB-IP */
+            text: string;
+            /** @example https://db-ip.com */
+            url: string;
+        };
+        CountryWarnings: {
+            country_source?: components["schemas"]["CountrySource"] | null;
+            /**
+             * @description Owners of mailboxes, administrators and people with an account get an email when
+             *     somebody signs in from a country that is new for them.
+             */
+            warnings: boolean;
         };
         CreateApiKey: {
             /** @description Needed if you use two-step sign-in. */
@@ -6480,7 +6593,7 @@ export interface components {
          * @description Stable, machine-readable error codes. Clients may match on these.
          * @enum {string}
          */
-        ErrorCode: "VALIDATION_FAILED" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "INVALID_CODE" | "INVALID_LINK" | "MFA_REQUIRED" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "CONFLICT" | "ADDRESS_TAKEN" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE" | "INTERNAL";
+        ErrorCode: "VALIDATION_FAILED" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "INVALID_CODE" | "INVALID_LINK" | "MFA_REQUIRED" | "CONFIRMATION_NEEDED" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "CONFLICT" | "ADDRESS_TAKEN" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE" | "INTERNAL";
         Figure: {
             /** @description Absent: this one could not be read. Empty: nothing was measured. */
             lines?: components["schemas"]["FigureLine"][] | null;
@@ -6609,6 +6722,7 @@ export interface components {
             unreadable?: number | null;
         };
         HandOverMailbox: {
+            confirm?: components["schemas"]["Confirm"] | null;
             /** @description Name of the shared mailbox. Absent: that of the person. Empty: none. */
             display_name?: string | null;
             /** @description 1 to 20 people of the same domain, who open the shared mailbox. */
@@ -6695,6 +6809,7 @@ export interface components {
         /** @enum {string} */
         Interval: "month" | "year";
         InviteAgain: {
+            confirm?: components["schemas"]["Confirm"] | null;
             /** @description An address that the owner can read already, not one of this mailbox. */
             email?: string | null;
             /** @description `true`: the answer has the link, once, and you pass it on. The owner is told. */
@@ -7222,19 +7337,6 @@ export interface components {
                 /** @description The mail server does not have the latest change yet. */
                 pending: boolean;
                 status: components["schemas"]["ForwarderStatus"];
-            }[];
-            page: components["schemas"]["PageInfo"];
-        };
-        /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
-        ListResponse_LoginRecord: {
-            data: {
-                /** Format: date-time */
-                created_at: string;
-                /** Format: uuid */
-                id: string;
-                ip: string;
-                outcome: string;
-                user_agent: string;
             }[];
             page: components["schemas"]["PageInfo"];
         };
@@ -8045,6 +8147,8 @@ export interface components {
             page: components["schemas"]["PageInfo"];
         };
         LoginRecord: {
+            /** @description Two letters. Absent if it is not known. */
+            country?: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: uuid */
@@ -8258,6 +8362,8 @@ export interface components {
             app_password?: string | null;
             /** Format: int32 */
             count: number;
+            /** @description Two letters. Absent if it is not known. */
+            country?: string | null;
             /** Format: date */
             day: string;
             /** Format: date-time */
@@ -8265,11 +8371,17 @@ export interface components {
             /** Format: date-time */
             last_at: string;
             /** @enum {string} */
-            result: "ok" | "wrong_password" | "code_missing" | "suspended";
+            result: "ok" | "wrong_password" | "code_missing" | "suspended" | "wrong_network";
             /** @enum {string} */
             way: "webmail" | "imap" | "pop3" | "sending" | "other";
         };
         MailboxSignIns: components["schemas"]["MailLogLimits"] & {
+            /**
+             * @description From which countries somebody has signed in, the last one first. Kept for a year after
+             *     that, longer than the log.
+             */
+            countries: components["schemas"]["SeenCountry"][];
+            country_source?: components["schemas"]["CountrySource"] | null;
             /** @description One for each way. Kept longer than the log. */
             last: components["schemas"]["MailboxLastSignIn"][];
             /** @description Newest first, at most 500. */
@@ -8282,6 +8394,8 @@ export interface components {
          *     applies as well: whatever one of the two forbids is forbidden.
          */
         MailboxUses: {
+            /** @description Calendar and contacts for phones and other programs. Webmail does not need it. */
+            dav: boolean;
             /** @description Reading with mail programs. Webmail does not need it. */
             imap: boolean;
             /** @description Editing filters from mail programs. Webmail does not need it. */
@@ -9141,11 +9255,45 @@ export interface components {
             /** @description From the link that came into the mailbox. */
             token: string;
         };
+        NetworksPreview: {
+            country_source?: components["schemas"]["CountrySource"] | null;
+            covers_you: boolean;
+            /**
+             * Format: int32
+             * @description So many days the mail log was looked at: 30, or fewer if it is not kept for so long.
+             */
+            days: number;
+            /**
+             * Format: int64
+             * @description Mailboxes that the list would hold for.
+             */
+            mailboxes_limited: number;
+            /**
+             * Format: int64
+             * @description How many of them were opened from outside the list in these days.
+             */
+            mailboxes_outside: number;
+            /** @description As they would be stored. */
+            networks: string[];
+            /**
+             * @description Newest first, at most 200: one for each mailbox, way and network. Absent without the
+             *     right to see the mail log.
+             */
+            sign_ins?: components["schemas"]["OutsideSignIn"][] | null;
+            /**
+             * Format: int64
+             * @description How many there are. Absent as well.
+             */
+            total?: number | null;
+            /** @description From where you are asking. */
+            your_address: string;
+        };
         NewMailboxAddress: {
             /** @description In the domain of the mailbox. */
             address: string;
         };
         NewMailboxPassword: {
+            confirm?: components["schemas"]["Confirm"] | null;
             /**
              * @description The private address for a forgotten password goes on helping, if it is older than 30
              *     days. Without it the address is removed: whoever had the mailbox until now could get a
@@ -9243,6 +9391,10 @@ export interface components {
         OldMailSignIn: "password" | "app_password" | "microsoft";
         /** @enum {string} */
         OldMailState: "none" | "waiting" | "copying" | "done" | "failed";
+        /** @description The body of a route that had none before. Other keys are ignored, as the whole body was. */
+        OnlyConfirm: {
+            confirm?: components["schemas"]["Confirm"] | null;
+        };
         /** @description Something to pay online. */
         OpenPayment: {
             /** Format: int64 */
@@ -9271,6 +9423,30 @@ export interface components {
              * @description Your own customer if absent.
              */
             customer?: string | null;
+        };
+        /** @description Somebody who signed in from outside the list. */
+        OutsideSignIn: {
+            address: string;
+            /** @description Two letters. Absent if it is not known. */
+            country?: string | null;
+            last_address: string;
+            /** Format: date-time */
+            last_at: string;
+            /** Format: uuid */
+            mailbox: string;
+            /** @description The network around the address: mobile phones change the rest all the time. */
+            network: string;
+            /** @enum {string} */
+            way: "webmail" | "imap" | "pop3" | "sending" | "other";
+        };
+        OwnSessions: {
+            country_source?: components["schemas"]["CountrySource"] | null;
+            data: components["schemas"]["SessionInfo"][];
+        };
+        OwnSignIns: {
+            country_source?: components["schemas"]["CountrySource"] | null;
+            data: components["schemas"]["LoginRecord"][];
+            page: components["schemas"]["PageInfo"];
         };
         OwnSubscription: {
             /** @description It ends then instead of being renewed. */
@@ -9464,6 +9640,10 @@ export interface components {
         };
         /** @enum {string} */
         PlanStatus: "active" | "retired";
+        PreviewNetworks: {
+            /** @description At most 20 addresses or networks. Empty: from everywhere. */
+            networks: string[];
+        };
         PreviewOrder: components["schemas"]["Choice"] & {
             /**
              * Format: uuid
@@ -9670,6 +9850,17 @@ export interface components {
             /** @description Without your own. */
             resellers: components["schemas"]["TenantHit"][];
         };
+        SeenCountry: {
+            /** @description Two letters. */
+            country: string;
+            /** Format: date-time */
+            first_at: string;
+            /**
+             * Format: date-time
+             * @description Up to an hour late.
+             */
+            last_at: string;
+        };
         /** @description What a mailbox sent. Counted from the reports of the mail server, a few seconds late. */
         Sending: {
             /** @description The last 30 days, oldest first. Days without anything are absent. */
@@ -9752,6 +9943,8 @@ export interface components {
             summary: string;
         };
         SessionInfo: {
+            /** @description Two letters. Absent if it is not known. */
+            country?: string | null;
             /** Format: date-time */
             created_at: string;
             /** @description The session that made this request. */
@@ -9818,6 +10011,7 @@ export interface components {
             main: string;
         };
         SetPermissions: {
+            confirm?: components["schemas"]["Confirm"] | null;
             /** @description Everything this person gets on top of the role. An empty list removes all. */
             permissions: components["schemas"]["Permission"][];
         };
@@ -9849,6 +10043,7 @@ export interface components {
             reseller?: string | null;
         };
         SetRole: {
+            confirm?: components["schemas"]["Confirm"] | null;
             role: components["schemas"]["Role"];
         };
         SharedMailboxMembers: {
@@ -10418,6 +10613,7 @@ export type ApiResponseBrandSettings = components['schemas']['ApiResponse_BrandS
 export type ApiResponseCloudflarePlan = components['schemas']['ApiResponse_CloudflarePlan'];
 export type ApiResponseCodeAccepted = components['schemas']['ApiResponse_CodeAccepted'];
 export type ApiResponseConnection = components['schemas']['ApiResponse_Connection'];
+export type ApiResponseCountryWarnings = components['schemas']['ApiResponse_CountryWarnings'];
 export type ApiResponseCreatedApiKey = components['schemas']['ApiResponse_CreatedApiKey'];
 export type ApiResponseCustomer = components['schemas']['ApiResponse_Customer'];
 export type ApiResponseDashboard = components['schemas']['ApiResponse_Dashboard'];
@@ -10451,6 +10647,7 @@ export type ApiResponseMfaSetup = components['schemas']['ApiResponse_MfaSetup'];
 export type ApiResponseMicrosoftCommands = components['schemas']['ApiResponse_MicrosoftCommands'];
 export type ApiResponseMicrosoftConsentLink = components['schemas']['ApiResponse_MicrosoftConsentLink'];
 export type ApiResponseMyBrand = components['schemas']['ApiResponse_MyBrand'];
+export type ApiResponseNetworksPreview = components['schemas']['ApiResponse_NetworksPreview'];
 export type ApiResponseOptionParty = components['schemas']['ApiResponse_Option_Party'];
 export type ApiResponseOptionSupportSeller = components['schemas']['ApiResponse_Option_SupportSeller'];
 export type ApiResponseOwnTenant = components['schemas']['ApiResponse_OwnTenant'];
@@ -10483,7 +10680,6 @@ export type ApiResponseUserPermissions = components['schemas']['ApiResponse_User
 export type ApiResponseVecGrantableRole = components['schemas']['ApiResponse_Vec_GrantableRole'];
 export type ApiResponseVecImportProvider = components['schemas']['ApiResponse_Vec_ImportProvider'];
 export type ApiResponseVecMicrosoftTenant = components['schemas']['ApiResponse_Vec_MicrosoftTenant'];
-export type ApiResponseVecSessionInfo = components['schemas']['ApiResponse_Vec_SessionInfo'];
 export type ApiResponseVecUsagePoint = components['schemas']['ApiResponse_Vec_UsagePoint'];
 export type ApiResponseWallet = components['schemas']['ApiResponse_Wallet'];
 export type ApiResponseWalletEntry = components['schemas']['ApiResponse_WalletEntry'];
@@ -10515,6 +10711,7 @@ export type CatchAll = components['schemas']['CatchAll'];
 export type Change = components['schemas']['Change'];
 export type ChangeAbuseCase = components['schemas']['ChangeAbuseCase'];
 export type ChangeContact = components['schemas']['ChangeContact'];
+export type ChangeCountryWarnings = components['schemas']['ChangeCountryWarnings'];
 export type ChangeEmail = components['schemas']['ChangeEmail'];
 export type ChangeForwarder = components['schemas']['ChangeForwarder'];
 export type ChangeImport = components['schemas']['ChangeImport'];
@@ -10540,9 +10737,12 @@ export type CloudflarePlan = components['schemas']['CloudflarePlan'];
 export type CloudflarePreview = components['schemas']['CloudflarePreview'];
 export type Code = components['schemas']['Code'];
 export type CodeAccepted = components['schemas']['CodeAccepted'];
+export type Confirm = components['schemas']['Confirm'];
 export type ConfirmEmail = components['schemas']['ConfirmEmail'];
 export type Connection = components['schemas']['Connection'];
 export type Contents = components['schemas']['Contents'];
+export type CountrySource = components['schemas']['CountrySource'];
+export type CountryWarnings = components['schemas']['CountryWarnings'];
 export type CreateApiKey = components['schemas']['CreateApiKey'];
 export type CreateCustomer = components['schemas']['CreateCustomer'];
 export type CreatedApiKey = components['schemas']['CreatedApiKey'];
@@ -10618,7 +10818,6 @@ export type ListResponseDmarcDay = components['schemas']['ListResponse_DmarcDay'
 export type ListResponseDocument = components['schemas']['ListResponse_Document'];
 export type ListResponseDomain = components['schemas']['ListResponse_Domain'];
 export type ListResponseForwarder = components['schemas']['ListResponse_Forwarder'];
-export type ListResponseLoginRecord = components['schemas']['ListResponse_LoginRecord'];
 export type ListResponseMailbox = components['schemas']['ListResponse_Mailbox'];
 export type ListResponseMailImport = components['schemas']['ListResponse_MailImport'];
 export type ListResponseMailImportFailure = components['schemas']['ListResponse_MailImportFailure'];
@@ -10719,6 +10918,7 @@ export type MicrosoftTenant = components['schemas']['MicrosoftTenant'];
 export type MoveCustomer = components['schemas']['MoveCustomer'];
 export type MyBrand = components['schemas']['MyBrand'];
 export type NameAddress = components['schemas']['NameAddress'];
+export type NetworksPreview = components['schemas']['NetworksPreview'];
 export type NewMailboxAddress = components['schemas']['NewMailboxAddress'];
 export type NewMailboxPassword = components['schemas']['NewMailboxPassword'];
 export type NewMailMove = components['schemas']['NewMailMove'];
@@ -10732,9 +10932,13 @@ export type OldMailProtocol = components['schemas']['OldMailProtocol'];
 export type OldMailServer = components['schemas']['OldMailServer'];
 export type OldMailSignIn = components['schemas']['OldMailSignIn'];
 export type OldMailState = components['schemas']['OldMailState'];
+export type OnlyConfirm = components['schemas']['OnlyConfirm'];
 export type OpenPayment = components['schemas']['OpenPayment'];
 export type OpenSupport = components['schemas']['OpenSupport'];
 export type Order = components['schemas']['Order'];
+export type OutsideSignIn = components['schemas']['OutsideSignIn'];
+export type OwnSessions = components['schemas']['OwnSessions'];
+export type OwnSignIns = components['schemas']['OwnSignIns'];
 export type OwnSubscription = components['schemas']['OwnSubscription'];
 export type OwnTenant = components['schemas']['OwnTenant'];
 export type PageInfo = components['schemas']['PageInfo'];
@@ -10752,6 +10956,7 @@ export type Permission = components['schemas']['Permission'];
 export type Plan = components['schemas']['Plan'];
 export type PlanPrice = components['schemas']['PlanPrice'];
 export type PlanStatus = components['schemas']['PlanStatus'];
+export type PreviewNetworks = components['schemas']['PreviewNetworks'];
 export type PreviewOrder = components['schemas']['PreviewOrder'];
 export type PublicBrand = components['schemas']['PublicBrand'];
 export type QueuedMessage = components['schemas']['QueuedMessage'];
@@ -10775,6 +10980,7 @@ export type ResellerKind = components['schemas']['ResellerKind'];
 export type RestoreMailbox = components['schemas']['RestoreMailbox'];
 export type Role = components['schemas']['Role'];
 export type SearchHits = components['schemas']['SearchHits'];
+export type SeenCountry = components['schemas']['SeenCountry'];
 export type Sending = components['schemas']['Sending'];
 export type SendingBlock = components['schemas']['SendingBlock'];
 export type SendingCounts = components['schemas']['SendingCounts'];
@@ -12956,6 +13162,133 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_customers_id_sign_in_rules_countries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CountryWarnings"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    put_customers_id_sign_in_rules_countries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeCountryWarnings"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CountryWarnings"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_customers_id_sign_in_rules_mailboxes_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewNetworks"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_NetworksPreview"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -18373,7 +18706,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListResponse_LoginRecord"];
+                    "application/json": components["schemas"]["OwnSignIns"];
                 };
             };
         };
@@ -18586,7 +18919,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponse_Vec_SessionInfo"];
+                    "application/json": components["schemas"]["OwnSessions"];
                 };
             };
         };
@@ -21380,13 +21713,25 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OnlyConfirm"] | null;
+            };
+        };
         responses: {
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
             };
             404: {
                 headers: {

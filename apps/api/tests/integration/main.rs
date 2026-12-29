@@ -12,6 +12,7 @@ mod brands;
 mod charging;
 mod clock;
 mod conditions;
+mod confirm;
 mod database;
 mod database_upgrade;
 mod documents;

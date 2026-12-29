@@ -989,14 +989,33 @@ impl World {
     }
 
     /// A signed-in user turns on two-step sign-in. Returns the new access
-    /// token and the secret.
+    /// token, confirmed as with [`Self::sign_in`], and the secret.
     pub async fn enable_mfa(&self, token: &str) -> (String, String) {
         let secret = self.begin_mfa(token, json!({"password": PASSWORD})).await;
-        (self.confirm_mfa(token, &secret).await.token(), secret)
+        let token = self.confirm_mfa(token, &secret).await.token();
+        self.set_confirmed(&token, "now()").await;
+        (token, secret)
     }
 
+    /// As somebody who has just entered the own password once more, so that tests of other
+    /// things do not ask for it. The tests in `confirm` begin with [`Self::sign_in_reply`],
+    /// which leaves the session as it is.
     pub async fn sign_in(&self, user: &User) -> String {
-        self.sign_in_reply(user).await.token()
+        let token = self.sign_in_reply(user).await.token();
+        self.set_confirmed(&token, "now()").await;
+        token
+    }
+
+    /// When the person behind this token last entered the own password again, in SQL.
+    pub async fn set_confirmed(&self, token: &str, at: &str) {
+        let claims = token.split('.').nth(1).unwrap();
+        let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(claims);
+        let claims: Value = serde_json::from_slice(&claims.unwrap()).unwrap();
+        let session = claims["sid"].as_str().unwrap();
+        self.sql_with(format!(
+            "UPDATE identity.user_sessions SET confirmed_at = {at} WHERE id = '{session}'"
+        ))
+        .await;
     }
 
     /// Opens a customer with a reason. The result works like a token.

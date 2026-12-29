@@ -66,6 +66,18 @@ impl From<AuthError> for Failure {
                 "This link was already used or has expired. Ask for a new one.",
             ),
             AuthError::Delayed { retry_after } => ApiError::rate_limited(retry_after),
+            AuthError::ConfirmationNeeded { password, code } => {
+                let mut error = new(
+                    ErrorCode::ConfirmationNeeded,
+                    "Enter your own password again to do this.",
+                );
+                let fields = [("password", password), ("code", code)];
+                let fields = fields.into_iter().filter_map(|(field, message)| {
+                    message.map(|message| (field.into(), message.to_owned()))
+                });
+                error.error.fields.extend(fields);
+                error
+            }
             AuthError::SessionEnded => new(
                 ErrorCode::Unauthenticated,
                 "Your session has ended. Sign in again.",
