@@ -533,6 +533,7 @@ make_secrets() {
   add AUTH_ENCRYPTION_KEYS encryption_key "k$(date +%Y%m)"
   add EMAILS_ENCRYPTION_KEYS encryption_key "e$(date +%Y%m)"
   add IMPORTS_ENCRYPTION_KEYS encryption_key "i$(date +%Y%m)"
+  add MAILBOXES_ENCRYPTION_KEYS encryption_key "m$(date +%Y%m)"
 }
 # The key that opens the copies of the settings must not stay here: whoever takes over this
 # server would have it, and if the server is lost, so would be the key.

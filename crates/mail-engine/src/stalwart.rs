@@ -1,12 +1,13 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
+    net::IpAddr,
     time::Duration,
 };
 
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use time::OffsetDateTime;
+use time::{OffsetDateTime, macros::datetime};
 use uuid::Uuid;
 
 use crate::{
@@ -66,7 +67,7 @@ const IMAP: &str = "imapAuthenticate";
 const POP3: &str = "pop3Authenticate";
 const MANAGE_SIEVE: &str = "sieveAuthenticate";
 /// Everything by CalDAV, CardDAV and WebDAV; there is no single permission for signing in.
-const DAV: [&str; 42] = [
+pub(crate) const DAV: [&str; 42] = [
     "davCalAcl",
     "davCalCopy",
     "davCalDelete",
@@ -140,6 +141,84 @@ const MANAGED: [&str; 6] = [
     MANAGE_SIEVE,
 ];
 
+/// What people can do with their own access in the server's own way, and never do: they set up
+/// two-step sign-in, change the password and make app passwords on our page, which knows the rules
+/// of the company and tells them. Otherwise whoever has stolen a password could set up a code of
+/// his own, or make an access that outlives a new password. Making an app password is not among
+/// them, because our page does that in the name of the owner: there is no place for one, see
+/// [`AccountSettings::app_password_place`].
+const OWNERS: [&str; 6] = [
+    "sysAccountPasswordUpdate",
+    "sysApiKeyCreate",
+    "sysApiKeyUpdate",
+    "sysAppPasswordUpdate",
+    "sysPasskeyCreate",
+    "sysPasskeyUpdate",
+];
+/// Off while an account is locked. Nobody needs it, but the server closes the open connections of
+/// the password only if a permission changes together with the code. Those of app passwords go on.
+const LOCK: &str = "sysPasskeyDestroy";
+/// The end of the password of a locked account. It is long over, so tokens from before end as
+/// well. And it tells the lock from the two-step sign-in of an owner: the server shows this time,
+/// but never the secret of a code. No password of ours has an end.
+const LOCKED: OffsetDateTime = datetime!(2001-01-01 00:00 UTC);
+/// Largest numbers of further ways to sign in that somebody can make.
+const APP_PASSWORDS: &str = "maxAppPasswords";
+const API_KEYS: &str = "maxApiKeys";
+/// All that an app password is for, with [`DAV`]: mail programs, phones and devices. The account
+/// can have less, and the server looks at both.
+const PROGRAMS: [&str; 49] = [
+    AUTHENTICATE,
+    EMAIL_SEND,
+    EMAIL_RECEIVE,
+    IMAP,
+    "imapAclGet",
+    "imapAclSet",
+    "imapAppend",
+    "imapCapability",
+    "imapCopy",
+    "imapCreate",
+    "imapDelete",
+    "imapEnable",
+    "imapExamine",
+    "imapExpunge",
+    "imapFetch",
+    "imapId",
+    "imapIdle",
+    "imapList",
+    "imapListRights",
+    "imapLsub",
+    "imapMetadataGet",
+    "imapMetadataPrivate",
+    "imapMetadataSet",
+    "imapMove",
+    "imapMyRights",
+    "imapNamespace",
+    "imapRename",
+    "imapSearch",
+    "imapSelect",
+    "imapSort",
+    "imapStatus",
+    "imapStore",
+    "imapSubscribe",
+    "imapThread",
+    POP3,
+    "pop3Dele",
+    "pop3List",
+    "pop3Retr",
+    "pop3Stat",
+    "pop3Uidl",
+    MANAGE_SIEVE,
+    "sieveCheckScript",
+    "sieveDeleteScript",
+    "sieveGetScript",
+    "sieveHaveSpace",
+    "sieveListScripts",
+    "sievePutScript",
+    "sieveRenameScript",
+    "sieveSetActive",
+];
+
 pub struct StalwartEngine {
     pub(crate) client: JmapClient,
 }
@@ -198,35 +277,121 @@ impl RawAccount {
         mark_among(&self.aliases, &self.domain_id)
     }
 
-    /// A patch that leaves only this password: without app passwords, API keys and two-step
-    /// sign-in.
-    pub fn only_password(
-        &self,
-        password: &SecretString,
-    ) -> Result<serde_json::Map<String, Value>, MailError> {
+    /// A patch that leaves only this password, and nothing that could keep it from opening the
+    /// account: no app passwords, API keys, two-step sign-in, lock and networks. Only for an
+    /// account that is closed to everybody else.
+    pub fn only_password(&self, password: &SecretString) -> Result<Patch, MailError> {
         let mut patch = self.new_password(password)?;
-        if let Some(slot) = self.password_slot() {
+        let (slot, _) = self.password()?;
+        patch.insert(format!("credentials/{slot}/otpUrl"), Value::Null);
+        patch.insert(format!("credentials/{slot}/expiresAt"), Value::Null);
+        patch.insert(format!("credentials/{slot}/allowedIps"), json!({}));
+        Ok(patch)
+    }
+
+    fn password(&self) -> Result<(&String, &RawCredential), MailError> {
+        let mut all = self.credentials.iter();
+        all.find(|(_, credential)| credential.kind == PASSWORD)
+            .ok_or_else(|| MailError::Conflict("account has no password credential".into()))
+    }
+
+    fn is_locked(&self) -> bool {
+        self.password().is_ok_and(|(_, found)| found.is_locked())
+    }
+
+    /// Only that of its owner.
+    fn two_step(&self) -> bool {
+        self.password()
+            .is_ok_and(|(_, found)| found.otp_url.is_some() && !found.is_locked())
+    }
+
+    /// Everything about the ways to sign in that the platform decides about, as far as it is
+    /// different. `lock` as in [`AccountSettings::locked`].
+    fn sign_in(&self, settings: &AccountSettings, lock: bool) -> Result<Patch, MailError> {
+        let mut patch = Patch::new();
+        let owners = self.credentials.values().filter(|one| one.is_owners());
+        let places = owners.count() as u64 + u64::from(settings.app_password_place);
+        // Zero, or one more than there are: the server refuses only new ones.
+        let places = if settings.app_password_place {
+            places
+        } else {
+            0
+        };
+        for (name, most) in [(APP_PASSWORDS, places), (API_KEYS, 0)] {
+            if self.quotas.get(name) != Some(&most) {
+                patch.insert(format!("quotas/{name}"), most.into());
+            }
+        }
+        let networks: BTreeSet<String> = settings
+            .networks
+            .iter()
+            .map(|network| as_the_server_says(network))
+            .collect();
+        let narrow = settings.programs_only || self.two_step();
+        for (slot, credential) in &self.credentials {
+            if !credential.allowed_ips.keys().eq(&networks) {
+                let networks: BTreeMap<&String, bool> =
+                    networks.iter().map(|network| (network, true)).collect();
+                patch.insert(format!("credentials/{slot}/allowedIps"), json!(networks));
+            }
+            // One that has been narrowed stays so, and gets what a new version adds.
+            let ours = credential.is_narrow() || narrow;
+            if credential.is_owners() && ours && !credential.is_for_programs() {
+                let rights = json!({"@type": "Replace", "permissions": for_programs()});
+                patch.insert(format!("credentials/{slot}/permissions"), rights);
+            }
+        }
+        if lock && !self.is_locked() {
+            patch.extend(self.lock()?);
+        }
+        if !lock && self.is_locked() {
+            let (slot, _) = self.password()?;
             patch.insert(format!("credentials/{slot}/otpUrl"), Value::Null);
+            patch.insert(format!("credentials/{slot}/expiresAt"), Value::Null);
         }
         Ok(patch)
     }
 
-    fn password_slot(&self) -> Option<&String> {
-        let mut all = self.credentials.iter();
-        all.find(|(_, credential)| credential.kind == "Password")
-            .map(|(slot, _)| slot)
+    /// The server asks for a code that nobody can make: the secret is in no answer, log or
+    /// database of ours.
+    fn lock(&self) -> Result<Patch, MailError> {
+        let (slot, _) = self.password()?;
+        let random = [Uuid::new_v4(), Uuid::new_v4()];
+        let letters = random.iter().flat_map(|part| part.as_bytes());
+        let secret: String = letters
+            .map(|byte| char::from(BASE32[usize::from(byte % 32)]))
+            .collect();
+        Ok(Patch::from_iter([
+            (
+                format!("credentials/{slot}/otpUrl"),
+                code_address(&secret.into())?,
+            ),
+            (format!("credentials/{slot}/expiresAt"), json!(LOCKED_SINCE)),
+        ]))
+    }
+
+    /// The part of a patch that changes only the two-step sign-in.
+    fn with_two_step(&self, two_step: &TwoStep) -> Result<Patch, MailError> {
+        let (slot, found) = self.password()?;
+        Ok(match two_step {
+            TwoStep::Keep => Patch::new(),
+            TwoStep::Remove if found.is_locked() => Patch::new(),
+            TwoStep::Remove => {
+                Patch::from_iter([(format!("credentials/{slot}/otpUrl"), Value::Null)])
+            }
+            TwoStep::Lock => self.lock()?,
+            TwoStep::Set(secret) => Patch::from_iter([
+                (format!("credentials/{slot}/otpUrl"), code_address(secret)?),
+                (format!("credentials/{slot}/expiresAt"), Value::Null),
+            ]),
+        })
     }
 
     /// App passwords and API keys are in the same list. The owner of the mailbox can create
     /// them, and so can whoever knew the old password: they go with it.
-    fn new_password(
-        &self,
-        password: &SecretString,
-    ) -> Result<serde_json::Map<String, Value>, MailError> {
-        let slot = self
-            .password_slot()
-            .ok_or_else(|| MailError::Conflict("account has no password credential".into()))?;
-        let mut patch: serde_json::Map<String, Value> = self
+    fn new_password(&self, password: &SecretString) -> Result<Patch, MailError> {
+        let (slot, _) = self.password()?;
+        let mut patch: Patch = self
             .credentials
             .keys()
             .filter(|other| *other != slot)
@@ -286,9 +451,57 @@ pub(crate) struct RawAlias {
     pub enable: bool,
 }
 
+/// Changes of an object, by the path of each property.
+pub(crate) type Patch = serde_json::Map<String, Value>;
+
+const PASSWORD: &str = "Password";
+const BASE32: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+/// [`LOCKED`] as the server writes it.
+const LOCKED_SINCE: &str = "2001-01-01T00:00:00Z";
+
+/// The secret of a code in the form that the server wants. It takes any text, and with one that
+/// it cannot read nobody could sign in. The names in it are for an app, and no app gets this one.
+fn code_address(secret: &SecretString) -> Result<Value, MailError> {
+    let secret = secret.expose_secret();
+    // 80 bits at least. The server needs whole letters without padding.
+    if secret.len() < 16 || !secret.bytes().all(|letter| BASE32.contains(&letter)) {
+        return Err(invalid("otpUrl", "not a secret in base32"));
+    }
+    Ok(json!(format!(
+        "otpauth://totp/ResellerMail:mailbox?secret={secret}&issuer=ResellerMail&algorithm=SHA1\
+         &digits=6&period=30"
+    )))
+}
+
+/// The server keeps a single address without its length.
+fn as_the_server_says(network: &str) -> String {
+    let Some((address, length)) = network.split_once('/') else {
+        return network.to_owned();
+    };
+    match (address.parse::<IpAddr>(), length) {
+        (Ok(address @ IpAddr::V4(_)), "32") | (Ok(address @ IpAddr::V6(_)), "128") => {
+            address.to_string()
+        }
+        (Ok(address), length) => format!("{address}/{length}"),
+        _ => network.to_owned(),
+    }
+}
+
+/// [`API_KEYS`] and [`APP_PASSWORDS`] of a new account.
+pub(crate) fn no_own_ways_in() -> Value {
+    json!({APP_PASSWORDS: 0, API_KEYS: 0})
+}
+
+fn for_programs() -> BTreeMap<&'static str, bool> {
+    let all = PROGRAMS.iter().chain(&DAV);
+    all.map(|name| (*name, true)).collect()
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawCredential {
+    #[serde(default)]
+    credential_id: String,
     #[serde(rename = "@type")]
     kind: String,
     #[serde(default)]
@@ -300,9 +513,36 @@ struct RawCredential {
     /// Masked. Present if signing in needs a code.
     #[serde(default)]
     otp_url: Option<String>,
+    #[serde(default)]
+    allowed_ips: BTreeMap<String, bool>,
+    /// Of an app password or a key: less than its account, or all of it.
+    #[serde(default)]
+    permissions: Value,
 }
 
 impl RawCredential {
+    fn is_locked(&self) -> bool {
+        self.otp_url.is_some() && self.expires_at == Some(LOCKED)
+    }
+
+    /// Made by the owner of the mailbox, besides the password.
+    fn is_owners(&self) -> bool {
+        matches!(self.kind.as_str(), "AppPassword" | "ApiKey")
+    }
+
+    fn is_narrow(&self) -> bool {
+        self.permissions["@type"] == "Replace"
+    }
+
+    fn is_for_programs(&self) -> bool {
+        let has = self.permissions["permissions"].as_object();
+        self.is_narrow()
+            && has.is_some_and(|has| {
+                has.len() == PROGRAMS.len() + DAV.len()
+                    && for_programs().keys().all(|name| has.contains_key(*name))
+            })
+    }
+
     /// `None` for the password itself and what else the server may have.
     fn made_by_owner(&self) -> Option<AccountCredential> {
         let kind = match self.kind.as_str() {
@@ -311,6 +551,7 @@ impl RawCredential {
             _ => return None,
         };
         Some(AccountCredential {
+            id: self.credential_id.clone(),
             kind,
             description: self.description.clone().unwrap_or_default(),
             created_at: self.created_at,
@@ -459,6 +700,13 @@ impl Permissions {
         self.disabling(&[&MANAGED[..], &INVITATIONS, &DAV].concat(), &blocked)
     }
 
+    /// [`Self::with_access`] for somebody who signs in, and what he never can.
+    pub fn for_person(self, access: AccountAccess, allowed: AccountUses, locked: bool) -> Self {
+        let lock: &[&str] = if locked { &[LOCK] } else { &[] };
+        self.with_access(access, allowed)
+            .disabling(&[&OWNERS[..], &[LOCK]].concat(), &[&OWNERS, lock].concat())
+    }
+
     /// Of the permissions in `decided`, exactly those in `disabled` are off.
     pub fn disabling(self, decided: &[&str], disabled: &[&str]) -> Self {
         let apply = |mut current: PermissionSet| {
@@ -548,8 +796,13 @@ impl EngineAccount {
                 mirrored,
                 access,
                 allowed,
-                locked: false,
-                networks: Vec::new(),
+                locked: raw.is_locked(),
+                networks: raw
+                    .password()
+                    .map(|(_, found)| found.allowed_ips.keys().cloned().collect())
+                    .unwrap_or_default(),
+                programs_only: false,
+                app_password_place: false,
             },
             owner_ref,
             kind: if raw.is_group() {
@@ -1037,6 +1290,27 @@ impl StalwartEngine {
     }
 
     /// The account, if the ID still belongs to this mailbox.
+    /// Of those that the owner made.
+    async fn remove_credentials(
+        &self,
+        account: &AccountRef,
+        wanted: impl Fn(&str) -> bool + Send,
+    ) -> Result<(), MailError> {
+        let current = self.own_account(account).await?;
+        let patch: Patch = current
+            .credentials
+            .iter()
+            .filter(|(_, found)| found.is_owners() && wanted(&found.credential_id))
+            .map(|(slot, _)| (format!("credentials/{slot}"), Value::Null))
+            .collect();
+        if patch.is_empty() {
+            return Ok(());
+        }
+        self.client
+            .update("Account", &account.id, Value::Object(patch))
+            .await
+    }
+
     pub(crate) async fn own_account(&self, account: &AccountRef) -> Result<RawAccount, MailError> {
         let found = self.raw_account(&account.id).await?;
         if found.is(account) {
@@ -1386,8 +1660,8 @@ impl MailEngine for StalwartEngine {
             "description": marker,
             "roles": {"@type": "User"},
             "permissions": Permissions::Inherit
-                .with_access(AccountAccess::Refused, AccountUses::ALL),
-            "quotas": {"maxDiskQuota": quota},
+                .for_person(AccountAccess::Refused, AccountUses::ALL, false),
+            "quotas": {"maxDiskQuota": quota, APP_PASSWORDS: 0, API_KEYS: 0},
             "aliases": alias_list(&BTreeSet::new(), Some(request.owner_ref), domain_id),
             "credentials": {
                 "0": {"@type": "Password", "secret": request.password.expose_secret()}
@@ -1438,6 +1712,10 @@ impl MailEngine for StalwartEngine {
     ) -> Result<AccountState, MailError> {
         let quota = check_quota(settings.quota_bytes)?;
         let current = self.own_account(account).await?;
+        let person = !current.is_group();
+        // Seen a moment ago, on the server itself: whoever has set it up is never locked out.
+        let two_step = current.two_step();
+        let locked = person && settings.locked && !two_step;
         let mut state = AccountState {
             used_bytes: current.used_disk_quota,
             changed: false,
@@ -1446,10 +1724,8 @@ impl MailEngine for StalwartEngine {
                 .values()
                 .filter_map(RawCredential::made_by_owner)
                 .collect(),
-            two_step: current
-                .credentials
-                .values()
-                .any(|credential| credential.otp_url.is_some()),
+            two_step,
+            locked,
         };
         let name = account
             .address
@@ -1457,23 +1733,36 @@ impl MailEngine for StalwartEngine {
             .map_or("", |(name, _)| name);
         let name = normalize_local_part(name)?;
         let renamed = current.email_address.rsplit_once('@').map(|(name, _)| name) != Some(&*name);
-        let permissions = current
+        let usual = current
             .permissions
             .clone()
             .with_access(settings.access, settings.allowed);
+        // What follows is no sign that somebody changed anything there: an account from before
+        // gets the rights of today, and the time of its owner ends.
+        state.changed = usual != current.permissions;
+        let permissions = if person {
+            usual.for_person(settings.access, settings.allowed, locked)
+        } else {
+            usual
+        };
         let access = (permissions != current.permissions)
             .then(|| ("permissions".to_owned(), json!(permissions)));
+        let sign_in = if person {
+            current.sign_in(settings, locked)?
+        } else {
+            Patch::new()
+        };
         // Together with a new name: nobody opens it with one that is not its own any more, and it
         // does not open under the name of a closed one.
-        if let Some(access) = access.clone()
-            && !renamed
-        {
-            let patch = Value::Object([access].into_iter().collect());
-            self.client.update("Account", &account.id, patch).await?;
-            state.changed = true;
+        if !renamed {
+            let patch: Patch = access.clone().into_iter().chain(sign_in.clone()).collect();
+            if !patch.is_empty() {
+                let patch = Value::Object(patch);
+                self.client.update("Account", &account.id, patch).await?;
+            }
         }
 
-        let mut patch = serde_json::Map::new();
+        let mut patch = Patch::new();
         if current.description != settings.display_name {
             patch.insert("description".into(), json!(settings.display_name));
         }
@@ -1501,9 +1790,12 @@ impl MailEngine for StalwartEngine {
         }
         if renamed {
             patch.insert("name".into(), name.into());
-            patch.extend(access.clone());
         }
         state.changed |= !patch.is_empty();
+        if renamed {
+            patch.extend(access.clone());
+            patch.extend(sign_in.clone());
+        }
         if current.mark() != mailbox {
             // Nobody has changed anything there: the account is from before there were marks.
             patch.insert("aliases".into(), alias_list(&wanted, mailbox, home));
@@ -1525,6 +1817,9 @@ impl MailEngine for StalwartEngine {
                     AccountAccess::Blocked | AccountAccess::Refused
                 );
                 patch.extend(access.filter(|_| renamed && closes));
+                if renamed && (closes || locked) {
+                    patch.extend(sign_in);
+                }
                 if !patch.is_empty() {
                     let patch = Value::Object(patch);
                     self.client.update("Account", &account.id, patch).await?;
@@ -1548,10 +1843,25 @@ impl MailEngine for StalwartEngine {
         two_step: TwoStep,
     ) -> Result<(), MailError> {
         let current = self.own_account(account).await?;
-        let patch = match two_step {
-            TwoStep::Remove => current.only_password(password)?,
-            TwoStep::Keep => current.new_password(password)?,
-        };
+        let mut patch = current.new_password(password)?;
+        patch.extend(current.with_two_step(&two_step)?);
+        self.client
+            .update("Account", &account.id, Value::Object(patch))
+            .await
+    }
+
+    async fn set_two_step(
+        &self,
+        account: &AccountRef,
+        password: &SecretString,
+        secret: Option<&SecretString>,
+    ) -> Result<(), MailError> {
+        let current = self.own_account(account).await?;
+        let two_step = secret.map_or(TwoStep::Remove, |secret| TwoStep::Set(secret.clone()));
+        let mut patch = current.with_two_step(&two_step)?;
+        let (slot, _) = current.password()?;
+        let password = password.expose_secret().into();
+        patch.insert(format!("credentials/{slot}/secret"), password);
         self.client
             .update("Account", &account.id, Value::Object(patch))
             .await
@@ -1575,18 +1885,15 @@ impl MailEngine for StalwartEngine {
     }
 
     async fn revoke_app_passwords(&self, account: &AccountRef) -> Result<(), MailError> {
-        let current = self.own_account(account).await?;
-        let patch: serde_json::Map<String, Value> = current
-            .credentials
-            .iter()
-            .filter(|(_, credential)| credential.made_by_owner().is_some())
-            .map(|(slot, _)| (format!("credentials/{slot}"), Value::Null))
-            .collect();
-        if patch.is_empty() {
-            return Ok(());
-        }
-        self.client
-            .update("Account", &account.id, Value::Object(patch))
+        self.remove_credentials(account, |_| true).await
+    }
+
+    async fn remove_app_passwords(
+        &self,
+        account: &AccountRef,
+        ids: &[String],
+    ) -> Result<(), MailError> {
+        self.remove_credentials(account, |id| ids.iter().any(|wanted| wanted == id))
             .await
     }
 

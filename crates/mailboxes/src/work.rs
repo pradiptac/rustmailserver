@@ -2,6 +2,7 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use resellermail_audit::{Action, Event};
 use resellermail_core::CustomerId;
+use resellermail_crypto::Sealer;
 use resellermail_mail_engine::{
     AccountRef, AccountSettings, AccountState, AccountUses, CreateAccountRequest,
     CreateGroupRequest, DomainRef, EngineDomainId, EngineForwarderId, ForwarderRequest, HiddenName,
@@ -14,7 +15,10 @@ use serde_json::json;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{AppPassword, MailboxAccess, MailboxError, MailboxKind, handover::give_to_colleagues};
+use crate::{
+    AppPassword, MailboxAccess, MailboxError, MailboxKind, handover::give_to_colleagues,
+    own_work::PLACE_SECONDS,
+};
 
 const DAY: f64 = 24.0 * 3600.0;
 /// Mailboxes that are used to so many percent are measured each hour, so that a warning comes
@@ -69,6 +73,8 @@ pub struct Worker {
     pub(crate) engine: Arc<dyn MailEngine>,
     /// Name of the mail node that `engine` talks to.
     pub(crate) node: Arc<str>,
+    /// Opens what the owner of a mailbox set up two-step sign-in with.
+    pub(crate) sealer: Option<Arc<Sealer>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -126,8 +132,8 @@ pub(crate) fn backoff(failures: i16, error: &StepError, urgent: bool) -> f64 {
     f64::from(10 << i32::from(failures.clamp(0, 9))).min(longest)
 }
 
-struct Claimed {
-    id: Uuid,
+pub(crate) struct Claimed {
+    pub id: Uuid,
     kind: String,
     domain_id: Uuid,
     customer_id: Uuid,
@@ -152,6 +158,14 @@ struct Claimed {
     allow_manage_sieve: bool,
     allow_dav: bool,
     allow_sending: bool,
+    /// The company asks for two-step sign-in, and the owner is not exempt.
+    pub two_step_asked: bool,
+    /// Until the time for it is over. `None`: nobody asks.
+    two_step_seconds: Option<f64>,
+    /// Without a code of its owner, the password alone opens nothing.
+    lock: bool,
+    /// From which it may be opened. Empty: everywhere.
+    networks: Vec<String>,
     /// None: the domain is not on the mail server, which should not happen.
     domain_engine_id: Option<String>,
     engine_id: Option<String>,
@@ -174,7 +188,7 @@ struct Claimed {
     next_run_at: OffsetDateTime,
     /// Unique among the claims of this mailbox. Whoever comes too late, perhaps
     /// after the domain has moved to another server, no longer finds it.
-    leased_until: OffsetDateTime,
+    pub leased_until: OffsetDateTime,
 }
 
 impl Claimed {
@@ -215,7 +229,14 @@ impl Claimed {
         // Nobody is warned of one that is closed.
         let warned = matches!(self.access.as_str(), "full" | "no_sending");
         let pause = if filling && warned { HOUR } else { DAY };
-        self.seconds_left.unwrap_or(DAY).min(pause)
+        let next = self.seconds_left.unwrap_or(DAY).min(pause);
+        match self.two_step_seconds {
+            Some(left) if !state.two_step && !state.locked => {
+                // The time is over, but perhaps the clock is wrong: a look now and then.
+                next.min(if left > 0.0 { left + 1.0 } else { HOUR })
+            }
+            _ => next,
+        }
     }
     fn quota(&self) -> u64 {
         self.quota_bytes.unsigned_abs()
@@ -238,8 +259,10 @@ impl Claimed {
                 dav: self.allow_dav,
                 sending: self.allow_sending,
             },
-            locked: false,
-            networks: Vec::new(),
+            locked: self.lock,
+            networks: self.networks.clone(),
+            programs_only: self.two_step_asked,
+            app_password_place: false,
         }
     }
 }
@@ -388,7 +411,15 @@ impl Worker {
             db,
             engine,
             node: node.into(),
+            sealer: None,
         }
+    }
+
+    /// Without it, no owner of a mailbox can set up two-step sign-in.
+    #[must_use]
+    pub fn with_sealer(mut self, sealer: Sealer) -> Self {
+        self.sealer = Some(Arc::new(sealer));
+        self
     }
 
     /// Does what is due first. `false` if there is nothing. `Err` means that the
@@ -433,7 +464,7 @@ impl Worker {
         Ok(found.map(|_| tx))
     }
 
-    async fn result_of(&self, mailbox: &Claimed) -> Result<SystemTx, StepError> {
+    pub(crate) async fn result_of(&self, mailbox: &Claimed) -> Result<SystemTx, StepError> {
         let found = self.still_here(mailbox.domain_id, mailbox.domain_engine_id.as_deref());
         found.await?.ok_or(StepError::Moved)
     }
@@ -569,6 +600,16 @@ impl Worker {
                         CASE WHEN d.moving_since IS NOT NULL AND v.access IN ('full', 'no_sending')
                              THEN 'blocked' ELSE v.access END AS "access!", d.engine_id AS "domain_engine_id?", m.engine_id,
                         m.allow_imap, m.allow_pop3, m.allow_manage_sieve, m.allow_dav, m.allow_sending,
+                        m.two_step_due_at IS NOT NULL AS "two_step_asked!",
+                        extract(epoch FROM m.two_step_due_at - now())::float8 AS two_step_seconds,
+                        -- Whoever is locked stays so for as long as there is a rule. While the
+                        -- clock may be wrong, nobody is locked only because time has passed.
+                        m.kind = 'person' AND NOT m.two_step_exempt AND m.two_step_due_at IS NOT NULL
+                            AND (m.two_step_locked OR m.two_step_due_at <= now()
+                                 AND infrastructure.time_is_sure()) AS "lock!",
+                        CASE WHEN m.kind = 'person'
+                             THEN mail.networks_of(m.customer_id, m.networks_exempt)::text[]
+                             ELSE '{}' END AS "networks!",
                         m.password_hash, m.remove_two_step, m.revoke_requested_at,
                         m.cancel_mail_requested_at, m.revision, m.server_work, m.urgent, m.failures,
                         $3::boolean AS "unconfirmed!",
@@ -673,15 +714,18 @@ impl Worker {
             }
         };
         let mirrored = self.mirrored_of(mailbox).await?;
-        let settings = mailbox.settings(access, mirrored);
+        let mut settings = mailbox.settings(access, mirrored);
+        let own = self.own_work(mailbox).await?;
+        settings.app_password_place = own.opens_a_place;
         // Nothing opens with an old password, and nothing delays blocking. That holds for
         // a new block of sending as well.
         let opens = matches!(access, MailboxAccess::Full | MailboxAccess::NoSending)
             && (hash.is_some() || mailbox.cancel_mail_requested_at.is_none());
-        let two_step = if mailbox.remove_two_step {
-            TwoStep::Remove
-        } else {
-            TwoStep::Keep
+        let two_step = match (mailbox.remove_two_step, mailbox.lock) {
+            (false, _) => TwoStep::Keep,
+            // Otherwise the new password alone would open it for a moment.
+            (true, true) => TwoStep::Lock,
+            (true, false) => TwoStep::Remove,
         };
         let revoke = mailbox.revoke_requested_at.is_some();
         let work = async {
@@ -692,7 +736,7 @@ impl Worker {
                 if revoke {
                     self.engine.revoke_app_passwords(&account).await?;
                 }
-                Ok::<_, MailError>(())
+                own.write(&*self.engine, &account).await
             };
             if opens {
                 secrets.await?;
@@ -704,11 +748,29 @@ impl Worker {
             if hash.is_some() || revoke {
                 state.credentials.clear();
             }
-            state.two_step &= !mailbox.remove_two_step;
+            if hash.is_some() && mailbox.remove_two_step {
+                state.locked = mailbox.lock;
+                state.two_step = false;
+            }
+            own.after(&mut state);
             Ok(state)
         };
-        let done = work.await;
-        self.finish(mailbox, done).await
+        let mut done = work.await;
+        if let Ok(state) = &mut done {
+            // Before the result is stored: a worker that dies here does it once more.
+            let foreign = own.foreign(state);
+            if !foreign.is_empty() {
+                self.engine.remove_app_passwords(&account, &foreign).await?;
+                state.credentials.retain(|one| !foreign.contains(&one.id));
+            }
+            self.own_work_done(mailbox, &own, state).await?;
+        }
+        let next = self.finish(mailbox, done).await?;
+        Ok(if own.opens_a_place {
+            next.min(PLACE_SECONDS)
+        } else {
+            next
+        })
     }
 
     /// A shared mailbox and who can open it. While it is closed nobody can.
@@ -1072,10 +1134,17 @@ impl Worker {
             .map(AppPassword::from)
             .collect();
         let mut tx = self.result_of(mailbox).await?;
+        let locked = sqlx::query_scalar!(
+            "SELECT two_step_locked FROM mail.mailboxes WHERE id = $1 FOR NO KEY UPDATE",
+            mailbox.id
+        )
+        .fetch_one(tx.conn())
+        .await?;
         let stored = sqlx::query!(
             "UPDATE mail.mailboxes SET
                  status = 'active', applied_revision = $2, used_bytes = $3, checked_at = now(),
                  missing_since = NULL, credentials = $5, two_step = $6,
+                 two_step_locked = $12,
                  revoke_requested_at = CASE WHEN revoke_requested_at = $7 THEN NULL
                                             ELSE revoke_requested_at END,
                  remove_two_step = remove_two_step AND password_hash IS DISTINCT FROM $4,
@@ -1102,7 +1171,8 @@ impl Worker {
             mailbox.leased_until,
             mailbox.cancel_mail_requested_at,
             mailbox.access == "refused",
-            changed
+            changed,
+            state.locked
         )
         .execute(tx.conn())
         .await?
@@ -1110,6 +1180,16 @@ impl Worker {
         if stored == 0 {
             tracing::warn!(mailbox_id = %mailbox.id, "the work took too long; its result is not used");
             return Ok(());
+        }
+        if locked != state.locked {
+            let action = if state.locked {
+                Action::MailboxLocked
+            } else {
+                Action::MailboxUnlocked
+            };
+            let resource = ("mailbox", mailbox.id);
+            let (customer, address) = (mailbox.customer_id, &mailbox.address);
+            record(&mut tx, action, resource, customer, address).await?;
         }
         if changed {
             // It perhaps still had the name until now.

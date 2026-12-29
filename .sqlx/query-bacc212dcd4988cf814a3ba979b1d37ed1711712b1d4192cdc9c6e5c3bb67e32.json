@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mail.mailbox_sessions WHERE mailbox_id = $1 AND token_hash <> $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bacc212dcd4988cf814a3ba979b1d37ed1711712b1d4192cdc9c6e5c3bb67e32"
+}

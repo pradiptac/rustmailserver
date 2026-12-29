@@ -20,7 +20,7 @@ use crate::{
     client::{JmapClient, SetError, ignore_missing},
     stalwart::{
         OWNER_MARKER, Permissions, RawAlias, alias_list, is_it, is_masked, known_name, mark_among,
-        normalize_local_part, owner_marker,
+        no_own_ways_in, normalize_local_part, owner_marker,
     },
 };
 
@@ -335,6 +335,14 @@ impl StalwartMover {
                 .await?;
             Some(secrets)
         };
+        let (access, allowed) = (settings.access, settings.allowed);
+        let permissions = if shared {
+            source.permissions.with_access(access, allowed)
+        } else {
+            source
+                .permissions
+                .for_person(access, allowed, settings.locked)
+        };
         let mut value = Map::from_iter([
             (
                 "aliases".to_owned(),
@@ -342,12 +350,7 @@ impl StalwartMover {
             ),
             (
                 "permissions".into(),
-                json!(
-                    source
-                        .permissions
-                        .with_access(settings.access, settings.allowed)
-                        .disabling(&[ALARMS, INVITATIONS], &[ALARMS, INVITATIONS])
-                ),
+                json!(permissions.disabling(&[ALARMS, INVITATIONS], &[ALARMS, INVITATIONS])),
             ),
         ]);
         if let Some(locale) = source.locale {
@@ -375,6 +378,8 @@ impl StalwartMover {
             if let Some(mut password) = secrets {
                 password.insert("@type".into(), "Password".into());
                 value.insert("roles".into(), json!({"@type": "User"}));
+                // From the first moment on: nobody makes a way in of his own there.
+                value.insert("quotas".into(), no_own_ways_in());
                 value.insert("credentials".into(), json!({"0": password}));
             }
         }

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET password_changed_at = now(), awaiting_password = false,\n                 invited_to = NULL, invitation_expires_at = NULL\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f1cc82a0014d10f9e4982b82560480a9977cdf0d11b62237b7fba654d0bcc146"
+}

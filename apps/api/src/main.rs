@@ -1,4 +1,4 @@
-use std::{io::Write, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, io::Write, sync::Arc, time::Duration};
 
 use anyhow::{Context, bail};
 use resellermail_api::{AppState, Limits, contract, router};
@@ -8,7 +8,7 @@ use resellermail_countries::Countries;
 use resellermail_crypto::Sealer;
 use resellermail_dns::Cloudflare;
 use resellermail_domains::{Domains, ReservedNames};
-use resellermail_mail_engine::StalwartQueue;
+use resellermail_mail_engine::{Owners, StalwartOwners, StalwartQueue};
 use resellermail_mail_imports::{Imports, Setup};
 use resellermail_monitoring::{Monitoring, Prometheus};
 use resellermail_nodes::{Nodes, Queues};
@@ -20,11 +20,12 @@ use secrecy::ExposeSecret;
 /// replaced.
 const RENEW_ENCRYPTION_EVERY: Duration = Duration::from_secs(60);
 /// The secrets that this process needs. It faces the internet.
-const SECRETS: [&str; 5] = [
+const SECRETS: [&str; 6] = [
     "auth",
     "emails.encryption_keys",
     "imports.encryption_keys",
     "mail_nodes.api_key",
+    "mailboxes.encryption_keys",
     "razorpay.webhook_secret",
 ];
 
@@ -249,6 +250,17 @@ fn import_setup(settings: &Settings) -> anyhow::Result<Option<Setup>> {
     }))
 }
 
+/// Needs no key: owners of mailboxes sign in with their own password.
+fn owners(settings: &Settings) -> anyhow::Result<BTreeMap<String, Arc<dyn Owners>>> {
+    let mut owners = BTreeMap::new();
+    for (name, mail) in settings.mail_nodes()? {
+        let ca = resellermail_runtime::mail_ca(mail)?;
+        let owner: Arc<dyn Owners> = Arc::new(StalwartOwners::new(&mail.base_url, ca.as_deref())?);
+        owners.insert(name.clone(), owner);
+    }
+    Ok(owners)
+}
+
 /// Runs beside the API, because no other process has the keys of two-step sign-in.
 async fn keep_renewing(auth: Arc<Auth>, imports: Imports) {
     let unreadable = std::sync::atomic::AtomicU64::new(0);
@@ -339,6 +351,14 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
         }
         None => tracing::info!("no razorpay.webhook_secret: online payment is off"),
     }
+
+    let sealer = settings.mailboxes.as_ref();
+    let sealer = sealer.map(|mailboxes| Sealer::new(&mailboxes.encryption_keys));
+    let sealer = sealer.transpose().context("mailboxes.encryption_keys")?;
+    if sealer.is_none() {
+        tracing::info!("no mailboxes.encryption_keys: owners cannot set up two-step sign-in");
+    }
+    state = state.with_owners(owners(&settings)?, sealer);
 
     match import_setup(&settings)? {
         Some(setup) => state = state.with_mail_imports(setup),

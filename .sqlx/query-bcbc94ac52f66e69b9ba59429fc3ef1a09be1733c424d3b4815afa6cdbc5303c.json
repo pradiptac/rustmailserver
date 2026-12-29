@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.password_hash IS NOT NULL OR coalesce(\n                   s.step IN ('confirmed', 'removing') OR s.removing <> '{}', false) AS \"waits!\",\n                   coalesce(s.place_open, false) AS \"open!\", s.place_until IS NULL AS \"closed!\",\n                   EXISTS (SELECT 1 FROM jsonb_array_elements(m.credentials) c\n                           WHERE c ->> 'id' = $2) AS \"there!\"\n               FROM mail.mailboxes m\n               LEFT JOIN mail.mailbox_security s ON s.mailbox_id = m.id WHERE m.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "waits!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "open!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "closed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "there!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "bcbc94ac52f66e69b9ba59429fc3ef1a09be1733c424d3b4815afa6cdbc5303c"
+}

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.mailbox_security AS s\n                 (mailbox_id, customer_id, step, step_id, password_hash, step_until)\n             VALUES ($1, $2, 'removing', $3, $4, now() + make_interval(mins => $5))\n             ON CONFLICT (mailbox_id) DO UPDATE SET step = 'removing', step_id = excluded.step_id,\n                 sealed_secret = NULL, password_hash = excluded.password_hash,\n                 new_password = false, step_until = excluded.step_until\n             WHERE s.step IS NULL OR s.step = 'shown'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7023518a38fcb43d5e162e54e7b60fff72c5acf3fda2a7e0101a6117ed016019"
+}

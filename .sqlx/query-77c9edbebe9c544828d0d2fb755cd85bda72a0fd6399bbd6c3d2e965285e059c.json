@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailbox_sessions SET proven = false, recovering = false\n             WHERE token_hash = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "77c9edbebe9c544828d0d2fb755cd85bda72a0fd6399bbd6c3d2e965285e059c"
+}

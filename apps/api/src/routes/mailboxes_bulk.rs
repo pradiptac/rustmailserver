@@ -29,6 +29,8 @@ pub enum ManyMailboxesAction {
     /// Closed at once, destroyed after 30 days.
     Delete,
     Change,
+    /// Tells the owner once more to set up two-step sign-in, at most once a day.
+    Remind,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -107,6 +109,7 @@ fn action(body: ManyMailboxes) -> std::result::Result<BulkAction, ApiError> {
         }
         ManyMailboxesAction::Restore => BulkAction::Restore,
         ManyMailboxesAction::Delete => BulkAction::Delete,
+        ManyMailboxesAction::Remind => BulkAction::Remind,
         ManyMailboxesAction::Change => {
             let change = body
                 .change
@@ -119,7 +122,7 @@ fn action(body: ManyMailboxes) -> std::result::Result<BulkAction, ApiError> {
     })
 }
 
-/// Suspend, restore, delete or change up to 100 mailboxes.
+/// Suspend, restore, delete, change or remind up to 100 mailboxes.
 ///
 /// Each mailbox stands alone: what fails for one is done for the others, and `results` says so
 /// for each. The checks are those of the same action for one mailbox, and each counts as one

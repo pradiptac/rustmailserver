@@ -622,6 +622,8 @@ impl Mover for FakeMover {
                 account.settings.mirrored = names;
                 account.password = source.password;
                 account.two_step = source.two_step;
+                account.two_step_secret = source.two_step_secret;
+                account.locked = source.locked;
                 account.id.clone()
             }
         };

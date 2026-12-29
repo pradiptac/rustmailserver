@@ -56,6 +56,7 @@ def secrets(known):
         "auth_encryption_keys": "AUTH_ENCRYPTION_KEYS",
         "emails_encryption_keys": "EMAILS_ENCRYPTION_KEYS",
         "imports_encryption_keys": "IMPORTS_ENCRYPTION_KEYS",
+        "mailboxes_encryption_keys": "MAILBOXES_ENCRYPTION_KEYS",
         "microsoft_client_secret": "MICROSOFT_CLIENT_SECRET",
         "razorpay_webhook_secret": "RAZORPAY_WEBHOOK_SECRET",
         "razorpay_previous_webhook_secret": "RAZORPAY_PREVIOUS_WEBHOOK_SECRET",
@@ -104,7 +105,7 @@ IN_ADDRESSES = ("PLATFORM_APP_PASSWORD", "PLATFORM_OWNER_PASSWORD", "REDIS_PASSW
 IN_LINES = tuple(f"BACKUP_REPORT_PASSWORD_{server}" for server in (*SERVERS, "FILES"))
 # Of others, so nobody here chooses their characters. They stand between quotes.
 QUOTED = ("BACKUP_S3_KEY_ID", "BACKUP_S3_KEY_SECRET", "WEB_DNS_TOKEN", "MAIL_DNS_TOKEN", "MAIL_NAMES_CLOUDFLARE_TOKEN")
-KEYS = ("AUTH_ENCRYPTION_KEYS", "EMAILS_ENCRYPTION_KEYS", "IMPORTS_ENCRYPTION_KEYS")
+KEYS = ("AUTH_ENCRYPTION_KEYS", "EMAILS_ENCRYPTION_KEYS", "IMPORTS_ENCRYPTION_KEYS", "MAILBOXES_ENCRYPTION_KEYS")
 
 
 def decoded(text):

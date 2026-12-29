@@ -2,7 +2,7 @@
 //! zone of a customer and one of the platform, and a mail server that keeps its data in memory.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -310,11 +310,52 @@ pub struct Account {
     pub used_bytes: u64,
     /// Made by the owner of the mailbox.
     pub credentials: Vec<AccountCredential>,
+    /// That of the owner, not the lock.
     pub two_step: bool,
+    /// What the app of the owner was given, if it was set up through the platform.
+    pub two_step_secret: Option<String>,
+    /// The password alone opens nothing.
+    pub locked: bool,
+    /// App passwords that the owner may still make.
+    pub places: usize,
     /// Addresses of those who can open it, if it is a shared mailbox.
     pub members: Option<Vec<String>>,
     /// The permanent mark. `None`: an account from before 0.13.
     pub mark: Option<Uuid>,
+}
+
+impl Account {
+    /// A password is enough for whoever has it.
+    pub fn opens_with_a_password(&self) -> bool {
+        !self.locked
+            && !self.two_step
+            && self.new_for.is_none()
+            && matches!(
+                self.settings.access,
+                AccountAccess::Full | AccountAccess::NoSending
+            )
+    }
+
+    /// As the server does it: only the settings open one that is locked, or a code of the owner.
+    pub fn change_two_step(&mut self, two_step: &TwoStep) {
+        match two_step {
+            TwoStep::Keep => {}
+            TwoStep::Remove => {
+                self.two_step = false;
+                self.two_step_secret = None;
+            }
+            TwoStep::Lock => {
+                self.two_step = false;
+                self.two_step_secret = None;
+                self.locked = true;
+            }
+            TwoStep::Set(secret) => {
+                self.two_step = true;
+                self.two_step_secret = Some(secret.expose_secret().into());
+                self.locked = false;
+            }
+        }
+    }
 }
 
 /// Mail in the mailboxes, and which of them are open for a copy.
@@ -466,6 +507,8 @@ pub struct FakeEngine {
     pub in_use: Mutex<bool>,
     /// By address.
     pub accounts: Mutex<BTreeMap<String, Account>>,
+    /// Addresses that a password alone could open at any moment.
+    pub open: Mutex<BTreeSet<String>>,
     pub forwarders: Mutex<BTreeMap<String, (Uuid, Vec<String>)>>,
     /// Names of the forwarding addresses in second domains.
     pub mirrored: Mutex<BTreeMap<String, Vec<MirroredName>>>,
@@ -541,8 +584,12 @@ impl FakeEngine {
                     _ => **address == account.address || account.former.contains(address),
                 }
         });
-        let found = found.map(|(_, found)| found);
-        found.map(change).ok_or(MailError::NotFound)
+        let (address, found) = found.ok_or(MailError::NotFound)?;
+        let done = change(found);
+        if found.opens_with_a_password() {
+            self.open.lock().unwrap().insert(address.clone());
+        }
+        Ok(done)
     }
 
     /// The real one has every name once, whether it is the first or a further one.
@@ -834,10 +881,15 @@ impl MailEngine for FakeEngine {
                     allowed: AccountUses::ALL,
                     locked: false,
                     networks: Vec::new(),
+                    programs_only: false,
+                    app_password_place: false,
                 },
                 used_bytes: 0,
                 credentials: Vec::new(),
                 two_step: false,
+                two_step_secret: None,
+                locked: false,
+                places: 0,
                 members: None,
                 mark: Some(request.owner_ref),
             });
@@ -890,8 +942,18 @@ impl MailEngine for FakeEngine {
         self.rename(account, settings)?;
         self.letters.lock().unwrap().open.remove(&account.id);
         let state = self.with_account(account, |found| {
-            let changed = found.settings != *settings;
+            // Ways to sign in are ours alone, so nobody else can have changed them.
+            let as_before = AccountSettings {
+                locked: found.settings.locked,
+                networks: found.settings.networks.clone(),
+                programs_only: found.settings.programs_only,
+                app_password_place: found.settings.app_password_place,
+                ..settings.clone()
+            };
+            let changed = found.settings != as_before;
             found.settings = settings.clone();
+            found.locked = settings.locked && !found.two_step && found.members.is_none();
+            found.places = usize::from(settings.app_password_place);
             found.new_for = None;
             found.mark = account.mailbox.or(found.mark);
             AccountState {
@@ -899,6 +961,7 @@ impl MailEngine for FakeEngine {
                 changed,
                 credentials: found.credentials.clone(),
                 two_step: found.two_step,
+                locked: found.locked,
             }
         });
         self.answer().await;
@@ -914,10 +977,35 @@ impl MailEngine for FakeEngine {
         let result = self.with_account(account, |found| {
             found.password = password.expose_secret().into();
             found.credentials.clear();
-            found.two_step &= two_step == TwoStep::Keep;
+            found.change_two_step(&two_step);
         });
         self.answer().await;
         result
+    }
+    async fn set_two_step(
+        &self,
+        account: &AccountRef,
+        password: &SecretString,
+        secret: Option<&SecretString>,
+    ) -> Result<(), MailError> {
+        self.called(format!("two-step {}", account.address))?;
+        let result = self.with_account(account, |found| {
+            found.password = password.expose_secret().into();
+            let two_step = secret.map_or(TwoStep::Remove, |secret| TwoStep::Set(secret.clone()));
+            found.change_two_step(&two_step);
+        });
+        self.answer().await;
+        result
+    }
+    async fn remove_app_passwords(
+        &self,
+        account: &AccountRef,
+        ids: &[String],
+    ) -> Result<(), MailError> {
+        self.called(format!("remove app passwords {}", account.address))?;
+        self.with_account(account, |found| {
+            found.credentials.retain(|one| !ids.contains(&one.id));
+        })
     }
     async fn old_mail_is_encrypted(&self, account: &AccountRef) -> Result<bool, MailError> {
         self.called(format!("encrypted {}", account.address))?;
@@ -938,7 +1026,9 @@ impl MailEngine for FakeEngine {
             assert_eq!(found.settings.access, AccountAccess::Refused);
             found.password = Uuid::new_v4().to_string();
             found.credentials.clear();
-            found.two_step = false;
+            found.change_two_step(&TwoStep::Remove);
+            // The lock goes with the password: whoever closes it again asks for it anew.
+            found.locked = false;
         })?;
         {
             let mut letters = self.letters.lock().unwrap();
@@ -1101,10 +1191,15 @@ impl MailEngine for FakeEngine {
                     allowed: AccountUses::ALL,
                     locked: false,
                     networks: Vec::new(),
+                    programs_only: false,
+                    app_password_place: false,
                 },
                 used_bytes: 0,
                 credentials: Vec::new(),
                 two_step: false,
+                two_step_secret: None,
+                locked: false,
+                places: 0,
                 members: Some(Vec::new()),
                 mark: Some(request.owner_ref),
             });
@@ -1235,5 +1330,86 @@ impl MailEngine for FakeEngine {
         }
         self.answer().await;
         Ok(())
+    }
+}
+
+/// How owners sign in to the same mail server.
+pub struct FakeOwners(pub Arc<FakeEngine>);
+
+fn is_password(password: &str, hash: &str) -> bool {
+    use argon2::PasswordVerifier;
+    let hash = argon2::password_hash::phc::PasswordHash::new(hash).unwrap();
+    argon2::Argon2::default()
+        .verify_password(password.as_bytes(), &hash)
+        .is_ok()
+}
+
+#[async_trait::async_trait]
+impl Owners for FakeOwners {
+    async fn check(&self, who: &OwnerSignIn) -> Result<OwnerCheck, MailError> {
+        self.0
+            .called(format!("owner {} {}", who.address, who.from))?;
+        let Some(account) = self.0.account(&who.address) else {
+            return Ok(OwnerCheck::Wrong);
+        };
+        let inside = account.settings.networks.is_empty()
+            || account.settings.networks.iter().any(|network| {
+                let network: ipnet::IpNet = network.parse().unwrap();
+                network.contains(&who.from)
+            });
+        let open = matches!(
+            account.settings.access,
+            AccountAccess::Full | AccountAccess::NoSending
+        );
+        if !inside || !open || !is_password(who.password.expose_secret(), &account.password) {
+            return Ok(OwnerCheck::Wrong);
+        }
+        let Some(code) = &who.code else {
+            let more = account.two_step || account.locked;
+            return Ok(if more {
+                OwnerCheck::CodeNeeded
+            } else {
+                OwnerCheck::Right
+            });
+        };
+        let secret = account.two_step_secret.unwrap_or_default();
+        let right = !account.locked
+            && (!account.two_step || crate::world::code(&secret, 0) == code.expose_secret());
+        Ok(if right {
+            OwnerCheck::Right
+        } else {
+            OwnerCheck::Wrong
+        })
+    }
+
+    async fn make_app_password(
+        &self,
+        who: &OwnerSignIn,
+        account: &str,
+        new: &NewAppPassword,
+    ) -> Result<MadeAppPassword, MailError> {
+        if self.check(who).await? != OwnerCheck::Right {
+            return Err(MailError::Unauthorized);
+        }
+        let mut accounts = self.0.accounts.lock().unwrap();
+        let found = accounts.get_mut(&who.address).unwrap();
+        assert_eq!(found.id, account);
+        if found.places == 0 {
+            return Err(MailError::Busy);
+        }
+        found.places -= 1;
+        assert_eq!(found.settings.networks, new.networks);
+        let id = Uuid::new_v4().to_string();
+        found.credentials.push(AccountCredential {
+            id: id.clone(),
+            kind: CredentialKind::AppPassword,
+            description: new.description.clone(),
+            created_at: Some(time::OffsetDateTime::now_utc()),
+            expires_at: new.expires_at,
+        });
+        Ok(MadeAppPassword {
+            password: format!("app_{id}").into(),
+            id,
+        })
     }
 }

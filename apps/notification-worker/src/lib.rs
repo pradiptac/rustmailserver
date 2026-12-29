@@ -5,8 +5,9 @@ use std::time::Duration;
 use anyhow::Context;
 use resellermail_auth::{AccountEmails, tell_new_countries};
 use resellermail_mailboxes::{
-    address_requested, code_requested, tell_administrators_of_full, tell_lost_passwords,
-    tell_recovered_passwords, warn_about_sign_ins, warn_full,
+    address_requested, code_requested, remind_owners_of_two_step, tell_administrators_of_full,
+    tell_administrators_of_two_step, tell_lost_passwords, tell_recovered_passwords,
+    warn_about_sign_ins, warn_full,
 };
 use resellermail_notifications::{Claimed, Job, Mailer, Unsent, claim, fail, finish};
 use resellermail_runtime::repeat;
@@ -23,6 +24,8 @@ pub async fn work(emails: AccountEmails, mailer: Mailer) -> anyhow::Result<()> {
         ended = repeat("new_countries", TELL_EVERY, || tell_new_countries(&emails)) => ended,
         ended = repeat("sign_in_warnings", TELL_EVERY, || warn_about_sign_ins(&emails)) => ended,
         ended = repeat("recovered_passwords", TELL_EVERY, || tell_recovered_passwords(&emails)) => ended,
+        ended = repeat("two_step_reminders", TELL_EVERY, || remind_owners_of_two_step(&emails)) => ended,
+        ended = repeat("two_step_told", TELL_EVERY, || tell_administrators_of_two_step(&emails)) => ended,
     }
 }
 

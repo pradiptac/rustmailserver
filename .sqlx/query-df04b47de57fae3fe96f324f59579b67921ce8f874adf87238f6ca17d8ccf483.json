@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET two_step_locked = true,\n                 two_step_due_at = least(two_step_due_at, now())\n             WHERE id = $1 AND NOT two_step_locked AND NOT two_step_exempt",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "df04b47de57fae3fe96f324f59579b67921ce8f874adf87238f6ca17d8ccf483"
+}

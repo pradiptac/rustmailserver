@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM mail.mailbox_links\n               WHERE mailbox_id = $1 AND purpose = 'security'\n                 AND created_at BETWEEN now() - interval '1 day' AND now() + interval '10 minutes'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3e149b35c480d1a9c05fc2f46671c0d309dfc5a5638460f16ca0d709be3f458a"
+}

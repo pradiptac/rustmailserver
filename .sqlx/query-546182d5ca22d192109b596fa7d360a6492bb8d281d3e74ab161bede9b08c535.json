@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailbox_security\n             SET step = 'confirmed', step_until = now() + make_interval(mins => $2)\n             WHERE mailbox_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "546182d5ca22d192109b596fa7d360a6492bb8d281d3e74ab161bede9b08c535"
+}

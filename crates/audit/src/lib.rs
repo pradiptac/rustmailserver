@@ -118,6 +118,18 @@ actions! {
     MailboxPasswordRecovered = "mailbox.password_recovered", "security", "Owner replaced a forgotten mailbox password";
     MailboxRecoverySet = "mailbox.recovery_set", "security", "Owner added a private address to a mailbox";
     MailboxRecoveryRemoved = "mailbox.recovery_removed", "security", "Removed the private address of a mailbox";
+    // What the owner did on the page "Security of my mailbox", and what the time did.
+    MailboxTwoStepSet = "mailbox.two_step_set", "security", "Owner set up two-step sign-in of a mailbox";
+    MailboxTwoStepOff = "mailbox.two_step_off", "security", "Owner turned two-step sign-in of a mailbox off";
+    MailboxTwoStepLink = "mailbox.two_step_link", "security", "Made a link to set up two-step sign-in of a mailbox";
+    MailboxRecoveryCodeUsed = "mailbox.recovery_code_used", "security", "Owner used a recovery code of a mailbox";
+    MailboxAppPasswordCreated = "mailbox.app_password_created", "security", "Owner made an app password";
+    MailboxAppPasswordRemoved = "mailbox.app_password_removed", "security", "Owner removed an app password";
+    MailboxPasswordChangedByOwner = "mailbox.password_changed_by_owner", "security", "Owner changed the mailbox password";
+    MailboxTwoStepReminded = "mailbox.two_step_reminded", "admin", "Reminded the owner of a mailbox of two-step sign-in";
+    MailboxLocked = "mailbox.locked", "security", "Mailbox waits for two-step sign-in";
+    MailboxUnlocked = "mailbox.unlocked", "security", "Mailbox no longer waits for two-step sign-in";
+    MailboxesSignInRulesChanged = "sign_in_rules.mailboxes_changed", "security", "Changed how owners of mailboxes sign in";
     MailboxesImported = "mailbox.imported", "admin", "Created many mailboxes";
     ForwarderCreated = "forwarder.created", "admin", "Created a forwarding address";
     ForwarderChanged = "forwarder.changed", "admin", "Changed a forwarding address";

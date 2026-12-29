@@ -1150,6 +1150,8 @@ impl Worker {
                    b.allow_imap AS "allow_imap?", b.allow_pop3 AS "allow_pop3?",
                    b.allow_manage_sieve AS "allow_manage_sieve?", b.allow_dav AS "allow_dav?",
                    b.allow_sending AS "allow_sending?",
+                   -- With its secret, which is copied like the password.
+                   coalesce(b.two_step_locked, false) AS "locked!",
                    ARRAY(SELECT a.local_part FROM mail.addresses a
                          WHERE a.mailbox_id = b.id AND a.alias ORDER BY 1) AS "aliases!",
                    v.access IS NOT DISTINCT FROM 'refused' AS "refused!",
@@ -1236,8 +1238,10 @@ impl Worker {
                         dav: row.allow_dav.unwrap_or(false),
                         sending: row.allow_sending.unwrap_or(false),
                     },
-                    locked: false,
+                    locked: row.locked,
                     networks: Vec::new(),
+                    programs_only: false,
+                    app_password_place: false,
                 };
                 if row.shared {
                     MoveWhat::Shared(settings)

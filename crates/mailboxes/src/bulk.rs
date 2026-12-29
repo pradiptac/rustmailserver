@@ -37,6 +37,8 @@ pub enum BulkAction {
     Restore,
     Delete,
     Change(BulkChange),
+    /// Tells the owner once more about two-step sign-in.
+    Remind,
 }
 
 /// An action that was checked as a whole.
@@ -132,11 +134,13 @@ impl Bulk {
             BulkAction::Suspend(reason) => mailboxes.suspend(actor, id, reason, client).await,
             BulkAction::Restore => mailboxes.restore(actor, id, None, client).await,
             BulkAction::Delete => mailboxes.delete(actor, id, false, client).await,
+            BulkAction::Remind => mailboxes.remind(actor, id, client).await,
             BulkAction::Change(change) => {
                 let changes = Changes {
                     display_name: None,
                     quota_bytes: change.quota_bytes,
                     allowed: change.allowed,
+                    ..Changes::default()
                 };
                 mailboxes.change(actor, id, changes, client).await
             }

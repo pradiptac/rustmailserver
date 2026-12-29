@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET two_step = $3 WHERE id = $1 AND leased_until = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4dad9ac2962870560b1e1a392bb5af3dfa1f48eeed0cc80e1822fc8881fbe169"
+}

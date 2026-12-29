@@ -193,6 +193,17 @@ async fn mailbox_owners(step: &mut Step, since: OffsetDateTime) -> Result<(), Re
         .execute(step.conn())
         .await?
         .rows_affected();
+    // Nor may one that was over end what the owner has set up since.
+    sqlx::query!("DELETE FROM mail.mailbox_sessions")
+        .execute(step.conn())
+        .await?;
+    sqlx::query!(
+        "UPDATE mail.mailbox_security SET step = NULL, step_id = NULL, sealed_secret = NULL,
+             password_hash = NULL, new_password = false, step_until = NULL
+         WHERE step IS NOT NULL"
+    )
+    .execute(step.conn())
+    .await?;
     // Then the portals say that they have expired, and offer to send them again.
     let invited = sqlx::query!(
         "UPDATE mail.mailboxes SET invitation_expires_at = now() WHERE invitation_expires_at > now()"
@@ -221,6 +232,25 @@ async fn mailbox_owners(step: &mut Step, since: OffsetDateTime) -> Result<(), Re
             text,
         )
         .await?;
+    }
+    step.check(format!(
+        "After {since}: what companies changed about two-step sign-in and allowed networks of \
+         their mailboxes, and which mailboxes are exempt, is as before. Ask those who may have \
+         changed it: a mailbox may be open from more networks than its company wants, or wait \
+         for two-step sign-in without need."
+    ));
+    let codes = sqlx::query_scalar!(
+        r#"SELECT count(DISTINCT mailbox_id) AS "count!" FROM mail.mailbox_recovery_codes
+           WHERE used_at IS NULL"#
+    )
+    .fetch_one(step.conn())
+    .await?;
+    if codes > 0 {
+        step.check(format!(
+            "{codes} owners of mailboxes have recovery codes for two-step sign-in. Codes that were \
+             used or replaced after {since} work again, together with the password. Ask owners who \
+             did that to make new ones."
+        ));
     }
     let addresses =
         sqlx::query_scalar!(r#"SELECT count(*) AS "count!" FROM mail.mailbox_recovery"#)

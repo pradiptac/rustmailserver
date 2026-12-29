@@ -5,7 +5,7 @@ use resellermail_core::{CustomerId, DomainId, MailboxId};
 use resellermail_mailboxes::{
     AbsenceOf, AppPasswords, ChangeUses, Changes, HandOver, Import, ImportResult, Mailbox,
     MailboxError, MailboxFilter, MailboxKind, MailboxStatus, Members, Memberships, NewAbsence,
-    NewMailbox, PasswordReset,
+    NewMailbox, PasswordReset, TwoStepFilter,
 };
 use resellermail_rbac::Permission;
 use secrecy::SecretString;
@@ -51,6 +51,8 @@ pub struct ListParams {
     absence: Option<bool>,
     /// Only those whose owner has not chosen a password yet.
     awaiting_password: Option<bool>,
+    /// Mailboxes of people by two-step sign-in. `missing`: neither set up, nor locked, nor exempt.
+    two_step: Option<TwoStepFilter>,
 }
 
 /// Mailboxes in your scope, newest first.
@@ -82,6 +84,7 @@ pub async fn list(
         unused_since: params.unused_since,
         absence: params.absence.unwrap_or_default(),
         awaiting_password: params.awaiting_password.unwrap_or_default(),
+        two_step: params.two_step,
     };
     let page = state.mailboxes.list(&actor, &filter, page, &client).await?;
     Ok(ListResponse {
@@ -181,6 +184,14 @@ pub struct ChangeMailbox {
     #[serde(default)]
     #[schema(value_type = Option<ChangeUses>)]
     allowed: ChangeUses,
+    /// Its owner does not need two-step sign-in, whatever the company asks for: a scanner, for
+    /// example, that only knows a password. Off again, the owner has the whole time once more.
+    two_step_exempt: Option<bool>,
+    /// It can be opened from everywhere, whatever networks the company allows.
+    networks_exempt: Option<bool>,
+    /// Your own password, see `CONFIRMATION_NEEDED`. Needed to turn one of the two exemptions
+    /// on, unless you entered it in the last ten minutes. An API key cannot turn them on.
+    confirm: Option<Confirm>,
 }
 
 /// Change the name, the size or the allowed uses of a mailbox.
@@ -202,6 +213,11 @@ pub async fn change(
     Id(id): Id,
     Body(body): Body<ChangeMailbox>,
 ) -> Result<ApiResponse<Mailbox>> {
+    // Both let somebody in who only has the password.
+    if body.two_step_exempt == Some(true) || body.networks_exempt == Some(true) {
+        let given = body.confirm.as_ref();
+        confirmed(&state, &actor, Permission::MailboxesManage, given, &client).await?;
+    }
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let id = MailboxId::from_uuid(id);
@@ -209,6 +225,8 @@ pub async fn change(
         display_name: body.display_name,
         quota_bytes: body.quota_bytes,
         allowed: body.allowed,
+        two_step_exempt: body.two_step_exempt,
+        networks_exempt: body.networks_exempt,
     };
     let data = state.mailboxes.change(&actor, id, changes, &client).await?;
     Ok(ApiResponse { data })
@@ -568,7 +586,7 @@ pub async fn connection(
 
 /// App passwords and API keys of a mailbox, as the mail server last had them.
 ///
-/// The owner makes them in the webmail; their secrets are shown only there and
+/// The owner makes them on the page of owners; their secrets are shown only there and
 /// only once. If the last check is older than a minute, this request asks for a
 /// new one: `checking` is then true, and the list is current a few seconds later.
 #[utoipa::path(get, path = "/api/v1/mailboxes/{id}/app-passwords", tag = "mailboxes",
