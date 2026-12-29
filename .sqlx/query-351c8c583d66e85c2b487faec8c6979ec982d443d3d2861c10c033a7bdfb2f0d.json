@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH l AS (\n                 SELECT before_at FROM trace.last_sign_ins WHERE mailbox_id = $1 AND way = $2\n             ), found AS (\n                 SELECT day, address, app_password, count FROM trace.sign_ins\n                 WHERE mailbox_id = $1 AND day = ANY($3) AND way = $2 AND result = 'ok'\n                   AND address = $4 AND last_at BETWEEN $5 AND $6\n                 ORDER BY last_at DESC LIMIT 1 FOR UPDATE\n             ), gone AS (\n                 DELETE FROM trace.sign_ins s USING found f\n                 WHERE f.count = 1 AND s.day = f.day AND s.mailbox_id = $1 AND s.way = $2\n                   AND s.result = 'ok' AND s.address = $4\n                   AND s.app_password IS NOT DISTINCT FROM f.app_password\n                 RETURNING 1\n             ), fewer AS (\n                 UPDATE trace.sign_ins s SET count = s.count - 1,\n                     last_at = greatest(s.first_at, (SELECT before_at FROM l))\n                 FROM found f\n                 WHERE f.count > 1 AND s.day = f.day AND s.mailbox_id = $1 AND s.way = $2\n                   AND s.result = 'ok' AND s.address = $4\n                   AND s.app_password IS NOT DISTINCT FROM f.app_password\n                 RETURNING 1\n             ) SELECT 1 FROM gone UNION ALL SELECT 1 FROM fewer",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "?column?",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "DateArray",
+        "Inet",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "351c8c583d66e85c2b487faec8c6979ec982d443d3d2861c10c033a7bdfb2f0d"
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE customer.customers SET networks_told_at = now()\n         WHERE id = (\n             SELECT c.id FROM customer.customers c\n             WHERE c.id IN (SELECT customer_id FROM trace.wrong_networks WHERE warn_administrators)\n               AND (c.networks_told_at BETWEEN now() - interval '1 day' AND now()) IS NOT TRUE\n               AND infrastructure.time_is_sure()\n             LIMIT 1 FOR NO KEY UPDATE SKIP LOCKED)\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bf2ee268981d230d13dc016fdc48d571d356e16c719b73bb0dde87915767601d"
+}

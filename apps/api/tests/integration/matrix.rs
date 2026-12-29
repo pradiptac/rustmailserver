@@ -1166,6 +1166,12 @@ fn any_body(route: &str) -> Value {
     if route.ends_with("/absence") {
         return json!({"subject": "Away", "text": "Back soon"});
     }
+    if route.ends_with("/sign-in-rules/mailboxes/preview") {
+        return json!({"networks": []});
+    }
+    if route.ends_with("/sign-in-rules/countries") {
+        return json!({"warnings": true});
+    }
     // Refuses what it does not know: a `lock` with a typing mistake would keep a password.
     if route == "POST /api/v1/mailboxes/{id}/invitation"
         || route == "POST /api/v1/mailboxes/{id}/two-step/link"

@@ -461,6 +461,41 @@ mod tests {
         assert!(all.taken_back.is_empty());
     }
 
+    /// From a running server: a connection of IMAP that stays open and one of HTTP that makes an
+    /// app password. Each way with the main password while everything is allowed. Then with a
+    /// rule the open IMAP connection, and each way with the main and with an app password. Last a
+    /// wrong password.
+    #[test]
+    fn the_server_says_it_like_this() {
+        let batches = include_str!("../tests/networks.jsonl");
+        let events: Vec<Event> = batches
+            .lines()
+            .flat_map(|line| crate::event::read(line.as_bytes()).unwrap())
+            .collect();
+        let account = events[0].data.account_id.unwrap();
+        let mut known = known();
+        let holder = known.accounts.remove(&ANNA).unwrap();
+        known.accounts.insert(account, holder);
+        let now = datetime!(2027-01-01 0:00 UTC);
+        let all = sign_ins(&events, &known, now);
+        let mut found: BTreeMap<(&str, &str), i32> = BTreeMap::new();
+        for (key, count) in &all.counts {
+            *found
+                .entry((key.result.as_str(), key.way.as_str()))
+                .or_default() += count.count;
+        }
+        let ways = ["imap", "other", "pop3", "sending", "webmail"];
+        let of = |result: &'static str| -> Vec<i32> {
+            let count = |way| found.get(&(result, way)).copied().unwrap_or_default();
+            ways.into_iter().map(count).collect()
+        };
+        // ManageSieve is the other one, and HTTP is how the webmail comes.
+        assert_eq!(of("ok"), [2, 1, 1, 1, 2]);
+        assert_eq!(of("wrong_network"), [3, 2, 2, 2, 2]);
+        assert_eq!(of("wrong_password"), [0, 0, 1, 0, 0]);
+        assert_eq!(all.wrong_networks[&Uuid::from_u128(1)].count, 11);
+    }
+
     #[test]
     fn refusals_are_counted_by_the_hour() {
         let minute = 60_000;

@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO trace.wrong_networks AS w (mailbox_id, customer_id, since, last_at, count, way)\n         SELECT * FROM unnest($1::uuid[], $2::uuid[], $3::timestamptz[], $4::timestamptz[],\n                              $5::integer[], $6::text[])\n         ON CONFLICT (mailbox_id) DO UPDATE SET customer_id = excluded.customer_id,\n             count = excluded.count + CASE WHEN w.since > excluded.last_at - interval '1 hour'\n                                            AND w.since <= excluded.last_at THEN w.count ELSE 0 END,\n             since = CASE WHEN w.since > excluded.last_at - interval '1 hour'\n                           AND w.since <= excluded.last_at THEN w.since ELSE excluded.since END,\n             last_at = greatest(excluded.last_at, least(w.last_at, now())), way = excluded.way",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray",
+        "TimestamptzArray",
+        "TimestamptzArray",
+        "Int4Array",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0a0d8e2fab25edae163c13930db4e6096bf5c71c37613f11d54800f03fe8d9ca"
+}

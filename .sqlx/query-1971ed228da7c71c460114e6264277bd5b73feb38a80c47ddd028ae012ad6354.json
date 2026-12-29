@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO trace.sign_in_countries AS c\n             (mailbox_id, customer_id, country, first_at, last_at, new_at, way, judged)\n         SELECT mailbox, customer, country, first_at, last_at, first_at, way, $7\n         FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::timestamptz[], $5::timestamptz[],\n                     $6::text[]) AS t (mailbox, customer, country, first_at, last_at, way)\n         ON CONFLICT (mailbox_id, country) DO UPDATE SET\n             customer_id = excluded.customer_id,\n             first_at = least(c.first_at, excluded.first_at),\n             last_at = greatest(least(c.last_at, now()), excluded.last_at),\n             -- With a wrong clock everything looks long ago.\n             (new_at, way, judged) = (SELECT\n                 CASE WHEN again THEN excluded.new_at ELSE c.new_at END,\n                 CASE WHEN again THEN excluded.way ELSE c.way END,\n                 (c.judged AND NOT again) OR excluded.judged\n                 FROM (SELECT c.last_at < excluded.first_at - interval '180 days'\n                              AND infrastructure.time_is_sure()) x (again))\n         WHERE c.last_at < excluded.last_at - interval '1 hour' OR c.first_at > excluded.first_at\n            OR c.last_at > now() OR excluded.judged",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray",
+        "TextArray",
+        "TimestamptzArray",
+        "TimestamptzArray",
+        "TextArray",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1971ed228da7c71c460114e6264277bd5b73feb38a80c47ddd028ae012ad6354"
+}

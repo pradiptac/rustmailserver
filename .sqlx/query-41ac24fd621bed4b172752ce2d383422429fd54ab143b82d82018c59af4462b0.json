@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH due AS (\n             SELECT n.mailbox_id, n.country FROM trace.sign_in_countries n\n             JOIN customer.customers c ON c.id = n.customer_id AND c.countries_since IS NOT NULL\n             -- By then the mail server has taken back what it had to.\n             WHERE NOT n.judged AND n.new_at < now() - interval '2 minutes'\n               AND infrastructure.time_is_sure()\n             ORDER BY 1, 2 LIMIT $1 FOR UPDATE OF n SKIP LOCKED\n         ), worth AS (\n             SELECT n.mailbox_id, n.country,\n                 coalesce((SELECT r.country_warnings FROM customer.sign_in_rules r\n                           WHERE r.customer_id = n.customer_id), true)\n                 AND n.new_at > now() - interval '7 days'\n                 AND EXISTS (SELECT 1 FROM mail.mailboxes m\n                             WHERE m.id = n.mailbox_id AND m.kind = 'person' AND m.status <> 'deleted')\n                 AND EXISTS (SELECT 1 FROM trace.sign_in_countries o\n                             WHERE o.mailbox_id = n.mailbox_id AND o.country <> n.country\n                               AND o.first_at <= n.new_at - interval '14 days')\n                 AND (SELECT count(*) FROM trace.sign_in_countries o\n                      WHERE o.customer_id = n.customer_id AND o.country = n.country\n                        AND o.mailbox_id <> n.mailbox_id\n                        AND o.first_at <= n.new_at - interval '14 days'\n                        AND o.last_at > n.new_at - interval '180 days') < 3 AS yes\n             FROM trace.sign_in_countries n JOIN due USING (mailbox_id, country)\n         )\n         UPDATE trace.sign_in_countries n\n         SET judged = true, warn_owner = w.yes, warn_administrators = w.yes\n         FROM worth w WHERE n.mailbox_id = w.mailbox_id AND n.country = w.country",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "41ac24fd621bed4b172752ce2d383422429fd54ab143b82d82018c59af4462b0"
+}
