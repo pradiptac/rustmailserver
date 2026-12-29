@@ -30,12 +30,13 @@ import { OwnerAccess } from "./invite";
 import { NewMailbox } from "./mailbox-list";
 import { Choice, CopyValue, NAME_OF_PERSON, NAME_OF_SHARED, PasswordChoice, Webmail, chosenPassword, fromGigabytes, inGigabytes, newPassword, useIsCustomer } from "./parts";
 import { PasswordShown } from "./password-shown";
+import { LinkForOwner, SecurityLinkShown, TwoStepOf } from "./two-step";
 import { BelongsTo, CameFrom, Members, MembersWrite, WhatEnds, WhereToFind } from "./shared-details";
 import { MailboxBadge, MovingNote, REASONS } from "./states";
 import { STOP, SuspendDialog } from "./suspend-dialog";
 import type { Mailbox } from "../../lib/api-types";
 
-type Open = "edit" | "password" | "suspend" | "restore" | "block" | "delete" | "address" | "handover" | "back" | "free" | "create" | null;
+type Open = "edit" | "password" | "suspend" | "restore" | "block" | "delete" | "address" | "handover" | "back" | "free" | "create" | "link" | null;
 
 /** Where the page leads back to: shared mailboxes have a list of their own. */
 function useBack(shared: boolean) {
@@ -66,6 +67,7 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
   const back = useBack(shared);
   const [open, setOpen] = useState<Open>(null);
   const [password, setPassword] = useState<string | null>(null);
+  const [link, setLink] = useState<string | null>(null);
   const close = () => setOpen(null);
   const reports = useMailboxReports(box);
   const deleted = box.status === "deleting" || box.status === "purging";
@@ -90,7 +92,6 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
               items={[
                 ["Name", box.display_name],
                 !own && ["Customer", <LinkTo key="customer" to="customer" id={box.customer}>{box.customer_name}</LinkTo>],
-                !shared && ["Two-step sign-in", box.two_step == null ? "Not known yet" : box.two_step ? "On" : "Off"],
                 // Whoever may change it has a part of the page for it.
                 !shared && !manage && box.absence?.enabled && ["Automatic reply", box.absence.paused ? "Paused" : REPLY[box.absence.state][1]],
                 ["Created", date(box.created_at)],
@@ -122,6 +123,7 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
       {!closed && (
         <div className="min-w-0 space-y-6">
           {shared && <WhereToFind box={box} />}
+          {!shared && <TwoStepOf key={`${box.two_step_exempt} ${box.networks_exempt}`} box={box} changed={changed} manage={!fixed} open={() => setOpen("link")} />}
           {!shared && <OwnerAccess box={box} changed={changed} readOnly={fixed} />}
           <Aliases box={box} changed={changed} readOnly={fixed} rename={() => setOpen("address")} />
           {manage && !shared && <AutomaticReply box={box} changed={reload} readOnly={fixed} />}
@@ -197,13 +199,15 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
       {open === "restore" && <RestoreMailbox box={box} deleted={deleted} changed={changed} close={close} />}
       {open === "block" && <BlockSending box={box} close={close} done={reload} />}
       {open === "delete" && <Delete box={box} deleted={deleted} changed={changed} close={close} />}
+      {open === "link" && <LinkForOwner box={box} changed={changed} close={close} show={setLink} />}
+      {link && <SecurityLinkShown address={box.address} link={link} close={() => setLink(null)} />}
       {password && <PasswordShown address={box.address} password={password} close={() => setPassword(null)} />}
     </>
   );
 }
 
 /** Why the mailbox cannot do something at the moment, and what helps. */
-function Situation({ box, act }: { box: Mailbox; /** Opens a window about its address, if this person may. */ act?: (open: "free" | "create") => void }) {
+function Situation({ box, act }: { box: Mailbox; /** Opens a window about its address, if this person may. */ act?: (open: "free" | "create" | "link") => void }) {
   const own = useIsCustomer();
   const shared = box.kind === "shared";
   const closed = shared ? "its members cannot open it or write as this address" : "nobody can sign in or send";
@@ -269,6 +273,19 @@ function Situation({ box, act }: { box: Mailbox; /** Opens a window about its ad
         Nobody can sign in or send, because the subscription is not paid or the {own ? "account" : "customer"} is suspended. New mail still
         arrives and is kept, and everything works again as soon as this is settled.
       </>,
+    );
+  }
+  if (box.two_step_locked && !box.password_lost_at) {
+    return note(
+      "error",
+      <>
+        <p className="font-medium">This mailbox waits for two-step sign-in.</p>
+        <p>
+          The time to set it up is over, so the password alone opens nothing. Mail arrives and is kept, and app passwords from before work. As
+          soon as the owner has set it up, everything works again.
+        </p>
+      </>,
+      act && <Button variant="outline" size="sm" onClick={() => act("link")}>Send the owner a link</Button>,
     );
   }
   if (box.access === "no_sending" && box.allowed.sending && !box.sending_block && !box.customer_sending_blocked_at) {
@@ -482,8 +499,6 @@ function OwnerSets() {
           <li>Automatic replies, which you can set here as well</li>
           <li>Filters that sort mail into folders</li>
           <li>Forwarding, with or without a copy that stays</li>
-          <li>App passwords for mail programs, and two-step sign-in</li>
-          <li>A password of their own</li>
         </ul>
         {own && (
           <p><Webmail>Open webmail</Webmail></p>
@@ -550,7 +565,7 @@ function NewPassword({ box, changed, close, show }: Part & { close: () => void; 
       {(fields) => (
         <>
           <PasswordChoice error={fields.password} />
-          {box.two_step !== false && (
+          {box.two_step !== "off" && (
             <Checkbox
               name="remove_two_step"
               label="Also turn off two-step sign-in"

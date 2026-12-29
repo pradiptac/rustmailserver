@@ -57,6 +57,16 @@ export const words = (value: string) => {
   return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
+const countries = new Intl.DisplayNames("en", { type: "region" });
+/** `IN` becomes India. A code that nobody knows stays as it is. */
+export function country(code: string) {
+  try {
+    return countries.of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
 /** Asha Verma becomes AV; the letters of any script. */
 export function initials(name: string) {
   const words = name.trim().split(/\s+/).filter(Boolean);

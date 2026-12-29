@@ -2,10 +2,12 @@
 
 import { Monitor, Smartphone } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { CountrySource } from "../components/country";
 import { ErrorAlert } from "../components/form";
 import { Loading, PageHeader } from "../components/ui";
-import type { SessionInfo } from "../lib/api-types";
-import { dateTime } from "../lib/format";
+import type { OwnSessions } from "../lib/api-types";
+import { country, dateTime } from "../lib/format";
+import { request } from "../lib/api";
 import { call, errorText, signedIn, type SignIn } from "../lib/session";
 import { Alert } from "../ui/alert";
 import { Badge } from "../ui/badge";
@@ -32,13 +34,13 @@ export function device(userAgent: string) {
 }
 
 export function Sessions() {
-  const [sessions, setSessions] = useState<SessionInfo[] | null>(null);
+  const [found, setSessions] = useState<OwnSessions | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
   const load = useCallback(
     () =>
-      call<SessionInfo[]>("GET", "/api/v1/me/sessions").then(setSessions, (failure: unknown) =>
+      request("get", "/api/v1/me/sessions").then(setSessions, (failure: unknown) =>
         setError(errorText(failure)),
       ),
     [],
@@ -61,6 +63,7 @@ export function Sessions() {
     }
   }
 
+  const sessions = found?.data;
   const others = sessions?.some((session) => !session.current);
   return (
     <>
@@ -101,7 +104,7 @@ export function Sessions() {
                       {session.current && <Badge tone="success">This device</Badge>}
                     </p>
                     <p className="text-sm break-words text-muted-foreground">
-                      {session.ip} · last used {dateTime(session.last_seen_at)}
+                      {session.ip}{session.country && `, ${country(session.country)}`} · last used {dateTime(session.last_seen_at)}
                     </p>
                   </div>
                   {!session.current && (
@@ -121,6 +124,7 @@ export function Sessions() {
             })}
           </ul>
         )}
+        <CountrySource source={found?.country_source} />
       </div>
     </>
   );

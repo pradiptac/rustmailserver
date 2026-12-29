@@ -1,9 +1,11 @@
 "use client";
 
-import { useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { currentQuestion, leavePlace, onQuestion, takePlace, type Question } from "../lib/confirm";
+import { ApiFailure } from "../lib/failure";
 import { Button } from "../ui/button";
 import { Dialog as Root, DialogPopup } from "../ui/dialog";
-import { Checkbox, ErrorAlert, SubmitButton, useSubmit } from "./form";
+import { Checkbox, ErrorAlert, Field, optional, SubmitButton, text, useSubmit } from "./form";
 
 /**
  * On a phone a field with the focus would open the keyboard over the window. The window does not
@@ -67,6 +69,7 @@ export function Dialog({ title, close, locked, children }: {
       >
         <Root.Title className="text-lg font-semibold tracking-tight break-words">{title}</Root.Title>
         {children}
+        <ConfirmPlace />
       </DialogPopup>
     </Root.Root>
   );
@@ -143,5 +146,63 @@ export function SecretDialog({ title, close, children }: {
         </DialogActions>
       </form>
     </Dialog>
+  );
+}
+
+/**
+ * Where "Confirm it is you" appears if a request from here needs the own password. The page has
+ * one, and each window, so that it opens above the window that has sent the request.
+ */
+export function ConfirmPlace() {
+  const place = useId();
+  useEffect(() => {
+    takePlace(place);
+    return () => leavePlace(place);
+  }, [place]);
+  const question = useSyncExternalStore(onQuestion, () => currentQuestion(place), () => null);
+  return question && <ConfirmWindow question={question} />;
+}
+
+function ConfirmWindow({ question }: { question: Question }) {
+  // Two-step sign-in can be new since the question was asked.
+  const [code, setCode] = useState("code" in question.fields);
+  return (
+    <FormDialog
+      title="Confirm it is you"
+      submit="Confirm"
+      close={question.cancel}
+      action={async (data) => {
+        try {
+          await question.answer({ password: text(data, "confirm_password"), code: optional(data, "confirm_code") });
+        } catch (error) {
+          if (error instanceof ApiFailure && error.fields.code) setCode(true);
+          throw error;
+        }
+        // The answer has closed this window.
+        return false;
+      }}
+    >
+      {(fields) => (
+        <>
+          <p>
+            Somebody at your open computer must not be able to do this. Enter the password with which you signed in to this portal, not
+            the one of a mailbox.
+          </p>
+          <Field label="Your own password" name="confirm_password" type="password" autoComplete="current-password" error={fields.password} required />
+          {code && (
+            <Field
+              label="Code from your app, or a recovery code"
+              name="confirm_code"
+              autoComplete="one-time-code"
+              autoCapitalize="none"
+              spellCheck={false}
+              error={fields.code}
+              required
+            />
+          )}
+          <p className="text-muted-foreground">You are not asked again for ten minutes. If you cancel, nothing is changed.</p>
+        </>
+      )}
+    </FormDialog>
   );
 }

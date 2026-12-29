@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { CountrySource, From } from "../../components/country";
 import { Picker } from "../../components/picker";
 import { DataTable } from "../../components/table";
 import { Card, Facts, Loaded, PageHeader, StatusBadge } from "../../components/ui";
 import { api } from "../../lib/api";
-import { ago, date, dateTime, number } from "../../lib/format";
+import { ago, country, date, dateTime, number } from "../../lib/format";
 import { useApi } from "../../lib/use-api";
 import { NativeSelect } from "../../ui/input";
 import { WhatIsMissing } from "./known";
@@ -62,6 +63,12 @@ export function SignInsOf({ mailbox }: { mailbox: string }) {
                 <p className="text-sm">Nobody has signed in since the log began.</p>
               )}
             </Card>
+            {data.countries.length > 0 && (
+              <Card title="Countries" hint="Where the mailbox was opened with the right password. Kept for a year after the last time.">
+                <Facts items={data.countries.map((one) => [country(one.country), `${date(one.last_at)}, first on ${date(one.first_at)}`] as const)} />
+              </Card>
+            )}
+            <CountrySource source={data.country_source} />
             <WhatIsMissing known={data} from={chosen.from} what="Sign-ins" />
             <DataTable<MailboxSignIn & { id: string }>
               list={{
@@ -73,7 +80,7 @@ export function SignInsOf({ mailbox }: { mailbox: string }) {
               columns={[
                 { header: "Day", cell: (row) => <span className="xl:whitespace-nowrap">{date(row.day)}</span> },
                 { header: "How", cell: (row) => <>{WAYS[row.way]}{row.app_password && <span className="block text-muted-foreground">with an app password</span>}</> },
-                { header: "From the address", cell: (row) => <span className="font-mono text-[13px] break-all">{row.address ?? "not known"}</span> },
+                { header: "From the address", cell: (row) => <From address={row.address} code={row.country} /> },
                 { header: "Result", cell: (row) => <StatusBadge value={row.result} map={RESULTS} /> },
                 { header: "How often", right: true, cell: (row) => number(row.count) },
                 { header: "Last time", cell: (row) => <span className="tabular-nums xl:whitespace-nowrap">{dateTime(row.last_at)}</span> },
@@ -83,7 +90,13 @@ export function SignInsOf({ mailbox }: { mailbox: string }) {
             {data.sign_ins.some((row) => row.result === "code_missing") && (
               <p className="max-w-prose text-sm text-muted-foreground">
                 “Needs an app password”: two-step sign-in is on, and this mail program cannot ask for the code. The owner of the mailbox makes
-                an app password in webmail and enters it in the program.
+                an app password on the page “Security of my mailbox” and enters it in the program.
+              </p>
+            )}
+            {data.sign_ins.some((row) => row.result === "wrong_network") && (
+              <p className="max-w-prose text-sm text-muted-foreground">
+                “Right password, network not allowed”: your sign-in rules open mailboxes only from certain networks. If it was not the owner,
+                somebody else knows the password: set a new one.
               </p>
             )}
           </>

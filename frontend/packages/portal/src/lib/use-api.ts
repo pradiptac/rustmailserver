@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { paths } from "./api-types";
-import { address, type Data, type Options, type PathOf, type Query, type Row } from "./api";
+import { address, type Data, type Options, type PathOf, type Query, type Result, type Row } from "./api";
 import { answerOf, ApiFailure, shownLists } from "./session";
 
 type Reading<P extends keyof paths> = Pick<Options<P, "get">, "path" | "query">;
@@ -86,7 +86,7 @@ export function useApi<P extends PathOf<"get">>(
 const PAGE = 50;
 const MOST = 200;
 
-type ListState<R> = { key: string; rows: R[]; next: string | null; whole?: unknown; error?: unknown };
+type ListState<R> = { key: string; rows: R[]; next: string | null; whole?: unknown; around?: unknown; error?: unknown };
 
 /**
  * A list at its place in the history of the browser, so that "back" finds the
@@ -130,6 +130,7 @@ export function useList<P extends PathOf<"get">>(
         const rows: Row<P>[] = [];
         let next = cursor;
         let whole: unknown;
+        let around: unknown;
         do {
           const [where, asked] = key.split("?");
           const query = new URLSearchParams(asked);
@@ -137,6 +138,7 @@ export function useList<P extends PathOf<"get">>(
           if (known > Number(query.get("limit") ?? PAGE)) query.set("limit", String(Math.min(known - rows.length, MOST)));
           const answer = await answerOf("GET", query.size > 0 ? `${where}?${query}` : key, undefined, { signal: control.signal });
           whole = answer.data;
+          around = answer;
           rows.push(...((Array.isArray(whole) ? whole : ((whole as { entries?: unknown[] } | undefined)?.entries ?? [])) as Row<P>[]));
           next = answer.page?.next_cursor ?? null;
         } while (next && known > rows.length);
@@ -144,6 +146,7 @@ export function useList<P extends PathOf<"get">>(
           key,
           next,
           whole,
+          around,
           rows: cursor && old?.key === key ? [...old.rows, ...rows] : rows,
         }));
       } catch (error) {
@@ -171,6 +174,8 @@ export function useList<P extends PathOf<"get">>(
     rows,
     /** The answer around the rows, for lists that say more than these. */
     whole: current?.whole as Data<P> | undefined,
+    /** What stands beside `data` in the answer. */
+    around: current?.around as Omit<Result<P>, "data"> | undefined,
     error: current?.error ?? null,
     loading: key !== null && !current,
     more: current?.next

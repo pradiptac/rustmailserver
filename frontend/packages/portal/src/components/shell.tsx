@@ -6,9 +6,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { MyBrand } from "../lib/api-types";
 import { barFor, closedPage, currentItem, itemsOf, menuFor, searchFor, type Portal } from "../lib/portal";
+import { longDate } from "../lib/format";
 import { ROLES } from "../lib/roles";
 import { useSupport, viewer, type Viewer } from "../lib/support";
-import { call, errorText, mfaSetupNeeded, restore, signOut, useSessionState, type Me } from "../lib/session";
+import { anotherAccount, call, canSignOut, errorText, mfaSetupNeeded, refusedText, restore, signOut, useSessionState, type Me } from "../lib/session";
+import { Alert } from "../ui/alert";
 import { Button, buttonLook } from "../ui/button";
 import { cn } from "../ui/cn";
 import { Dialog, SheetPopup } from "../ui/dialog";
@@ -18,6 +20,7 @@ import { AttentionBell, AttentionProvider, type AttentionHook } from "./attentio
 import { AuthLayout } from "./auth-layout";
 import { Bar } from "./bar";
 import { BrandMark, useBrand } from "./brand";
+import { ConfirmPlace } from "./dialog";
 import { useKeptFocus } from "./focus";
 import { Footer } from "./footer";
 import { Forbidden } from "./forbidden";
@@ -92,6 +95,19 @@ function AccountMenu({ me, leave, place }: { me: Me; leave: () => void; place: "
   );
 }
 
+/** The company will ask for two-step sign-in. On every page, but not where one sets it up. */
+function TwoStepSoon({ me }: { me: Me }) {
+  const pathname = usePathname();
+  const from = me.two_step_required_from;
+  if (!from || me.mfa_enabled || pathname === "/account/security") return null;
+  return (
+    <Alert tone="warning" action={<Link href="/account/security" className={buttonLook({ size: "sm" })}>Set it up now</Link>}>
+      <p className="font-medium">{me.tenant_name ?? "Your company"} asks everybody for two-step sign-in from {longDate(from)}.</p>
+      <p>It takes about two minutes, and you need your phone. After that day you can only sign in once it is set up.</p>
+    </Alert>
+  );
+}
+
 /**
  * Menu on the left, header, content and footer. Shows its content only to
  * people who are signed in and at home in this portal: the right one of the
@@ -152,6 +168,27 @@ export function Shell({
     signOut().catch((failure: unknown) => setError(errorText(failure)));
   };
 
+  if (session === "elsewhere") {
+    return (
+      <AuthLayout badge={portal.badge}>
+        <h1 className="text-2xl font-semibold tracking-tight">You cannot use the portal from here</h1>
+        <Alert tone="warning" role="alert">{refusedText()}</Alert>
+        <p className="text-sm">
+          Nothing is lost. Connect to the network of your company, for example in the office or with its VPN, and try again: you are
+          still signed in there.
+        </p>
+        {error && <ErrorAlert>{error}</ErrorAlert>}
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => window.location.reload()}>Try again</Button>
+          {canSignOut() ? (
+            <Button variant="outline" onClick={leave}>Sign out</Button>
+          ) : (
+            <Button variant="outline" onClick={anotherAccount}>Sign in with another account</Button>
+          )}
+        </div>
+      </AuthLayout>
+    );
+  }
   if (session !== "signed-in" || !me || !home) {
     return (
       <main className="mx-auto max-w-md space-y-4 px-4 py-24 text-center">
@@ -238,7 +275,9 @@ export function Shell({
           <main id="content" className="mx-auto w-full max-w-7xl flex-1 space-y-5 px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
             {error && <ErrorAlert>{error}</ErrorAlert>}
             {above}
+            <TwoStepSoon me={me} />
             <Notices>{closed ? leaving ? <Loading /> : <Forbidden page={closed} me={me} support={portal.support} /> : children}</Notices>
+            <ConfirmPlace />
           </main>
           <Footer changes={portal.changes} />
           <Bar items={bar} current={currentItem(entries, pathname)} />

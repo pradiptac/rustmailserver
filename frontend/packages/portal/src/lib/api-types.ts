@@ -702,6 +702,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customers/{id}/sign-in-rules/countries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether people are told about sign-ins from a new country. */
+        get: operations["get_customers_id_sign_in_rules_countries"];
+        /** Tell people about sign-ins from a new country, or not. */
+        put: operations["put_customers_id_sign_in_rules_countries"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customers/{id}/sign-in-rules/mailboxes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How the owners of the mailboxes of a customer sign in, and how far they are. */
+        get: operations["get_customers_id_sign_in_rules_mailboxes"];
+        /**
+         * Change how the owners of the mailboxes of a customer sign in.
+         * @description When the time for two-step sign-in is over, the password alone opens nothing until the owner
+         *     has set it up. Mail arrives, and app passwords from before go on working.
+         */
+        put: operations["put_customers_id_sign_in_rules_mailboxes"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customers/{id}/sign-in-rules/mailboxes/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Who signed in from outside a list of networks in the last 30 days.
+         * @description Changes nothing. Ask before you save the list: these people could not open their mailboxes
+         *     any more. Without `mail-log:read` the answer has only numbers.
+         */
+        post: operations["post_customers_id_sign_in_rules_mailboxes_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customers/{id}/sign-in-rules/portal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How the people sign in to the portal. */
+        get: operations["of_customer"];
+        /** How the people sign in to the portal. */
+        put: operations["set_of_customer"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customers/{id}/suspend": {
         parameters: {
             query?: never;
@@ -1785,6 +1864,226 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mailbox-security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How the mailbox of the owner is opened. */
+        get: operations["get_mailbox_security"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-security/app-passwords": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make an app password for a phone or a mail program. Takes some seconds. */
+        post: operations["post_mailbox_security_app_passwords"];
+        /** Remove all app passwords of a mailbox. */
+        delete: operations["delete_mailbox_security_app_passwords"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-security/app-passwords/{app_password}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove one app password of a mailbox. */
+        delete: operations["delete_mailbox_security_app_passwords_app_password"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-security/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign out of the page of owners. */
+        post: operations["post_mailbox_security_close"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-security/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look at a link to the page of owners. Does not use it up. */
+        post: operations["post_mailbox_security_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-security/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in to the page of owners.
+         * @description Sets a cookie for 15 minutes. `MFA_REQUIRED`: the password is right, and a code or a recovery
+         *     code is missing. Everything else that is wrong gives the same answer, whether there is such a
+         *     mailbox or not.
+         */
+        post: operations["post_mailbox_security_open"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-security/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change the password of a mailbox as its owner.
+         * @description All other sign-ins and all app passwords end; two-step sign-in stays.
+         */
+        post: operations["post_mailbox_security_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-security/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make new recovery codes of a mailbox. The old ones stop working. */
+        post: operations["post_mailbox_security_recovery_codes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-security/two-step/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Begin to set up two-step sign-in of a mailbox. Changes nothing before `confirm`. */
+        post: operations["post_mailbox_security_two_step_begin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-security/two-step/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn two-step sign-in of a mailbox on, with the first code of the app.
+         * @description All other sign-ins with the password end. App passwords stay, unless the password is new.
+         */
+        post: operations["post_mailbox_security_two_step_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-security/two-step/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send the owner the link that is needed before two-step sign-in is set up.
+         * @description To the private address, or into the mailbox where there is none. It works once, for one hour,
+         *     together with the password.
+         */
+        post: operations["post_mailbox_security_two_step_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-security/two-step/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn two-step sign-in of a mailbox off. Not while the company asks for it. */
+        post: operations["post_mailbox_security_two_step_remove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mailboxes": {
         parameters: {
             query?: never;
@@ -2208,6 +2507,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mailboxes/{id}/two-step/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a link with which the owner of a mailbox sets up two-step sign-in.
+         * @description For somebody whose mailbox waits, or whose phone is gone. The link works once and for 24
+         *     hours, and only together with the password of the mailbox; earlier ones stop working. The
+         *     owner is told.
+         */
+        post: operations["post_mailboxes_id_two_step_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mailboxes/bulk": {
         parameters: {
             query?: never;
@@ -2218,7 +2539,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Suspend, restore, delete or change up to 100 mailboxes.
+         * Suspend, restore, delete, change or remind up to 100 mailboxes.
          * @description Each mailbox stands alone: what fails for one is done for the others, and `results` says so
          *     for each. The checks are those of the same action for one mailbox, and each counts as one
          *     change in the hourly limit. Deleted mailboxes can be restored for 30 days; deleting for good
@@ -2920,6 +3241,24 @@ export interface paths {
         put?: never;
         /** Undo a suspension or closure. */
         post: operations["post_resellers_id_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/resellers/{id}/sign-in-rules/portal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How the people sign in to the portal. */
+        get: operations["of_reseller"];
+        /** How the people sign in to the portal. */
+        put: operations["set_of_reseller"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4044,10 +4383,31 @@ export interface components {
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_CountryWarnings: {
+            data: {
+                country_source?: components["schemas"]["CountrySource"] | null;
+                /**
+                 * @description Owners of mailboxes, administrators and people with an account get an email when
+                 *     somebody signs in from a country that is new for them.
+                 */
+                warnings: boolean;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_CreatedApiKey: {
             data: components["schemas"]["ApiKey"] & {
                 /** @description Shown only now. Send it as `Authorization: Bearer rm_live_...`. */
                 key: string;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_CreatedAppPassword: {
+            data: {
+                address: string;
+                id: string;
+                /** @description Shown only now. Programs use it with the address of the mailbox. */
+                password: string;
+                state: components["schemas"]["MailboxSecurity"];
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -4251,6 +4611,13 @@ export interface components {
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_LinkedMailbox: {
+            data: components["schemas"]["Mailbox"] & {
+                /** @description Only if you asked for the link, and only in this answer. */
+                security_link?: string | null;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_Mailbox: {
             data: {
                 absence?: components["schemas"]["AbsenceSummary"] | null;
@@ -4329,6 +4696,8 @@ export interface components {
                  *     Nobody can sign in, and all changes except suspending answer 409.
                  */
                 moving: boolean;
+                /** @description Can be opened from everywhere, whatever networks the company allows. */
+                networks_exempt: boolean;
                 /**
                  * Format: date-time
                  * @description Its mail server was restored to a time before the last new password. As the old one may
@@ -4348,11 +4717,19 @@ export interface components {
                 sending_block?: components["schemas"]["SendingBlock"] | null;
                 status: components["schemas"]["MailboxStatus"];
                 suspension_reason?: components["schemas"]["SuspensionReason"] | null;
+                two_step?: components["schemas"]["TwoStepState"] | null;
                 /**
-                 * @description Signing in also needs a code from an app, as the owner has set up. Known
-                 *     from the last check, absent before the first.
+                 * Format: date-time
+                 * @description The company asks for it, and until then the owner has time. Absent: nobody asks.
                  */
-                two_step?: boolean | null;
+                two_step_due_at?: string | null;
+                /** @description An administrator decided that this one does not need it. */
+                two_step_exempt: boolean;
+                /**
+                 * @description That time is over: the password alone opens nothing until the owner has set it up. Mail
+                 *     arrives, and app passwords that were there before go on.
+                 */
+                two_step_locked: boolean;
                 /**
                  * Format: int64
                  * @description At the last check. Absent before the first.
@@ -4373,8 +4750,79 @@ export interface components {
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_MailboxSecurity: {
+            data: {
+                address: string;
+                app_passwords: components["schemas"]["AppPassword"][];
+                /** @description `false`: two-step sign-in has to be set up first. */
+                app_passwords_allowed: boolean;
+                /** @description The company asks for two-step sign-in. */
+                asked: boolean;
+                display_name?: string | null;
+                /** Format: date-time */
+                due_at?: string | null;
+                /** Format: date-time */
+                ends_at: string;
+                /** @description That time is over: the password alone opens nothing until it is set up. */
+                locked: boolean;
+                may_use: components["schemas"]["MayUse"];
+                /** @description The mailbox can be opened only from the networks of the company. */
+                networks_limited: boolean;
+                /** @description The mail server does not have the last change yet. */
+                pending: boolean;
+                /** @description The name of the brand. */
+                product: string;
+                proof: components["schemas"]["ProofNeeded"];
+                /** @description Came with a recovery code: a new set-up and a new password are all that is possible. */
+                recovering: boolean;
+                /** Format: int64 */
+                recovery_codes_left: number;
+                /** @description Of the private address that works now. */
+                recovery_hint?: string | null;
+                two_step: boolean;
+                webmail_url: string;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_MailboxSignInRules: {
+            /** @description What a company asks of the owners of its mailboxes, and how far they are. */
+            data: {
+                /** Format: int64 */
+                exempt: number;
+                /**
+                 * Format: int64
+                 * @description The time is over, and the mailbox waits for its owner.
+                 */
+                locked: number;
+                /** Format: int64 */
+                missing: number;
+                /** @description The only networks from which the mailboxes can be opened. Empty: from everywhere. */
+                networks: string[];
+                /** Format: int64 */
+                networks_exempt: number;
+                /**
+                 * Format: int64
+                 * @description Mailboxes of people: the sum of the next four.
+                 */
+                people: number;
+                /** Format: int64 */
+                set_up: number;
+                /**
+                 * Format: int32
+                 * @description Days that each owner has to set up two-step sign-in. Absent: it is not asked for.
+                 */
+                two_step_days?: number | null;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_MailboxSignIns: {
             data: components["schemas"]["MailLogLimits"] & {
+                /**
+                 * @description From which countries somebody has signed in, the last one first. Kept for a year after
+                 *     that, longer than the log.
+                 */
+                countries: components["schemas"]["SeenCountry"][];
+                country_source?: components["schemas"]["CountrySource"] | null;
                 /** @description One for each way. Kept longer than the log. */
                 last: components["schemas"]["MailboxLastSignIn"][];
                 /** @description Newest first, at most 500. */
@@ -4698,6 +5146,11 @@ export interface components {
                 tenant: components["schemas"]["TenantRef"];
                 /** @description Absent for the platform. */
                 tenant_name?: string | null;
+                /**
+                 * Format: date-time
+                 * @description The company will require two-step sign-in from this time on. Absent before it asks and after the time has come.
+                 */
+                two_step_required_from?: string | null;
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -4753,6 +5206,42 @@ export interface components {
                 portal_url: string;
                 /** @description Webmail under this brand. */
                 webmail_url: string;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_NetworksPreview: {
+            data: {
+                country_source?: components["schemas"]["CountrySource"] | null;
+                covers_you: boolean;
+                /**
+                 * Format: int32
+                 * @description So many days the mail log was looked at: 30, or fewer if it is not kept for so long.
+                 */
+                days: number;
+                /**
+                 * Format: int64
+                 * @description Mailboxes that the list would hold for.
+                 */
+                mailboxes_limited: number;
+                /**
+                 * Format: int64
+                 * @description How many of them were opened from outside the list in these days.
+                 */
+                mailboxes_outside: number;
+                /** @description As they would be stored. */
+                networks: string[];
+                /**
+                 * @description Newest first, at most 200: one for each mailbox, way and network. Absent without the
+                 *     right to see the mail log.
+                 */
+                sign_ins?: components["schemas"]["OutsideSignIn"][] | null;
+                /**
+                 * Format: int64
+                 * @description How many there are. Absent as well.
+                 */
+                total?: number | null;
+                /** @description From where you are asking. */
+                your_address: string;
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -4944,6 +5433,18 @@ export interface components {
                 reseller?: string | null;
             };
         };
+        ApiResponse_PortalRules: {
+            data: {
+                covers_you: boolean;
+                networks: string[];
+                /** Format: int64 */
+                people: number;
+                two_step: components["schemas"]["TwoStep"];
+                /** Format: int64 */
+                without_two_step: number;
+                your_address: string;
+            };
+        };
         /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_PublicBrand: {
             /** @description For a page that nobody is signed in to. */
@@ -5087,6 +5588,16 @@ export interface components {
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_SecurityLink: {
+            /** @description What the page behind a link shows before the password is asked for. */
+            data: {
+                address: string;
+                /** Format: date-time */
+                expires_at: string;
+                product: string;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_Sending: {
             /** @description What a mailbox sent. Counted from the reports of the mail server, a few seconds late. */
             data: {
@@ -5094,6 +5605,15 @@ export interface components {
                 days: components["schemas"]["SendingDay"][];
                 /** @description The last 24 hours, oldest first. Hours without anything are absent. */
                 hours: components["schemas"]["SendingHour"][];
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_SentTo: {
+            data: {
+                /** @description Of the private address. */
+                hint?: string | null;
+                /** @description `private` or `mailbox`. */
+                to: components["schemas"]["ProofNeeded"];
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -5266,6 +5786,17 @@ export interface components {
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_TwoStepToSetUp: {
+            data: {
+                /** Format: date-time */
+                expires_at: string;
+                /** @description For typing into the app by hand. */
+                secret: string;
+                /** @description `otpauth://` address for the QR code. */
+                url: string;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_UnknownAddresses: {
             data: components["schemas"]["MailLogLimits"] & {
                 /** @description Most tries first, at most 200. */
@@ -5281,6 +5812,11 @@ export interface components {
                 email: string;
                 /** Format: uuid */
                 id: string;
+                /**
+                 * Format: date-time
+                 * @description The last complete sign-in to a portal. Absent if there was none.
+                 */
+                last_sign_in_at?: string | null;
                 mfa_enabled: boolean;
                 /** @description Added for this person, on top of what the role includes. */
                 permissions: components["schemas"]["Permission"][];
@@ -5469,6 +6005,8 @@ export interface components {
              * @description Absent if it does not expire.
              */
             expires_at?: string | null;
+            /** @description To remove this one. */
+            id?: string;
             kind: components["schemas"]["AppPasswordKind"];
         };
         /** @enum {string} */
@@ -5617,6 +6155,20 @@ export interface components {
              */
             password?: string | null;
         };
+        BeginTwoStep: {
+            /** @description From the present app of the owner, if there is one and no link was used. */
+            code?: string | null;
+            /**
+             * Format: password
+             * @description Needed after a recovery code, and only then.
+             */
+            new_password?: string | null;
+            /**
+             * Format: password
+             * @description The present one, once more.
+             */
+            password: string;
+        };
         /** @enum {string} */
         BillingState: "exempt" | "paid" | "unpaid" | "none";
         BlockCustomerSending: {
@@ -5747,6 +6299,10 @@ export interface components {
             /** @description Empty text removes it. */
             contact_phone?: string | null;
         };
+        ChangeCountryWarnings: {
+            confirm?: null | components["schemas"]["Confirm"];
+            warnings: boolean;
+        };
         ChangeEmail: {
             /** Format: password */
             current_password: string;
@@ -5771,16 +6327,26 @@ export interface components {
         };
         ChangeMailbox: {
             allowed?: components["schemas"]["ChangeMailboxUses"] | null;
+            confirm?: null | components["schemas"]["Confirm"];
             /** @description Empty to remove it. */
             display_name?: string | null;
+            /** @description It can be opened from everywhere, whatever networks the company allows. */
+            networks_exempt?: boolean | null;
             /**
              * Format: int64
              * @description Not below what the mailbox already holds.
              */
             quota_bytes?: number | null;
+            /**
+             * @description Its owner does not need two-step sign-in, whatever the company asks for: a scanner, for
+             *     example, that only knows a password. Off again, the owner has the whole time once more.
+             */
+            two_step_exempt?: boolean | null;
         };
         /** @description Absent fields stay as they are; of a new mailbox, all but `pop3` are on. */
         ChangeMailboxUses: {
+            /** @description Calendar and contacts for phones and other programs. */
+            dav?: boolean | null;
             /** @description Reading with mail programs. */
             imap?: boolean | null;
             /** @description Editing filters from mail programs. */
@@ -5842,6 +6408,20 @@ export interface components {
             description?: string | null;
             name?: string | null;
             status?: components["schemas"]["PlanStatus"] | null;
+        };
+        ChangeSignInRules: {
+            confirm?: null | components["schemas"]["Confirm"];
+            /**
+             * @description Addresses or networks such as `203.0.113.0/24`, at most 20. Mailboxes can be opened only
+             *     from there, also with app passwords. Empty: from everywhere.
+             */
+            networks: string[];
+            /**
+             * Format: int32
+             * @description Ask owners for two-step sign-in, and give each 3 to 30 days for it. Absent or `null`: do
+             *     not ask. Then every mailbox that waits opens again.
+             */
+            two_step_days?: number | null;
         };
         ChangeTenant: {
             /** @description Empty text removes it. */
@@ -5932,9 +6512,23 @@ export interface components {
             /** @description For `/mailbox-password/open` and `/mailbox-password/set`, within 15 minutes. */
             token: string;
         };
+        /** @description Who is signed in proves it again. */
+        Confirm: {
+            /** @description Six digits from your app, or a recovery code. Needed if you have two-step sign-in. */
+            code?: string | null;
+            /**
+             * Format: password
+             * @description Your own password.
+             */
+            password: string;
+        };
         ConfirmEmail: {
             /** @description From the link in the email. */
             token: string;
+        };
+        ConfirmTwoStep: {
+            /** @description From the app that was just set up. */
+            code: string;
         };
         Connection: {
             /**
@@ -5976,6 +6570,26 @@ export interface components {
              */
             storage_bytes: number;
         };
+        /** @description The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country is shown. */
+        CountrySource: {
+            /**
+             * Format: date
+             * @description The day of the list.
+             */
+            date: string;
+            /** @example IP Geolocation by DB-IP */
+            text: string;
+            /** @example https://db-ip.com */
+            url: string;
+        };
+        CountryWarnings: {
+            country_source?: components["schemas"]["CountrySource"] | null;
+            /**
+             * @description Owners of mailboxes, administrators and people with an account get an email when
+             *     somebody signs in from a country that is new for them.
+             */
+            warnings: boolean;
+        };
         CreateApiKey: {
             /** @description Needed if you use two-step sign-in. */
             code?: string | null;
@@ -6001,6 +6615,22 @@ export interface components {
              */
             permissions: components["schemas"]["Permission"][];
         };
+        CreateAppPassword: {
+            /** @description From the app of the owner, with two-step sign-in. */
+            code?: string | null;
+            /**
+             * Format: int32
+             * @description 1 to 3650. Absent: it does not expire.
+             */
+            days?: number | null;
+            /** @description 1 to 60 letters, for example the phone it is for. */
+            description: string;
+            /**
+             * Format: password
+             * @description The present one, once more.
+             */
+            password: string;
+        };
         CreateCustomer: {
             contact_email?: string | null;
             contact_phone?: string | null;
@@ -6014,6 +6644,13 @@ export interface components {
         CreatedApiKey: components["schemas"]["ApiKey"] & {
             /** @description Shown only now. Send it as `Authorization: Bearer rm_live_...`. */
             key: string;
+        };
+        CreatedAppPassword: {
+            address: string;
+            id: string;
+            /** @description Shown only now. Programs use it with the address of the mailbox. */
+            password: string;
+            state: components["schemas"]["MailboxSecurity"];
         };
         CreateForwarder: {
             /** @description Complete address in an active domain. It has no mailbox of its own. */
@@ -6480,7 +7117,7 @@ export interface components {
          * @description Stable, machine-readable error codes. Clients may match on these.
          * @enum {string}
          */
-        ErrorCode: "VALIDATION_FAILED" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "INVALID_CODE" | "INVALID_LINK" | "MFA_REQUIRED" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "CONFLICT" | "ADDRESS_TAKEN" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE" | "INTERNAL";
+        ErrorCode: "VALIDATION_FAILED" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "INVALID_CODE" | "INVALID_LINK" | "MFA_REQUIRED" | "CONFIRMATION_NEEDED" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "CONFLICT" | "ADDRESS_TAKEN" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE" | "INTERNAL" | "NETWORK_NOT_ALLOWED";
         Figure: {
             /** @description Absent: this one could not be read. Empty: nothing was measured. */
             lines?: components["schemas"]["FigureLine"][] | null;
@@ -6609,6 +7246,7 @@ export interface components {
             unreadable?: number | null;
         };
         HandOverMailbox: {
+            confirm?: components["schemas"]["Confirm"] | null;
             /** @description Name of the shared mailbox. Absent: that of the person. Empty: none. */
             display_name?: string | null;
             /** @description 1 to 20 people of the same domain, who open the shared mailbox. */
@@ -6695,6 +7333,7 @@ export interface components {
         /** @enum {string} */
         Interval: "month" | "year";
         InviteAgain: {
+            confirm?: components["schemas"]["Confirm"] | null;
             /** @description An address that the owner can read already, not one of this mailbox. */
             email?: string | null;
             /** @description `true`: the answer has the link, once, and you pass it on. The owner is told. */
@@ -6749,6 +7388,10 @@ export interface components {
             finished_at: string;
             kind: components["schemas"]["BackupKind"];
             result: components["schemas"]["BackupResult"];
+        };
+        LinkedMailbox: components["schemas"]["Mailbox"] & {
+            /** @description Only if you asked for the link, and only in this answer. */
+            security_link?: string | null;
         };
         /** @description A link from an email or from an administrator. */
         LinkToken: {
@@ -7317,6 +7960,8 @@ export interface components {
                  *     Nobody can sign in, and all changes except suspending answer 409.
                  */
                 moving: boolean;
+                /** @description Can be opened from everywhere, whatever networks the company allows. */
+                networks_exempt: boolean;
                 /**
                  * Format: date-time
                  * @description Its mail server was restored to a time before the last new password. As the old one may
@@ -7336,11 +7981,19 @@ export interface components {
                 sending_block?: components["schemas"]["SendingBlock"] | null;
                 status: components["schemas"]["MailboxStatus"];
                 suspension_reason?: components["schemas"]["SuspensionReason"] | null;
+                two_step?: components["schemas"]["TwoStepState"] | null;
                 /**
-                 * @description Signing in also needs a code from an app, as the owner has set up. Known
-                 *     from the last check, absent before the first.
+                 * Format: date-time
+                 * @description The company asks for it, and until then the owner has time. Absent: nobody asks.
                  */
-                two_step?: boolean | null;
+                two_step_due_at?: string | null;
+                /** @description An administrator decided that this one does not need it. */
+                two_step_exempt: boolean;
+                /**
+                 * @description That time is over: the password alone opens nothing until the owner has set it up. Mail
+                 *     arrives, and app passwords that were there before go on.
+                 */
+                two_step_locked: boolean;
                 /**
                  * Format: int64
                  * @description At the last check. Absent before the first.
@@ -7969,6 +8622,11 @@ export interface components {
                 email: string;
                 /** Format: uuid */
                 id: string;
+                /**
+                 * Format: date-time
+                 * @description The last complete sign-in to a portal. Absent if there was none.
+                 */
+                last_sign_in_at?: string | null;
                 mfa_enabled: boolean;
                 /** @description Added for this person, on top of what the role includes. */
                 permissions: components["schemas"]["Permission"][];
@@ -8045,6 +8703,8 @@ export interface components {
             page: components["schemas"]["PageInfo"];
         };
         LoginRecord: {
+            /** @description Two letters. Absent if it is not known. */
+            country?: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: uuid */
@@ -8146,6 +8806,8 @@ export interface components {
              *     Nobody can sign in, and all changes except suspending answer 409.
              */
             moving: boolean;
+            /** @description Can be opened from everywhere, whatever networks the company allows. */
+            networks_exempt: boolean;
             /**
              * Format: date-time
              * @description Its mail server was restored to a time before the last new password. As the old one may
@@ -8165,11 +8827,19 @@ export interface components {
             sending_block?: components["schemas"]["SendingBlock"] | null;
             status: components["schemas"]["MailboxStatus"];
             suspension_reason?: components["schemas"]["SuspensionReason"] | null;
+            two_step?: components["schemas"]["TwoStepState"] | null;
             /**
-             * @description Signing in also needs a code from an app, as the owner has set up. Known
-             *     from the last check, absent before the first.
+             * Format: date-time
+             * @description The company asks for it, and until then the owner has time. Absent: nobody asks.
              */
-            two_step?: boolean | null;
+            two_step_due_at?: string | null;
+            /** @description An administrator decided that this one does not need it. */
+            two_step_exempt: boolean;
+            /**
+             * @description That time is over: the password alone opens nothing until the owner has set it up. Mail
+             *     arrives, and app passwords that were there before go on.
+             */
+            two_step_locked: boolean;
             /**
              * Format: int64
              * @description At the last check. Absent before the first.
@@ -8251,6 +8921,37 @@ export interface components {
             /** @description For people. */
             message: string;
         };
+        MailboxSecurity: {
+            address: string;
+            app_passwords: components["schemas"]["AppPassword"][];
+            /** @description `false`: two-step sign-in has to be set up first. */
+            app_passwords_allowed: boolean;
+            /** @description The company asks for two-step sign-in. */
+            asked: boolean;
+            display_name?: string | null;
+            /** Format: date-time */
+            due_at?: string | null;
+            /** Format: date-time */
+            ends_at: string;
+            /** @description That time is over: the password alone opens nothing until it is set up. */
+            locked: boolean;
+            may_use: components["schemas"]["MayUse"];
+            /** @description The mailbox can be opened only from the networks of the company. */
+            networks_limited: boolean;
+            /** @description The mail server does not have the last change yet. */
+            pending: boolean;
+            /** @description The name of the brand. */
+            product: string;
+            proof: components["schemas"]["ProofNeeded"];
+            /** @description Came with a recovery code: a new set-up and a new password are all that is possible. */
+            recovering: boolean;
+            /** Format: int64 */
+            recovery_codes_left: number;
+            /** @description Of the private address that works now. */
+            recovery_hint?: string | null;
+            two_step: boolean;
+            webmail_url: string;
+        };
         MailboxSignIn: {
             /** @description Absent if it is not known, and for further ones after the first of a day. */
             address?: string | null;
@@ -8258,6 +8959,8 @@ export interface components {
             app_password?: string | null;
             /** Format: int32 */
             count: number;
+            /** @description Two letters. Absent if it is not known. */
+            country?: string | null;
             /** Format: date */
             day: string;
             /** Format: date-time */
@@ -8265,11 +8968,45 @@ export interface components {
             /** Format: date-time */
             last_at: string;
             /** @enum {string} */
-            result: "ok" | "wrong_password" | "code_missing" | "suspended";
+            result: "ok" | "wrong_password" | "code_missing" | "suspended" | "wrong_network";
             /** @enum {string} */
             way: "webmail" | "imap" | "pop3" | "sending" | "other";
         };
+        /** @description What a company asks of the owners of its mailboxes, and how far they are. */
+        MailboxSignInRules: {
+            /** Format: int64 */
+            exempt: number;
+            /**
+             * Format: int64
+             * @description The time is over, and the mailbox waits for its owner.
+             */
+            locked: number;
+            /** Format: int64 */
+            missing: number;
+            /** @description The only networks from which the mailboxes can be opened. Empty: from everywhere. */
+            networks: string[];
+            /** Format: int64 */
+            networks_exempt: number;
+            /**
+             * Format: int64
+             * @description Mailboxes of people: the sum of the next four.
+             */
+            people: number;
+            /** Format: int64 */
+            set_up: number;
+            /**
+             * Format: int32
+             * @description Days that each owner has to set up two-step sign-in. Absent: it is not asked for.
+             */
+            two_step_days?: number | null;
+        };
         MailboxSignIns: components["schemas"]["MailLogLimits"] & {
+            /**
+             * @description From which countries somebody has signed in, the last one first. Kept for a year after
+             *     that, longer than the log.
+             */
+            countries: components["schemas"]["SeenCountry"][];
+            country_source?: components["schemas"]["CountrySource"] | null;
             /** @description One for each way. Kept longer than the log. */
             last: components["schemas"]["MailboxLastSignIn"][];
             /** @description Newest first, at most 500. */
@@ -8282,6 +9019,8 @@ export interface components {
          *     applies as well: whatever one of the two forbids is forbidden.
          */
         MailboxUses: {
+            /** @description Calendar and contacts for phones and other programs. Webmail does not need it. */
+            dav: boolean;
             /** @description Reading with mail programs. Webmail does not need it. */
             imap: boolean;
             /** @description Editing filters from mail programs. Webmail does not need it. */
@@ -9046,10 +9785,17 @@ export interface components {
             reason?: components["schemas"]["SuspensionReason"] | null;
         };
         /** @enum {string} */
-        ManyMailboxesAction: "suspend" | "restore" | "delete" | "change";
+        ManyMailboxesAction: "suspend" | "restore" | "delete" | "change" | "remind";
         ManyMailboxesDone: {
             /** @description One for each mailbox, in the order of the request. */
             results: components["schemas"]["MailboxRow"][];
+        };
+        MayUse: {
+            active_sync: boolean;
+            dav: boolean;
+            imap: boolean;
+            pop3: boolean;
+            sending: boolean;
         };
         Me: {
             /**
@@ -9070,6 +9816,11 @@ export interface components {
             tenant: components["schemas"]["TenantRef"];
             /** @description Absent for the platform. */
             tenant_name?: string | null;
+            /**
+             * Format: date-time
+             * @description The company will require two-step sign-in from this time on. Absent before it asks and after the time has come.
+             */
+            two_step_required_from?: string | null;
         };
         Membership: {
             address: string;
@@ -9141,11 +9892,45 @@ export interface components {
             /** @description From the link that came into the mailbox. */
             token: string;
         };
+        NetworksPreview: {
+            country_source?: components["schemas"]["CountrySource"] | null;
+            covers_you: boolean;
+            /**
+             * Format: int32
+             * @description So many days the mail log was looked at: 30, or fewer if it is not kept for so long.
+             */
+            days: number;
+            /**
+             * Format: int64
+             * @description Mailboxes that the list would hold for.
+             */
+            mailboxes_limited: number;
+            /**
+             * Format: int64
+             * @description How many of them were opened from outside the list in these days.
+             */
+            mailboxes_outside: number;
+            /** @description As they would be stored. */
+            networks: string[];
+            /**
+             * @description Newest first, at most 200: one for each mailbox, way and network. Absent without the
+             *     right to see the mail log.
+             */
+            sign_ins?: components["schemas"]["OutsideSignIn"][] | null;
+            /**
+             * Format: int64
+             * @description How many there are. Absent as well.
+             */
+            total?: number | null;
+            /** @description From where you are asking. */
+            your_address: string;
+        };
         NewMailboxAddress: {
             /** @description In the domain of the mailbox. */
             address: string;
         };
         NewMailboxPassword: {
+            confirm?: components["schemas"]["Confirm"] | null;
             /**
              * @description The private address for a forgotten password goes on helping, if it is older than 30
              *     days. Without it the address is removed: whoever had the mailbox until now could get a
@@ -9177,11 +9962,29 @@ export interface components {
             /** @description The customer agreed to less than 24 hours of notice. */
             short_notice?: boolean;
         };
+        NewOwnPassword: {
+            /** @description From the app of the owner, with two-step sign-in. */
+            code?: string | null;
+            /** Format: password */
+            new_password: string;
+            /**
+             * Format: password
+             * @description The present one.
+             */
+            password: string;
+        };
         NewPassword: {
             /** Format: password */
             password: string;
             /** @description From the link in the email. */
             token: string;
+        };
+        NewSecurityLink: {
+            confirm?: null | components["schemas"]["Confirm"];
+            /** @description An address that the owner can read already, not one of this mailbox. */
+            email?: string | null;
+            /** @description `true`: the answer has the link, once, and you pass it on. */
+            link?: boolean;
         };
         NextPeriod: {
             /** Format: int32 */
@@ -9243,6 +10046,22 @@ export interface components {
         OldMailSignIn: "password" | "app_password" | "microsoft";
         /** @enum {string} */
         OldMailState: "none" | "waiting" | "copying" | "done" | "failed";
+        /** @description The body of a route that had none before. Other keys are ignored, as the whole body was. */
+        OnlyConfirm: {
+            confirm?: components["schemas"]["Confirm"] | null;
+        };
+        OpenMailbox: {
+            /** @description Of the mailbox. Not with `token`. */
+            address?: string | null;
+            /** @description From the app of the owner. */
+            code?: string | null;
+            /** Format: password */
+            password: string;
+            /** @description Instead of the code, once each. Then only a new set-up is possible. */
+            recovery_code?: string | null;
+            /** @description From a link, behind `#token=`. It is used up. */
+            token?: string | null;
+        };
         /** @description Something to pay online. */
         OpenPayment: {
             /** Format: int64 */
@@ -9271,6 +10090,39 @@ export interface components {
              * @description Your own customer if absent.
              */
             customer?: string | null;
+        };
+        /** @description Somebody who signed in from outside the list. */
+        OutsideSignIn: {
+            address: string;
+            /** @description Two letters. Absent if it is not known. */
+            country?: string | null;
+            last_address: string;
+            /** Format: date-time */
+            last_at: string;
+            /** Format: uuid */
+            mailbox: string;
+            /** @description The network around the address: mobile phones change the rest all the time. */
+            network: string;
+            /** @enum {string} */
+            way: "webmail" | "imap" | "pop3" | "sending" | "other";
+        };
+        OwnerProof: {
+            /** @description From the present app of the owner, with two-step sign-in. */
+            code?: string | null;
+            /**
+             * Format: password
+             * @description The present one, once more.
+             */
+            password: string;
+        };
+        OwnSessions: {
+            country_source?: components["schemas"]["CountrySource"] | null;
+            data: components["schemas"]["SessionInfo"][];
+        };
+        OwnSignIns: {
+            country_source?: components["schemas"]["CountrySource"] | null;
+            data: components["schemas"]["LoginRecord"][];
+            page: components["schemas"]["PageInfo"];
         };
         OwnSubscription: {
             /** @description It ends then instead of being renewed. */
@@ -9464,6 +10316,20 @@ export interface components {
         };
         /** @enum {string} */
         PlanStatus: "active" | "retired";
+        PortalRules: {
+            covers_you: boolean;
+            networks: string[];
+            /** Format: int64 */
+            people: number;
+            two_step: components["schemas"]["TwoStep"];
+            /** Format: int64 */
+            without_two_step: number;
+            your_address: string;
+        };
+        PreviewNetworks: {
+            /** @description At most 20 addresses or networks. Empty: from everywhere. */
+            networks: string[];
+        };
         PreviewOrder: components["schemas"]["Choice"] & {
             /**
              * Format: uuid
@@ -9471,6 +10337,11 @@ export interface components {
              */
             customer?: string | null;
         };
+        /**
+         * @description What the owner has to show besides the password before two-step sign-in is set up.
+         * @enum {string}
+         */
+        ProofNeeded: "none" | "code" | "private" | "mailbox" | "administrator";
         /** @description For a page that nobody is signed in to. */
         PublicBrand: components["schemas"]["Look"] & {
             /** @description Whether the host belongs to a brand. If not, this is the platform's look. */
@@ -9670,6 +10541,24 @@ export interface components {
             /** @description Without your own. */
             resellers: components["schemas"]["TenantHit"][];
         };
+        /** @description What the page behind a link shows before the password is asked for. */
+        SecurityLink: {
+            address: string;
+            /** Format: date-time */
+            expires_at: string;
+            product: string;
+        };
+        SeenCountry: {
+            /** @description Two letters. */
+            country: string;
+            /** Format: date-time */
+            first_at: string;
+            /**
+             * Format: date-time
+             * @description Up to an hour late.
+             */
+            last_at: string;
+        };
         /** @description What a mailbox sent. Counted from the reports of the mail server, a few seconds late. */
         Sending: {
             /** @description The last 30 days, oldest first. Days without anything are absent. */
@@ -9727,6 +10616,12 @@ export interface components {
             /** Format: date-time */
             start: string;
         };
+        SentTo: {
+            /** @description Of the private address. */
+            hint?: string | null;
+            /** @description `private` or `mailbox`. */
+            to: components["schemas"]["ProofNeeded"];
+        };
         ServiceAlert: {
             /** @description What to do first. */
             action: string;
@@ -9752,6 +10647,8 @@ export interface components {
             summary: string;
         };
         SessionInfo: {
+            /** @description Two letters. Absent if it is not known. */
+            country?: string | null;
             /** Format: date-time */
             created_at: string;
             /** @description The session that made this request. */
@@ -9818,8 +10715,14 @@ export interface components {
             main: string;
         };
         SetPermissions: {
+            confirm?: components["schemas"]["Confirm"] | null;
             /** @description Everything this person gets on top of the role. An empty list removes all. */
             permissions: components["schemas"]["Permission"][];
+        };
+        SetPortalRules: {
+            confirm?: null | components["schemas"]["Confirm"];
+            networks: string[];
+            two_step: components["schemas"]["TwoStep"];
         };
         SetPrice: {
             /**
@@ -9849,6 +10752,7 @@ export interface components {
             reseller?: string | null;
         };
         SetRole: {
+            confirm?: components["schemas"]["Confirm"] | null;
             role: components["schemas"]["Role"];
         };
         SharedMailboxMembers: {
@@ -10172,6 +11076,31 @@ export interface components {
              */
             amount_minor: number;
         };
+        TwoStep: "optional" | {
+            /**
+             * Format: date-time
+             * @description Everybody needs it from this time on, at most 30 days ahead. A time in the past means now.
+             */
+            required_from: string;
+        };
+        /**
+         * @description Mailboxes of people, by their two-step sign-in.
+         * @enum {string}
+         */
+        TwoStepFilter: "on" | "missing" | "locked" | "exempt";
+        /**
+         * @description Whether the owner of a mailbox has set up two-step sign-in.
+         * @enum {string}
+         */
+        TwoStepState: "on" | "off" | "unknown";
+        TwoStepToSetUp: {
+            /** Format: date-time */
+            expires_at: string;
+            /** @description For typing into the app by hand. */
+            secret: string;
+            /** @description `otpauth://` address for the QR code. */
+            url: string;
+        };
         /** @description Mail to a name that nobody has. */
         UnknownAddress: {
             address: string;
@@ -10297,6 +11226,11 @@ export interface components {
             email: string;
             /** Format: uuid */
             id: string;
+            /**
+             * Format: date-time
+             * @description The last complete sign-in to a portal. Absent if there was none.
+             */
+            last_sign_in_at?: string | null;
             mfa_enabled: boolean;
             /** @description Added for this person, on top of what the role includes. */
             permissions: components["schemas"]["Permission"][];
@@ -10418,7 +11352,9 @@ export type ApiResponseBrandSettings = components['schemas']['ApiResponse_BrandS
 export type ApiResponseCloudflarePlan = components['schemas']['ApiResponse_CloudflarePlan'];
 export type ApiResponseCodeAccepted = components['schemas']['ApiResponse_CodeAccepted'];
 export type ApiResponseConnection = components['schemas']['ApiResponse_Connection'];
+export type ApiResponseCountryWarnings = components['schemas']['ApiResponse_CountryWarnings'];
 export type ApiResponseCreatedApiKey = components['schemas']['ApiResponse_CreatedApiKey'];
+export type ApiResponseCreatedAppPassword = components['schemas']['ApiResponse_CreatedAppPassword'];
 export type ApiResponseCustomer = components['schemas']['ApiResponse_Customer'];
 export type ApiResponseDashboard = components['schemas']['ApiResponse_Dashboard'];
 export type ApiResponseDocumentDetail = components['schemas']['ApiResponse_DocumentDetail'];
@@ -10430,8 +11366,11 @@ export type ApiResponseForwarder = components['schemas']['ApiResponse_Forwarder'
 export type ApiResponseImport = components['schemas']['ApiResponse_Import'];
 export type ApiResponseImportResult = components['schemas']['ApiResponse_ImportResult'];
 export type ApiResponseInvitedMailbox = components['schemas']['ApiResponse_InvitedMailbox'];
+export type ApiResponseLinkedMailbox = components['schemas']['ApiResponse_LinkedMailbox'];
 export type ApiResponseMailbox = components['schemas']['ApiResponse_Mailbox'];
 export type ApiResponseMailboxRecovery = components['schemas']['ApiResponse_MailboxRecovery'];
+export type ApiResponseMailboxSecurity = components['schemas']['ApiResponse_MailboxSecurity'];
+export type ApiResponseMailboxSignInRules = components['schemas']['ApiResponse_MailboxSignInRules'];
 export type ApiResponseMailboxSignIns = components['schemas']['ApiResponse_MailboxSignIns'];
 export type ApiResponseMailImport = components['schemas']['ApiResponse_MailImport'];
 export type ApiResponseMailImportDetail = components['schemas']['ApiResponse_MailImportDetail'];
@@ -10451,6 +11390,7 @@ export type ApiResponseMfaSetup = components['schemas']['ApiResponse_MfaSetup'];
 export type ApiResponseMicrosoftCommands = components['schemas']['ApiResponse_MicrosoftCommands'];
 export type ApiResponseMicrosoftConsentLink = components['schemas']['ApiResponse_MicrosoftConsentLink'];
 export type ApiResponseMyBrand = components['schemas']['ApiResponse_MyBrand'];
+export type ApiResponseNetworksPreview = components['schemas']['ApiResponse_NetworksPreview'];
 export type ApiResponseOptionParty = components['schemas']['ApiResponse_Option_Party'];
 export type ApiResponseOptionSupportSeller = components['schemas']['ApiResponse_Option_SupportSeller'];
 export type ApiResponseOwnTenant = components['schemas']['ApiResponse_OwnTenant'];
@@ -10461,6 +11401,7 @@ export type ApiResponsePayment = components['schemas']['ApiResponse_Payment'];
 export type ApiResponsePaymentRequest = components['schemas']['ApiResponse_PaymentRequest'];
 export type ApiResponsePlan = components['schemas']['ApiResponse_Plan'];
 export type ApiResponsePlanPrice = components['schemas']['ApiResponse_PlanPrice'];
+export type ApiResponsePortalRules = components['schemas']['ApiResponse_PortalRules'];
 export type ApiResponsePublicBrand = components['schemas']['ApiResponse_PublicBrand'];
 export type ApiResponseQuote = components['schemas']['ApiResponse_Quote'];
 export type ApiResponseRecoveryCodes = components['schemas']['ApiResponse_RecoveryCodes'];
@@ -10468,7 +11409,9 @@ export type ApiResponseRecoveryLink = components['schemas']['ApiResponse_Recover
 export type ApiResponseRefund = components['schemas']['ApiResponse_Refund'];
 export type ApiResponseReseller = components['schemas']['ApiResponse_Reseller'];
 export type ApiResponseSearchHits = components['schemas']['ApiResponse_SearchHits'];
+export type ApiResponseSecurityLink = components['schemas']['ApiResponse_SecurityLink'];
 export type ApiResponseSending = components['schemas']['ApiResponse_Sending'];
+export type ApiResponseSentTo = components['schemas']['ApiResponse_SentTo'];
 export type ApiResponseSharedMailboxMembers = components['schemas']['ApiResponse_SharedMailboxMembers'];
 export type ApiResponseSignIn = components['schemas']['ApiResponse_SignIn'];
 export type ApiResponseSubscription = components['schemas']['ApiResponse_Subscription'];
@@ -10477,6 +11420,7 @@ export type ApiResponseSupportGrant = components['schemas']['ApiResponse_Support
 export type ApiResponseTaxSettings = components['schemas']['ApiResponse_TaxSettings'];
 export type ApiResponseTenantUsage = components['schemas']['ApiResponse_TenantUsage'];
 export type ApiResponseTopUp = components['schemas']['ApiResponse_TopUp'];
+export type ApiResponseTwoStepToSetUp = components['schemas']['ApiResponse_TwoStepToSetUp'];
 export type ApiResponseUnknownAddresses = components['schemas']['ApiResponse_UnknownAddresses'];
 export type ApiResponseUser = components['schemas']['ApiResponse_User'];
 export type ApiResponseUserPermissions = components['schemas']['ApiResponse_UserPermissions'];
@@ -10499,6 +11443,7 @@ export type BackupKind = components['schemas']['BackupKind'];
 export type BackupResult = components['schemas']['BackupResult'];
 export type BackupServer = components['schemas']['BackupServer'];
 export type BeginMfaSetup = components['schemas']['BeginMfaSetup'];
+export type BeginTwoStep = components['schemas']['BeginTwoStep'];
 export type BillingState = components['schemas']['BillingState'];
 export type BlockCustomerSending = components['schemas']['BlockCustomerSending'];
 export type BlocklistEntry = components['schemas']['BlocklistEntry'];
@@ -10515,6 +11460,7 @@ export type CatchAll = components['schemas']['CatchAll'];
 export type Change = components['schemas']['Change'];
 export type ChangeAbuseCase = components['schemas']['ChangeAbuseCase'];
 export type ChangeContact = components['schemas']['ChangeContact'];
+export type ChangeCountryWarnings = components['schemas']['ChangeCountryWarnings'];
 export type ChangeEmail = components['schemas']['ChangeEmail'];
 export type ChangeForwarder = components['schemas']['ChangeForwarder'];
 export type ChangeImport = components['schemas']['ChangeImport'];
@@ -10528,6 +11474,7 @@ export type ChangeOfManyMailboxes = components['schemas']['ChangeOfManyMailboxes
 export type ChangeOldMailbox = components['schemas']['ChangeOldMailbox'];
 export type ChangePassword = components['schemas']['ChangePassword'];
 export type ChangePlan = components['schemas']['ChangePlan'];
+export type ChangeSignInRules = components['schemas']['ChangeSignInRules'];
 export type ChangeTenant = components['schemas']['ChangeTenant'];
 export type Choice = components['schemas']['Choice'];
 export type ChooseMailNode = components['schemas']['ChooseMailNode'];
@@ -10540,12 +11487,18 @@ export type CloudflarePlan = components['schemas']['CloudflarePlan'];
 export type CloudflarePreview = components['schemas']['CloudflarePreview'];
 export type Code = components['schemas']['Code'];
 export type CodeAccepted = components['schemas']['CodeAccepted'];
+export type Confirm = components['schemas']['Confirm'];
 export type ConfirmEmail = components['schemas']['ConfirmEmail'];
+export type ConfirmTwoStep = components['schemas']['ConfirmTwoStep'];
 export type Connection = components['schemas']['Connection'];
 export type Contents = components['schemas']['Contents'];
+export type CountrySource = components['schemas']['CountrySource'];
+export type CountryWarnings = components['schemas']['CountryWarnings'];
 export type CreateApiKey = components['schemas']['CreateApiKey'];
+export type CreateAppPassword = components['schemas']['CreateAppPassword'];
 export type CreateCustomer = components['schemas']['CreateCustomer'];
 export type CreatedApiKey = components['schemas']['CreatedApiKey'];
+export type CreatedAppPassword = components['schemas']['CreatedAppPassword'];
 export type CreateForwarder = components['schemas']['CreateForwarder'];
 export type CreateImport = components['schemas']['CreateImport'];
 export type CreateList = components['schemas']['CreateList'];
@@ -10605,6 +11558,7 @@ export type InviteOwner = components['schemas']['InviteOwner'];
 export type InviteUser = components['schemas']['InviteUser'];
 export type IssueCreditNote = components['schemas']['IssueCreditNote'];
 export type LastJob = components['schemas']['LastJob'];
+export type LinkedMailbox = components['schemas']['LinkedMailbox'];
 export type LinkToken = components['schemas']['LinkToken'];
 export type ListResponseAbuseCase = components['schemas']['ListResponse_AbuseCase'];
 export type ListResponseAlias = components['schemas']['ListResponse_Alias'];
@@ -10655,7 +11609,9 @@ export type MailboxLastSignIn = components['schemas']['MailboxLastSignIn'];
 export type MailboxRecovery = components['schemas']['MailboxRecovery'];
 export type MailboxRow = components['schemas']['MailboxRow'];
 export type MailboxRowError = components['schemas']['MailboxRowError'];
+export type MailboxSecurity = components['schemas']['MailboxSecurity'];
 export type MailboxSignIn = components['schemas']['MailboxSignIn'];
+export type MailboxSignInRules = components['schemas']['MailboxSignInRules'];
 export type MailboxSignIns = components['schemas']['MailboxSignIns'];
 export type MailboxStatus = components['schemas']['MailboxStatus'];
 export type MailboxUses = components['schemas']['MailboxUses'];
@@ -10708,6 +11664,7 @@ export type MailServer = components['schemas']['MailServer'];
 export type ManyMailboxes = components['schemas']['ManyMailboxes'];
 export type ManyMailboxesAction = components['schemas']['ManyMailboxesAction'];
 export type ManyMailboxesDone = components['schemas']['ManyMailboxesDone'];
+export type MayUse = components['schemas']['MayUse'];
 export type Me = components['schemas']['Me'];
 export type Membership = components['schemas']['Membership'];
 export type Memberships = components['schemas']['Memberships'];
@@ -10719,10 +11676,13 @@ export type MicrosoftTenant = components['schemas']['MicrosoftTenant'];
 export type MoveCustomer = components['schemas']['MoveCustomer'];
 export type MyBrand = components['schemas']['MyBrand'];
 export type NameAddress = components['schemas']['NameAddress'];
+export type NetworksPreview = components['schemas']['NetworksPreview'];
 export type NewMailboxAddress = components['schemas']['NewMailboxAddress'];
 export type NewMailboxPassword = components['schemas']['NewMailboxPassword'];
 export type NewMailMove = components['schemas']['NewMailMove'];
+export type NewOwnPassword = components['schemas']['NewOwnPassword'];
 export type NewPassword = components['schemas']['NewPassword'];
+export type NewSecurityLink = components['schemas']['NewSecurityLink'];
 export type NextPeriod = components['schemas']['NextPeriod'];
 export type Offer = components['schemas']['Offer'];
 export type OldMailbox = components['schemas']['OldMailbox'];
@@ -10732,9 +11692,15 @@ export type OldMailProtocol = components['schemas']['OldMailProtocol'];
 export type OldMailServer = components['schemas']['OldMailServer'];
 export type OldMailSignIn = components['schemas']['OldMailSignIn'];
 export type OldMailState = components['schemas']['OldMailState'];
+export type OnlyConfirm = components['schemas']['OnlyConfirm'];
+export type OpenMailbox = components['schemas']['OpenMailbox'];
 export type OpenPayment = components['schemas']['OpenPayment'];
 export type OpenSupport = components['schemas']['OpenSupport'];
 export type Order = components['schemas']['Order'];
+export type OutsideSignIn = components['schemas']['OutsideSignIn'];
+export type OwnerProof = components['schemas']['OwnerProof'];
+export type OwnSessions = components['schemas']['OwnSessions'];
+export type OwnSignIns = components['schemas']['OwnSignIns'];
 export type OwnSubscription = components['schemas']['OwnSubscription'];
 export type OwnTenant = components['schemas']['OwnTenant'];
 export type PageInfo = components['schemas']['PageInfo'];
@@ -10752,7 +11718,10 @@ export type Permission = components['schemas']['Permission'];
 export type Plan = components['schemas']['Plan'];
 export type PlanPrice = components['schemas']['PlanPrice'];
 export type PlanStatus = components['schemas']['PlanStatus'];
+export type PortalRules = components['schemas']['PortalRules'];
+export type PreviewNetworks = components['schemas']['PreviewNetworks'];
 export type PreviewOrder = components['schemas']['PreviewOrder'];
+export type ProofNeeded = components['schemas']['ProofNeeded'];
 export type PublicBrand = components['schemas']['PublicBrand'];
 export type QueuedMessage = components['schemas']['QueuedMessage'];
 export type QueuedRecipient = components['schemas']['QueuedRecipient'];
@@ -10775,11 +11744,14 @@ export type ResellerKind = components['schemas']['ResellerKind'];
 export type RestoreMailbox = components['schemas']['RestoreMailbox'];
 export type Role = components['schemas']['Role'];
 export type SearchHits = components['schemas']['SearchHits'];
+export type SecurityLink = components['schemas']['SecurityLink'];
+export type SeenCountry = components['schemas']['SeenCountry'];
 export type Sending = components['schemas']['Sending'];
 export type SendingBlock = components['schemas']['SendingBlock'];
 export type SendingCounts = components['schemas']['SendingCounts'];
 export type SendingDay = components['schemas']['SendingDay'];
 export type SendingHour = components['schemas']['SendingHour'];
+export type SentTo = components['schemas']['SentTo'];
 export type ServiceAlert = components['schemas']['ServiceAlert'];
 export type SessionInfo = components['schemas']['SessionInfo'];
 export type SetAbsence = components['schemas']['SetAbsence'];
@@ -10789,6 +11761,7 @@ export type SetCreditLimit = components['schemas']['SetCreditLimit'];
 export type SetImportSwitch = components['schemas']['SetImportSwitch'];
 export type SetMainDomain = components['schemas']['SetMainDomain'];
 export type SetPermissions = components['schemas']['SetPermissions'];
+export type SetPortalRules = components['schemas']['SetPortalRules'];
 export type SetPrice = components['schemas']['SetPrice'];
 export type SetRole = components['schemas']['SetRole'];
 export type SharedMailboxMembers = components['schemas']['SharedMailboxMembers'];
@@ -10820,6 +11793,10 @@ export type TenantStatus = components['schemas']['TenantStatus'];
 export type TenantUsage = components['schemas']['TenantUsage'];
 export type TopUp = components['schemas']['TopUp'];
 export type TopUpWallet = components['schemas']['TopUpWallet'];
+export type TwoStep = components['schemas']['TwoStep'];
+export type TwoStepFilter = components['schemas']['TwoStepFilter'];
+export type TwoStepState = components['schemas']['TwoStepState'];
+export type TwoStepToSetUp = components['schemas']['TwoStepToSetUp'];
 export type UnknownAddress = components['schemas']['UnknownAddress'];
 export type UnknownAddresses = components['schemas']['UnknownAddresses'];
 export type Usage = components['schemas']['Usage'];
@@ -12938,6 +13915,321 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_customers_id_sign_in_rules_countries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CountryWarnings"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    put_customers_id_sign_in_rules_countries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeCountryWarnings"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CountryWarnings"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_customers_id_sign_in_rules_mailboxes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailboxSignInRules"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    put_customers_id_sign_in_rules_mailboxes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeSignInRules"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailboxSignInRules"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_customers_id_sign_in_rules_mailboxes_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewNetworks"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_NetworksPreview"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    of_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PortalRules"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_of_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPortalRules"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PortalRules"];
+                };
             };
             403: {
                 headers: {
@@ -16561,6 +17853,693 @@ export interface operations {
             };
         };
     };
+    get_mailbox_security: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailboxSecurity"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mailbox_security_app_passwords: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAppPassword"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CreatedAppPassword"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_mailbox_security_app_passwords: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailboxSecurity"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_mailbox_security_app_passwords_app_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app_password: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailboxSecurity"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mailbox_security_close: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_mailbox_security_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkToken"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SecurityLink"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mailbox_security_open: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenMailbox"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailboxSecurity"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mailbox_security_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewOwnPassword"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailboxSecurity"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mailbox_security_recovery_codes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerProof"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RecoveryCodes"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mailbox_security_two_step_begin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BeginTwoStep"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_TwoStepToSetUp"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mailbox_security_two_step_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmTwoStep"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RecoveryCodes"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mailbox_security_two_step_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SentTo"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mailbox_security_two_step_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerProof"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailboxSecurity"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_mailboxes: {
         parameters: {
             query?: {
@@ -16581,6 +18560,8 @@ export interface operations {
                 /** @description Part of the address, in any case. */
                 search?: string;
                 status?: components["schemas"]["MailboxStatus"];
+                /** @description Mailboxes of people by two-step sign-in. `missing`: neither set up, nor locked, nor exempt. */
+                two_step?: components["schemas"]["TwoStepFilter"];
                 /**
                  * @description Only active ones of persons without a sign-in since this day, in Indian time. Needs
                  *     `mail-log:read` as well, and is noted in the audit log.
@@ -17976,6 +19957,63 @@ export interface operations {
             };
         };
     };
+    post_mailboxes_id_two_step_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSecurityLink"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_LinkedMailbox"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     post_mailboxes_bulk: {
         parameters: {
             query?: never;
@@ -18033,6 +20071,8 @@ export interface operations {
                 /** @description Part of the address, in any case. */
                 search?: string;
                 status?: components["schemas"]["MailboxStatus"];
+                /** @description Mailboxes of people by two-step sign-in. `missing`: neither set up, nor locked, nor exempt. */
+                two_step?: components["schemas"]["TwoStepFilter"];
                 /**
                  * @description Only active ones of persons without a sign-in since this day, in Indian time. Needs
                  *     `mail-log:read` as well, and is noted in the audit log.
@@ -18373,7 +20413,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListResponse_LoginRecord"];
+                    "application/json": components["schemas"]["OwnSignIns"];
                 };
             };
         };
@@ -18586,7 +20626,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponse_Vec_SessionInfo"];
+                    "application/json": components["schemas"]["OwnSessions"];
                 };
             };
         };
@@ -19867,6 +21907,100 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    of_reseller: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PortalRules"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_of_reseller: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPortalRules"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PortalRules"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -21380,13 +23514,25 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OnlyConfirm"] | null;
+            };
+        };
         responses: {
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
             };
             404: {
                 headers: {

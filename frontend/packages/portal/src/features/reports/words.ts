@@ -92,6 +92,7 @@ export const RESULTS: Record<MailboxSignIn["result"], readonly [tone: Tone, text
   wrong_password: ["error", "Wrong password"],
   code_missing: ["warning", "Needs an app password"],
   suspended: ["neutral", "Mailbox suspended"],
+  wrong_network: ["error", "Right password, network not allowed"],
 };
 
 const DAY = 86_400_000;
