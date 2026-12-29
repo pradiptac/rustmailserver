@@ -481,21 +481,23 @@ await part("recovery", async () => {
 
 await part("bulk", async () => {
   const boxes = [];
-  for (const what of ["bulk-a", "bulk-b", "bulk-c", "bulk-d"]) boxes.push(await make(what));
+  // Those of a run just before are still being destroyed, so only the own ones are searched for.
+  const own = `bulk-${mark}`;
+  for (const one of ["a", "b", "c", "d"]) boxes.push(await make(`${own}-${one}`));
   const box = (address, on = page) => on.getByRole("checkbox", { name: `Choose ${address}`, exact: true });
   const bar = page.locator("[data-slot=selection]");
-  await listed("users-bulk");
+  await listed(`users-${own}`);
   // With the keyboard only, and across two searches.
   await box(boxes[0].address).focus();
   await page.keyboard.press("Space");
   await bar.getByText("1 chosen").waitFor();
   const all = bar.getByLabel("Choose all shown");
   assert(await all.evaluate((one) => one.indeterminate), "some are chosen, not all");
-  await page.getByLabel("Search addresses").fill(named("bulk-b"));
+  await page.getByLabel("Search addresses").fill(named(`${own}-b`));
   await row(boxes[0].address).waitFor({ state: "detached" });
   await box(boxes[1].address).check();
   await bar.getByText("2 chosen, 1 of them not shown now").waitFor();
-  await page.getByLabel("Search addresses").fill("users-bulk");
+  await page.getByLabel("Search addresses").fill(`users-${own}`);
   await row(boxes[0].address).waitFor();
   await all.check();
   await bar.getByText("4 chosen").waitFor();

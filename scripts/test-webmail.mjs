@@ -549,7 +549,8 @@ async function nodes() {
     await before.getByText("Only on the new server").first().waitFor();
     await before.context().close();
   } finally {
-    sql(`UPDATE mail.domains SET mail_node_id =
+    // As a move does it: the worker visits the domain at once, else its names rest for longer.
+    sql(`UPDATE mail.domains SET next_run_at = now(), mail_node_id =
          (SELECT id FROM infrastructure.mail_nodes WHERE name = 'node01') WHERE name = '${domain}'`);
     if (account) manage("node02", "x:Account/set", { destroy: [account] });
     manage("node02", "x:Domain/set", { destroy: [domainId] });

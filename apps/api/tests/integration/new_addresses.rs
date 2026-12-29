@@ -857,6 +857,46 @@ async fn an_address_that_is_given_away_rests_first() {
     o.nobody_has_the_mail_of_others().await;
 }
 
+/// The end of one deletion changes no list, so it does not begin the rest of the others again.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn mailboxes_that_are_deleted_together_do_not_hold_up_each_other() {
+    let o = office().await;
+    let w = &o.w;
+    let mut ids = vec![o.anna.clone()];
+    for name in ["ben", "cara"] {
+        let made = create(w, &o.token, &format!("{name}@example.com")).await;
+        ids.push(id_of(made.expect(202).data()));
+    }
+    for list in [
+        json!({"address": "all@example.com", "everyone": true}),
+        json!({"address": "team@example.com", "members": ids}),
+    ] {
+        let made = call(w, &o.token, "POST", "/lists", list).await;
+        made.expect(202);
+    }
+    w.provision().await;
+    for id in &ids {
+        o.delete(id, "?permanent=true").await.expect(202);
+    }
+    w.provision().await;
+    // Until the lists were written without them, no rest begins.
+    o.passes("1 minute").await;
+    assert_eq!(o.rested_minutes().await, 0);
+    let lists = "SELECT sum(revision)::int8 FROM mail.mail_forwarders WHERE kind = 'list'";
+    let before = o.count(lists).await;
+    w.sql("UPDATE mail.mailboxes SET rested = '14 minutes' WHERE local_part = 'ben'")
+        .await;
+    o.passes("1 minute").await;
+    assert_eq!(o.status(&ids[1]).await, "deleted");
+    assert_eq!(o.count(lists).await, before);
+    assert_eq!(o.rested_minutes().await, 15);
+    let others = "SELECT round(min(extract(epoch FROM rested)) / 60)::int8 FROM mail.mailboxes
+                  WHERE status = 'purging'";
+    assert_eq!(o.count(others).await, 1);
+    assert_eq!(o.count("SELECT count(*) FROM mail.list_members").await, 2);
+}
+
 /// Neither a clock that jumps ahead nor a worker that was away ends the rest.
 #[tokio::test]
 #[ignore = "needs services"]
