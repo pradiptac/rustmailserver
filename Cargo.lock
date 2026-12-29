@@ -3653,6 +3653,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "resellermail-countries"
+version = "0.13.0"
+dependencies = [
+ "ipnetwork",
+ "serde",
+ "thiserror",
+ "time",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "resellermail-crypto"
 version = "0.13.0"
 dependencies = [

@@ -18,6 +18,7 @@ resellermail-runtime = { path = "crates/runtime" }
 resellermail-metrics = { path = "crates/metrics" }
 resellermail-monitoring = { path = "crates/monitoring" }
 resellermail-mail-engine = { path = "crates/mail-engine" }
+resellermail-countries = { path = "crates/countries" }
 resellermail-crypto = { path = "crates/crypto" }
 resellermail-rbac = { path = "crates/rbac" }
 resellermail-audit = { path = "crates/audit" }
