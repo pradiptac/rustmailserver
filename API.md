@@ -2,7 +2,7 @@
 
 <!-- Written by scripts/api-md.py. Do not change it by hand: run scripts/api-types.sh. -->
 
-Version 0.13.0, 244 operations. The API describes itself at `/api/v1/openapi.json`, and this page is made from that. Rules and reasons are in [docs/05](docs/05-api-specification.md), what the product can do is in [FEATURES.md](FEATURES.md).
+Version 0.13.0, 264 operations. The API describes itself at `/api/v1/openapi.json`, and this page is made from that. Rules and reasons are in [docs/05](docs/05-api-specification.md), what the product can do is in [FEATURES.md](FEATURES.md).
 
 ## How it works
 
@@ -17,11 +17,11 @@ Version 0.13.0, 244 operations. The API describes itself at `/api/v1/openapi.jso
 - [Own account](#own-account) (19)
 - [Users](#users) (14)
 - [API keys](#api-keys) (3)
-- [Resellers](#resellers) (7)
-- [Customers](#customers) (15)
+- [Resellers](#resellers) (9)
+- [Customers](#customers) (19)
 - [Domains](#domains) (15)
-- [Mailboxes](#mailboxes) (30)
-- [Owners of mailboxes, without a sign-in](#owners-of-mailboxes-without-a-sign-in) (9)
+- [Mailboxes](#mailboxes) (31)
+- [Owners of mailboxes, without a sign-in](#owners-of-mailboxes-without-a-sign-in) (22)
 - [Forwarders](#forwarders) (5)
 - [Lists](#lists) (7)
 - [Old mail from another provider](#old-mail-from-another-provider) (21)
@@ -73,7 +73,7 @@ Sign in with address and password.
 
 ### `POST /api/v1/auth/logout`
 
-End the current session.
+End the current session. Works from every network.
 
 - **Access:** session
 - **Answer:** `204` no content
@@ -519,6 +519,28 @@ Undo a suspension or closure.
 - **Answer:** `200` [Reseller](#reseller)
 - **Refusals:** `403`, `404`, `409`
 
+### `GET /api/v1/resellers/{id}/sign-in-rules/portal`
+
+How the people of a reseller sign in to the portal.
+
+Its customers and the resellers below it have rules of their own.
+
+- **Access:** session
+- **Answer:** `200` [PortalRules](#portalrules)
+- **Refusals:** `403`, `404`
+
+### `PUT /api/v1/resellers/{id}/sign-in-rules/portal`
+
+Require two-step sign-in or certain networks from the people of a reseller.
+
+Works at once, also for open sessions and API keys. Never for people above the reseller.
+Needs an administrator of the reseller, or somebody above it.
+
+- **Access:** session
+- **Body:** [SetPortalRules](#setportalrules)
+- **Answer:** `200` [PortalRules](#portalrules)
+- **Refusals:** `403`, `404`, `422`, `429`
+
 ### `POST /api/v1/resellers/{id}/suspend`
 
 Stop sign-in for everyone in and below the reseller.
@@ -660,6 +682,26 @@ Tell people about sign-ins from a new country, or not.
 - **Answer:** `200` [CountryWarnings](#countrywarnings)
 - **Refusals:** `403`, `404`
 
+### `GET /api/v1/customers/{id}/sign-in-rules/mailboxes`
+
+How the owners of the mailboxes of a customer sign in, and how far they are.
+
+- **Access:** session or API key
+- **Answer:** `200` [MailboxSignInRules](#mailboxsigninrules)
+- **Refusals:** `403`, `404`
+
+### `PUT /api/v1/customers/{id}/sign-in-rules/mailboxes`
+
+Change how the owners of the mailboxes of a customer sign in.
+
+When the time for two-step sign-in is over, the password alone opens nothing until the owner
+has set it up. Mail arrives, and app passwords from before go on working.
+
+- **Access:** session
+- **Body:** [ChangeSignInRules](#changesigninrules)
+- **Answer:** `200` [MailboxSignInRules](#mailboxsigninrules)
+- **Refusals:** `403`, `404`, `409`, `422`
+
 ### `POST /api/v1/customers/{id}/sign-in-rules/mailboxes/preview`
 
 Who signed in from outside a list of networks in the last 30 days.
@@ -671,6 +713,26 @@ any more. Without `mail-log:read` the answer has only numbers.
 - **Body:** [PreviewNetworks](#previewnetworks)
 - **Answer:** `200` [NetworksPreview](#networkspreview)
 - **Refusals:** `403`, `404`, `422`
+
+### `GET /api/v1/customers/{id}/sign-in-rules/portal`
+
+How the people of a customer sign in to the portal.
+
+- **Access:** session
+- **Answer:** `200` [PortalRules](#portalrules)
+- **Refusals:** `403`, `404`
+
+### `PUT /api/v1/customers/{id}/sign-in-rules/portal`
+
+Require two-step sign-in or certain networks from the people of a customer.
+
+Works at once, also for open sessions and API keys. Never for people above the customer.
+Needs an administrator of the customer, or somebody above it.
+
+- **Access:** session
+- **Body:** [SetPortalRules](#setportalrules)
+- **Answer:** `200` [PortalRules](#portalrules)
+- **Refusals:** `403`, `404`, `422`, `429`
 
 ### `POST /api/v1/customers/{id}/suspend`
 
@@ -891,6 +953,7 @@ Mailboxes in your scope, newest first.
   - `unused_since`: date; Only active ones of persons without a sign-in since this day, in Indian time. Needs `mail-log:read` as well, and is noted in the audit log
   - `absence`: boolean; Only those with an automatic reply that has not ended
   - `awaiting_password`: boolean; Only those whose owner has not chosen a password yet
+  - `two_step`: [TwoStepFilter](#twostepfilter); Mailboxes of people by two-step sign-in. `missing`: neither set up, nor locked, nor exempt
 - **Answer:** `200` list of [Mailbox](#mailbox)
 - **Refusals:** `403`, `404`
 
@@ -911,7 +974,7 @@ mailbox of the first, but not its link.
 
 ### `POST /api/v1/mailboxes/bulk`
 
-Suspend, restore, delete or change up to 100 mailboxes.
+Suspend, restore, delete, change or remind up to 100 mailboxes.
 
 Each mailbox stands alone: what fails for one is done for the others, and `results` says so
 for each. The checks are those of the same action for one mailbox, and each counts as one
@@ -943,6 +1006,7 @@ The last sign-ins are in it only with `mail-log:read`.
   - `unused_since`: date; Only active ones of persons without a sign-in since this day, in Indian time. Needs `mail-log:read` as well, and is noted in the audit log
   - `absence`: boolean; Only those with an automatic reply that has not ended
   - `awaiting_password`: boolean; Only those whose owner has not chosen a password yet
+  - `two_step`: [TwoStepFilter](#twostepfilter); Mailboxes of people by two-step sign-in. `missing`: neither set up, nor locked, nor exempt
 - **Answer:** `200` `text/csv`
 - **Refusals:** `403`, `404`, `422`, `429`
 
@@ -1071,7 +1135,7 @@ its owner. `409` while somebody signs in to a portal with a name that would go.
 
 App passwords and API keys of a mailbox, as the mail server last had them.
 
-The owner makes them in the webmail; their secrets are shown only there and
+The owner makes them on the page of owners; their secrets are shown only there and
 only once. If the last check is older than a minute, this request asks for a
 new one: `checking` is then true, and the list is current a few seconds later.
 
@@ -1239,6 +1303,19 @@ reason `abuse`: then it is refused.
 - **Answer:** `200` [Mailbox](#mailbox)
 - **Refusals:** `403`, `404`, `409`
 
+### `POST /api/v1/mailboxes/{id}/two-step/link`
+
+Make a link with which the owner of a mailbox sets up two-step sign-in.
+
+For somebody whose mailbox waits, or whose phone is gone. The link works once and for 24
+hours, and only together with the password of the mailbox; earlier ones stop working. The
+owner is told.
+
+- **Access:** session
+- **Body:** [NewSecurityLink](#newsecuritylink)
+- **Answer:** `202` [LinkedMailbox](#linkedmailbox)
+- **Refusals:** `403`, `404`, `409`, `422`
+
 ## Owners of mailboxes, without a sign-in
 
 ### `POST /api/v1/mailbox-password/code`
@@ -1325,6 +1402,128 @@ Bring back the private address from before a change. It works again at once.
 - **Body:** [LinkToken](#linktoken)
 - **Answer:** `204` no content
 - **Refusals:** `409`, `422`, `429`
+
+### `GET /api/v1/mailbox-security`
+
+How the mailbox of the owner is opened.
+
+- **Access:** without signing in
+- **Answer:** `200` [MailboxSecurity](#mailboxsecurity)
+- **Refusals:** `401`, `429`
+
+### `POST /api/v1/mailbox-security/app-passwords`
+
+Make an app password for a phone or a mail program. Takes some seconds.
+
+- **Access:** without signing in
+- **Body:** [CreateAppPassword](#createapppassword)
+- **Answer:** `201` [CreatedAppPassword](#createdapppassword)
+- **Refusals:** `401`, `403`, `409`, `422`, `429`, `503`
+
+### `DELETE /api/v1/mailbox-security/app-passwords`
+
+Remove all app passwords of a mailbox.
+
+- **Access:** without signing in
+- **Answer:** `200` [MailboxSecurity](#mailboxsecurity)
+- **Refusals:** `401`, `409`, `429`
+
+### `DELETE /api/v1/mailbox-security/app-passwords/{app_password}`
+
+Remove one app password of a mailbox.
+
+- **Access:** without signing in
+- **Answer:** `200` [MailboxSecurity](#mailboxsecurity)
+- **Refusals:** `401`, `404`, `409`, `429`
+
+### `POST /api/v1/mailbox-security/close`
+
+Sign out of the page of owners.
+
+- **Access:** without signing in
+- **Answer:** `204` no content
+
+### `POST /api/v1/mailbox-security/link`
+
+Look at a link to the page of owners. Does not use it up.
+
+- **Access:** without signing in
+- **Body:** [LinkToken](#linktoken)
+- **Answer:** `200` [SecurityLink](#securitylink)
+- **Refusals:** `422`, `429`
+
+### `POST /api/v1/mailbox-security/open`
+
+Sign in to the page of owners.
+
+Sets a cookie for 15 minutes. `MFA_REQUIRED`: the password is right, and a code or a recovery
+code is missing. Everything else that is wrong gives the same answer, whether there is such a
+mailbox or not.
+
+- **Access:** without signing in
+- **Body:** [OpenMailbox](#openmailbox)
+- **Answer:** `200` [MailboxSecurity](#mailboxsecurity)
+- **Refusals:** `401`, `403`, `422`, `429`, `503`
+
+### `POST /api/v1/mailbox-security/password`
+
+Change the password of a mailbox as its owner.
+
+All other sign-ins and all app passwords end; two-step sign-in stays.
+
+- **Access:** without signing in
+- **Body:** [NewOwnPassword](#newownpassword)
+- **Answer:** `200` [MailboxSecurity](#mailboxsecurity)
+- **Refusals:** `401`, `403`, `409`, `422`, `429`, `503`
+
+### `POST /api/v1/mailbox-security/recovery-codes`
+
+Make new recovery codes of a mailbox. The old ones stop working.
+
+- **Access:** without signing in
+- **Body:** [OwnerProof](#ownerproof)
+- **Answer:** `200` [MailboxRecoveryCodes](#mailboxrecoverycodes)
+- **Refusals:** `401`, `403`, `409`, `429`, `503`
+
+### `POST /api/v1/mailbox-security/two-step/begin`
+
+Begin to set up two-step sign-in of a mailbox. Changes nothing before `confirm`.
+
+- **Access:** without signing in
+- **Body:** [BeginTwoStep](#begintwostep)
+- **Answer:** `200` [TwoStepToSetUp](#twosteptosetup)
+- **Refusals:** `401`, `403`, `409`, `422`, `429`, `503`
+
+### `POST /api/v1/mailbox-security/two-step/confirm`
+
+Turn two-step sign-in of a mailbox on, with the first code of the app.
+
+All other sign-ins with the password end. App passwords stay, unless the password is new.
+
+- **Access:** without signing in
+- **Body:** [ConfirmTwoStep](#confirmtwostep)
+- **Answer:** `200` [MailboxRecoveryCodes](#mailboxrecoverycodes)
+- **Refusals:** `401`, `409`, `422`, `429`
+
+### `POST /api/v1/mailbox-security/two-step/link`
+
+Send the owner the link that is needed before two-step sign-in is set up.
+
+To the private address, or into the mailbox where there is none. It works once, for one hour,
+together with the password.
+
+- **Access:** without signing in
+- **Answer:** `202` [SentTo](#sentto)
+- **Refusals:** `401`, `409`, `429`
+
+### `POST /api/v1/mailbox-security/two-step/remove`
+
+Turn two-step sign-in of a mailbox off. Not while the company asks for it.
+
+- **Access:** without signing in
+- **Body:** [OwnerProof](#ownerproof)
+- **Answer:** `200` [MailboxSecurity](#mailboxsecurity)
+- **Refusals:** `401`, `403`, `409`, `429`, `503`
 
 ## Forwarders
 
@@ -3007,6 +3206,7 @@ Opens the mailbox besides its password. The secret is not known here.
 | `created_at` | date-time or null | optional |
 | `description` | string | As the owner of the mailbox wrote it. May be empty |
 | `expires_at` | date-time or null | Absent if it does not expire; optional |
+| `id` | string | To remove this one; optional |
 | `kind` | [AppPasswordKind](#apppasswordkind) |  |
 
 ### AppPasswordKind
@@ -3109,6 +3309,14 @@ The database of the platform or of one mail server, and what could be restored o
 | `code` | string or null | Needed to replace an existing second factor; optional |
 | `email_code` | string or null | From the email of `/me/mfa/setup/email-code`. Needed for the first setup; optional |
 | `password` | password or null | Not needed right after a sign-in that requires the setup. Needed in a session that was open before; optional |
+
+### BeginTwoStep
+
+| Field | Type | Notes |
+|---|---|---|
+| `code` | string or null | From the present app of the owner, if there is one and no link was used; optional |
+| `new_password` | password or null | Needed after a recovery code, and only then; optional |
+| `password` | password | The present one, once more |
 
 ### BillingState
 
@@ -3304,8 +3512,11 @@ Absent fields stay as they are, `null` empties one.
 | Field | Type | Notes |
 |---|---|---|
 | `allowed` | [ChangeMailboxUses](#changemailboxuses) or null | optional |
+| `confirm` | [Confirm](#confirm) or null | optional |
 | `display_name` | string or null | Empty to remove it; optional |
+| `networks_exempt` | boolean or null | It can be opened from everywhere, whatever networks the company allows; optional |
 | `quota_bytes` | integer or null | Not below what the mailbox already holds; optional |
+| `two_step_exempt` | boolean or null | Its owner does not need two-step sign-in, whatever the company asks for: a scanner, for example, that only knows a password. Off again, the owner has the whole time once more; optional |
 
 ### ChangeMailboxUses
 
@@ -3353,6 +3564,14 @@ Absent fields stay as they are; of a new mailbox, all but `pop3` are on.
 | `description` | string or null | Empty to remove it; optional |
 | `name` | string or null | optional |
 | `status` | [PlanStatus](#planstatus) or null | optional |
+
+### ChangeSignInRules
+
+| Field | Type | Notes |
+|---|---|---|
+| `confirm` | [Confirm](#confirm) or null | optional |
+| `networks` | list of string | Addresses or networks such as `203.0.113.0/24`, at most 20. Mailboxes can be opened only from there, also with app passwords. Empty: from everywhere |
+| `two_step_days` | integer or null | Ask owners for two-step sign-in, and give each 3 to 30 days for it. Absent or `null`: do not ask. Then every mailbox that waits opens again; optional |
 
 ### ChangeTenant
 
@@ -3456,6 +3675,12 @@ Who is signed in proves it again.
 |---|---|---|
 | `token` | string | From the link in the email |
 
+### ConfirmTwoStep
+
+| Field | Type | Notes |
+|---|---|---|
+| `code` | string | From the app that was just set up |
+
 ### Connection
 
 | Field | Type | Notes |
@@ -3491,6 +3716,15 @@ The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country
 | `networks` | list of string | At most 20 addresses or networks, such as `192.0.2.7` or `2001:db8::/32`. Usable from everywhere if empty; optional |
 | `password` | password | Your own password |
 | `permissions` | list of [Permission](#permission) | Not possible: users, API keys, the mail queue, and changing prices, wallets or subscriptions |
+
+### CreateAppPassword
+
+| Field | Type | Notes |
+|---|---|---|
+| `code` | string or null | From the app of the owner, with two-step sign-in; optional |
+| `days` | integer or null | 1 to 3650. Absent: it does not expire; at least 0; optional |
+| `description` | string | 1 to 60 letters, for example the phone it is for |
+| `password` | password | The present one, once more |
 
 ### CreateCustomer
 
@@ -3586,6 +3820,15 @@ The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country
 | `revoked_at` | date-time or null | optional |
 | `user_id` | uuid | Whom the key acts for |
 | `key` | string | Shown only now. Send it as `Authorization: Bearer rm_live_...` |
+
+### CreatedAppPassword
+
+| Field | Type | Notes |
+|---|---|---|
+| `address` | string |  |
+| `id` | string |  |
+| `password` | string | Shown only now. Programs use it with the address of the mailbox |
+| `state` | [MailboxSecurity](#mailboxsecurity) |  |
 
 ### Credentials
 
@@ -3887,7 +4130,7 @@ When something that was ordered begins.
 
 Stable, machine-readable error codes. Clients may match on these.
 
-`VALIDATION_FAILED`, `UNAUTHENTICATED`, `INVALID_CREDENTIALS`, `INVALID_CODE`, `INVALID_LINK`, `MFA_REQUIRED`, `CONFIRMATION_NEEDED`, `FORBIDDEN`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `CONFLICT`, `ADDRESS_TAKEN`, `RATE_LIMITED`, `SERVICE_UNAVAILABLE`, `INTERNAL`
+`VALIDATION_FAILED`, `UNAUTHENTICATED`, `NETWORK_NOT_ALLOWED`, `INVALID_CREDENTIALS`, `INVALID_CODE`, `INVALID_LINK`, `MFA_REQUIRED`, `CONFIRMATION_NEEDED`, `FORBIDDEN`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `CONFLICT`, `ADDRESS_TAKEN`, `RATE_LIMITED`, `SERVICE_UNAVAILABLE`, `INTERNAL`
 
 ### Figure
 
@@ -4139,6 +4382,7 @@ Where the link for the owner goes: exactly one of the two.
 | `members` | integer or null | How many people were chosen to open the shared mailbox. Absent for that of a person; optional |
 | `missing_since` | date-time or null | Since when the mail server no longer has it. It is not created anew. Only for the platform; optional |
 | `moving` | boolean | The domain is closed for up to an hour while it is moved to another server. Nobody can sign in, and all changes except suspending answer 409 |
+| `networks_exempt` | boolean | Can be opened from everywhere, whatever networks the company allows |
 | `password_lost_at` | date-time or null | Its mail server was restored to a time before the last new password. As the old one may be stolen, nobody can sign in until a new one is set. Mail still arrives; optional |
 | `pending` | boolean | The mail server does not have the latest change yet |
 | `purge_at` | date-time or null | When a deleted mailbox is destroyed; optional |
@@ -4147,7 +4391,10 @@ Where the link for the owner goes: exactly one of the two.
 | `sending_block` | [SendingBlock](#sendingblock) or null | optional |
 | `status` | [MailboxStatus](#mailboxstatus) |  |
 | `suspension_reason` | [SuspensionReason](#suspensionreason) or null | optional |
-| `two_step` | boolean or null | Signing in also needs a code from an app, as the owner has set up. Known from the last check, absent before the first; optional |
+| `two_step` | [TwoStepState](#twostepstate) or null | optional |
+| `two_step_due_at` | date-time or null | The company asks for it, and until then the owner has time. Absent: nobody asks; optional |
+| `two_step_exempt` | boolean | An administrator decided that this one does not need it |
+| `two_step_locked` | boolean | That time is over: the password alone opens nothing until the owner has set it up. Mail arrives, and app passwords that were there before go on |
 | `used_bytes` | integer or null | At the last check. Absent before the first; optional |
 | `invitation_link` | string or null | Only if you asked for the link, and only in this answer. Whoever has it chooses the password; optional |
 
@@ -4176,6 +4423,55 @@ A link from an email or from an administrator.
 | Field | Type | Notes |
 |---|---|---|
 | `token` | string | From the link, behind `#token=` |
+
+### LinkedMailbox
+
+| Field | Type | Notes |
+|---|---|---|
+| `absence` | [AbsenceSummary](#absencesummary) or null | optional |
+| `access` | [MailboxAccess](#mailboxaccess) |  |
+| `address` | string | If `address_released`, what it was |
+| `address_released` | boolean | The address and all aliases belong to nobody or to somebody else now |
+| `address_releasing` | boolean | They are being given away, and nobody else can have them yet. That usually takes 15 to 30 minutes, and some hours while mail for one of them still waits: it goes back to its senders first |
+| `address_taken` | boolean | If `address_released`: nobody new can have the address, because a mailbox, a list or a forwarding address has it, or it is just being freed again |
+| `address_with` | [AddressHolder](#addressholder) or null | optional |
+| `aliases` | list of string | Further addresses that deliver to this mailbox and can send from it |
+| `allowed` | [MailboxUses](#mailboxuses) |  |
+| `awaiting_password` | boolean | The owner has not chosen a password yet, and nobody knows the present one |
+| `came_from` | [CameFrom](#camefrom) or null | optional |
+| `checked_at` | date-time or null | optional |
+| `created_at` | date-time |  |
+| `customer` | uuid |  |
+| `customer_name` | string |  |
+| `customer_sending_blocked_at` | date-time or null | None of the customer's mailboxes can send, because several look stolen. Only the platform ends it; optional |
+| `display_name` | string or null | optional |
+| `domain` | uuid |  |
+| `domain_suspended` | boolean | Mail for the whole domain is stopped |
+| `handed_over` | [HandedOver](#handedover) or null | optional |
+| `id` | uuid |  |
+| `import` | uuid or null | optional |
+| `invitation` | [MailboxInvitation](#mailboxinvitation) or null | optional |
+| `kind` | [MailboxKind](#mailboxkind) |  |
+| `last_error` | string or null | Why the last step on the mail server failed; it is repeated. Only for the platform; optional |
+| `last_sign_in_at` | date-time or null | By any way, to about an hour. Only in the list with `unused_since`, and absent there if nobody has signed in since the mail log began; optional |
+| `members` | integer or null | How many people were chosen to open the shared mailbox. Absent for that of a person; optional |
+| `missing_since` | date-time or null | Since when the mail server no longer has it. It is not created anew. Only for the platform; optional |
+| `moving` | boolean | The domain is closed for up to an hour while it is moved to another server. Nobody can sign in, and all changes except suspending answer 409 |
+| `networks_exempt` | boolean | Can be opened from everywhere, whatever networks the company allows |
+| `password_lost_at` | date-time or null | Its mail server was restored to a time before the last new password. As the old one may be stolen, nobody can sign in until a new one is set. Mail still arrives; optional |
+| `pending` | boolean | The mail server does not have the latest change yet |
+| `purge_at` | date-time or null | When a deleted mailbox is destroyed; optional |
+| `quota_bytes` | integer |  |
+| `recovery` | [MailboxRecovery](#mailboxrecovery) or null | optional |
+| `sending_block` | [SendingBlock](#sendingblock) or null | optional |
+| `status` | [MailboxStatus](#mailboxstatus) |  |
+| `suspension_reason` | [SuspensionReason](#suspensionreason) or null | optional |
+| `two_step` | [TwoStepState](#twostepstate) or null | optional |
+| `two_step_due_at` | date-time or null | The company asks for it, and until then the owner has time. Absent: nobody asks; optional |
+| `two_step_exempt` | boolean | An administrator decided that this one does not need it |
+| `two_step_locked` | boolean | That time is over: the password alone opens nothing until the owner has set it up. Mail arrives, and app passwords that were there before go on |
+| `used_bytes` | integer or null | At the last check. Absent before the first; optional |
+| `security_link` | string or null | Only if you asked for the link, and only in this answer; optional |
 
 ### LoginRecord
 
@@ -4758,6 +5054,7 @@ One entry in the settings of a mail program.
 | `members` | integer or null | How many people were chosen to open the shared mailbox. Absent for that of a person; optional |
 | `missing_since` | date-time or null | Since when the mail server no longer has it. It is not created anew. Only for the platform; optional |
 | `moving` | boolean | The domain is closed for up to an hour while it is moved to another server. Nobody can sign in, and all changes except suspending answer 409 |
+| `networks_exempt` | boolean | Can be opened from everywhere, whatever networks the company allows |
 | `password_lost_at` | date-time or null | Its mail server was restored to a time before the last new password. As the old one may be stolen, nobody can sign in until a new one is set. Mail still arrives; optional |
 | `pending` | boolean | The mail server does not have the latest change yet |
 | `purge_at` | date-time or null | When a deleted mailbox is destroyed; optional |
@@ -4766,7 +5063,10 @@ One entry in the settings of a mail program.
 | `sending_block` | [SendingBlock](#sendingblock) or null | optional |
 | `status` | [MailboxStatus](#mailboxstatus) |  |
 | `suspension_reason` | [SuspensionReason](#suspensionreason) or null | optional |
-| `two_step` | boolean or null | Signing in also needs a code from an app, as the owner has set up. Known from the last check, absent before the first; optional |
+| `two_step` | [TwoStepState](#twostepstate) or null | optional |
+| `two_step_due_at` | date-time or null | The company asks for it, and until then the owner has time. Absent: nobody asks; optional |
+| `two_step_exempt` | boolean | An administrator decided that this one does not need it |
+| `two_step_locked` | boolean | That time is over: the password alone opens nothing until the owner has set it up. Mail arrives, and app passwords that were there before go on |
 | `used_bytes` | integer or null | At the last check. Absent before the first; optional |
 
 ### MailboxAccess
@@ -4831,6 +5131,13 @@ Of a mailbox whose owner is to choose the password.
 | `email_hint` | string | Its first letter and domain |
 | `usable_from` | date-time | In the future after a change, so that the owner can undo one that somebody else made |
 
+### MailboxRecoveryCodes
+
+| Field | Type | Notes |
+|---|---|---|
+| `recovery_codes` | list of string | Each opens the page once if the phone is gone. Shown only now |
+| `state` | [MailboxSecurity](#mailboxsecurity) |  |
+
 ### MailboxRow
 
 | Field | Type | Notes |
@@ -4847,6 +5154,30 @@ Of a mailbox whose owner is to choose the password.
 | `code` | [ErrorCode](#errorcode) |  |
 | `message` | string | For people |
 
+### MailboxSecurity
+
+| Field | Type | Notes |
+|---|---|---|
+| `address` | string |  |
+| `app_passwords` | list of [AppPassword](#apppassword) |  |
+| `app_passwords_allowed` | boolean | `false`: two-step sign-in has to be set up first |
+| `asked` | boolean | The company asks for two-step sign-in |
+| `display_name` | string or null | optional |
+| `due_at` | date-time or null | optional |
+| `ends_at` | date-time |  |
+| `locked` | boolean | That time is over: the password alone opens nothing until it is set up |
+| `mail_server` | string or null | What a mail program needs as the name of the server, with an app password; optional |
+| `may_use` | [MayUse](#mayuse) |  |
+| `networks_limited` | boolean | The mailbox can be opened only from the networks of the company |
+| `pending` | boolean | The mail server does not have the last change yet |
+| `product` | string | The name of the brand |
+| `proof` | [ProofNeeded](#proofneeded) |  |
+| `recovering` | boolean | Came with a recovery code: a new set-up and a new password are all that is possible |
+| `recovery_codes_left` | integer |  |
+| `recovery_hint` | string or null | Of the private address that works now; optional |
+| `two_step` | boolean |  |
+| `webmail_url` | string |  |
+
 ### MailboxSignIn
 
 | Field | Type | Notes |
@@ -4860,6 +5191,21 @@ Of a mailbox whose owner is to choose the password.
 | `last_at` | date-time |  |
 | `result` | `ok`, `wrong_password`, `code_missing`, `suspended`, `wrong_network` |  |
 | `way` | `webmail`, `imap`, `pop3`, `sending`, `other` |  |
+
+### MailboxSignInRules
+
+What a company asks of the owners of its mailboxes, and how far they are.
+
+| Field | Type | Notes |
+|---|---|---|
+| `exempt` | integer |  |
+| `locked` | integer | The time is over, and the mailbox waits for its owner |
+| `missing` | integer |  |
+| `networks` | list of string | The only networks from which the mailboxes can be opened. Empty: from everywhere |
+| `networks_exempt` | integer |  |
+| `people` | integer | Mailboxes of people: the sum of the next four |
+| `set_up` | integer |  |
+| `two_step_days` | integer or null | Days that each owner has to set up two-step sign-in. Absent: it is not asked for; optional |
 
 ### MailboxSignIns
 
@@ -4932,13 +5278,23 @@ An address without a mailbox. Mail to it goes to all members.
 
 ### ManyMailboxesAction
 
-`suspend`, `restore`, `delete`, `change`
+`suspend`, `restore`, `delete`, `change`, `remind`
 
 ### ManyMailboxesDone
 
 | Field | Type | Notes |
 |---|---|---|
 | `results` | list of [MailboxRow](#mailboxrow) | One for each mailbox, in the order of the request |
+
+### MayUse
+
+| Field | Type | Notes |
+|---|---|---|
+| `active_sync` | boolean |  |
+| `dav` | boolean |  |
+| `imap` | boolean |  |
+| `pop3` | boolean |  |
+| `sending` | boolean |  |
 
 ### Me
 
@@ -4949,12 +5305,13 @@ An address without a mailbox. Mail to it goes to all members.
 | `email` | string |  |
 | `id` | uuid |  |
 | `mfa_enabled` | boolean |  |
-| `mfa_required` | boolean | Whether the role or a personal permission requires two-step sign-in |
+| `mfa_required` | boolean | Whether the role, a personal permission or the company requires two-step sign-in |
 | `permissions` | list of [Permission](#permission) |  |
 | `role` | [Role](#role) |  |
 | `stage` | [SignInStage](#signinstage) |  |
 | `tenant` | [TenantRef](#tenantref) |  |
 | `tenant_name` | string or null | Absent for the platform; optional |
+| `two_step_required_from` | date-time or null | The company will require two-step sign-in from this time on. Absent before it asks and after the time has come; optional |
 
 ### Membership
 
@@ -5075,12 +5432,28 @@ For somebody who is signed in.
 | `password` | password |  |
 | `remove_two_step` | boolean | Also turns off the two-step sign-in of the mailbox, for someone who has lost the phone. Without it, signing in still needs the code; optional |
 
+### NewOwnPassword
+
+| Field | Type | Notes |
+|---|---|---|
+| `code` | string or null | From the app of the owner, with two-step sign-in; optional |
+| `new_password` | password |  |
+| `password` | password | The present one |
+
 ### NewPassword
 
 | Field | Type | Notes |
 |---|---|---|
 | `password` | password |  |
 | `token` | string | From the link in the email |
+
+### NewSecurityLink
+
+| Field | Type | Notes |
+|---|---|---|
+| `confirm` | [Confirm](#confirm) or null | optional |
+| `email` | string or null | An address that the owner can read already, not one of this mailbox; optional |
+| `link` | boolean | `true`: the answer has the link, once, and you pass it on; optional |
 
 ### NextPeriod
 
@@ -5153,6 +5526,16 @@ The body of a route that had none before. Other keys are ignored, as the whole b
 | Field | Type | Notes |
 |---|---|---|
 | `confirm` | [Confirm](#confirm) or null | optional |
+
+### OpenMailbox
+
+| Field | Type | Notes |
+|---|---|---|
+| `address` | string or null | Of the mailbox. Not with `token`; optional |
+| `code` | string or null | From the app of the owner; optional |
+| `password` | password |  |
+| `recovery_code` | string or null | Instead of the code, once each. Then only a new set-up is possible; optional |
+| `token` | string or null | From a link, behind `#token=`. It is used up; optional |
 
 ### OpenPayment
 
@@ -5233,6 +5616,13 @@ Somebody who signed in from outside the list.
 | `id` | uuid |  |
 | `kind` | [TenantKind](#tenantkind) | `master`, `reseller` or `customer` |
 | `name` | string |  |
+
+### OwnerProof
+
+| Field | Type | Notes |
+|---|---|---|
+| `code` | string or null | From the present app of the owner, with two-step sign-in; optional |
+| `password` | password | The present one, once more |
 
 ### PageInfo
 
@@ -5384,6 +5774,17 @@ What you ask from your buyers, without tax.
 
 `active`, `retired`
 
+### PortalRules
+
+| Field | Type | Notes |
+|---|---|---|
+| `covers_you` | boolean | Whether your address is in one of the networks, or there are none |
+| `networks` | list of string | People and API keys of the company work only from these. Empty: from everywhere |
+| `people` | integer | How many people of the company can sign in |
+| `two_step` | [TwoStep](#twostep) |  |
+| `without_two_step` | integer | So many of them have not set up two-step sign-in |
+| `your_address` | string | Where you are now |
+
 ### PreviewNetworks
 
 | Field | Type | Notes |
@@ -5398,6 +5799,12 @@ What you ask from your buyers, without tax.
 | `interval` | [Interval](#interval) |  |
 | `plan` | uuid |  |
 | `customer` | uuid or null | Your own customer if absent; optional |
+
+### ProofNeeded
+
+What the owner has to show besides the password before two-step sign-in is set up.
+
+`none`, `code`, `private`, `mailbox`, `administrator`
 
 ### PublicBrand
 
@@ -5584,6 +5991,16 @@ newest. A list is empty as well if you may not read its kind.
 | `mailboxes` | list of [MailboxHit](#mailboxhit) |  |
 | `resellers` | list of [TenantHit](#tenanthit) | Without your own |
 
+### SecurityLink
+
+What the page behind a link shows before the password is asked for.
+
+| Field | Type | Notes |
+|---|---|---|
+| `address` | string |  |
+| `expires_at` | date-time |  |
+| `product` | string |  |
+
 ### SeenCountry
 
 | Field | Type | Notes |
@@ -5638,6 +6055,13 @@ What a mailbox did in an hour.
 | `sign_ins` | integer |  |
 | `unknown` | integer | Addresses in domains of the platform that do not exist. Not known for the webmail |
 | `start` | date-time |  |
+
+### SentTo
+
+| Field | Type | Notes |
+|---|---|---|
+| `hint` | string or null | Of the private address; optional |
+| `to` | [ProofNeeded](#proofneeded) | `private` or `mailbox` |
 
 ### ServiceAlert
 
@@ -5712,6 +6136,14 @@ What a mailbox did in an hour.
 |---|---|---|
 | `confirm` | [Confirm](#confirm) or null | optional |
 | `permissions` | list of [Permission](#permission) | Everything this person gets on top of the role. An empty list removes all |
+
+### SetPortalRules
+
+| Field | Type | Notes |
+|---|---|---|
+| `confirm` | [Confirm](#confirm) or null | optional |
+| `networks` | list of string | At most 20 networks or addresses, with yours unless you are above the company. Empty: from everywhere |
+| `two_step` | [TwoStep](#twostep) |  |
 
 ### SetPrice
 
@@ -5992,6 +6424,30 @@ act there is decided by their scope.
 |---|---|---|
 | `amount_minor` | integer | In paise, tax included |
 
+### TwoStep
+
+`optional` or object with `required_from` (date-time)
+
+### TwoStepFilter
+
+Mailboxes of people, by their two-step sign-in.
+
+`on`, `missing`, `locked`, `exempt`
+
+### TwoStepState
+
+Whether the owner of a mailbox has set up two-step sign-in.
+
+`on`, `off`, `unknown`
+
+### TwoStepToSetUp
+
+| Field | Type | Notes |
+|---|---|---|
+| `expires_at` | date-time |  |
+| `secret` | string | For typing into the app by hand |
+| `url` | string | `otpauth://` address for the QR code |
+
 ### UnknownAddress
 
 Mail to a name that nobody has.
@@ -6063,6 +6519,7 @@ Part of an advance that an invoice uses up.
 | `display_name` | string |  |
 | `email` | string |  |
 | `id` | uuid |  |
+| `last_sign_in_at` | date-time or null | The last complete sign-in to a portal. Absent if there was none; optional |
 | `mfa_enabled` | boolean |  |
 | `permissions` | list of [Permission](#permission) | Added for this person, on top of what the role includes |
 | `role` | [Role](#role) |  |

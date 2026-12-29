@@ -5916,21 +5916,6 @@ export interface components {
             }[];
         };
         /** @description Success envelope: `{"data": ...}`. */
-        ApiResponse_Vec_SessionInfo: {
-            data: {
-                /** Format: date-time */
-                created_at: string;
-                /** @description The session that made this request. */
-                current: boolean;
-                /** Format: uuid */
-                id: string;
-                ip: string;
-                /** Format: date-time */
-                last_seen_at: string;
-                user_agent: string;
-            }[];
-        };
-        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_Vec_UsagePoint: {
             data: {
                 /**
@@ -6332,7 +6317,7 @@ export interface components {
             contact_phone?: string | null;
         };
         ChangeCountryWarnings: {
-            confirm?: null | components["schemas"]["Confirm"];
+            confirm?: components["schemas"]["Confirm"] | null;
             warnings: boolean;
         };
         ChangeEmail: {
@@ -7897,19 +7882,6 @@ export interface components {
                 /** @description The mail server does not have the latest change yet. */
                 pending: boolean;
                 status: components["schemas"]["ForwarderStatus"];
-            }[];
-            page: components["schemas"]["PageInfo"];
-        };
-        /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
-        ListResponse_LoginRecord: {
-            data: {
-                /** Format: date-time */
-                created_at: string;
-                /** Format: uuid */
-                id: string;
-                ip: string;
-                outcome: string;
-                user_agent: string;
             }[];
             page: components["schemas"]["PageInfo"];
         };
@@ -11481,7 +11453,6 @@ export type ApiResponseUserPermissions = components['schemas']['ApiResponse_User
 export type ApiResponseVecGrantableRole = components['schemas']['ApiResponse_Vec_GrantableRole'];
 export type ApiResponseVecImportProvider = components['schemas']['ApiResponse_Vec_ImportProvider'];
 export type ApiResponseVecMicrosoftTenant = components['schemas']['ApiResponse_Vec_MicrosoftTenant'];
-export type ApiResponseVecSessionInfo = components['schemas']['ApiResponse_Vec_SessionInfo'];
 export type ApiResponseVecUsagePoint = components['schemas']['ApiResponse_Vec_UsagePoint'];
 export type ApiResponseWallet = components['schemas']['ApiResponse_Wallet'];
 export type ApiResponseWalletEntry = components['schemas']['ApiResponse_WalletEntry'];
@@ -11626,7 +11597,6 @@ export type ListResponseDmarcDay = components['schemas']['ListResponse_DmarcDay'
 export type ListResponseDocument = components['schemas']['ListResponse_Document'];
 export type ListResponseDomain = components['schemas']['ListResponse_Domain'];
 export type ListResponseForwarder = components['schemas']['ListResponse_Forwarder'];
-export type ListResponseLoginRecord = components['schemas']['ListResponse_LoginRecord'];
 export type ListResponseMailbox = components['schemas']['ListResponse_Mailbox'];
 export type ListResponseMailImport = components['schemas']['ListResponse_MailImport'];
 export type ListResponseMailImportFailure = components['schemas']['ListResponse_MailImportFailure'];

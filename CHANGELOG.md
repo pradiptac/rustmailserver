@@ -4,9 +4,37 @@ The version is in `Cargo.toml`. The API, the workers and the portals show the sa
 
 ## 0.14.0 (in work)
 
+Stricter sign-in, phones and a new look.
+
+**New look**
+
+- The portals look like a dashboard in navy and teal, or in white and blue, as the device is set. The colours of a brand stay.
+- Dashboards with cards, charts and a list of what needs attention. On phones the most used pages are in a bar at the bottom.
+
+**Two-step sign-in**
+
+- A company can require two-step sign-in for its mailboxes, with 3 to 30 days to set it up, and for its people in the portal from a date on. Owners and administrators are reminded. Single mailboxes can be exempt.
+- When the time is over, only the password alone stops working. Mail arrives, and app passwords that exist go on.
+- Owners have a page of their own, "Security of my mailbox": two-step sign-in, app passwords for phones and mail programs, a new password, and 10 recovery codes for a lost phone.
+
+**Where people sign in from**
+
+- A company can limit its mailboxes and its portal to its own networks. It sees first whose mailbox was opened from elsewhere in the last 30 days, and nobody can lock out themselves.
+- Owners hear by email about a sign-in from a country that is new for them, administrators get a summary. Nothing is blocked, the first 14 days are only for learning, and a company can turn it off.
+- Sign-ins show their country, and lists of people show their last sign-in.
+- A reseller, or the platform, can lift a rule for a company that locked itself out.
+
 **Repaired**
 
+- Mailboxes that were deleted together held up each other: each one that was finished began the 15 minutes anew in which the addresses of the others rest.
 - Whoever had a mailbox could ask the mail server when somebody else is busy, also at another customer. It told only the times, no titles. This is closed; colleagues who want to see each other's times share their calendar.
+
+**Before the upgrade**
+
+- **API keys cannot set the password of a mailbox any more,** nor remove two-step sign-in, change roles, send an invitation as a link or hand over old mail. These now need the password of the person who does it, and a key has none.
+- The webmail no longer has its own pages for app passwords, masked addresses, API keys and encryption keys. App passwords are on the new page.
+- The first visit of the worker after the upgrade closes the open connections of each mailbox once. Mail programs connect again by themselves.
+- The way back to 0.13 is refused while companies have such rules, because 0.13 would drop them silently.
 
 ## 0.13.0
 
