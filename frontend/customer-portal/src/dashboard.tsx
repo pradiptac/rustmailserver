@@ -152,7 +152,7 @@ function Stats({ figures, domains }: { figures: Figures; domains: Domain[] | nul
           icon={HardDrive}
           href="/usage"
           value={bytes(usage.storage_used_bytes)}
-          detail={`of ${bytes(usage.storage_allotted_bytes)} in all mailboxes`}
+          detail={usage.storage_allotted_bytes > 0 ? `of ${bytes(usage.storage_allotted_bytes)} in all mailboxes` : undefined}
         />
       )}
       {domains && (
@@ -184,6 +184,7 @@ function HowFull({ figures: { usage } }: { figures: Figures }) {
   const measured = list.rows.filter((box) => typeof box.used_bytes === "number" && box.quota_bytes > 0);
   const between = (from: number, to: number) =>
     measured.filter((box) => (box.used_bytes ?? 0) / box.quota_bytes >= from && (box.used_bytes ?? 0) / box.quota_bytes < to).length;
+  const shared = measured.some((box) => box.kind === "shared");
   const all = { href: "/reports/nearly-full", label: "View nearly full mailboxes" };
   return (
     <Card title={list.more ? "Storage" : "How full the mailboxes are"} all={all}>
@@ -203,8 +204,9 @@ function HowFull({ figures: { usage } }: { figures: Figures }) {
             <p className="text-sm text-muted-foreground">{list.rows.length === 0 ? "There is no mailbox yet." : "Nothing was measured yet. The first figures come within a day."}</p>
           ) : (
             <Ring
-              label="How full the mailboxes are"
-              unit={measured.length === 1 ? "mailbox" : "mailboxes"}
+              label={shared ? "How full the mailboxes are, with shared ones" : "How full the mailboxes are"}
+              // The figure at the top counts them apart, as the subscription does.
+              unit={shared ? "with shared" : measured.length === 1 ? "mailbox" : "mailboxes"}
               parts={[
                 { name: "Under 50%", value: between(0, 0.5) },
                 { name: "50 to 80%", value: between(0.5, 0.8) },

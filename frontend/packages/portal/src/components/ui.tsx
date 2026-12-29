@@ -118,7 +118,7 @@ export function Card({ title, hint, action, all, flush, children }: {
 /** Several `Stat` next to each other, four in a row where there is room. */
 export function Figures({ children }: { children: ReactNode }) {
   return (
-    <div className="grid grid-cols-2 gap-3 max-sm:*:first:bg-accent max-[22rem]:grid-cols-1 sm:gap-5 xl:grid-cols-4 xl:has-[>:nth-child(3):last-child]:grid-cols-3">
+    <div className="grid grid-cols-2 gap-3 max-sm:*:first:bg-accent max-sm:*:odd:last:col-span-full max-[22rem]:grid-cols-1 sm:gap-5 xl:grid-cols-4 xl:has-[>:nth-child(3):last-child]:grid-cols-3">
       {children}
     </div>
   );

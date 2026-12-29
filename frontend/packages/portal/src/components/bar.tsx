@@ -24,7 +24,7 @@ export function Bar({ items, current }: { items: readonly MenuItem[]; current: M
         aria-label="Shortcuts"
         className="fixed inset-x-0 bottom-0 z-20 border-t bg-sidebar pb-[env(safe-area-inset-bottom)] text-sidebar-foreground lg:hidden [@media(max-height:30rem)]:hidden"
       >
-        <ul className="mx-auto flex h-16 max-w-lg items-stretch px-1 *:flex *:min-w-0 *:flex-1">
+        <ul className="mx-auto flex h-16 max-w-lg items-stretch px-1 *:flex *:min-w-0 *:flex-auto">
           {items.map(({ href, label, icon: Icon }) => {
             const active = href === current?.href;
             return (
