@@ -189,10 +189,11 @@ async fn neither_a_new_password_nor_a_killed_worker_opens_a_locked_mailbox() {
         assert!(account(&w).locked);
     }
     for action in ["suspend", "restore"] {
-        let body = if action == "suspend" {
-            json!({"reason": "abuse"})
+        // Only closing is urgent.
+        let (body, lane) = if action == "suspend" {
+            (json!({"reason": "abuse"}), Lane::Urgent)
         } else {
-            serde_json::Value::Null
+            (serde_json::Value::Null, Lane::Mailboxes)
         };
         call(
             &w,
@@ -203,7 +204,7 @@ async fn neither_a_new_password_nor_a_killed_worker_opens_a_locked_mailbox() {
         )
         .await
         .expect(200);
-        dies_and_is_replaced(&w, Lane::Urgent).await;
+        dies_and_is_replaced(&w, lane).await;
         w.provision().await;
     }
     // Deleted and brought back.
@@ -345,7 +346,7 @@ async fn a_blocked_mailbox_keeps_its_block_when_the_owner_is_done() {
     assert!(there.two_step);
     assert_eq!(
         there.settings.access,
-        resellermail_mail_engine::AccountAccess::Blocked
+        resellermail_mail_engine::AccountAccess::Refused
     );
 }
 

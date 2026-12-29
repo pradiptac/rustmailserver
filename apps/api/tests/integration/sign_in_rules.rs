@@ -92,12 +92,9 @@ async fn the_version_before_hears_of_the_rules() {
         "SELECT string_agg(what || ':' || how_many, ',') FROM infrastructure.unknown_before()
                    WHERE $1::uuid IS NOT NULL";
     let rules = "companies and resellers with rules for signing in";
+    // Only what is there is named.
     rule(&w, customer, "active_sync = false").await;
-    assert!(
-        one(&w, unknown, customer)
-            .await
-            .contains(&format!("{rules}:0"))
-    );
+    assert!(!one(&w, unknown, customer).await.contains(rules));
     rule(&w, customer, "portal_networks = '{203.0.113.7/32}'").await;
     assert!(
         one(&w, unknown, customer)

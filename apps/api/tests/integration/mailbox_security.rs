@@ -119,15 +119,15 @@ impl Office {
         done
     }
 
-    async fn no_secrets_in_the_database(&self) {
+    async fn no_secrets_in_the_database(&self, more: &[&str]) {
         for table in ["audit.audit_logs", "mail.mailbox_security"] {
             let sql = format!("SELECT coalesce(string_agg(t::text, ' '), '') FROM {table} t");
             let all: String = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
                 .fetch_one(&self.w.root)
                 .await
                 .unwrap();
-            for secret in [PASSWORD, NEW, "app_", "otpauth", PRIVATE] {
-                assert!(!all.contains(secret), "{secret} in {table}");
+            for secret in [PASSWORD, NEW, "otpauth", PRIVATE].iter().chain(more) {
+                assert!(!all.contains(*secret), "{secret} in {table}");
             }
         }
     }
@@ -444,7 +444,8 @@ async fn the_owner_sets_it_up_with_the_link_and_uses_it() {
         .await
         .expect_error(422, "INVALID_CODE");
     assert!(o.account().locked, "nothing happens before the right code");
-    o.no_secrets_in_the_database().await;
+    let first = begun.data()["secret"].as_str().unwrap();
+    o.no_secrets_in_the_database(&[first]).await;
     let (secret, codes) = v.sets_up(json!({"password": PASSWORD})).await;
     let there = o.account();
     assert!(there.two_step && !there.locked);
@@ -488,7 +489,9 @@ async fn the_owner_sets_it_up_with_the_link_and_uses_it() {
     assert_eq!(off.expect(200).data()["two_step"], false);
     assert!(!o.account().two_step);
     assert!(o.w.audited("mailbox.two_step_off", o.anna).await);
-    o.no_secrets_in_the_database().await;
+    let mut shown: Vec<&str> = codes.iter().map(String::as_str).collect();
+    shown.push(&secret);
+    o.no_secrets_in_the_database(&shown).await;
 }
 
 #[tokio::test]
@@ -536,7 +539,7 @@ async fn an_app_password_is_shown_once_and_can_go() {
     assert!(o.w.audited("mailbox.app_password_created", o.anna).await);
     let seen = v.send("GET", "", Value::Null).await.expect(200);
     assert!(!seen.body.to_string().contains(password.unwrap()));
-    o.no_secrets_in_the_database().await;
+    o.no_secrets_in_the_database(&[password.unwrap()]).await;
 
     let second = proof(json!({"description": "Laptop"}));
     v.send("POST", "/app-passwords", second).await.expect(201);
@@ -764,10 +767,11 @@ async fn the_rule_is_set_counted_and_told() {
     // Somebody above.
     let platform = o.w.user(Home::Platform, "SUPER_ADMIN").await;
     let token = o.w.sign_in(&platform).await;
+    o.w.deliver().await; // that he set up his own second factor
     let off = json!({"two_step_days": null, "networks": []});
     call(&o.w, &token, "PUT", &path, off).await.expect(200);
     let sent = o.w.deliver().await;
-    assert_eq!(sent.len(), 1);
+    assert_eq!(sent.len(), 1, "to the administrator of the company");
     assert!(
         sent[0].text.contains("the operator of the platform"),
         "{}",
@@ -810,12 +814,9 @@ async fn what_opens_a_mailbox_asks_for_the_own_password() {
         let reply = o.call(method, path, body).await;
         assert!(reply.status.is_success(), "{method} {path}: {}", reply.body);
     }
-    let boss = sqlx::query_scalar("SELECT id FROM identity.users WHERE customer_id = $1 LIMIT 1")
-        .bind(o.customer)
-        .fetch_one(&o.w.root)
-        .await
-        .unwrap();
-    let key = o.w.api_key(boss, &["mailboxes:manage"]).await;
+    let boss = o.w.user(Home::Platform, "SUPER_ADMIN").await;
+    o.w.sign_in(&boss).await; // sets up the second factor
+    let key = o.w.api_key(boss.id, &["mailboxes:manage"]).await;
     let body = json!({"two_step_exempt": true});
     call(&o.w, &key, "PATCH", &mailbox, body)
         .await
