@@ -1,11 +1,13 @@
 use axum::{extract::State, http::StatusCode};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
+use resellermail_auth::Confirm;
 use resellermail_core::{CustomerId, DomainId, MailboxId};
 use resellermail_mailboxes::{
     AbsenceOf, AppPasswords, ChangeUses, Changes, HandOver, Import, ImportResult, Mailbox,
     MailboxError, MailboxFilter, MailboxKind, MailboxStatus, Members, Memberships, NewAbsence,
     NewMailbox, PasswordReset,
 };
+use resellermail_rbac::Permission;
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use time::{Date, OffsetDateTime};
@@ -18,6 +20,7 @@ use super::{
 };
 use crate::{
     app::AppState,
+    confirm::confirmed,
     error::Result,
     extract::{
         Body, Caller, ClientInfo, Id, IdempotencyKey, MaybeBody, Params, SignedIn, page_request,
@@ -303,6 +306,9 @@ pub struct NewHandover {
     reason: Option<String>,
     /// Name of the shared mailbox. Absent: that of the person. Empty: none.
     display_name: Option<String>,
+    /// Your own password, see `CONFIRMATION_NEEDED`. Needed with `old_mail`, unless you entered
+    /// it in the last ten minutes. Then an API key cannot do this.
+    confirm: Option<Confirm>,
 }
 
 /// Hand the mailbox of a person over to colleagues.
@@ -325,6 +331,10 @@ pub async fn hand_over(
 ) -> Result<(StatusCode, ApiResponse<Mailbox>)> {
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
+    if body.old_mail {
+        let given = body.confirm.as_ref();
+        confirmed(&state, &actor, Permission::MailboxesManage, given, &client).await?;
+    }
     let new = HandOver {
         members: body.members,
         old_mail: body.old_mail,
@@ -426,6 +436,9 @@ pub struct NewPassword {
     /// code there and be in again.
     #[serde(default)]
     keep_recovery: bool,
+    /// Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last
+    /// time.
+    confirm: Option<Confirm>,
 }
 
 /// Set a new password for a mailbox.
@@ -447,6 +460,8 @@ pub async fn reset_password(
     Body(body): Body<NewPassword>,
 ) -> Result<(StatusCode, ApiResponse<Mailbox>)> {
     let who = actor.user_id.to_string();
+    let given = body.confirm.as_ref();
+    confirmed(&state, &actor, Permission::MailboxesManage, given, &client).await?;
     state.limits.check(limits::MAILBOX_PASSWORD, &who).await?;
     let id = MailboxId::from_uuid(id);
     let options = PasswordReset {

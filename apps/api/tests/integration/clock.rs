@@ -663,14 +663,15 @@ const LEFT_ALONE: &[(&str, &str)] = &[
     ("identity.support_grants", "created_at ended_at"),
     ("identity.user_permissions", "granted_at"),
     ("identity.user_roles", "granted_at"),
+    // One ahead does not count as a confirmation.
     (
         "identity.user_sessions",
-        "created_at last_seen_at revoked_at",
+        "created_at last_seen_at revoked_at confirmed_at",
     ),
     ("identity.user_tokens", "created_at used_at"),
     (
         "identity.users",
-        "password_changed_at created_at updated_at",
+        "password_changed_at created_at updated_at last_sign_in_at",
     ),
     ("infrastructure.mail_move_items", "compared_at finished_at"),
     (

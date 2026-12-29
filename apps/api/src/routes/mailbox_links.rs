@@ -10,9 +10,11 @@ use axum::{
     response::{AppendHeaders, IntoResponse},
 };
 use resellermail_api_common::{ApiError, ApiResponse};
+use resellermail_auth::Confirm;
 use resellermail_core::{CustomerId, MailboxId};
 use resellermail_crypto::{OpaqueToken, sha256};
 use resellermail_mailboxes::{Invited, Mailbox, PasswordLink, Recovery, RecoveryLink, SendTo};
+use resellermail_rbac::Permission;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
@@ -20,6 +22,7 @@ use utoipa::ToSchema;
 
 use crate::{
     app::AppState,
+    confirm::confirmed,
     error::{Failure, Result},
     extract::{Body, Caller, ClientInfo, Id, SignedIn},
     limits,
@@ -65,6 +68,9 @@ pub struct InviteAgain {
     /// when the owner has chosen a new one.
     #[serde(default)]
     lock: bool,
+    /// Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last
+    /// time.
+    confirm: Option<Confirm>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -102,6 +108,8 @@ pub async fn invite(
     Id(id): Id,
     Body(body): Body<InviteAgain>,
 ) -> Result<(StatusCode, ApiResponse<InvitedMailbox>)> {
+    let given = body.confirm.as_ref();
+    confirmed(&state, &actor, Permission::MailboxesManage, given, &client).await?;
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let lock = body.lock;
