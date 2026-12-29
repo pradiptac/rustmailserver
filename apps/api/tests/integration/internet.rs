@@ -325,9 +325,10 @@ pub struct Account {
 }
 
 impl Account {
-    /// A password is enough for whoever has it.
+    /// A password is enough for whoever has it. A shared mailbox has none.
     pub fn opens_with_a_password(&self) -> bool {
-        !self.locked
+        self.members.is_none()
+            && !self.locked
             && !self.two_step
             && self.new_for.is_none()
             && matches!(
@@ -507,7 +508,7 @@ pub struct FakeEngine {
     pub in_use: Mutex<bool>,
     /// By address.
     pub accounts: Mutex<BTreeMap<String, Account>>,
-    /// Addresses that a password alone could open at any moment.
+    /// Addresses and account ids that a password alone could open at any moment.
     pub open: Mutex<BTreeSet<String>>,
     pub forwarders: Mutex<BTreeMap<String, (Uuid, Vec<String>)>>,
     /// Names of the forwarding addresses in second domains.
@@ -592,6 +593,7 @@ impl FakeEngine {
         let done = change(found);
         if found.opens_with_a_password() {
             self.open.lock().unwrap().insert(address.clone());
+            self.open.lock().unwrap().insert(found.id.clone());
         }
         Ok(done)
     }

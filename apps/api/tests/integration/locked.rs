@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::{
     internet::Account,
-    mailboxes::{call, dies_and_is_replaced, with_anna},
+    mailboxes::{call, create, dies_and_is_replaced, with_anna},
     world::{World, mailbox_sealer},
 };
 
@@ -403,4 +403,75 @@ async fn a_place_for_an_app_password_closes_again() {
     .await;
     w.provision().await;
     assert_eq!(app_passwords(&w), ["new"]);
+}
+
+/// Handed over with the old mail, which opens the account for the copy, and taken back.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_hand_over_does_not_open_a_locked_mailbox() {
+    let (w, _, token, anna) = with_locked().await;
+    let number = account(&w).id;
+    let ben = create(&w, &token, "ben@example.com").await.expect(202);
+    let ben = ben.data()["id"].clone();
+    w.provision().await;
+    let path = format!("/mailboxes/{anna}/handover");
+    let body = json!({"members": [ben], "old_mail": true, "reason": "Open orders of customers"});
+    call(&w, &token, "POST", &path, body).await.expect(202);
+    for _ in 0..3 {
+        w.provision_later().await;
+    }
+    let body = json!({"address_for_shared": "team@example.com"});
+    call(&w, &token, "DELETE", &path, body).await.expect(202);
+    for _ in 0..3 {
+        w.provision_later().await;
+    }
+    // The hand-over has replaced the password, so the owner needs a new one.
+    let path = format!("/mailboxes/{anna}/password");
+    let body = json!({"password": "violet-lantern-orbit-78"});
+    call(&w, &token, "POST", &path, body).await.expect(202);
+    w.provision().await;
+    let there = account(&w);
+    assert!(there.locked);
+    assert_eq!(
+        there.settings.access,
+        resellermail_mail_engine::AccountAccess::Full
+    );
+    assert_eq!(there.id, number);
+    // Her account has another name in between.
+    let open = w.engine.open.lock().unwrap().clone();
+    assert!(
+        !open.contains(&number),
+        "for a moment a password was enough"
+    );
+    assert!(!was_open(&w), "for a moment a password was enough");
+}
+
+/// Whoever comes new under the rule has the whole time, and an import is no way around it.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn new_mailboxes_get_their_time_however_they_are_made() {
+    let (w, _, token, _) = with_locked().await;
+    create(&w, &token, "ben@example.com").await.expect(202);
+    let csv = "address,password\ncarl@example.com,violet-lantern-orbit-78";
+    call(&w, &token, "POST", "/mailboxes/import", json!({"csv": csv}))
+        .await
+        .expect(202);
+    w.provision().await;
+    let days: Vec<f64> = sqlx::query_scalar(
+        "SELECT (extract(epoch FROM two_step_due_at - now()) / 86400)::float8
+         FROM mail.mailboxes WHERE local_part IN ('ben', 'carl')",
+    )
+    .fetch_all(&w.root)
+    .await
+    .unwrap();
+    assert_eq!(days.len(), 2);
+    assert!(
+        days.iter().all(|days| (13.9..=14.0).contains(days)),
+        "{days:?}"
+    );
+    time_is_over(&w).await;
+    w.provision_later().await;
+    for name in ["ben@example.com", "carl@example.com"] {
+        assert!(w.engine.account(name).unwrap().locked, "{name}");
+    }
 }

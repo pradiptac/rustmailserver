@@ -1787,6 +1787,50 @@ async fn whatever_is_changed_on_the_way_is_so_on_the_new_server() {
     }
 }
 
+/// Two-step sign-in was asked for in time, and nobody set it up. The password of such a mailbox
+/// may be stolen, so it opens on neither server until the company no longer asks.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_mailbox_that_waits_for_two_step_sign_in_waits_on_the_new_server() {
+    for step in ["planned", "copying", "opened"] {
+        let lab = Lab::new().await;
+        lab.plan().await;
+        let worker = lab.w.move_worker(&lab.servers, PATIENT);
+        lab.until(&worker, step).await;
+        lab.w
+            .sql(
+                "INSERT INTO customer.sign_in_rules (customer_id, mailbox_two_step_days)
+                 SELECT customer_id, 14 FROM mail.mailboxes WHERE local_part = 'anna';
+                 UPDATE mail.mailboxes SET two_step_due_at = now() - interval '1 minute',
+                     next_run_at = now() WHERE local_part = 'anna'",
+            )
+            .await;
+        lab.provision().await;
+        let on = if step == "opened" { TARGET } else { SOURCE };
+        assert!(
+            lab.servers.engine(on).account(ANNA).unwrap().locked,
+            "{step}"
+        );
+        for node in [SOURCE, TARGET] {
+            lab.servers.engine(node).open.lock().unwrap().clear();
+        }
+        lab.until(&worker, "opened").await;
+        lab.provision().await;
+        let target = lab.servers.engine(TARGET);
+        assert!(target.account(ANNA).unwrap().locked, "{step}");
+        assert!(!target.account(BEN).unwrap().locked, "{step}");
+        for node in [SOURCE, TARGET] {
+            let open = lab.servers.engine(node).open.lock().unwrap().clone();
+            assert!(!open.contains(ANNA), "{step}: open for a moment on {node}");
+        }
+        lab.w
+            .sql("UPDATE customer.sign_in_rules SET mailbox_two_step_days = NULL")
+            .await;
+        lab.provision().await;
+        assert!(!target.account(ANNA).unwrap().locked, "{step}");
+    }
+}
+
 /// A stolen mailbox, noticed at any time.
 #[tokio::test]
 #[ignore = "needs services"]
