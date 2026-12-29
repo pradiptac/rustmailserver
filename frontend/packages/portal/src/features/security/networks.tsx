@@ -3,6 +3,7 @@
 import { MapPin, X } from "lucide-react";
 import { useRef } from "react";
 import { Field } from "../../components/form";
+import { network } from "../../lib/format";
 import { Alert } from "../../ui/alert";
 import { Button } from "../../ui/button";
 
@@ -39,11 +40,11 @@ export function NetworkList({ list, change, mine, error }: {
         <ul aria-label="Allowed networks" className="divide-y rounded-lg border">
           {list.map((one) => (
             <li key={one} className="flex items-center justify-between gap-2 py-1 pr-1 pl-3">
-              <span className="min-w-0 font-mono text-[13px] break-all">{one}</span>
+              <span className="min-w-0 font-mono text-[13px] break-all">{network(one)}</span>
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label={`Remove ${one}`}
+                aria-label={`Remove ${network(one)}`}
                 onClick={() => {
                   change(list.filter((other) => other !== one));
                   // The button goes away. An error was about the old list.
@@ -111,7 +112,7 @@ export function NetworkAdvice() {
 export function Networks({ list }: { list: readonly string[] }) {
   return (
     <ul className="space-y-1">
-      {list.map((one) => <li key={one} className="font-mono text-[13px] break-all">{one}</li>)}
+      {list.map((one) => <li key={one} className="font-mono text-[13px] break-all">{network(one)}</li>)}
     </ul>
   );
 }

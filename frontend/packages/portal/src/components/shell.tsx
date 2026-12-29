@@ -177,7 +177,8 @@ export function Shell({
           Nothing is lost. Connect to the network of your company, for example in the office or with its VPN, and try again: you are
           still signed in there.
         </p>
-        {error && <ErrorAlert>{error}</ErrorAlert>}
+        {/* What the page has asked for last was refused for the same reason. */}
+        {error && error !== refusedText() && <ErrorAlert>{error}</ErrorAlert>}
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => window.location.reload()}>Try again</Button>
           {canSignOut() ? (

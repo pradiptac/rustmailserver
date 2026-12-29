@@ -71,6 +71,7 @@ Three more kinds of people:
 - Each person sees their open sessions and last sign-ins, and can end one session or all. A session ends after 90 days at the latest, or after 30 days without use.
 - A new sign-in address counts only after the link sent to it was used, within 24 hours. The old address is told.
 - Administrators can block a user, end their sessions and reset a lost second factor.
+- **Sign-in rules** are one page in the portal of a company or reseller, and a tab for whoever is above it. The start page of a company shows mailboxes that wait for two-step sign-in.
 - Audit log: who changed what, when and from which address. It is kept for 3 years.
 - Customers are separated twice: in the program and again in the database.
 - Details: [06 Authentication](docs/06-authentication.md), [11 Security](docs/11-security-assessment.md).

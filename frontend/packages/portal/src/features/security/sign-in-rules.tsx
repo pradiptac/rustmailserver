@@ -34,7 +34,10 @@ export function SignInRules({ customer }: { customer: string }) {
       )}
       {may(me, "users:read") && (
         <section className="space-y-4">
-          <Part title="This portal" hint="How people sign in who look after mailboxes, domains and invoices here. Most owners of mailboxes have no such account." />
+          <Part
+            title={own ? "This portal" : "Its portal"}
+            hint={`How people sign in who look after mailboxes, domains and invoices ${own ? "here" : "of this customer"}. Most owners of mailboxes have no such account.`}
+          />
           <PortalRules of={{ kind: "customer", id: customer }} />
         </section>
       )}

@@ -267,7 +267,9 @@ function RemindAll({ customer, count, close, show }: { customer: string; count: 
           let cursor: string | undefined;
           do {
             const { data, page } = await request("get", "/api/v1/mailboxes", { query: { customer, two_step, limit: MOST_AT_ONCE, cursor } });
-            if (data.length > 0) rows.push(...(await api("post", "/api/v1/mailboxes/bulk", { body: { action: "remind", mailboxes: data.map(({ id }) => id) } })).results);
+            // Nobody opens a deleted one.
+            const mailboxes = data.filter(({ status }) => status !== "deleting" && status !== "purging").map(({ id }) => id);
+            if (mailboxes.length > 0) rows.push(...(await api("post", "/api/v1/mailboxes/bulk", { body: { action: "remind", mailboxes } })).results);
             cursor = page.next_cursor ?? undefined;
           } while (cursor);
         }

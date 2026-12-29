@@ -84,7 +84,7 @@ async function savePassword() {
 
 // --- menus ---
 const menu = await walkMenu(page, BRANDED);
-for (const wanted of ["Mailboxes", "Aliases", "Forwarding", "Shared mailboxes", "Lists", "Bring old mail", "Create many mailboxes", "Find an email", "Sign-ins", "Nearly full", "Unused mailboxes", "Domains", "Subscription", "Usage", "Company", "Staff", "API keys", "Audit log", "Support"]) {
+for (const wanted of ["Mailboxes", "Aliases", "Forwarding", "Shared mailboxes", "Lists", "Bring old mail", "Create many mailboxes", "Find an email", "Sign-ins", "Nearly full", "Unused mailboxes", "Domains", "Subscription", "Usage", "Company", "Staff", "API keys", "Sign-in rules", "Audit log", "Support"]) {
   assert(menu.includes(wanted), `${wanted} is missing in the menu`);
 }
 assert(!menu.includes("Invoices"), "a customer of a reseller has no invoices here");

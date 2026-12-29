@@ -1,5 +1,5 @@
 import type { CountrySource as Source } from "../lib/api-types";
-import { country } from "../lib/format";
+import { country, network } from "../lib/format";
 
 /** Whoever shows a country has to name where it comes from, with a link: the licence of the list asks for it. */
 export function CountrySource({ source, className = "" }: { source: Source | null | undefined; className?: string }) {
@@ -16,7 +16,7 @@ export function CountrySource({ source, className = "" }: { source: Source | nul
 export function From({ address, code }: { address: string | null | undefined; code: string | null | undefined }) {
   return (
     <>
-      <span className="font-mono text-[13px] break-all">{address ?? "not known"}</span>
+      <span className="font-mono text-[13px] break-all">{address ? network(address) : "not known"}</span>
       {code && <span className="block text-muted-foreground">{country(code)}</span>}
     </>
   );

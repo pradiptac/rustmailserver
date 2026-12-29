@@ -221,7 +221,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** End the current session. */
+        /** End the current session. Works from every network. */
         post: operations["post_auth_logout"];
         delete?: never;
         options?: never;
@@ -770,10 +770,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** How the people sign in to the portal. */
-        get: operations["of_customer"];
-        /** How the people sign in to the portal. */
-        put: operations["set_of_customer"];
+        /** How the people of a customer sign in to the portal. */
+        get: operations["get_customers_id_sign_in_rules_portal"];
+        /**
+         * Require two-step sign-in or certain networks from the people of a customer.
+         * @description Works at once, also for open sessions and API keys. Never for people above the customer.
+         *     Needs an administrator of the customer, or somebody above it.
+         */
+        put: operations["put_customers_id_sign_in_rules_portal"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2221,7 +2225,7 @@ export interface paths {
         };
         /**
          * App passwords and API keys of a mailbox, as the mail server last had them.
-         * @description The owner makes them in the webmail; their secrets are shown only there and
+         * @description The owner makes them on the page of owners; their secrets are shown only there and
          *     only once. If the last check is older than a minute, this request asks for a
          *     new one: `checking` is then true, and the list is current a few seconds later.
          */
@@ -3254,10 +3258,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** How the people sign in to the portal. */
-        get: operations["of_reseller"];
-        /** How the people sign in to the portal. */
-        put: operations["set_of_reseller"];
+        /**
+         * How the people of a reseller sign in to the portal.
+         * @description Its customers and the resellers below it have rules of their own.
+         */
+        get: operations["get_resellers_id_sign_in_rules_portal"];
+        /**
+         * Require two-step sign-in or certain networks from the people of a reseller.
+         * @description Works at once, also for open sessions and API keys. Never for people above the reseller.
+         *     Needs an administrator of the reseller, or somebody above it.
+         */
+        put: operations["put_resellers_id_sign_in_rules_portal"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4749,9 +4760,10 @@ export interface components {
                 usable_from: string;
             };
         };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_MailboxRecoveryCodes: {
             data: {
-                /** @description Shown once. Each works one time. */
+                /** @description Each opens the page once if the phone is gone. Shown only now. */
                 recovery_codes: string[];
                 state: components["schemas"]["MailboxSecurity"];
             };
@@ -4772,6 +4784,8 @@ export interface components {
                 ends_at: string;
                 /** @description That time is over: the password alone opens nothing until it is set up. */
                 locked: boolean;
+                /** @description What a mail program needs as the name of the server, with an app password. */
+                mail_server?: string | null;
                 may_use: components["schemas"]["MayUse"];
                 /** @description The mailbox can be opened only from the networks of the company. */
                 networks_limited: boolean;
@@ -5145,7 +5159,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 mfa_enabled: boolean;
-                /** @description Whether the role or a personal permission requires two-step sign-in. */
+                /** @description Whether the role, a personal permission or the company requires two-step sign-in. */
                 mfa_required: boolean;
                 permissions: components["schemas"]["Permission"][];
                 role: components["schemas"]["Role"];
@@ -5155,7 +5169,8 @@ export interface components {
                 tenant_name?: string | null;
                 /**
                  * Format: date-time
-                 * @description The company will require two-step sign-in from this time on. Absent before it asks and after the time has come.
+                 * @description The company will require two-step sign-in from this time on. Absent before it asks and
+                 *     after the time has come.
                  */
                 two_step_required_from?: string | null;
             };
@@ -5440,15 +5455,25 @@ export interface components {
                 reseller?: string | null;
             };
         };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_PortalRules: {
             data: {
+                /** @description Whether your address is in one of the networks, or there are none. */
                 covers_you: boolean;
+                /** @description People and API keys of the company work only from these. Empty: from everywhere. */
                 networks: string[];
-                /** Format: int64 */
+                /**
+                 * Format: int64
+                 * @description How many people of the company can sign in.
+                 */
                 people: number;
                 two_step: components["schemas"]["TwoStep"];
-                /** Format: int64 */
+                /**
+                 * Format: int64
+                 * @description So many of them have not set up two-step sign-in.
+                 */
                 without_two_step: number;
+                /** @description Where you are now. */
                 your_address: string;
             };
         };
@@ -6334,7 +6359,7 @@ export interface components {
         };
         ChangeMailbox: {
             allowed?: components["schemas"]["ChangeMailboxUses"] | null;
-            confirm?: null | components["schemas"]["Confirm"];
+            confirm?: components["schemas"]["Confirm"] | null;
             /** @description Empty to remove it. */
             display_name?: string | null;
             /** @description It can be opened from everywhere, whatever networks the company allows. */
@@ -6417,7 +6442,7 @@ export interface components {
             status?: components["schemas"]["PlanStatus"] | null;
         };
         ChangeSignInRules: {
-            confirm?: null | components["schemas"]["Confirm"];
+            confirm?: components["schemas"]["Confirm"] | null;
             /**
              * @description Addresses or networks such as `203.0.113.0/24`, at most 20. Mailboxes can be opened only
              *     from there, also with app passwords. Empty: from everywhere.
@@ -7124,7 +7149,7 @@ export interface components {
          * @description Stable, machine-readable error codes. Clients may match on these.
          * @enum {string}
          */
-        ErrorCode: "VALIDATION_FAILED" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "INVALID_CODE" | "INVALID_LINK" | "MFA_REQUIRED" | "CONFIRMATION_NEEDED" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "CONFLICT" | "ADDRESS_TAKEN" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE" | "INTERNAL" | "NETWORK_NOT_ALLOWED";
+        ErrorCode: "VALIDATION_FAILED" | "UNAUTHENTICATED" | "NETWORK_NOT_ALLOWED" | "INVALID_CREDENTIALS" | "INVALID_CODE" | "INVALID_LINK" | "MFA_REQUIRED" | "CONFIRMATION_NEEDED" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "CONFLICT" | "ADDRESS_TAKEN" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE" | "INTERNAL";
         Figure: {
             /** @description Absent: this one could not be read. Empty: nothing was measured. */
             lines?: components["schemas"]["FigureLine"][] | null;
@@ -8916,7 +8941,7 @@ export interface components {
             usable_from: string;
         };
         MailboxRecoveryCodes: {
-            /** @description Shown once. Each works one time. */
+            /** @description Each opens the page once if the phone is gone. Shown only now. */
             recovery_codes: string[];
             state: components["schemas"]["MailboxSecurity"];
         };
@@ -8947,7 +8972,7 @@ export interface components {
             ends_at: string;
             /** @description That time is over: the password alone opens nothing until it is set up. */
             locked: boolean;
-            /** @description The name of the server for mail programs: IMAP 993, SMTP 465, both with TLS. */
+            /** @description What a mail program needs as the name of the server, with an app password. */
             mail_server?: string | null;
             may_use: components["schemas"]["MayUse"];
             /** @description The mailbox can be opened only from the networks of the company. */
@@ -9822,7 +9847,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             mfa_enabled: boolean;
-            /** @description Whether the role or a personal permission requires two-step sign-in. */
+            /** @description Whether the role, a personal permission or the company requires two-step sign-in. */
             mfa_required: boolean;
             permissions: components["schemas"]["Permission"][];
             role: components["schemas"]["Role"];
@@ -9832,7 +9857,8 @@ export interface components {
             tenant_name?: string | null;
             /**
              * Format: date-time
-             * @description The company will require two-step sign-in from this time on. Absent before it asks and after the time has come.
+             * @description The company will require two-step sign-in from this time on. Absent before it asks and
+             *     after the time has come.
              */
             two_step_required_from?: string | null;
         };
@@ -9994,7 +10020,7 @@ export interface components {
             token: string;
         };
         NewSecurityLink: {
-            confirm?: null | components["schemas"]["Confirm"];
+            confirm?: components["schemas"]["Confirm"] | null;
             /** @description An address that the owner can read already, not one of this mailbox. */
             email?: string | null;
             /** @description `true`: the answer has the link, once, and you pass it on. */
@@ -10331,13 +10357,22 @@ export interface components {
         /** @enum {string} */
         PlanStatus: "active" | "retired";
         PortalRules: {
+            /** @description Whether your address is in one of the networks, or there are none. */
             covers_you: boolean;
+            /** @description People and API keys of the company work only from these. Empty: from everywhere. */
             networks: string[];
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description How many people of the company can sign in.
+             */
             people: number;
             two_step: components["schemas"]["TwoStep"];
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description So many of them have not set up two-step sign-in.
+             */
             without_two_step: number;
+            /** @description Where you are now. */
             your_address: string;
         };
         PreviewNetworks: {
@@ -10734,7 +10769,11 @@ export interface components {
             permissions: components["schemas"]["Permission"][];
         };
         SetPortalRules: {
-            confirm?: null | components["schemas"]["Confirm"];
+            confirm?: components["schemas"]["Confirm"] | null;
+            /**
+             * @description At most 20 networks or addresses, with yours unless you are above the company. Empty:
+             *     from everywhere.
+             */
             networks: string[];
             two_step: components["schemas"]["TwoStep"];
         };
@@ -14187,7 +14226,7 @@ export interface operations {
             };
         };
     };
-    of_customer: {
+    get_customers_id_sign_in_rules_portal: {
         parameters: {
             query?: never;
             header?: never;
@@ -14224,7 +14263,7 @@ export interface operations {
             };
         };
     };
-    set_of_customer: {
+    put_customers_id_sign_in_rules_portal: {
         parameters: {
             query?: never;
             header?: never;
@@ -14263,7 +14302,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            409: {
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14271,7 +14310,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            422: {
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -21932,7 +21971,7 @@ export interface operations {
             };
         };
     };
-    of_reseller: {
+    get_resellers_id_sign_in_rules_portal: {
         parameters: {
             query?: never;
             header?: never;
@@ -21969,7 +22008,7 @@ export interface operations {
             };
         };
     };
-    set_of_reseller: {
+    put_resellers_id_sign_in_rules_portal: {
         parameters: {
             query?: never;
             header?: never;
@@ -22008,7 +22047,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            409: {
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -22016,7 +22055,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            422: {
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
