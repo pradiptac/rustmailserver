@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO identity.user_permissions\n                     (user_id, role, tenant_kind, permission, granted_by)\n                 VALUES ($1, $2, $3, $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "77d1f9027c70ae372114de35de9e09ebfbb80f922f8e9f42c8173245fdf05fa7"
+}

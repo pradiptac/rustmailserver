@@ -2624,7 +2624,7 @@ async fn old_mail_of_somebody_who_left_goes_to_the_colleagues() {
         programs_only: false,
         app_password_place: false,
     };
-    let app = app_password(&engine, &ann, &usual, None).await;
+    let app = app_password(engine, &ann, &usual, None).await;
     let app = app.password.expose_secret().to_owned();
     assert!(self::inbox(&ann.address, &app).is_ok());
 

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT (sum(stored_bytes) / max(storage_bytes))::float8\n                       FROM infrastructure.backup_servers) AS used,\n                   ((SELECT count(*) FROM infrastructure.mail_moves m\n                     WHERE m.held_since IS NOT NULL\n                       AND (m.ended_at IS NULL OR m.clean_at IS NOT NULL))\n                    -- Closed although nothing moves it.\n                    + (SELECT count(*) FROM mail.domains d\n                       WHERE d.moving_since IS NOT NULL AND NOT EXISTS (\n                           SELECT 1 FROM infrastructure.mail_moves m\n                           WHERE m.domain_id = d.id AND m.ended_at IS NULL)))::float8\n                       AS \"held!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "used",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "held!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "0b7ba0cee39a4536909009eb2178b68a55b0a41a446b10fff21d930c4f7c2aae"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM identity.users WHERE id = $1 AND password_hash IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c34dfa35816c2eac9a183d25c6d31270a03f3dcb21ed66e995ad643b5d7b7d6e"
+}

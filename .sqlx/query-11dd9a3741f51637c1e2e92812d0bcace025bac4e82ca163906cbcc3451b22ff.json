@@ -1,0 +1,113 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH resellers AS MATERIALIZED (\n            SELECT descendant_id AS id FROM reseller.reseller_hierarchy WHERE ancestor_id = $1\n        ), customers AS MATERIALIZED (\n            SELECT id FROM customer.customers\n            WHERE (id = $2 OR reseller_id IN (SELECT id FROM resellers))\n              AND $6::uuid IS NULL AND ($7::uuid IS NULL OR id = $7)\n        ), chosen AS MATERIALIZED (\n            SELECT id FROM resellers WHERE $7::uuid IS NULL AND ($6::uuid IS NULL OR id = $6)\n        ), users AS (\n            SELECT u.* FROM chosen t CROSS JOIN LATERAL (\n                SELECT * FROM identity.users u WHERE u.reseller_id = t.id\n                  AND ($3::text IS NULL OR u.status = $3) AND ($4::uuid IS NULL OR u.id < $4)\n                  AND ($8::text IS NULL OR EXISTS (SELECT 1 FROM identity.user_roles x\n                                                   WHERE x.user_id = u.id AND x.role = $8))\n                  AND ($9::text IS NULL OR strpos(u.email, lower($9)) > 0\n                       OR strpos(lower(u.display_name), lower($9)) > 0)\n                ORDER BY u.id DESC LIMIT $5) u\n            UNION ALL\n            SELECT u.* FROM customers t CROSS JOIN LATERAL (\n                SELECT * FROM identity.users u WHERE u.customer_id = t.id\n                  AND ($3::text IS NULL OR u.status = $3) AND ($4::uuid IS NULL OR u.id < $4)\n                  AND ($8::text IS NULL OR EXISTS (SELECT 1 FROM identity.user_roles x\n                                                   WHERE x.user_id = u.id AND x.role = $8))\n                  AND ($9::text IS NULL OR strpos(u.email, lower($9)) > 0\n                       OR strpos(lower(u.display_name), lower($9)) > 0)\n                ORDER BY u.id DESC LIMIT $5) u\n        ), newest AS (\n            SELECT * FROM users ORDER BY id DESC LIMIT $5\n        )\n        SELECT u.id AS \"id!\", u.email AS \"email!\", u.display_name AS \"display_name!\",\n               u.status AS \"status!\", ur.role AS \"role!\", u.tenant_kind AS \"tenant_kind!\",\n               u.reseller_id AS \"reseller_id?\", u.customer_id AS \"customer_id?\",\n               u.created_at AS \"created_at!\",\n               EXISTS (SELECT 1 FROM identity.mfa_settings m\n                       WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS \"mfa_enabled!\",\n               ARRAY(SELECT p.permission FROM identity.user_permissions p\n                     WHERE p.user_id = u.id ORDER BY 1) AS \"permissions!\",\n               coalesce((SELECT r.name FROM reseller.resellers r WHERE r.id = u.reseller_id),\n                        (SELECT c.name FROM customer.customers c WHERE c.id = u.customer_id))\n                   AS tenant_name\n        FROM newest u JOIN identity.user_roles ur ON ur.user_id = u.id\n        ORDER BY u.id DESC LIMIT $5\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "email!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "display_name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "status!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "role!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "identity.user_roles",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "tenant_kind!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "reseller_id?",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "customer_id?",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "mfa_enabled!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "permissions!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "tenant_name",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Int8",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "11dd9a3741f51637c1e2e92812d0bcace025bac4e82ca163906cbcc3451b22ff"
+}

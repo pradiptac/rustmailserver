@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.name,\n                   extract(epoch FROM now() - coalesce(e.last_at, n.created_at))::float8 AS \"age!\"\n               FROM infrastructure.mail_nodes n\n               LEFT JOIN abuse.event_sources e ON e.mail_node_id = n.id\n               WHERE n.status <> 'removed' AND EXISTS (\n                   SELECT 1 FROM monitoring.mail_node_checks c\n                   WHERE c.mail_node_id = n.id AND c.reachable\n                     AND c.checked_at > now() - interval '2 minutes')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "age!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "113fa4a0b2606da88e516745c38188cc95f01822f8c8ce95f54fcd155f158e32"
+}
