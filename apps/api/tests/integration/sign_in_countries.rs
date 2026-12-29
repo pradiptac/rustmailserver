@@ -585,6 +585,7 @@ async fn a_preview_names_who_would_be_kept_out() {
     assert_eq!(o.noted("mail_log.sign_ins_viewed").await, 1);
 
     // Without the right to the mail log there are only numbers, and no entry about a look.
+    o.w.sql("UPDATE billing.plans SET api_access = true").await;
     let key = o.w.api_key(o.admin.id, &["mailboxes:manage"]).await;
     let reply = o.send(&key, "POST", path, list.clone()).await;
     let data = reply.expect(200).data().clone();
@@ -673,11 +674,13 @@ async fn people_in_the_portal_hear_of_a_new_country() {
     assert!(told().await.is_empty());
     // Another one on the same day waits.
     from(BRAZIL).await;
-    earlier("2 minutes").await;
     assert!(told().await.is_empty());
-    earlier("1 day").await;
-    o.w.sql("UPDATE identity.users SET countries_told_at = countries_told_at - interval '1 day'")
-        .await;
+    let later = "1 day 2 minutes";
+    earlier(later).await;
+    o.w.sql_with(format!(
+        "UPDATE identity.users SET countries_told_at = countries_told_at - interval '{later}'"
+    ))
+    .await;
     let sent = told().await;
     assert_eq!(sent.len(), 1);
     assert!(sent[0].text.contains("Brazil") && !sent[0].text.contains("India"));

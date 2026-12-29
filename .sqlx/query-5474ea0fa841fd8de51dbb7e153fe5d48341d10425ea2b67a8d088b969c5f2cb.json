@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.address AS \"address!\" FROM mail.mailbox_details v\n           WHERE v.id = $1 AND v.state = 'active' AND v.access IN ('full', 'no_sending')\n             AND NOT v.domain_suspended\n           UNION ALL\n           -- A new one counts after a week. Until then the one from before, which the owner had.\n           SELECT x.email FROM (\n               SELECT CASE WHEN r.usable_from <= now() THEN r.email ELSE r.former_email END AS email\n               FROM mail.mailbox_recovery r WHERE r.mailbox_id = $1) x\n           WHERE x.email IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5474ea0fa841fd8de51dbb7e153fe5d48341d10425ea2b67a8d088b969c5f2cb"
+}

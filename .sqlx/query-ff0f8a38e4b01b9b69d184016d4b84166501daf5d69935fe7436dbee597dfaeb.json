@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, outcome, host(ip) AS \"ip!\", user_agent, created_at\n               FROM identity.login_history\n               WHERE user_id = $1 AND ($2::uuid IS NULL OR id < $2)\n               ORDER BY id DESC LIMIT $3",
+  "query": "SELECT id, outcome, host(ip) AS \"ip!\", NULL::text AS country, user_agent, created_at\n               FROM identity.login_history\n               WHERE user_id = $1 AND ($2::uuid IS NULL OR id < $2)\n               ORDER BY id DESC LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -33,6 +33,12 @@
       },
       {
         "ordinal": 3,
+        "name": "country",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
         "name": "user_agent",
         "type_info": "Text",
         "origin": {
@@ -43,7 +49,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -65,9 +71,10 @@
       false,
       false,
       null,
+      null,
       false,
       false
     ]
   },
-  "hash": "78c59a6f9078211ee771555aa3d385d7b7c4ed3d53f814d13ef1109138bb4d00"
+  "hash": "ff0f8a38e4b01b9b69d184016d4b84166501daf5d69935fe7436dbee597dfaeb"
 }

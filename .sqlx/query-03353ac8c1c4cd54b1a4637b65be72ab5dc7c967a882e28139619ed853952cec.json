@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE customer.sign_in_rules SET country_warnings = $2, updated_at = now()\n             WHERE customer_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "03353ac8c1c4cd54b1a4637b65be72ab5dc7c967a882e28139619ed853952cec"
+}

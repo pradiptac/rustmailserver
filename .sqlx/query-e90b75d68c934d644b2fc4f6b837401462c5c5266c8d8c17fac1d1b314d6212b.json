@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, host(ip) AS \"ip!\", user_agent, created_at, last_seen_at,\n                      id = $2 AS \"current!\"\n               FROM identity.user_sessions\n               WHERE user_id = $1 AND stage = 'active' AND revoked_at IS NULL AND expires_at > now()\n               ORDER BY last_seen_at DESC",
+  "query": "SELECT id, host(ip) AS \"ip!\", NULL::text AS country, user_agent, created_at, last_seen_at,\n                      id = $2 AS \"current!\"\n               FROM identity.user_sessions\n               WHERE user_id = $1 AND stage = 'active' AND revoked_at IS NULL AND expires_at > now()\n               ORDER BY last_seen_at DESC",
   "describe": {
     "columns": [
       {
@@ -22,6 +22,12 @@
       },
       {
         "ordinal": 2,
+        "name": "country",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
         "name": "user_agent",
         "type_info": "Text",
         "origin": {
@@ -32,7 +38,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -43,7 +49,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "last_seen_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -54,7 +60,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "current!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -69,11 +75,12 @@
     "nullable": [
       false,
       null,
+      null,
       false,
       false,
       false,
       null
     ]
   },
-  "hash": "e7bd85e3e7b4678101e51a4d53d7f8d972ad80002d71abf9ce42ecdf0bb49d26"
+  "hash": "e90b75d68c934d644b2fc4f6b837401462c5c5266c8d8c17fac1d1b314d6212b"
 }

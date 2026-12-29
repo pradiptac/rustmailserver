@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM trace.sign_in_countries\n                 WHERE mailbox_id = $1 AND country = $2 AND NOT judged AND first_at = new_at\n                   AND first_at BETWEEN $3 AND $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9587adaa18bc3543b89731ff0f51fd6538583285f2a8d015c8f2e4da277e4020"
+}

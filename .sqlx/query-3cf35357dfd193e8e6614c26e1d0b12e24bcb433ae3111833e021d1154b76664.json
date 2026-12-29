@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ip AS \"ip!\", min(created_at) AS \"first!\" FROM identity.login_history\n               WHERE user_id = $1 AND outcome = 'success' GROUP BY ip",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ip!",
+        "type_info": "Inet",
+        "origin": {
+          "Table": {
+            "table": "identity.login_history",
+            "name": "ip"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "first!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "3cf35357dfd193e8e6614c26e1d0b12e24bcb433ae3111833e021d1154b76664"
+}

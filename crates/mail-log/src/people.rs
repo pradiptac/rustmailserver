@@ -484,15 +484,15 @@ mod tests {
                 .entry((key.result.as_str(), key.way.as_str()))
                 .or_default() += count.count;
         }
-        let ways = ["imap", "other", "pop3", "sending"];
+        let ways = ["imap", "other", "pop3", "sending", "webmail"];
         let of = |result: &'static str| -> Vec<i32> {
             let count = |way| found.get(&(result, way)).copied().unwrap_or_default();
             ways.into_iter().map(count).collect()
         };
-        // ManageSieve and our own port for HTTP are the others.
-        assert_eq!(of("ok"), [2, 3, 1, 1]);
-        assert_eq!(of("wrong_network"), [3, 4, 2, 2]);
-        assert_eq!(of("wrong_password"), [0, 0, 1, 0]);
+        // ManageSieve is the other one, and HTTP is how the webmail comes.
+        assert_eq!(of("ok"), [2, 1, 1, 1, 2]);
+        assert_eq!(of("wrong_network"), [3, 2, 2, 2, 2]);
+        assert_eq!(of("wrong_password"), [0, 0, 1, 0, 0]);
         assert_eq!(all.wrong_networks[&Uuid::from_u128(1)].count, 11);
     }
 

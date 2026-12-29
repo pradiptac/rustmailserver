@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE trace.sign_in_countries SET warn_owner = false, warn_administrators = false\n                 WHERE customer_id = $1 AND (warn_owner OR warn_administrators)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d28463656a6e4e8e7f81b4e9f307f7a152b95689037a02a528107fa12e6cd539"
+}

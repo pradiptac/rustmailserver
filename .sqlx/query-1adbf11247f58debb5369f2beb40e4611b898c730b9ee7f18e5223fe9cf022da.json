@@ -1,0 +1,85 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH outside AS (\n                       SELECT s.mailbox_id, s.way,\n                              network(set_masklen(s.address, CASE family(s.address) WHEN 4 THEN 24 ELSE 48 END))\n                                  AS network,\n                              max(s.last_at) AS last_at,\n                              (array_agg(s.address ORDER BY s.last_at DESC))[1] AS address\n                       FROM trace.sign_ins s\n                       WHERE s.customer_id = $1 AND s.result = 'ok' AND s.address IS NOT NULL\n                         AND s.day >= (now() AT TIME ZONE 'UTC')::date - $3::integer\n                         AND NOT s.address <<= ANY($2::inet[])\n                       GROUP BY 1, 2, 3)\n                   SELECT o.mailbox_id AS \"mailbox!\", m.local_part || '@' || d.name AS \"name!\",\n                          o.way, text(o.network) AS \"network!\", o.address AS \"address!\",\n                          o.last_at AS \"last_at!\", count(*) OVER () AS \"total!\",\n                          (SELECT count(DISTINCT x.mailbox_id) FROM outside x\n                           JOIN mail.mailboxes y ON y.id = x.mailbox_id AND y.customer_id = $1\n                               AND y.kind = 'person' AND NOT y.networks_exempt\n                               AND y.status <> 'deleted') AS \"mailboxes!\"\n                   FROM outside o\n                   JOIN mail.mailboxes m ON m.id = o.mailbox_id AND m.customer_id = $1\n                       AND m.kind = 'person' AND NOT m.networks_exempt AND m.status <> 'deleted'\n                   JOIN mail.domains d ON d.id = m.domain_id\n                   ORDER BY o.last_at DESC, o.mailbox_id, o.way, o.network LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "mailbox!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "trace.sign_ins",
+            "name": "mailbox_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "way",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.sign_ins",
+            "name": "way"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "network!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "address!",
+        "type_info": "Inet",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "last_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "total!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "mailboxes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "InetArray",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "1adbf11247f58debb5369f2beb40e4611b898c730b9ee7f18e5223fe9cf022da"
+}

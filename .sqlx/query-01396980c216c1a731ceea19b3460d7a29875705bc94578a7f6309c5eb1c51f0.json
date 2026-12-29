@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.id, u.email, u.countries_told_at FROM identity.users u\n         WHERE u.status = 'active'\n           AND EXISTS (SELECT 1 FROM identity.login_history h\n                       WHERE h.user_id = u.id AND h.new_country IS NOT NULL\n                         AND h.created_at <= now() - interval '1 minute'\n                         AND h.created_at > greatest(now() - interval '7 days', u.countries_told_at))\n           AND (u.countries_told_at IS NULL OR u.countries_told_at <= now() - interval '1 day')\n           AND NOT EXISTS (SELECT 1 FROM customer.sign_in_rules r\n                           WHERE r.customer_id = u.customer_id AND NOT r.country_warnings)\n           AND infrastructure.time_is_sure()\n         LIMIT 1 FOR NO KEY UPDATE OF u SKIP LOCKED",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "identity.users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "identity.users",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "countries_told_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "identity.users",
+            "name": "countries_told_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "01396980c216c1a731ceea19b3460d7a29875705bc94578a7f6309c5eb1c51f0"
+}

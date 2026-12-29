@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.mailbox_id, s.address AS \"address!\", s.way, min(s.first_at) AS \"first!\",\n                      max(s.last_at) AS \"last!\"\n               FROM trace.sign_ins s JOIN mail.mailboxes m ON m.id = s.mailbox_id\n               WHERE s.customer_id = $1 AND s.result = 'ok' AND s.address IS NOT NULL\n                 AND m.status <> 'deleted' AND s.last_at <= now()\n               GROUP BY 1, 2, 3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "mailbox_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "trace.sign_ins",
+            "name": "mailbox_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "address!",
+        "type_info": "Inet",
+        "origin": {
+          "Table": {
+            "table": "trace.sign_ins",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "way",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.sign_ins",
+            "name": "way"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "first!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "last!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "a4a3a8e256375b67d4be0e1ed4acf444f9be33d05ae4dc28a7bd16bd4662829b"
+}
