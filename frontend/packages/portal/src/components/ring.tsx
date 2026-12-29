@@ -30,7 +30,7 @@ export function Ring({ parts, unit, label, format = number }: {
   }));
   const several = parts.filter(({ value }) => value > 0).length > 1;
   return (
-    <div className="flex flex-wrap items-center justify-center gap-x-7 gap-y-4">
+    <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-4">
       <div className="relative size-40 shrink-0">
         <svg viewBox="0 0 42 42" className="size-full -rotate-90 forced-colors:hidden" aria-hidden>
           <circle cx="21" cy="21" r={RADIUS} fill="none" strokeWidth="6.5" className="stroke-muted" />
@@ -47,7 +47,7 @@ export function Ring({ parts, unit, label, format = number }: {
           <span className="text-xs text-muted-foreground">{unit}</span>
         </p>
       </div>
-      <table aria-labelledby={id} className="min-w-44 flex-1 text-sm">
+      <table aria-labelledby={id} className="min-w-42 flex-1 text-sm">
         <caption id={id} className="sr-only">{label}: {format(sum)}</caption>
         <thead className="sr-only">
           <tr><th scope="col">Part</th><th scope="col">Number</th><th scope="col">Share</th></tr>

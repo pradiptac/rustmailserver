@@ -19,7 +19,7 @@ export async function readBrand(): Promise<Brand & { css: string | null }> {
     // They go into a style sheet, so nothing else may be in them.
     if (!COLOR.test(color) || !COLOR.test(text)) throw new Error("not a colour");
     // The text, the icons and the second line of a chart are chosen for our own accent.
-    return `:root:root{--brand:${color};--brand-ink:${text};--brand-text:var(--any-brand-text);--tile:var(--any-brand-text);--chart-2:var(--${companion(color)})}`;
+    return `:root:root{--brand:${color};--brand-ink:${text};--brand-text:var(--any-brand-text);--tile:var(--brand);--chart-2:var(--${companion(color)})}`;
   };
   return {
     name,

@@ -276,6 +276,10 @@ async function person(name, portal) {
   await page.getByRole("menuitem", { name: "Sign out" }).waitFor();
   await check(page, `${name} account menu`, "[data-slot=menu]");
   await page.keyboard.press("Escape");
+  await page.locator("header [data-slot=bell]").click();
+  await page.locator("[data-slot=popover]").waitFor();
+  await check(page, `${name} bell`, "[data-slot=popover]");
+  await page.keyboard.press("Escape");
   await find(page, "no");
   await check(page, `${name} search`, WINDOW);
   await page.keyboard.press("Escape");

@@ -62,7 +62,7 @@ for (const scheme of ["light", "dark"] as const) {
   test(`every brand can be read, ${scheme}`, () => {
     // What server/branded.tsx says next to the brand itself.
     const branded = (brand: string) => (name: string) =>
-      name === "brand-text" || name === "tile" ? "var(--any-brand-text)" : name === "chart-2" ? `var(--${companion(brand)})` : value(name);
+      name === "brand-text" ? "var(--any-brand-text)" : name === "tile" ? "var(--brand)" : name === "chart-2" ? `var(--${companion(brand)})` : value(name);
     const wrong = new Map<string, string>();
     let brands = 0;
     for (let r = 0; r <= 255; r += 17) for (let g = 0; g <= 255; g += 17) for (let b = 0; b <= 255; b += 17) {

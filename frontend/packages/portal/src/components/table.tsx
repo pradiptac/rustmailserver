@@ -71,7 +71,7 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
   return (
     <div className="space-y-4">
       {list.error ? <LoadError error={list.error} retry={list.reload} /> : null}
-      <div className={bare ? "" : "rounded-xl border bg-card shadow-xs"}>
+      <div className={bare ? "[&_:is(th,td):first-child]:sm:ps-5 [&_tr]:max-sm:px-5" : "rounded-xl border bg-card shadow-xs"}>
         {selection && <SelectionBar rows={list.rows} of={selection} />}
         <div
           // Relative, so that what is only read aloud scrolls with it and does not widen the page.

@@ -13,7 +13,7 @@ function Entry({ item, active, top }: { item: MenuItem; active: boolean; top?: b
   const Icon = item.icon;
   const content = (
     <>
-      <Icon className={cn("shrink-0", top ? "size-5" : "size-4.5", !active && "opacity-80")} aria-hidden />
+      <Icon className={cn("shrink-0", top ? "size-5" : "size-4.5", active ? "fill-current/20" : "opacity-80")} aria-hidden />
       {item.label}
     </>
   );

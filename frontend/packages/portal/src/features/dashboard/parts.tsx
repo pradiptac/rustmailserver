@@ -12,6 +12,7 @@ import { periodsIn, rangeOf } from "../../lib/periods";
 import { may } from "../../lib/roles";
 import { useApi, useList } from "../../lib/use-api";
 import { mailboxesOf, plural, STATUS } from "../billing/parts";
+import { Name } from "../imports/parts";
 import { DomainBadge } from "../mail/states";
 import { isShared } from "../reports/filters";
 
@@ -56,7 +57,7 @@ export function StorageCard({ of }: { of: ReturnType<typeof useTotalUsage> }) {
             { name: "Booked", values: values(data, (point) => point.storage_booked_bytes) },
             { name: "Used", values: values(data, (point) => point.storage_used_bytes) },
           ]}
-          empty="Nothing was recorded yet. The first figures come within an hour."
+          empty="Nothing was recorded in these 30 days."
         />
       ) : error ? <LoadError error={error} retry={reload} /> : <Loading />}
     </Card>
@@ -96,7 +97,7 @@ export function NewestDomains() {
             empty="No domains yet."
             items={list.rows.slice(0, 5).map((row) => ({
               key: row.id,
-              title: <LinkTo to="domain" id={row.id}>{row.name}</LinkTo>,
+              title: <LinkTo to="domain" id={row.id}><Name>{row.name}</Name></LinkTo>,
               state: <DomainBadge domain={row} />,
             }))}
           />
@@ -116,7 +117,7 @@ export function FullestMailboxes({ all }: { all?: { href: string; label: string 
           <Limits
             items={list.rows.slice(0, 4).map((box) => ({
               key: box.id,
-              title: <LinkTo to={isShared(box) ? "sharedMailbox" : "mailbox"} id={box.id}>{box.address}</LinkTo>,
+              title: <LinkTo to={isShared(box) ? "sharedMailbox" : "mailbox"} id={box.id}><Name>{box.address}</Name></LinkTo>,
               used: box.used_bytes ?? 0,
               most: box.quota_bytes,
               text: `${bytes(box.used_bytes ?? 0)} of ${bytes(box.quota_bytes)}`,

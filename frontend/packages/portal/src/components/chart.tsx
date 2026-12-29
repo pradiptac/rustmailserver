@@ -187,7 +187,7 @@ export function Chart({ title, heading: Heading = "h3", unit, times, lines, kind
             </ul>
           )}
           <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs text-muted-foreground">
-            <div className="flex h-40 flex-col justify-between text-right tabular-nums" aria-hidden>
+            <div className="flex h-44 flex-col justify-between text-right tabular-nums" aria-hidden>
               {[height, height / 2, 0].map((value) => <span key={value} className="-my-2 whitespace-nowrap">{format(value)}</span>)}
             </div>
             <div
@@ -198,7 +198,7 @@ export function Chart({ title, heading: Heading = "h3", unit, times, lines, kind
               aria-valuemax={end}
               aria-valuenow={now ?? end}
               aria-valuetext={said(now ?? end)}
-              className="relative h-40 touch-pan-y rounded-xs focus-visible:outline-offset-4"
+              className="relative h-44 touch-pan-y rounded-xs focus-visible:outline-offset-4"
               onPointerMove={point}
               onPointerDown={point}
               onPointerLeave={(event) => event.pointerType !== "touch" && setAt(null)}

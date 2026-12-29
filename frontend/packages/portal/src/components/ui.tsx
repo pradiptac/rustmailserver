@@ -118,7 +118,7 @@ export function Card({ title, hint, action, all, flush, children }: {
 /** Several `Stat` next to each other, four in a row where there is room. */
 export function Figures({ children }: { children: ReactNode }) {
   return (
-    <div className="grid grid-cols-2 gap-3 max-[22rem]:grid-cols-1 sm:gap-5 xl:grid-cols-4 xl:has-[>:nth-child(3):last-child]:grid-cols-3">
+    <div className="grid grid-cols-2 gap-3 max-sm:*:first:bg-accent max-[22rem]:grid-cols-1 sm:gap-5 xl:grid-cols-4 xl:has-[>:nth-child(3):last-child]:grid-cols-3">
       {children}
     </div>
   );
@@ -169,7 +169,7 @@ export function Stat({ label, value, detail, icon: Icon, tone = "default", href 
       </span>
     </>
   );
-  const look = "flex min-w-0 items-center gap-3 rounded-xl border bg-card p-3.5 shadow-xs sm:p-5";
+  const look = "flex min-w-0 gap-3 rounded-xl border bg-card p-3.5 sm:items-center shadow-xs sm:p-5";
   return href ? (
     <Link href={href} className={`${look} transition-colors hover:border-primary/50 hover:bg-accent`}>
       {content}
@@ -229,34 +229,34 @@ export function ShortList({ items, empty }: {
   return (
     <ul className="space-y-1 px-5 pb-4 text-sm">
       {items.map(({ key, title, hint, state }) => (
-        <li key={key} className="flex min-h-9 items-center justify-between gap-3 py-1">
+        <li key={key} className="flex min-h-9 flex-wrap items-center justify-between gap-x-3 py-1">
           <span className="min-w-0">
             <span className="block break-words">{title}</span>
             {hint && <span className="block text-muted-foreground">{hint}</span>}
           </span>
-          {state && <span className="max-w-1/2 shrink-0 text-right">{state}</span>}
+          {state && <span className="max-w-full">{state}</span>}
         </li>
       ))}
     </ul>
   );
 }
 
-/** How much of several limits is used, each with a bar. In a `Card` with `flush`. */
+/** How much of several limits is used, each with a bar. Without a limit only the text. In a `Card` with `flush`. */
 export function Limits({ items }: {
-  items: readonly { key: string; title: ReactNode; used: number; most: number; text: ReactNode; what: string }[];
+  items: readonly { key: string; title: ReactNode; used: number; most?: number | null; text: ReactNode; what: string }[];
 }) {
   return (
     <ul className="space-y-2.5 px-3.5 pb-4 text-sm">
       {items.map(({ key, title, used, most, text, what }) => {
-        const part = most > 0 ? Math.round((used / most) * 100) : 0;
+        const part = most ? Math.floor((used / most) * 100) : null;
         return (
           <li key={key} className="rounded-lg border bg-muted/40 px-3.5 py-3">
             <p className="break-words">{title}</p>
             <p className="mt-0.5 flex flex-wrap justify-between gap-x-3">
               <span>{text}</span>
-              <span className="text-muted-foreground">{number(part)}% used</span>
+              <span className="text-muted-foreground">{part === null ? "No limit" : `${number(part)}% used`}</span>
             </p>
-            <Progress className="mt-2" value={Math.min(used, most)} max={Math.max(most, 1)} tone={part >= 100 ? "error" : part >= 90 ? "warning" : "default"} aria-label={what} />
+            {part !== null && most && <Progress className="mt-2" value={Math.min(used, most)} max={most} tone={part >= 100 ? "error" : part >= 90 ? "warning" : "default"} aria-label={what} />}
           </li>
         );
       })}
@@ -269,7 +269,7 @@ export function Board({ side, children }: { side: ReactNode; children: ReactNode
   return (
     <div className={`grid gap-3 sm:gap-5 ${side ? "xl:grid-cols-[minmax(0,1fr)_19rem]" : ""}`}>
       {/* First, because on a phone it comes before the charts. */}
-      {side && <div className="grid min-w-0 content-start gap-3 sm:gap-5 xl:order-last">{side}</div>}
+      {side && <div className="grid min-w-0 gap-3 sm:gap-5 xl:order-last">{side}</div>}
       <div className="grid min-w-0 content-start gap-3 sm:gap-5 md:grid-cols-6">{children}</div>
     </div>
   );

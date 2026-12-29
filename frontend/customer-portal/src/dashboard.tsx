@@ -5,10 +5,12 @@ import { FirstSteps, type Step } from "@resellermail/portal/components/first-ste
 import { ErrorAlert } from "@resellermail/portal/components/form";
 import { Ring } from "@resellermail/portal/components/ring";
 import { useHome, useMe } from "@resellermail/portal/components/shell";
+import { DataTable } from "@resellermail/portal/components/table";
 import { Board, Card, Figures as Row, Limits, Loaded, PageHeader, ShortList, Stat } from "@resellermail/portal/components/ui";
 import { lastDay } from "@resellermail/portal/features/billing/parts";
 import { ImportTable } from "@resellermail/portal/features/imports/import-list";
-import { DomainBadge } from "@resellermail/portal/features/mail/states";
+import { Name } from "@resellermail/portal/features/imports/parts";
+import { DomainBadge, MailboxBadge } from "@resellermail/portal/features/mail/states";
 import type { Domain, OwnSubscription } from "@resellermail/portal/lib/api-types";
 import type { Data } from "@resellermail/portal/lib/api";
 import { bytes, date, number } from "@resellermail/portal/lib/format";
@@ -92,6 +94,7 @@ export function Dashboard() {
                 </Board>
               )}
               {reads && <OldMail />}
+              {reads && <NewestMailboxes />}
               {!data.usage && !data.domains && !data.subscription && (
                 <Card title="Nothing to manage yet">
                   <p className="max-w-prose text-sm">
@@ -242,7 +245,7 @@ function Domains({ rows }: { rows: Domain[] }) {
         empty="No domain yet."
         items={rows.slice(0, 5).map((domain) => ({
           key: domain.id,
-          title: <LinkTo to="domain" id={domain.id}>{domain.name}</LinkTo>,
+          title: <LinkTo to="domain" id={domain.id}><Name>{domain.name}</Name></LinkTo>,
           state: <DomainBadge domain={domain} />,
         }))}
       />
@@ -252,11 +255,34 @@ function Domains({ rows }: { rows: Domain[] }) {
 
 /** Only while there is something: most companies bring their mail along once. */
 function OldMail() {
-  const list = useList("/api/v1/imports", { limit: 4 });
-  if (list.rows.length === 0) return null;
+  const list = useList("/api/v1/imports", { limit: 20 });
+  const rows = list.rows.filter(({ state }) => state !== "ended" && state !== "stopped").slice(0, 4);
+  if (rows.length === 0) return null;
   return (
     <Card title="Old mail being brought along" flush all={{ href: "/imports", label: "View all imports" }}>
-      <ImportTable bare list={{ ...list, rows: list.rows.slice(0, 4), more: null }} customers={false} empty="" />
+      <ImportTable bare list={{ ...list, rows, more: null }} customers={false} empty="" />
+    </Card>
+  );
+}
+
+function NewestMailboxes() {
+  const list = useList("/api/v1/mailboxes", { limit: 5 });
+  return (
+    <Card title="Newest mailboxes" flush all={list.rows.length > 0 ? { href: "/mailboxes", label: "View all mailboxes" } : undefined}>
+      <DataTable
+        // Five are enough here.
+        list={{ ...list, rows: list.rows.slice(0, 5), more: null }}
+        bare
+        label="Newest mailboxes"
+        empty="No mailbox yet. Create the first one under “Mailboxes”."
+        columns={[
+          { header: "Address", cell: (row) => <LinkTo to={row.kind === "shared" ? "sharedMailbox" : "mailbox"} id={row.id}><Name>{row.address}</Name></LinkTo> },
+          { header: "Name", cell: (row) => row.display_name || "–" },
+          { header: "Storage", right: true, cell: (row) => <span className="whitespace-nowrap">{typeof row.used_bytes === "number" ? `${bytes(row.used_bytes)} of ` : ""}{bytes(row.quota_bytes)}</span> },
+          { header: "Created", cell: (row) => <span className="whitespace-nowrap">{date(row.created_at)}</span> },
+          { header: "Status", cell: (row) => <MailboxBadge box={row} /> },
+        ]}
+      />
     </Card>
   );
 }

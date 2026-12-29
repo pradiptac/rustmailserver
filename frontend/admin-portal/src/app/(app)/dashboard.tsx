@@ -65,7 +65,7 @@ function OpenCustomer() {
   );
 }
 
-/** The use of the servers against what they may take. Without a limit there is no bar to show. */
+/** The use of the servers against what they may take. */
 function MailServers({ moves }: { moves: Summary["mail_moves"] }) {
   const nodes = useApi("/api/v1/mail-nodes", {}, () => 60_000);
   return (
@@ -77,14 +77,12 @@ function MailServers({ moves }: { moves: Summary["mail_moves"] }) {
           return (
             <>
               <Limits
-                items={used.slice(0, 3).flatMap((node) => {
+                items={used.slice(0, 3).map((node) => {
                   const title = <LinkTo to="mailNode" id={node.id}>{node.name}</LinkTo>;
-                  if (node.max_mailboxes) {
-                    return [{ key: node.id, title, used: node.mailboxes, most: node.max_mailboxes, text: `${number(node.mailboxes)} of ${number(node.max_mailboxes)} mailboxes`, what: `Mailboxes on ${node.name}` }];
-                  }
-                  return node.storage_bytes
-                    ? [{ key: node.id, title, used: node.used_bytes, most: node.storage_bytes, text: `${bytes(node.used_bytes)} of ${bytes(node.storage_bytes)}`, what: `Used storage of ${node.name}` }]
-                    : [];
+                  // The number of mailboxes, or the storage if only that has a limit.
+                  return node.max_mailboxes || !node.storage_bytes
+                    ? { key: node.id, title, used: node.mailboxes, most: node.max_mailboxes, text: `${number(node.mailboxes)}${node.max_mailboxes ? ` of ${number(node.max_mailboxes)}` : ""} mailboxes`, what: `Mailboxes on ${node.name}` }
+                    : { key: node.id, title, used: node.used_bytes, most: node.storage_bytes, text: `${bytes(node.used_bytes)} of ${bytes(node.storage_bytes)}`, what: `Used storage of ${node.name}` };
                 })}
               />
               {moves && moves.running > 0 && (
