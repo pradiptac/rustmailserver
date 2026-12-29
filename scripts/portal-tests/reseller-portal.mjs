@@ -70,7 +70,7 @@ const balance = async (on, address) => {
 
 // Abuse and usage: the platform keeps a decision, and gives it back.
 {
-  const world = await signs(caller(people.master.context, PORTAL));
+  const world = await signs(caller(people.master.context, PORTAL, "master"));
   const { address } = world.mailbox;
   try {
     await go(page, "/abuse");

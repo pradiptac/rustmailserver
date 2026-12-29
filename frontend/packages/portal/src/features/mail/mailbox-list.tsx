@@ -36,6 +36,7 @@ import {
   useIsCustomer,
   type Within,
 } from "./parts";
+import { useActiveSyncOffered } from "./phones";
 import { PasswordShown, type Shown } from "./password-shown";
 import { MailboxBadge, ReplyBadge, TwoStepBadge } from "./states";
 
@@ -212,6 +213,7 @@ function CreateMailbox({ customer, domain, address: start, close, created }: New
 }) {
   const notify = useNotice();
   const domains = useActiveDomains(customer);
+  const activeSync = useActiveSyncOffered(domains.rows[0]?.customer);
   const attempt = useAttempt();
   const [made] = useState(newPassword);
   return (
@@ -232,7 +234,7 @@ function CreateMailbox({ customer, domain, address: start, close, created }: New
             display_name: optional(data, "display_name"),
             quota_bytes: size ? fromGigabytes(size) : undefined,
             aliases: addressesIn(text(data, "aliases")),
-            allowed: chosenUses(data),
+            allowed: chosenUses(data, activeSync),
           },
           idempotencyKey: attempt.keyFor({ address, password, invite }),
         });
@@ -264,7 +266,7 @@ function CreateMailbox({ customer, domain, address: start, close, created }: New
             <Disclosure title="More settings" className="rounded-lg bg-transparent">
               <div className="space-y-5">
                 <Field label="Aliases" name="aliases" placeholder="info orders" hint="Further names in the same domain, separated by spaces. Their mail arrives in this mailbox." error={fields.aliases} />
-                <AllowedFields allowed={{ imap: true, pop3: false, manage_sieve: true, dav: true, sending: true }} />
+                <AllowedFields allowed={{ imap: true, pop3: false, manage_sieve: true, dav: true, active_sync: true, sending: true }} activeSync={activeSync} />
               </div>
             </Disclosure>
           </>

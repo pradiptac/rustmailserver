@@ -21,6 +21,7 @@ import { allNetworks, NetworkAdvice, NetworkList, Networks } from "../security/n
 import { BulkResults, MOST_AT_ONCE, REMINDER, type Outcome } from "./bulk";
 import type { TwoStepOnly } from "./mailbox-list";
 import { Choice, useIsCustomer } from "./parts";
+import { PhoneRules } from "./phones";
 
 const boxes = (count: number) => (count === 1 ? "1 mailbox" : `${number(count)} mailboxes`);
 const DAYS = 14;
@@ -94,6 +95,7 @@ export function MailboxRules({ customer, list }: {
                   </div>
                 </Card>
                 <NewCountries customer={customer} manage={manage} />
+                <PhoneRules customer={customer} manage={manage} />
               </div>
               {open === "two-step" && <ChangeTwoStep rules={rules} save={save} close={close} />}
               {open === "networks" && <ChangeNetworks customer={customer} own={own} rules={rules} save={save} close={close} />}

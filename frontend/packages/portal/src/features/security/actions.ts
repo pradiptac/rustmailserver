@@ -76,6 +76,7 @@ const ACTIONS = {
   },
   "Mailboxes and forwarding": {
     "sign_in_rules.mailboxes_changed": "Changed how owners of mailboxes sign in",
+    "sign_in_rules.phones_changed": "Changed whether phones can use ActiveSync",
     "sign_in_rules.countries_changed": "Changed the warnings about sign-ins from a new country",
     "mailbox.created": "Created a mailbox",
     "mailbox.changed": "Changed a mailbox",
@@ -87,6 +88,8 @@ const ACTIONS = {
     "mailbox.recovery_code_used": "Owner used a recovery code of a mailbox",
     "mailbox.locked": "Mailbox waits for two-step sign-in",
     "mailbox.unlocked": "Mailbox no longer waits for two-step sign-in",
+    "mailbox.phone_removed": "Removed a phone from a mailbox",
+    "mailbox.phone_profile_made": "Owner asked for the settings for an iPhone",
     "mailbox.app_password_created": "Owner made an app password",
     "mailbox.app_password_removed": "Owner removed an app password",
     "mailbox.password_changed_by_owner": "Owner changed the mailbox password",

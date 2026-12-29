@@ -4,7 +4,7 @@
 // the database of the development system, and `end` removes all of it again.
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { API, assert, unique } from "./common.mjs";
+import { API, assert, proof, unique } from "./common.mjs";
 
 // The database of the system in this folder, never by a fixed name: with several systems on
 // one machine, the rows would land in that of somebody else.
@@ -68,10 +68,13 @@ export const decide = (id, platform) => sql(`UPDATE abuse.cases SET platform_onl
 /** Blocks a mailbox in the database only, for portals of people who may not do it. */
 export const block = (id) => sql(`UPDATE mail.mailboxes SET sending_blocked_at = now(), sending_block_rank = 50 WHERE id = '${id}'`);
 
-/** Asks the API as whoever is signed in there. */
-export const caller = (context, portal) => async (method, route, data) => {
+/** Asks the API as whoever is signed in there, `name` of the accounts. */
+export const caller = (context, portal, name) => async (method, route, data) => {
   const { data: session } = await (await context.request.post(`${portal}/api/v1/auth/refresh`, { headers: { Origin: portal } })).json();
-  const answer = await context.request.fetch(`${API}/api/v1${route}`, { method, data, headers: { Authorization: `Bearer ${session.access_token}` } });
+  const send = (body) => context.request.fetch(`${API}/api/v1${route}`, { method, data: body, headers: { Authorization: `Bearer ${session.access_token}` } });
+  let answer = await send(data);
+  const confirm = answer.status() === 403 && (await proof(name, { status: 403, error: (await answer.json()).error }));
+  if (confirm) answer = await send({ ...data, confirm });
   assert(answer.ok(), `${method} ${route}: ${answer.status()} ${await answer.text()}`);
   return answer.status() === 204 ? null : (await answer.json()).data;
 };

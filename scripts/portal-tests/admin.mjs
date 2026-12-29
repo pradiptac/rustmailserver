@@ -49,7 +49,7 @@ const fact = (name) => page.locator("dl > div", { has: page.locator("dt", { hasT
 /** Buttons that a support agent may have: they change nothing of a tenant. */
 const allowed = /^(Open customer|Look again|Check again|Search|Details|Show more|Show all|Status|Download|PDF|Copy|Try again)/;
 /** For what the portal of the reseller does, not this one. */
-const call = caller(context, PORTAL);
+const call = caller(context, PORTAL, "admin");
 
 const shots = async (name, address) => {
   await go(address);

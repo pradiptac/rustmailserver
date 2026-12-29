@@ -12,9 +12,10 @@ import { number } from "../../lib/format";
 import { ApiFailure } from "../../lib/session";
 import { Alert } from "../../ui/alert";
 import { Button } from "../../ui/button";
-import { USES } from "./allowed";
+import { usesWith } from "./allowed";
 import { TABLE } from "./import-mailboxes";
 import { fromGigabytes, useIsCustomer } from "./parts";
+import { useActiveSyncOffered } from "./phones";
 import { STOP, SuspendDialog } from "./suspend-dialog";
 import { REASONS } from "./states";
 
@@ -178,7 +179,8 @@ function DeleteMany({ boxes, close, run, shared }: Many) {
 /** Only what somebody has chosen is changed; everything else stays as it is in each mailbox. */
 function ChangeMany({ boxes, close, run, shared }: Many) {
   // Members open a shared mailbox with their own, so only sending can be forbidden there.
-  const uses = USES.filter(([use]) => !shared || use === "sending");
+  const activeSync = useActiveSyncOffered(shared ? undefined : boxes[0]?.customer);
+  const uses = usesWith(activeSync).filter(([use]) => !shared || use === "sending");
   return (
     <FormDialog
       title={`Change ${mailboxes(boxes.length)}`}

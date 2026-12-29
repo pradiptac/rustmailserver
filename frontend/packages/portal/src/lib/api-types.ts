@@ -763,6 +763,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customers/{id}/sign-in-rules/phones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the phones of a customer may synchronize by ActiveSync. */
+        get: operations["get_customers_id_sign_in_rules_phones"];
+        /**
+         * Change whether the phones of a customer may synchronize by ActiveSync.
+         * @description Each mailbox has a switch of its own, `allowed.active_sync`, which is on at first. A phone
+         *     that synchronizes is refused within seconds after this is off; IMAP, calendar and contacts go
+         *     on.
+         */
+        put: operations["put_customers_id_sign_in_rules_phones"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customers/{id}/sign-in-rules/portal": {
         parameters: {
             query?: never;
@@ -1780,6 +1803,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mailbox-phone-profile/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the settings of a mailbox for an iPhone, from the link in the QR code. */
+        get: operations["get_mailbox_phone_profile_token"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mailbox-recovery/change": {
         parameters: {
             query?: never;
@@ -1991,6 +2031,64 @@ export interface paths {
          */
         post: operations["post_mailbox_security_password"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-security/phone-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make the settings of a mailbox for an iPhone: mail, calendar and contacts, as far as they are
+         *     allowed. Never with a password, for which the iPhone asks.
+         */
+        post: operations["post_mailbox_security_phone_profile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-security/phones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Phones that synchronize the mailbox of the owner by ActiveSync. */
+        get: operations["get_mailbox_security_phones"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailbox-security/phones/{phone}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a phone from the mailbox of the owner.
+         * @description Nothing is erased on it. It comes back by itself while its app password is right: remove that
+         *     as well.
+         */
+        delete: operations["delete_mailbox_security_phones_phone"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2379,6 +2477,49 @@ export interface paths {
          */
         post: operations["post_mailboxes_id_password"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailboxes/{id}/phones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Phones that synchronize a mailbox by ActiveSync, as the mail server last had them.
+         * @description If the last check is older than a minute, this request asks for a new one: `checking` is then
+         *     true, and the list is current a few seconds later.
+         */
+        get: operations["get_mailboxes_id_phones"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailboxes/{id}/phones/{phone}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a phone from a mailbox.
+         * @description It gets nothing more, and what it has stays on it: nothing is erased. While its app password
+         *     is right it comes back by itself, so the owner removes that as well, or `allowed.active_sync`
+         *     is turned off.
+         */
+        delete: operations["delete_mailboxes_id_phones_phone"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4381,6 +4522,8 @@ export interface components {
         /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_Connection: {
             data: {
+                /** @description What a phone needs besides, or instead. What is absent is switched off, or not offered. */
+                phones: components["schemas"]["PhoneSettings"];
                 /**
                  * @description Whether each of them is allowed says `allowed` of the mailbox. Of several with
                  *     the same protocol the first is the better one. The host is
@@ -4791,6 +4934,8 @@ export interface components {
                 networks_limited: boolean;
                 /** @description The mail server does not have the last change yet. */
                 pending: boolean;
+                /** @description What a phone needs, with an app password of its own. */
+                phones: components["schemas"]["PhoneSettings"];
                 /** @description The name of the brand. */
                 product: string;
                 proof: components["schemas"]["ProofNeeded"];
@@ -5403,6 +5548,52 @@ export interface components {
                 subscription?: string | null;
                 /** @description Page of the payment provider, while the request is `open`. */
                 url?: string | null;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_PhoneProfile: {
+            data: {
+                /** Format: date-time */
+                expires_at: string;
+                /** @description Show it as a QR code. It works for ten minutes; a new one ends the one before. */
+                url: string;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_PhoneRules: {
+            /** @description Whether the phones of a company may use ActiveSync. */
+            data: {
+                /** @description The switch of the company. */
+                active_sync: boolean;
+                /**
+                 * Format: int64
+                 * @description Those whose own switch is on.
+                 */
+                allowed: number;
+                /** @description That of the platform, which only its operator turns on. Without it nothing below works. */
+                offered: boolean;
+                /**
+                 * Format: int64
+                 * @description Mailboxes of people.
+                 */
+                people: number;
+                /** @description What people enter on the phone. Absent while it is not offered. */
+                server?: string | null;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_Phones: {
+            data: {
+                /** @description Whether phones can sign in to this mailbox now: all three switches are on. */
+                active_sync: boolean;
+                /**
+                 * Format: date-time
+                 * @description When the mail server had these. Absent before the first check.
+                 */
+                checked_at?: string | null;
+                /** @description A newer check is on its way. Ask again in a few seconds. */
+                checking: boolean;
+                items: components["schemas"]["Phone"][];
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -6362,6 +6553,8 @@ export interface components {
         };
         /** @description Absent fields stay as they are; of a new mailbox, all but `pop3` are on. */
         ChangeMailboxUses: {
+            /** @description Phones that synchronize by ActiveSync. */
+            active_sync?: boolean | null;
             /** @description Calendar and contacts for phones and other programs. */
             dav?: boolean | null;
             /** @description Reading with mail programs. */
@@ -6419,6 +6612,11 @@ export interface components {
             current_password: string;
             /** Format: password */
             password: string;
+        };
+        ChangePhoneRules: {
+            /** @description Can be turned on only while the platform offers it, and off at any time. */
+            active_sync: boolean;
+            confirm?: components["schemas"]["Confirm"] | null;
         };
         ChangePlan: {
             /** @description Empty to remove it. */
@@ -6548,6 +6746,8 @@ export interface components {
             code: string;
         };
         Connection: {
+            /** @description What a phone needs besides, or instead. What is absent is switched off, or not offered. */
+            phones: components["schemas"]["PhoneSettings"];
             /**
              * @description Whether each of them is allowed says `allowed` of the mailbox. Of several with
              *     the same protocol the first is the better one. The host is
@@ -7376,6 +7576,7 @@ export interface components {
             link?: boolean;
         };
         InviteUser: {
+            confirm?: components["schemas"]["Confirm"] | null;
             display_name: string;
             email: string;
             role: components["schemas"]["Role"];
@@ -8951,6 +9152,8 @@ export interface components {
             networks_limited: boolean;
             /** @description The mail server does not have the last change yet. */
             pending: boolean;
+            /** @description What a phone needs, with an app password of its own. */
+            phones: components["schemas"]["PhoneSettings"];
             /** @description The name of the brand. */
             product: string;
             proof: components["schemas"]["ProofNeeded"];
@@ -9030,6 +9233,11 @@ export interface components {
          *     applies as well: whatever one of the two forbids is forbidden.
          */
         MailboxUses: {
+            /**
+             * @description Phones that synchronize by ActiveSync. Works only while the platform offers it and the
+             *     company allows it as well.
+             */
+            active_sync: boolean;
             /** @description Calendar and contacts for phones and other programs. Webmail does not need it. */
             dav: boolean;
             /** @description Reading with mail programs. Webmail does not need it. */
@@ -9802,6 +10010,7 @@ export interface components {
             results: components["schemas"]["MailboxRow"][];
         };
         MayUse: {
+            /** @description All three switches: of the platform, the company and the mailbox. */
             active_sync: boolean;
             dav: boolean;
             imap: boolean;
@@ -10282,6 +10491,92 @@ export interface components {
         };
         /** @enum {string} */
         Permission: "users:read" | "users:manage" | "users:support" | "audit:read" | "resellers:read" | "resellers:manage" | "customers:read" | "customers:manage" | "domains:read" | "domains:manage" | "mailboxes:read" | "mailboxes:manage" | "mail-nodes:read" | "mail-nodes:manage" | "mail-queue:manage" | "monitoring:read" | "billing:read" | "billing:manage" | "plans:manage" | "wallets:manage" | "api-keys:manage" | "branding:manage" | "abuse:read" | "abuse:manage" | "support:access" | "backups:read" | "mail-log:read";
+        /** @description One that has signed in to a mailbox by ActiveSync. */
+        Phone: {
+            /** @description The beginning and the end of the number that it shows in its settings. */
+            device_id: string;
+            /** Format: date-time */
+            first_seen_at?: string | null;
+            /** @description To remove this one. */
+            id: string;
+            /** Format: date-time */
+            last_seen_at?: string | null;
+            /** @description What it says about itself, for example `iPhone`. May be empty. */
+            name: string;
+            /** @description About to go. */
+            removing: boolean;
+        };
+        PhoneActiveSync: {
+            /** @description Always empty. Many phones have a field for it. */
+            domain: string;
+            server: string;
+            username: string;
+        };
+        /** @description For CalDAV or CardDAV. */
+        PhoneDav: {
+            /** @description For programs that ask for the name of a server. */
+            server: string;
+            /** @description For programs that ask for an address. */
+            url: string;
+            username: string;
+        };
+        PhoneMail: {
+            imap?: components["schemas"]["PhoneMailServer"] | null;
+            smtp?: components["schemas"]["PhoneMailServer"] | null;
+        };
+        PhoneMailServer: {
+            /**
+             * Format: int32
+             * @description Encrypted from the first byte (SSL/TLS).
+             */
+            port: number;
+            server: string;
+        };
+        PhoneProfile: {
+            /** Format: date-time */
+            expires_at: string;
+            /** @description Show it as a QR code. It works for ten minutes; a new one ends the one before. */
+            url: string;
+        };
+        /** @description Whether the phones of a company may use ActiveSync. */
+        PhoneRules: {
+            /** @description The switch of the company. */
+            active_sync: boolean;
+            /**
+             * Format: int64
+             * @description Those whose own switch is on.
+             */
+            allowed: number;
+            /** @description That of the platform, which only its operator turns on. Without it nothing below works. */
+            offered: boolean;
+            /**
+             * Format: int64
+             * @description Mailboxes of people.
+             */
+            people: number;
+            /** @description What people enter on the phone. Absent while it is not offered. */
+            server?: string | null;
+        };
+        Phones: {
+            /** @description Whether phones can sign in to this mailbox now: all three switches are on. */
+            active_sync: boolean;
+            /**
+             * Format: date-time
+             * @description When the mail server had these. Absent before the first check.
+             */
+            checked_at?: string | null;
+            /** @description A newer check is on its way. Ask again in a few seconds. */
+            checking: boolean;
+            items: components["schemas"]["Phone"][];
+        };
+        /** @description What a phone needs. What is absent is switched off. */
+        PhoneSettings: {
+            active_sync?: components["schemas"]["PhoneActiveSync"] | null;
+            calendars?: components["schemas"]["PhoneDav"] | null;
+            contacts?: components["schemas"]["PhoneDav"] | null;
+            mail: components["schemas"]["PhoneMail"];
+            username: string;
+        };
         Plan: components["schemas"]["Contents"] & {
             /** Format: date-time */
             created_at: string;
@@ -11425,6 +11720,9 @@ export type ApiResponsePasswordHelp = components['schemas']['ApiResponse_Passwor
 export type ApiResponsePasswordLink = components['schemas']['ApiResponse_PasswordLink'];
 export type ApiResponsePayment = components['schemas']['ApiResponse_Payment'];
 export type ApiResponsePaymentRequest = components['schemas']['ApiResponse_PaymentRequest'];
+export type ApiResponsePhoneProfile = components['schemas']['ApiResponse_PhoneProfile'];
+export type ApiResponsePhoneRules = components['schemas']['ApiResponse_PhoneRules'];
+export type ApiResponsePhones = components['schemas']['ApiResponse_Phones'];
 export type ApiResponsePlan = components['schemas']['ApiResponse_Plan'];
 export type ApiResponsePlanPrice = components['schemas']['ApiResponse_PlanPrice'];
 export type ApiResponsePortalRules = components['schemas']['ApiResponse_PortalRules'];
@@ -11498,6 +11796,7 @@ export type ChangeMembers = components['schemas']['ChangeMembers'];
 export type ChangeOfManyMailboxes = components['schemas']['ChangeOfManyMailboxes'];
 export type ChangeOldMailbox = components['schemas']['ChangeOldMailbox'];
 export type ChangePassword = components['schemas']['ChangePassword'];
+export type ChangePhoneRules = components['schemas']['ChangePhoneRules'];
 export type ChangePlan = components['schemas']['ChangePlan'];
 export type ChangeSignInRules = components['schemas']['ChangeSignInRules'];
 export type ChangeTenant = components['schemas']['ChangeTenant'];
@@ -11740,6 +12039,15 @@ export type PaymentRequest = components['schemas']['PaymentRequest'];
 export type PaymentRequestStatus = components['schemas']['PaymentRequestStatus'];
 export type PaymentsReceived = components['schemas']['PaymentsReceived'];
 export type Permission = components['schemas']['Permission'];
+export type Phone = components['schemas']['Phone'];
+export type PhoneActiveSync = components['schemas']['PhoneActiveSync'];
+export type PhoneDav = components['schemas']['PhoneDav'];
+export type PhoneMail = components['schemas']['PhoneMail'];
+export type PhoneMailServer = components['schemas']['PhoneMailServer'];
+export type PhoneProfile = components['schemas']['PhoneProfile'];
+export type PhoneRules = components['schemas']['PhoneRules'];
+export type Phones = components['schemas']['Phones'];
+export type PhoneSettings = components['schemas']['PhoneSettings'];
 export type Plan = components['schemas']['Plan'];
 export type PlanPrice = components['schemas']['PlanPrice'];
 export type PlanStatus = components['schemas']['PlanStatus'];
@@ -14187,6 +14495,92 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_customers_id_sign_in_rules_phones: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PhoneRules"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    put_customers_id_sign_in_rules_phones: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePhoneRules"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PhoneRules"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -17665,6 +18059,42 @@ export interface operations {
             };
         };
     };
+    get_mailbox_phone_profile_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-apple-aspen-config": string;
+                };
+            };
+            /** @description The link is over or wrong. Plain text. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     post_mailbox_recovery_change: {
         parameters: {
             query?: never;
@@ -18261,6 +18691,137 @@ export interface operations {
                 };
             };
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mailbox_security_phone_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PhoneProfile"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_mailbox_security_phones: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Phones"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_mailbox_security_phones_phone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                phone: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Phones"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -19613,6 +20174,97 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_mailboxes_id_phones: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Phones"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_mailboxes_id_phones_phone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                phone: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Phones"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

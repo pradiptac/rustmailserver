@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { FormDialog } from "../../../components/dialog";
 import { Checkbox, ErrorAlert, Field, Select, SubmitButton, text, useSubmit } from "../../../components/form";
 import type { CreatedAppPassword } from "../../../lib/api-types";
@@ -10,9 +10,10 @@ import { Alert } from "../../../ui/alert";
 import { Button } from "../../../ui/button";
 import { Disclosure } from "../../../ui/disclosure";
 import { CopyValue } from "../../../features/mail/parts";
+import { AndroidByHand, IphoneByHand, phonesCan, Steps } from "../../../features/mail/phone-help";
 import { Proof, proofOf, Step, within, type Part, type State } from "./parts";
 
-const MOST = 20;
+export const MOST = 20;
 
 /** One for each phone and mail program, because those cannot ask for a code. */
 export function AppPasswords(props: Part) {
@@ -22,8 +23,8 @@ export function AppPasswords(props: Part) {
   const [removing, setRemoving] = useState<State["app_passwords"][number] | "all" | null>(null);
   if (made) return <Made made={made} done={() => { changed(made.state); setMade(null); setMaking(false); }} />;
   if (making) return <Make {...props} back={() => setMaking(false)} done={setMade} />;
-  const { imap, pop3, dav, sending } = state.may_use;
-  const none = !imap && !pop3 && !dav && !sending;
+  const { imap, pop3, dav, active_sync, sending } = state.may_use;
+  const none = !imap && !pop3 && !dav && !active_sync && !sending;
   const list = state.app_passwords;
   return (
     <Step title="App passwords" hint="For phones and mail programs, such as Outlook. They cannot ask for a code, so each gets a password of its own." back={() => go("main")}>
@@ -72,16 +73,23 @@ export function AppPasswords(props: Part) {
   );
 }
 
-function Make({ state, expired, back, done }: Part & { back: () => void; done: (made: CreatedAppPassword) => void }) {
+export function Make({ state, expired, title = "Make an app password", hint, name, back, done }: Part & {
+  title?: string;
+  hint?: ReactNode;
+  /** What stands there at first as the place where it is used. */
+  name?: string;
+  back: () => void;
+  done: (made: CreatedAppPassword) => void | Promise<void>;
+}) {
   const { onSubmit, pending, fields, message } = useSubmit(async (data) => {
     const days = Number(text(data, "days")) || null;
-    done(await within(expired, () => ownerCall<CreatedAppPassword>("POST", "/app-passwords", { description: text(data, "description").trim(), days, ...proofOf(data) })));
+    await done(await within(expired, () => ownerCall<CreatedAppPassword>("POST", "/app-passwords", { description: text(data, "description").trim(), days, ...proofOf(data) })));
   });
   return (
-    <Step title="Make an app password" back={pending ? undefined : back}>
+    <Step title={title} hint={hint} back={pending ? undefined : back}>
       <form method="post" onSubmit={onSubmit} className="space-y-4">
         <ErrorAlert>{message}</ErrorAlert>
-        <Field label="Where will you use it?" name="description" placeholder="My phone" hint="So that you know later which one to remove." maxLength={60} autoComplete="off" error={fields.description} required />
+        <Field label="Where will you use it?" name="description" defaultValue={name} placeholder="My phone" hint="So that you know later which one to remove." maxLength={60} autoComplete="off" error={fields.description} required />
         <Select label="How long does it work?" name="days" error={fields.days} defaultValue="">
           <option value="">Until I remove it</option>
           <option value="365">One year</option>
@@ -95,10 +103,8 @@ function Make({ state, expired, back, done }: Part & { back: () => void; done: (
   );
 }
 
-const Steps = ({ children }: { children: string[] }) => <ol className="list-decimal space-y-1.5 pl-5">{children.map((line) => <li key={line}>{line}</li>)}</ol>;
-
 function Made({ made, done }: { made: CreatedAppPassword; done: () => void }) {
-  const { mail_server: server, may_use: use } = made.state;
+  const { mail_server: server, may_use: use, phones } = made.state;
   const mail = use.imap || use.pop3;
   const { onSubmit, pending } = useSubmit(async () => done());
   return (
@@ -107,22 +113,15 @@ function Made({ made, done }: { made: CreatedAppPassword; done: () => void }) {
       <CopyValue label="App password" value={made.password} hint="Where a password is asked for, enter this one and not that of your mailbox." />
       <div className="space-y-2">
         <h2 className="text-sm font-medium">Where do I type it?</h2>
-        {mail && (
+        {phonesCan(phones) && (
           <>
-            <Disclosure name="where" title="iPhone or iPad" className="text-sm">
-              <Steps>{["Open Settings, then Apps, Mail, Mail Accounts, Add Account, Other.", "Choose Add Mail Account.", "Enter your name, the user name above as email address, and the app password.", "If the mailbox is there already: open it in the list, press the address again and replace the password."]}</Steps>
-            </Disclosure>
-            <Disclosure name="where" title="Android phone" className="text-sm">
-              <Steps>{["Open the Gmail app and press your picture at the top.", "Choose Add another account, then Other.", "Enter the user name above, choose Personal (IMAP), and enter the app password.", "If the mailbox is there already: the app asks for the password by itself. Enter the app password."]}</Steps>
-            </Disclosure>
-            <Disclosure name="where" title="Outlook, Thunderbird or another program" className="text-sm">
-              <Steps>{["Add an account, or open the settings of the one that is there.", "Enter the user name above and, as password, the app password.", "Let the program save the password."]}</Steps>
-            </Disclosure>
+            <Disclosure name="where" title="iPhone or iPad" className="text-sm"><IphoneByHand phones={phones} named /></Disclosure>
+            <Disclosure name="where" title="Android phone" className="text-sm"><AndroidByHand phones={phones} named /></Disclosure>
           </>
         )}
-        {use.dav && (
-          <Disclosure name="where" title="Calendar and contacts" className="text-sm">
-            <Steps>{["On an iPhone: Settings, Apps, Calendar, Calendar Accounts, Add Account, Other, Add CalDAV Account. For contacts the same under Contacts, with CardDAV.", "On Android an extra app is needed, such as DAVx5.", `Enter ${server ? `the server ${server},` : "the name of the server,"} the user name above and the app password.`]}</Steps>
+        {mail && (
+          <Disclosure name="where" title="Outlook, Thunderbird or another program" className="text-sm">
+            <Steps>{["Add an account, or open the settings of the one that is there.", "Enter the user name above and, as password, the app password.", "Let the program save the password."]}</Steps>
           </Disclosure>
         )}
         <Disclosure name="where" title="It asks for a server" className="text-sm">

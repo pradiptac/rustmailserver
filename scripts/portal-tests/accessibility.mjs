@@ -236,7 +236,7 @@ async function abuse() {
   const { page, context, close } = await browser.as("admin");
   await still(page);
   const visit = visitor(page, "admin", ADMIN);
-  const world = await signs(caller(context, ADMIN));
+  const world = await signs(caller(context, ADMIN, "admin"));
   try {
     for (const address of ["/abuse", `/abuse/${world.case}`, `/mailboxes/${world.mailbox.id}`, "/abuse?tab=blocklists", `/domains/${world.domain.id}`, "/usage?of=customers&by=month"]) {
       await visit(address);

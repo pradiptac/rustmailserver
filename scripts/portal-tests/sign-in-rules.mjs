@@ -152,6 +152,23 @@ await part("confirm", async () => {
   await page.waitForTimeout(500);
   assert.equal(await asks.count(), 0, "it asks again within ten minutes");
   step("a form of a page asks in the same way, and only once in ten minutes");
+
+  forget();
+  await go("/staff");
+  await button("Invite someone").click();
+  const invite = page.getByRole("dialog", { name: "Invite someone" });
+  await invite.getByLabel("Name").fill("Asha Sen");
+  await invite.getByLabel("Email").fill("asha@portal.test");
+  await invite.getByLabel("Role").selectOption("CUSTOMER_STAFF");
+  await button("Send invitation", invite).click();
+  await asks.waitFor();
+  await page.keyboard.press("Escape");
+  await gone(asks);
+  assert.equal(await invite.getByLabel("Email").inputValue(), "asha@portal.test", "what was typed is still there");
+  await button("Send invitation", invite).click();
+  await confirm();
+  await page.getByRole("heading", { name: "Asha Sen", level: 1 }).waitFor();
+  step("whoever invites somebody enters the own password, and the invitation is sent once");
 });
 
 await part("portal", async () => {
@@ -387,7 +404,7 @@ await part("owner", async () => {
   await title("Your app password");
   assert.match(await on.locator("code").nth(1).innerText(), /^app_/);
   await on.getByText("It asks for a server").click();
-  await on.getByText("mail.bluewave.example", { exact: true }).waitFor();
+  await on.getByText("mail.bluewave.example", { exact: true }).last().waitFor();
   await look("owner-app-password", on);
   await on.getByRole("checkbox").check();
   await button("Done", on).click();

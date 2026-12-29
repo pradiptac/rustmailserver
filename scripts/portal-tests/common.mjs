@@ -61,6 +61,15 @@ export async function freshCode(name) {
   return totp(accounts()[name].secret);
 }
 
+/**
+ * Some changes need the own password once more. `answer` is what the API said to one without it;
+ * gives what to send as `confirm`, or nothing if the answer is about something else.
+ */
+export async function proof(name, { status, error }) {
+  if (status !== 403 || error?.code !== "CONFIRMATION_NEEDED") return undefined;
+  return { password: accounts()[name].password, ...(error.fields?.code ? { code: await freshCode(name) } : {}) };
+}
+
 /** Two-step sign-in begins with a code from an email. */
 export async function enterEmailCode(page, address) {
   const code = (await latestEmail(address, "Your code to set up two-step sign-in")).match(/^\d{8}$/m)[0];

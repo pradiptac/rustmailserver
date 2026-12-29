@@ -3,6 +3,7 @@
 // answer is compared with the description of the API. It speaks for the email server as well.
 import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { phoneRoutes } from "./mock-phones.mjs";
 import { signInRoutes } from "./mock-sign-in.mjs";
 import { wrongAnswer, wrongRequest } from "./shape.mjs";
 
@@ -48,7 +49,7 @@ export async function mockApi(port, portals, problems) {
   function add(local, more = {}) {
     const box = {
       id: randomUUID(), kind: "person", customer: CUSTOMER, customer_name: "Northwind Traders", domain: DOMAIN_ID, address: `${local}@${DOMAIN}`,
-      display_name: null, aliases: [], status: "active", access: "full", allowed: { imap: true, pop3: false, manage_sieve: true, dav: true, sending: true },
+      display_name: null, aliases: [], status: "active", access: "full", allowed: { imap: true, pop3: false, manage_sieve: true, dav: true, active_sync: true, sending: true },
       domain_suspended: false, moving: false, quota_bytes: GIB, used_bytes: null, checked_at: null, created_at: at(), two_step: "off", two_step_due_at: null, two_step_exempt: false, two_step_locked: false, networks_exempt: false, purge_at: null,
       suspension_reason: null, awaiting_password: false, address_released: false, address_releasing: false, invitation: null, recovery: null,
       handed_over: null, absence: null, address_with: null, address_taken: false, came_from: null, busy: 0, members: null, people: [], ...more,
@@ -335,7 +336,7 @@ export async function mockApi(port, portals, problems) {
     [`GET ${M}/{id}/members`]: (_, [id]) => [200, membersOf(one(id))],
     [`PUT ${M}/{id}/members`]: ({ members }, [id]) => (Object.assign(later(one(id)), { people: members, members: members.length }), [200, membersOf(one(id))]),
     [`GET ${M}/{id}/memberships`]: (_, [id]) => [200, { shared: boxes.filter((box) => box.people.includes(id)).map((box) => ({ id: box.id, address: box.address })), lists: [], catch_all: null }],
-    [`GET ${M}/{id}/connection`]: (_, [id]) => [200, { username: one(id).address, webmail_url: "http://mail.bluewave.localhost:8090", servers: [["imap", 993], ["smtp", 465]].map(([protocol, port]) => ({ protocol, host: "mail.bluewave.localhost", port, encryption: "tls" })) }],
+    [`GET ${M}/{id}/connection`]: (_, [id]) => [200, { username: one(id).address, webmail_url: "http://mail.bluewave.localhost:8090", servers: [["imap", 993], ["smtp", 465]].map(([protocol, port]) => ({ protocol, host: "mail.bluewave.localhost", port, encryption: "tls" })), phones: phones.settings(one(id)) }],
     [`GET ${M}/{id}/app-passwords`]: () => [200, { items: [], checking: false, revoking: false, checked_at: at() }],
     [`GET ${M}/{id}/sending`]: () => [200, { hours: [], days: [] }],
 
@@ -442,12 +443,13 @@ export async function mockApi(port, portals, problems) {
     },
   };
   const look = { name: "Bluewave Mail", logo_url: null, colors: { color: "#0f6d8c", text_color: "#ffffff", light: { color: "#0f6d8c", text: "#ffffff" }, dark: { color: "#4fb3d1", text: "#06212b" } } };
-  const signIn = signInRoutes({ boxes, one, person, link, opened, links, mail, hint, shown, later, strong, holder, at, Refused, conflict, invalid, PEOPLE, ACCOUNTS, brand: look, WEBMAIL: "http://mail.bluewave.localhost:8090", CUSTOMER });
+  const signIn = signInRoutes({ boxes, one, person, link, opened, links, mail, hint, shown, later, strong, holder, at, Refused, conflict, invalid, PEOPLE, ACCOUNTS, brand: look, WEBMAIL: "http://mail.bluewave.localhost:8090", CUSTOMER, phones: () => phones });
+  const phones = phoneRoutes({ boxes, person, later: (box) => shown(later(box)), confirm: signIn.confirm, session: signIn.session, at, conflict, missing, portal: portals.customer });
   /** People of a company with a rule about networks, who are somewhere else now. */
   const near = (who) => {
     if (signIn.world.elsewhere.has(who)) throw new Refused(401, "NETWORK_NOT_ALLOWED", "Your company allows signing in only from certain networks, and you are in another one. Ask your administrator.");
   };
-  const table = Object.entries({ ...routes, ...signIn.routes }).map(([name, run]) => {
+  const table = Object.entries({ ...routes, ...signIn.routes, ...phones.routes }).map(([name, run]) => {
     const [method, path] = name.split(" ");
     return { method, run, fixed: !path.includes("{"), pattern: new RegExp(`^${path.replaceAll(/\{\w+\}/g, "([^/]+)")}$`) };
   }).toSorted((a, b) => b.fixed - a.fixed);
@@ -508,5 +510,5 @@ export async function mockApi(port, portals, problems) {
     }
   });
   await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
-  return Object.assign(server, { signIn, boxes });
+  return Object.assign(server, { signIn, phones, boxes });
 }

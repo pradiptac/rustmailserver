@@ -23,7 +23,7 @@ const lies = [];
 // The made-up API, and the three portals in front of it.
 if (MOCK) await pretend(PORT, portals, lies);
 // Reads where everything is when it is loaded.
-const { API, accounts, assert, fits, latestEmail, open, settled, step, unique, WINDOW } = await import("./common.mjs");
+const { API, accounts, assert, fits, latestEmail, open, proof, settled, step, unique, WINDOW } = await import("./common.mjs");
 const { sql } = await import("./signs.mjs");
 
 const wantedParts = process.env.ONLY?.split(",");
@@ -46,11 +46,17 @@ const PASSWORD = `a long password of ${mark}`;
 
 let token = null;
 async function call(method, where, body) {
-  const response = await fetch(`${API}/api/v1${where}`, {
+  const response = await ask(method, where, body);
+  const confirm = response.status === 403 && (await proof("customer", { status: 403, ...(await response.clone().json()) }));
+  return answered(method, where, confirm ? await ask(method, where, { ...body, confirm }) : response);
+}
+const ask = (method, where, body) =>
+  fetch(`${API}/api/v1${where}`, {
     method,
     headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: body && JSON.stringify(body),
   });
+async function answered(method, where, response) {
   assert(response.ok, `${method} ${where}: ${response.status} ${await response.clone().text()}`);
   return (await response.json().catch(() => ({}))).data;
 }
