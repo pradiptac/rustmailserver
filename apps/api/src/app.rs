@@ -169,7 +169,7 @@ impl AppState {
     info(title = "ResellerMail API", description = "Control plane API"),
     paths(health::live, health::ready),
     // Only in a filter, so nothing else brings its description along.
-    components(schemas(resellermail_audit::Category)),
+    components(schemas(resellermail_audit::Category, resellermail_mailboxes::TwoStepFilter)),
     modifiers(&Security)
 )]
 struct ApiDoc;

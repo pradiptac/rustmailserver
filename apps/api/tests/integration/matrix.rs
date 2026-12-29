@@ -1255,6 +1255,13 @@ async fn every_route_is_covered() {
     }
     let listed: BTreeSet<_> = routes().into_keys().map(str::to_owned).collect();
     assert_eq!(listed, documented);
+    // What only a query uses is not collected by itself, and the portals cannot make types then.
+    let text = document.to_string();
+    for name in text.split("#/components/schemas/").skip(1) {
+        let name = name.split('"').next().unwrap();
+        let schema = &document["components"]["schemas"][name];
+        assert!(schema.is_object(), "{name} is not in the document");
+    }
 }
 
 #[tokio::test]
