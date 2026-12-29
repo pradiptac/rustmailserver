@@ -585,8 +585,9 @@ async fn a_preview_names_who_would_be_kept_out() {
     assert_eq!(o.noted("mail_log.sign_ins_viewed").await, 1);
 
     // Without the right to the mail log there are only numbers, and no entry about a look.
-    o.w.sql("UPDATE billing.plans SET api_access = true").await;
-    let key = o.w.api_key(o.admin.id, &["mailboxes:manage"]).await;
+    let boss = o.w.user(Home::Platform, "SUPER_ADMIN").await;
+    o.w.sign_in(&boss).await;
+    let key = o.w.api_key(boss.id, &["mailboxes:manage"]).await;
     let reply = o.send(&key, "POST", path, list.clone()).await;
     let data = reply.expect(200).data().clone();
     assert_eq!(
