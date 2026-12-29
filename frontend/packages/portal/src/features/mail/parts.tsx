@@ -47,6 +47,20 @@ export function Webmail({ children = "webmail" }: { children?: ReactNode }) {
   );
 }
 
+/** Page of the owner of a mailbox for its password, app passwords and two-step sign-in, of the brand. */
+export const SECURITY = "/mailbox/security";
+export function OwnerPage() {
+  const { portal_url } = useHome();
+  const name = "“Security of my mailbox”";
+  if (!useIsCustomer()) return <>{name}</>;
+  return (
+    <a href={new URL(SECURITY, portal_url).href} target="_blank" rel="noopener" className="link">
+      {name}
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
+}
+
 /** A value to copy to another website. */
 export function CopyValue({ label, value, hint }: { label: string; value: string; hint?: ReactNode }) {
   return (

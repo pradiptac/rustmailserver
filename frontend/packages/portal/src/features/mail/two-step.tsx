@@ -12,12 +12,10 @@ import { longDate } from "../../lib/format";
 import { useApi } from "../../lib/use-api";
 import { Alert } from "../../ui/alert";
 import { Button } from "../../ui/button";
-import { Choice, CopyValue, useIsCustomer } from "./parts";
+import { Choice, CopyValue, SECURITY, useIsCustomer } from "./parts";
 import { TwoStepBadge } from "./states";
 
 type Part = { box: Mailbox; changed: (box: Mailbox) => void };
-/** Page of the owner, of the brand. */
-export const SECURITY = "/mailbox/security";
 /** How long the link for the owner can be used, as the API has it. */
 const VALID = "24 hours";
 

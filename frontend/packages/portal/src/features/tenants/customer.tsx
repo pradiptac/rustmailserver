@@ -26,6 +26,7 @@ import { AuditLog } from "../security/audit-log";
 import { UsageOf } from "../usage/usage";
 import { AllowCustomerSending, BlockCustomerSending } from "../abuse/block";
 import { CustomerSendingBlocked } from "../abuse/sending";
+import { SignInRules } from "../security/sign-in-rules";
 import { Overview } from "./overview";
 import { StaffList } from "./staff";
 import { CloseTenant, EditTenant, EraseCustomer, MoveCustomer, RestoreTenant, SuspendTenant } from "./tenant-dialogs";
@@ -117,6 +118,7 @@ export function CustomerDetails({ id }: { id: string }) {
             </>
           ),
         },
+        (may(me, "mailboxes:read") || may(me, "users:read")) && data.status !== "closed" && { id: "sign-in-rules", label: "Sign-in rules", content: <SignInRules customer={id} /> },
         may(me, "users:read") && { id: "staff", label: "Staff", content: <StaffList scope={{ kind: "customer", id }} section /> },
         billing && (seller || !data.reseller) && {
           id: "billing",

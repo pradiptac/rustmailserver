@@ -20,7 +20,7 @@ import { errorText } from "@resellermail/portal/lib/session";
 import { useList } from "@resellermail/portal/lib/use-api";
 import { Alert } from "@resellermail/portal/ui/alert";
 import { buttonLook } from "@resellermail/portal/ui/button";
-import { CircleX, ExternalLink, Gauge, Globe, HardDrive, Inbox, Repeat, TriangleAlert } from "lucide-react";
+import { CircleX, ExternalLink, Gauge, Globe, HardDrive, Inbox, LockKeyhole, Repeat, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 
 type Figures = Data<"/api/v1/summary">;
@@ -31,6 +31,7 @@ export function useAttention(figures: Read | undefined): Attention {
   const me = useMe();
   const domains = useList("/api/v1/domains", may(me, "domains:read") ? { limit: 200 } : null);
   const boxes = useList("/api/v1/mailboxes", may(me, "mailboxes:read") ? { nearly_full: true, limit: 5 } : null);
+  const waiting = useList("/api/v1/mailboxes", may(me, "mailboxes:read") ? { two_step: "locked", limit: 5 } : null);
   const status = figures?.subscription?.status;
   const items: AttentionItem[] = [];
   const pay = me.direct ? "/subscription" : "/support";
@@ -40,6 +41,10 @@ export function useAttention(figures: Read | undefined): Attention {
     if (works(domain) || domain.status === "deleting") continue;
     items.push({ key: domain.id, tone: "warning", icon: Globe, href: `/domains/${domain.id}`, title: domain.name, hint: <DomainBadge domain={domain} /> });
   }
+  for (const box of waiting.rows) {
+    items.push({ key: `wait-${box.id}`, tone: "error", icon: LockKeyhole, href: `/mailboxes/${box.id}`, title: box.address, hint: "Waits for two-step sign-in: its owner cannot open it" });
+  }
+  if (waiting.more) items.push({ key: "more-waiting", tone: "error", icon: LockKeyhole, href: "/mailboxes?only=two-step-locked", title: "More mailboxes wait for two-step sign-in", hint: "See all of them." });
   for (const box of boxes.rows) {
     const share = Math.floor(((box.used_bytes ?? 0) / box.quota_bytes) * 100);
     items.push({
@@ -54,7 +59,7 @@ export function useAttention(figures: Read | undefined): Attention {
   if (boxes.more) items.push({ key: "more", tone: "warning", icon: Gauge, href: "/reports/nearly-full", title: "More mailboxes are nearly full", hint: "See all of them." });
   return {
     items: items.sort((a, b) => Number(b.tone === "error") - Number(a.tone === "error")),
-    loading: domains.loading || boxes.loading,
+    loading: domains.loading || boxes.loading || waiting.loading,
   };
 }
 

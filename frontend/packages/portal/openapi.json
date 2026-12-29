@@ -18058,7 +18058,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_RecoveryCodes"
+                  "$ref": "#/components/schemas/ApiResponse_MailboxRecoveryCodes"
                 }
               }
             }
@@ -18218,7 +18218,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_RecoveryCodes"
+                  "$ref": "#/components/schemas/ApiResponse_MailboxRecoveryCodes"
                 }
               }
             }
@@ -37986,6 +37986,13 @@
           },
           "webmail_url": {
             "type": "string"
+          },
+          "mail_server": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the server for mail programs: IMAP 993, SMTP 465, both with TLS."
           }
         }
       },
@@ -38413,6 +38420,52 @@
           }
         },
         "additionalProperties": false
+      },
+      "MailboxRecoveryCodes": {
+        "type": "object",
+        "required": [
+          "recovery_codes",
+          "state"
+        ],
+        "properties": {
+          "recovery_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Shown once. Each works one time."
+          },
+          "state": {
+            "$ref": "#/components/schemas/MailboxSecurity"
+          }
+        }
+      },
+      "ApiResponse_MailboxRecoveryCodes": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "recovery_codes",
+              "state"
+            ],
+            "properties": {
+              "recovery_codes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Shown once. Each works one time."
+              },
+              "state": {
+                "$ref": "#/components/schemas/MailboxSecurity"
+              }
+            }
+          }
+        }
       }
     },
     "securitySchemes": {

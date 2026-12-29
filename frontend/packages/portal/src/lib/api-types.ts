@@ -4749,6 +4749,13 @@ export interface components {
                 usable_from: string;
             };
         };
+        ApiResponse_MailboxRecoveryCodes: {
+            data: {
+                /** @description Shown once. Each works one time. */
+                recovery_codes: string[];
+                state: components["schemas"]["MailboxSecurity"];
+            };
+        };
         /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_MailboxSecurity: {
             data: {
@@ -8908,6 +8915,11 @@ export interface components {
              */
             usable_from: string;
         };
+        MailboxRecoveryCodes: {
+            /** @description Shown once. Each works one time. */
+            recovery_codes: string[];
+            state: components["schemas"]["MailboxSecurity"];
+        };
         MailboxRow: {
             /** @description `null` if there is no such mailbox in your scope, or it was not tried. */
             address?: string | null;
@@ -8935,6 +8947,8 @@ export interface components {
             ends_at: string;
             /** @description That time is over: the password alone opens nothing until it is set up. */
             locked: boolean;
+            /** @description The name of the server for mail programs: IMAP 993, SMTP 465, both with TLS. */
+            mail_server?: string | null;
             may_use: components["schemas"]["MayUse"];
             /** @description The mailbox can be opened only from the networks of the company. */
             networks_limited: boolean;
@@ -11369,6 +11383,7 @@ export type ApiResponseInvitedMailbox = components['schemas']['ApiResponse_Invit
 export type ApiResponseLinkedMailbox = components['schemas']['ApiResponse_LinkedMailbox'];
 export type ApiResponseMailbox = components['schemas']['ApiResponse_Mailbox'];
 export type ApiResponseMailboxRecovery = components['schemas']['ApiResponse_MailboxRecovery'];
+export type ApiResponseMailboxRecoveryCodes = components['schemas']['ApiResponse_MailboxRecoveryCodes'];
 export type ApiResponseMailboxSecurity = components['schemas']['ApiResponse_MailboxSecurity'];
 export type ApiResponseMailboxSignInRules = components['schemas']['ApiResponse_MailboxSignInRules'];
 export type ApiResponseMailboxSignIns = components['schemas']['ApiResponse_MailboxSignIns'];
@@ -11607,6 +11622,7 @@ export type MailboxInvitation = components['schemas']['MailboxInvitation'];
 export type MailboxKind = components['schemas']['MailboxKind'];
 export type MailboxLastSignIn = components['schemas']['MailboxLastSignIn'];
 export type MailboxRecovery = components['schemas']['MailboxRecovery'];
+export type MailboxRecoveryCodes = components['schemas']['MailboxRecoveryCodes'];
 export type MailboxRow = components['schemas']['MailboxRow'];
 export type MailboxRowError = components['schemas']['MailboxRowError'];
 export type MailboxSecurity = components['schemas']['MailboxSecurity'];
@@ -18263,7 +18279,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponse_RecoveryCodes"];
+                    "application/json": components["schemas"]["ApiResponse_MailboxRecoveryCodes"];
                 };
             };
             401: {
@@ -18397,7 +18413,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponse_RecoveryCodes"];
+                    "application/json": components["schemas"]["ApiResponse_MailboxRecoveryCodes"];
                 };
             };
             401: {

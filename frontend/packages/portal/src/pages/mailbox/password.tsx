@@ -10,7 +10,7 @@ import { ApiFailure, publicCall } from "../../lib/session";
 import { Alert } from "../../ui/alert";
 import { buttonLook } from "../../ui/button";
 import { Title } from "../title";
-import { ForgotLink, Opened, WithLink } from "./opened";
+import { ForgotLink, Opened, SecurityPageLink, WithLink } from "./opened";
 
 const HELP = (
   <p>
@@ -52,7 +52,7 @@ function Choose({ token, link }: { token: string; link: PasswordLink }) {
         </a>
         <div className="space-y-2 text-sm text-muted-foreground">
           {purpose === "reset" && (
-            <p>Your mail programs and your phone ask for the new password. App passwords do not work any more: make new ones in webmail.</p>
+            <p>Your mail programs and your phone ask for the new password. App passwords do not work any more: <SecurityPageLink>make new ones</SecurityPageLink>.</p>
           )}
           <p>Never tell anybody this password, not even your administrator or your support.</p>
         </div>

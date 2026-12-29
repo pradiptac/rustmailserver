@@ -19,6 +19,7 @@ import { AuditLog } from "../security/audit-log";
 import { UsageOf } from "../usage/usage";
 import { CustomerList } from "./customers";
 import { KINDS } from "./labels";
+import { PortalRules } from "../security/portal-rules";
 import { Overview } from "./overview";
 import { ResellerBrand } from "./reseller-brand";
 import { ResellerList } from "./resellers";
@@ -79,6 +80,7 @@ export function ResellerDetails({ id }: { id: string }) {
         may(me, "customers:read") && { id: "customers", label: "Customers", content: <CustomerList reseller={id} section /> },
         data.kind === "master" && { id: "resellers", label: "Resellers", content: <ResellerList parent={id} section /> },
         may(me, "users:read") && { id: "staff", label: "Staff", content: <StaffList scope={{ kind: "reseller", id }} section /> },
+        may(me, "users:read") && data.status !== "closed" && { id: "sign-in-rules", label: "Sign-in rules", content: <PortalRules of={{ kind: "reseller", id }} /> },
         may(me, "domains:read") && { id: "domains", label: "Domains", content: <DomainList reseller={id} section /> },
         billing && (seller || platform) && {
           id: "billing",

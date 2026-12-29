@@ -172,6 +172,11 @@ export async function publicCall<T = undefined>(path: string, body: unknown, acc
   return (await send("POST", path, body, access)).data as T;
 }
 
+/** For the page of owners of mailboxes, who have a session of their own in a cookie. */
+export async function ownerCall<T = undefined>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown) {
+  return (await send(method, `/api/v1/mailbox-security${path}`, body)).data as T;
+}
+
 const usable = (candidate: Token | null, refused?: string): candidate is Token =>
   candidate !== null && candidate.value !== refused && candidate.expiresAt > Date.now();
 
