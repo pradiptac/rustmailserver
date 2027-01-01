@@ -84,7 +84,7 @@ function TwoStep({ rules, own, change }: Shown) {
         {from && without > 0 && (
           <p className="text-muted-foreground">
             {now
-              ? "They are asked to set it up at their next sign-in, and see nothing before."
+              ? "The portal asks them to set it up as soon as they open a page, also if they are signed in, and shows nothing else before."
               : `They see a notice on every page${own ? "" : " of their portal"}, and get an email 7 days and 1 day before.`}
           </p>
         )}

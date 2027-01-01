@@ -13,6 +13,7 @@ use crate::{
     internet::LETTER_BYTES,
     mailboxes::{call, create, publish},
     new_addresses::{Office, office},
+    two_step_dates::opens_an_invitation,
     world::{Home, PASSWORD, Reply},
 };
 
@@ -848,6 +849,51 @@ async fn the_password_goes_while_it_is_taken_back() {
     undone.expect(202);
     let waits = "SELECT count(*) FROM mail.mailboxes WHERE awaiting_password";
     assert_eq!(c.o.count(waits).await, 1);
+}
+
+/// The copy replaces the password and ends two-step sign-in. Whoever comes back has to hear that
+/// the new password alone opens everything.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn whoever_comes_back_hears_that_two_step_sign_in_is_off() {
+    for by_link in [true, false] {
+        let c = colleagues().await;
+        let w = &c.o.w;
+        let secret = Some("JBSWY3DPEHPK3PXP".to_owned());
+        {
+            let mut accounts = w.engine.accounts.lock().unwrap();
+            let anna = accounts.get_mut(ANNA).unwrap();
+            (anna.two_step, anna.two_step_secret) = (true, secret);
+        }
+        w.provision_later().await;
+        let on = "SELECT count(*) FROM mail.mailboxes WHERE id = $1 AND two_step";
+        let id: Uuid = c.o.anna.parse().unwrap();
+        assert_eq!(w.count(on, id).await, 1);
+        c.write(2);
+        c.hand_over(c.with_old_mail()).await.expect(202);
+        for _ in 0..3 {
+            w.provision_later().await;
+        }
+        w.deliver().await;
+        c.undo("team@example.com").await.expect(202);
+        assert_eq!(w.count(on, id).await, 0);
+        w.provision_later().await;
+        w.deliver().await;
+        if by_link {
+            opens_an_invitation(w, &c.o.token, &c.o.anna).await;
+        } else {
+            let body = json!({"password": "harbour-quilt-meadow-77"});
+            c.o.post(&c.o.anna, "password", body).await.expect(202);
+            w.provision_later().await;
+        }
+        assert!(!w.engine.account(ANNA).unwrap().two_step);
+        let sent = w.deliver().await;
+        let told = sent
+            .iter()
+            .find(|one| one.to == ANNA && one.text.contains("Two-step sign-in is off"));
+        let told = told.unwrap_or_else(|| panic!("nobody says it: {by_link}"));
+        assert!(told.text.contains("/mailbox/security"));
+    }
 }
 
 // The worker and the mail server fail -----------------------------------------------

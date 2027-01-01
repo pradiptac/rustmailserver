@@ -550,6 +550,11 @@ pub struct CreateAppPassword {
     description: String,
     /// 1 to 3650. Absent: it does not expire.
     days: Option<u16>,
+    /// For a phone with ActiveSync ("Exchange"): only such an app password works there. It also
+    /// works for mail, calendar and contacts, but not for filters. 409 if the mailbox may not
+    /// use ActiveSync.
+    #[serde(default)]
+    active_sync: bool,
     /// The present one, once more.
     #[schema(value_type = String, format = Password)]
     password: SecretString,
@@ -587,7 +592,14 @@ pub async fn create_app_password(
         code: body.code,
     };
     let made = page
-        .make_app_password(&session, proof, &body.description, body.days, &client)
+        .make_app_password(
+            &session,
+            proof,
+            &body.description,
+            body.days,
+            body.active_sync,
+            &client,
+        )
         .await?;
     let data = CreatedAppPassword {
         id: made.id,

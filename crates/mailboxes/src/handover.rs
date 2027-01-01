@@ -513,7 +513,7 @@ impl Mailboxes {
             // Nobody knows the password that the copy has left. With the time, it does not count as
             // a new mailbox, whose owner can add a private address that works at once.
             sqlx::query!(
-                "UPDATE mail.mailboxes SET awaiting_password = true,
+                "UPDATE mail.mailboxes SET awaiting_password = true, two_step = false,
                      password_changed_at = coalesce(password_changed_at, now())
                  WHERE id = $1",
                 before.id
@@ -577,7 +577,8 @@ impl Mailboxes {
              meanwhile stays with the colleagues who got it.\n\n{}{}\n",
             if no_password {
                 "The old password does not work any more. You get a new one, or a link to choose \
-                 one, from your administrator."
+                 one, from your administrator. Two-step sign-in is off, and app passwords are \
+                 gone: set them up again as soon as you are in."
             } else {
                 "You sign in with your password from before."
             },

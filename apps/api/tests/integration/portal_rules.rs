@@ -382,6 +382,8 @@ async fn a_reseller_has_rules_for_its_own_people_only() {
     }
     let master = tokens[1].clone();
     w.deliver().await;
+    w.sql("INSERT INTO reseller.support_contacts (reseller_id, email, phone) SELECT id, 'help@seller.test', '+91 33 4000 1234' FROM reseller.resellers")
+        .await;
     let networks = json!(["192.0.2.0/24"]);
     put(&w, &master, &of_reseller(t.reseller), required(0), networks)
         .await
@@ -389,7 +391,13 @@ async fn a_reseller_has_rules_for_its_own_people_only() {
     for (user, token) in people.iter().zip(&tokens) {
         let reply = me(&w, token, w.ip).await;
         if user.id == t.reseller_admin.id {
-            reply.expect_error(401, NETWORK);
+            let reply = reply.expect_error(401, NETWORK);
+            // The only administrator can ask nobody in the own company.
+            let said = reply.body.to_string();
+            assert!(
+                said.contains("(help@seller.test, +91 33 4000 1234)"),
+                "{said}"
+            );
         } else {
             reply.expect(200);
         }
@@ -402,6 +410,8 @@ async fn a_reseller_has_rules_for_its_own_people_only() {
         "Your provider changed",
         "192.0.2.0/24",
         "required for everybody",
+        "(help@seller.test, +91 33 4000 1234)",
+        "does not open where you are now",
     ] {
         assert!(sent[0].text.contains(part), "{part}: {}", sent[0].text);
     }

@@ -5392,7 +5392,8 @@ export interface components {
                 mailboxes_limited: number;
                 /**
                  * Format: int64
-                 * @description How many of them were opened from outside the list in these days.
+                 * @description How many of them were opened from outside the list in these days, or were to be opened
+                 *     with the right password.
                  */
                 mailboxes_outside: number;
                 /** @description As they would be stored. */
@@ -6204,6 +6205,8 @@ export interface components {
         };
         /** @description Opens the mailbox besides its password. The secret is not known here. */
         AppPassword: {
+            /** @description Made for a phone with ActiveSync ("Exchange"). Others do not work there. */
+            active_sync?: boolean;
             /** Format: date-time */
             created_at?: string | null;
             /** @description As the owner of the mailbox wrote it. May be empty. */
@@ -6517,6 +6520,7 @@ export interface components {
             email: string;
         };
         ChangeForwarder: {
+            confirm?: components["schemas"]["Confirm"] | null;
             /** @description Replaces all destinations. */
             destinations: string[];
         };
@@ -6525,6 +6529,7 @@ export interface components {
             server: components["schemas"]["OldMailServer"];
         };
         ChangeListSettings: {
+            confirm?: components["schemas"]["Confirm"] | null;
             /** @description Replaces all addresses elsewhere. */
             destinations?: string[] | null;
             /** @description While it is on, the chosen members are kept, and they come back with `false`. */
@@ -6588,6 +6593,7 @@ export interface components {
             storage_bytes?: number | null;
         };
         ChangeMembers: {
+            confirm?: components["schemas"]["Confirm"] | null;
             /**
              * @description Replaces all of them. A shared mailbox may have none: then nobody can open it, and it
              *     still gets mail.
@@ -6833,6 +6839,12 @@ export interface components {
             permissions: components["schemas"]["Permission"][];
         };
         CreateAppPassword: {
+            /**
+             * @description For a phone with ActiveSync ("Exchange"): only such an app password works there. It also
+             *     works for mail, calendar and contacts, but not for filters. 409 if the mailbox may not
+             *     use ActiveSync.
+             */
+            active_sync?: boolean;
             /** @description From the app of the owner, with two-step sign-in. */
             code?: string | null;
             /**
@@ -6872,6 +6884,7 @@ export interface components {
         CreateForwarder: {
             /** @description Complete address in an active domain. It has no mailbox of its own. */
             address: string;
+            confirm?: components["schemas"]["Confirm"] | null;
             /**
              * @description One to five complete addresses, here or elsewhere. None may be a
              *     forwarding address of the same customer.
@@ -6898,6 +6911,7 @@ export interface components {
         CreateList: {
             /** @description Complete address in an active domain. It has no mailbox of its own. */
             address: string;
+            confirm?: components["schemas"]["Confirm"] | null;
             /**
              * @description Up to five complete addresses elsewhere. None may be a list or a forwarding address
              *     of the same customer.
@@ -10128,7 +10142,8 @@ export interface components {
             mailboxes_limited: number;
             /**
              * Format: int64
-             * @description How many of them were opened from outside the list in these days.
+             * @description How many of them were opened from outside the list in these days, or were to be opened
+             *     with the right password.
              */
             mailboxes_outside: number;
             /** @description As they would be stored. */
@@ -10312,9 +10327,14 @@ export interface components {
              */
             customer?: string | null;
         };
-        /** @description Somebody who signed in from outside the list. */
+        /** @description Somebody who signed in from outside the list, or tried to with the right password. */
         OutsideSignIn: {
             address: string;
+            /**
+             * @description From where in the list the same mailbox was opened, if that was with the other kind of
+             *     address. Most often both are the same office, which has one for IPv4 and one for IPv6.
+             */
+            also_at?: string | null;
             /** @description Two letters. Absent if it is not known. */
             country?: string | null;
             last_address: string;
@@ -10324,6 +10344,8 @@ export interface components {
             mailbox: string;
             /** @description The network around the address: mobile phones change the rest all the time. */
             network: string;
+            /** @description The last time the networks that are allowed now refused it already. */
+            refused: boolean;
             /** @enum {string} */
             way: "webmail" | "imap" | "pop3" | "sending" | "other";
         };
@@ -11003,8 +11025,10 @@ export interface components {
              *     part after @.
              */
             aliases: string[];
+            confirm?: components["schemas"]["Confirm"] | null;
         };
         SetCatchAll: {
+            confirm?: components["schemas"]["Confirm"] | null;
             /**
              * Format: uuid
              * @description An active mailbox of this domain.
@@ -11302,6 +11326,7 @@ export interface components {
             address?: string | null;
             /** @description What the shared mailbox is called from now on, in the same domain. */
             address_for_shared: string;
+            confirm?: components["schemas"]["Confirm"] | null;
         };
         /** @description Never changed: a correction is a new entry, for the same day or a later one. */
         TaxSettings: {
@@ -15578,7 +15603,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OnlyConfirm"] | null;
+            };
+        };
         responses: {
             200: {
                 headers: {
@@ -15918,7 +15947,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OnlyConfirm"] | null;
+            };
+        };
         responses: {
             204: {
                 headers: {
@@ -16868,7 +16901,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OnlyConfirm"] | null;
+            };
+        };
         responses: {
             204: {
                 headers: {
@@ -19282,7 +19319,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OnlyConfirm"] | null;
+            };
+        };
         responses: {
             202: {
                 headers: {
@@ -24332,7 +24373,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OnlyConfirm"] | null;
+            };
+        };
         responses: {
             200: {
                 headers: {

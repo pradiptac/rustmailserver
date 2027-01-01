@@ -162,6 +162,8 @@ pub(crate) struct Claimed {
     allow_sending: bool,
     /// The company asks for two-step sign-in, and the owner is not exempt.
     pub two_step_asked: bool,
+    /// The company and the mailbox let phones use ActiveSync.
+    active_sync: bool,
     /// Until the time for it is over. `None`: nobody asks.
     two_step_seconds: Option<f64>,
     two_step_due_at: Option<OffsetDateTime>,
@@ -244,7 +246,12 @@ impl Claimed {
     fn quota(&self) -> u64 {
         self.quota_bytes.unsigned_abs()
     }
-    fn settings(&self, access: MailboxAccess, mirrored: Vec<MirroredName>) -> AccountSettings {
+    fn settings(
+        &self,
+        access: MailboxAccess,
+        mirrored: Vec<MirroredName>,
+        phones: bool,
+    ) -> AccountSettings {
         AccountSettings {
             display_name: self.display_name.clone(),
             quota_bytes: self.quota(),
@@ -265,6 +272,7 @@ impl Claimed {
             locked: self.lock,
             networks: self.networks.clone(),
             programs_only: self.two_step_asked,
+            active_sync: self.active_sync && phones,
             app_password_place: false,
         }
     }
@@ -612,6 +620,8 @@ impl Worker {
                              THEN 'blocked' ELSE v.access END AS "access!", d.engine_id AS "domain_engine_id?", m.engine_id,
                         m.allow_imap, m.allow_pop3, m.allow_manage_sieve, m.allow_dav, m.allow_sending,
                         m.two_step_due_at IS NOT NULL AS "two_step_asked!",
+                        m.kind = 'person' AND v.allow_active_sync AND v.customer_active_sync
+                            AS "active_sync!",
                         extract(epoch FROM m.two_step_due_at - now())::float8 AS two_step_seconds,
                         m.two_step_due_at,
                         -- Whoever is locked stays so for as long as there is a rule. While the
@@ -737,7 +747,7 @@ impl Worker {
             }
         };
         let mirrored = self.mirrored_of(mailbox).await?;
-        let mut settings = mailbox.settings(access, mirrored);
+        let mut settings = mailbox.settings(access, mirrored, self.phones);
         let own = self.own_work(mailbox).await?;
         settings.app_password_place = own.opens_a_place;
         // Nothing opens with an old password, and nothing delays blocking. That holds for
@@ -828,7 +838,7 @@ impl Worker {
             Vec::new()
         };
         let mirrored = self.mirrored_of(mailbox).await?;
-        let settings = mailbox.settings(access, mirrored);
+        let settings = mailbox.settings(access, mirrored, self.phones);
         let work = async {
             let mut state = self.engine.configure_account(&account, &settings).await?;
             state.changed |= self.engine.set_members(&account, &members).await?;

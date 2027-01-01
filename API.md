@@ -404,6 +404,7 @@ Set the personal permissions of a user.
 Let a blocked user sign in again.
 
 - **Access:** session
+- **Body:** [OnlyConfirm](#onlyconfirm) or null
 - **Answer:** `200` [User](#user)
 - **Refusals:** `404`
 
@@ -914,6 +915,7 @@ End that a domain is a second name.
 The names of the main domain no longer exist here. Mail that has arrived stays.
 
 - **Access:** session or API key
+- **Body:** [OnlyConfirm](#onlyconfirm) or null
 - **Answer:** `200` [DomainDetail](#domaindetail)
 - **Refusals:** `400`, `401`, `403`, `404`, `409`, `429`
 
@@ -1090,6 +1092,7 @@ time, unless it is given away with `release_address`.
 - **Query:**
   - `permanent`: boolean; Destroy it now. This cannot be undone. Its address is free after 15 to 30 minutes
   - `release_address`: boolean; Give its address and aliases away, so that others can have them. That usually takes 15 to 30 minutes, and longer while mail still waits for them. Not with `permanent`. Also for a mailbox that is deleted already
+- **Body:** [OnlyConfirm](#onlyconfirm) or null
 - **Answer:** `202` [Mailbox](#mailbox)
 - **Refusals:** `403`, `404`, `409`, `422`
 
@@ -1660,6 +1663,7 @@ Delete a forwarding address.
 It is `deleting` until the mail server has removed it.
 
 - **Access:** session or API key
+- **Body:** [OnlyConfirm](#onlyconfirm) or null
 - **Answer:** `204` no content
 - **Refusals:** `403`, `404`, `409`
 
@@ -1717,6 +1721,7 @@ Delete a list. No mailbox is touched.
 It is `deleting` until the mail server has removed it.
 
 - **Access:** session or API key
+- **Body:** [OnlyConfirm](#onlyconfirm) or null
 - **Answer:** `204` no content
 - **Refusals:** `403`, `404`, `409`
 
@@ -3283,6 +3288,7 @@ Opens the mailbox besides its password. The secret is not known here.
 
 | Field | Type | Notes |
 |---|---|---|
+| `active_sync` | boolean | Made for a phone with ActiveSync ("Exchange"). Others do not work there; optional |
 | `created_at` | date-time or null | optional |
 | `description` | string | As the owner of the mailbox wrote it. May be empty |
 | `expires_at` | date-time or null | Absent if it does not expire; optional |
@@ -3549,6 +3555,7 @@ The mailbox of the person whose address a shared mailbox got.
 
 | Field | Type | Notes |
 |---|---|---|
+| `confirm` | [Confirm](#confirm) or null | optional |
 | `destinations` | list of string | Replaces all destinations |
 
 ### ChangeImport
@@ -3561,6 +3568,7 @@ The mailbox of the person whose address a shared mailbox got.
 
 | Field | Type | Notes |
 |---|---|---|
+| `confirm` | [Confirm](#confirm) or null | optional |
 | `destinations` | list of string or null | Replaces all addresses elsewhere; optional |
 | `everyone` | boolean or null | While it is on, the chosen members are kept, and they come back with `false`; optional |
 | `internal_only` | boolean or null | optional |
@@ -3615,6 +3623,7 @@ Absent fields stay as they are; of a new mailbox, all but `pop3` are on.
 
 | Field | Type | Notes |
 |---|---|---|
+| `confirm` | [Confirm](#confirm) or null | optional |
 | `members` | list of uuid | Replaces all of them. A shared mailbox may have none: then nobody can open it, and it still gets mail |
 
 ### ChangeOfManyMailboxes
@@ -3810,6 +3819,7 @@ The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country
 
 | Field | Type | Notes |
 |---|---|---|
+| `active_sync` | boolean | For a phone with ActiveSync ("Exchange"): only such an app password works there. It also works for mail, calendar and contacts, but not for filters. 409 if the mailbox may not use ActiveSync; optional |
 | `code` | string or null | From the app of the owner, with two-step sign-in; optional |
 | `days` | integer or null | 1 to 3650. Absent: it does not expire; at least 0; optional |
 | `description` | string | 1 to 60 letters, for example the phone it is for |
@@ -3829,6 +3839,7 @@ The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country
 | Field | Type | Notes |
 |---|---|---|
 | `address` | string | Complete address in an active domain. It has no mailbox of its own |
+| `confirm` | [Confirm](#confirm) or null | optional |
 | `destinations` | list of string | One to five complete addresses, here or elsewhere. None may be a forwarding address of the same customer |
 
 ### CreateImport
@@ -3851,6 +3862,7 @@ The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country
 | Field | Type | Notes |
 |---|---|---|
 | `address` | string | Complete address in an active domain. It has no mailbox of its own |
+| `confirm` | [Confirm](#confirm) or null | optional |
 | `destinations` | list of string | Up to five complete addresses elsewhere. None may be a list or a forwarding address of the same customer; optional |
 | `everyone` | boolean | Every mailbox of a person in the domain is a member, also those made later; optional |
 | `internal_only` | boolean or null | Only people of this customer may write to it. If absent: on with `everyone`, else off; optional |
@@ -5494,7 +5506,7 @@ For somebody who is signed in.
 | `covers_you` | boolean |  |
 | `days` | integer | So many days the mail log was looked at: 30, or fewer if it is not kept for so long; at least 0 |
 | `mailboxes_limited` | integer | Mailboxes that the list would hold for |
-| `mailboxes_outside` | integer | How many of them were opened from outside the list in these days |
+| `mailboxes_outside` | integer | How many of them were opened from outside the list in these days, or were to be opened with the right password |
 | `networks` | list of string | As they would be stored |
 | `sign_ins` | list of [OutsideSignIn](#outsidesignin) or null | Newest first, at most 200: one for each mailbox, way and network. Absent without the right to see the mail log; optional |
 | `total` | integer or null | How many there are. Absent as well; optional |
@@ -5659,16 +5671,18 @@ Something to pay online.
 
 ### OutsideSignIn
 
-Somebody who signed in from outside the list.
+Somebody who signed in from outside the list, or tried to with the right password.
 
 | Field | Type | Notes |
 |---|---|---|
 | `address` | string |  |
+| `also_at` | string or null | From where in the list the same mailbox was opened, if that was with the other kind of address. Most often both are the same office, which has one for IPv4 and one for IPv6; optional |
 | `country` | string or null | Two letters. Absent if it is not known; optional |
 | `last_address` | string |  |
 | `last_at` | date-time |  |
 | `mailbox` | uuid |  |
 | `network` | string | The network around the address: mobile phones change the rest all the time |
+| `refused` | boolean | The last time the networks that are allowed now refused it already |
 | `way` | `webmail`, `imap`, `pop3`, `sending`, `other` |  |
 
 ### OwnSessions
@@ -6281,11 +6295,13 @@ What a mailbox did in an hour.
 | Field | Type | Notes |
 |---|---|---|
 | `aliases` | list of string | Names in the domain of the mailbox, complete or without the part after @ |
+| `confirm` | [Confirm](#confirm) or null | optional |
 
 ### SetCatchAll
 
 | Field | Type | Notes |
 |---|---|---|
+| `confirm` | [Confirm](#confirm) or null | optional |
 | `mailbox` | uuid | An active mailbox of this domain |
 
 ### SetCreditLimit
@@ -6528,6 +6544,7 @@ Whom somebody can ask.
 |---|---|---|
 | `address` | string or null | For the person, in the same domain. Only if somebody else has the old one by now, because the shared mailbox was destroyed or gave it away; optional |
 | `address_for_shared` | string | What the shared mailbox is called from now on, in the same domain |
+| `confirm` | [Confirm](#confirm) or null | optional |
 
 ### TaxSettings
 

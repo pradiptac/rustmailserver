@@ -1250,6 +1250,24 @@ impl Mailboxes {
             .await
     }
 
+    /// Whether an alias would go. Then another mailbox can have it, and its mail.
+    pub async fn frees_alias(
+        &self,
+        actor: &Identity,
+        id: MailboxId,
+        aliases: &[String],
+    ) -> Result<bool, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        let before = find(&mut tx, id.as_uuid()).await?;
+        tx.commit().await?;
+        let wanted = parse_aliases(aliases, &Address::parse(&before.address)?)?;
+        let stays = |alias: &&String| {
+            let name = alias.rsplit_once('@').map(|(name, _)| name);
+            wanted.iter().any(|one| Some(one.as_str()) == name)
+        };
+        Ok(!before.aliases.iter().all(|alias| stays(&alias)))
+    }
+
     /// Replaces all aliases.
     pub async fn set_aliases(
         &self,
@@ -1352,17 +1370,20 @@ impl Mailboxes {
         not_deleted(&before)?;
         not_handed_over(&before)?;
         refuse_while_moving(tx.conn(), before.domain).await?;
-        sqlx::query!(
-            "UPDATE mail.mailboxes SET password_hash = $2, password_changed_at = now(),
+        // Nobody had a password since a hand-over was taken back, see `handover.rs`.
+        let came_back = sqlx::query_scalar!(
+            r#"UPDATE mail.mailboxes SET password_hash = $2, password_changed_at = now(),
                  urgent = true, next_run_at = now(),
                  remove_two_step = remove_two_step OR $3, awaiting_password = false,
                  invited_to = NULL, invitation_expires_at = NULL
-             WHERE id = $1",
+             WHERE id = $1
+             RETURNING old.awaiting_password AND old.password_changed_at IS NOT NULL
+                 AND old.two_step IS FALSE AS "came_back!""#,
             id.as_uuid(),
             hash,
             options.remove_two_step
         )
-        .execute(tx.conn())
+        .fetch_one(tx.conn())
         .await?;
         let detail = json!({
             "address": before.address,
@@ -1386,8 +1407,11 @@ impl Mailboxes {
         let mailbox = find(&mut tx, before.id).await?;
         let mut tx = tx.into_system().await?;
         end_links(tx.conn(), before.id, &links::ALL).await?;
+        let post = Post::of(tx.conn(), self.auth.emails(), before.customer).await?;
+        if came_back {
+            links::tell_two_step_is_off(tx.conn(), &post, &before.address).await?;
+        }
         if let Some(removed) = removed {
-            let post = Post::of(tx.conn(), self.auth.emails(), before.customer).await?;
             tell_removed(&mut tx, &post, before.id, &before.address, &removed).await?;
         }
         tx.commit().await?;

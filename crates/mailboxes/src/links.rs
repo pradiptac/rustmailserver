@@ -29,6 +29,7 @@ use crate::{
     limits::Limits,
     manage::{find, not_deleted, of_a_person, target},
     own_page,
+    own_page::PAGE,
     recovery::{self, Stays, drop_address},
     told::{Post, outsider},
     words::plain,
@@ -893,18 +894,31 @@ impl Mailboxes {
             None => "with a link that an administrator had shown, and so knew".to_owned(),
         };
         let also = also_opens(tx.conn(), owner.id).await?;
+        let two_step = sqlx::query_scalar!(
+            "SELECT two_step FROM mail.mailboxes WHERE id = $1",
+            owner.id
+        )
+        .fetch_one(tx.conn())
+        .await?;
         let (subject, has, stopped) = if owner.never_used {
             (
                 format!("Your password for {address} is set"),
                 "its first password",
-                "",
+                String::new(),
             )
         } else {
+            let second = match two_step {
+                Some(true) => "Two-step sign-in stays.".to_owned(),
+                // Perhaps its owner believes that it is on: old mail that went to colleagues ends it.
+                Some(false) => off(post),
+                None => "Two-step sign-in, if you use it, stays.".to_owned(),
+            };
             (
                 format!("New password for {address}"),
                 "a new password",
-                "The old password and all app passwords have stopped working. Two-step sign-in, if \
-                 you use it, stays.\n\n",
+                format!(
+                    "The old password and all app passwords have stopped working. {second}\n\n"
+                ),
             )
         };
         let text = format!(
@@ -918,6 +932,31 @@ impl Mailboxes {
         }
         Ok(())
     }
+}
+
+/// For whoever gets a new password.
+fn off(post: &Post<'_>) -> String {
+    format!(
+        "Two-step sign-in is off, so the password alone opens the mailbox. Set it up here:\n{}{PAGE}",
+        post.envelope.portal
+    )
+}
+
+/// Old mail for colleagues replaces the password and ends two-step sign-in. If an administrator
+/// sets the next one, nothing else would say that to the owner.
+pub(crate) async fn tell_two_step_is_off(
+    conn: &mut PgConnection,
+    post: &Post<'_>,
+    address: &str,
+) -> Result<(), MailboxError> {
+    let text = format!(
+        "An administrator set a new password for the mailbox {address}. {}\n\nIt went when the \
+         mailbox was closed and its old mail was given to colleagues. App passwords are gone as \
+         well.\n",
+        off(post)
+    );
+    let subject = format!("Two-step sign-in is off for {address}");
+    post.send(conn, address, &subject, text, None).await
 }
 
 #[cfg(test)]

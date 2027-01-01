@@ -61,7 +61,7 @@ const RULES_MARKER: &str = "# ResellerMail rules ";
 /// The server returns at most this many objects at a time.
 pub(crate) const PAGE: usize = 200;
 
-const AUTHENTICATE: &str = "authenticate";
+pub(crate) const AUTHENTICATE: &str = "authenticate";
 const EMAIL_SEND: &str = "emailSend";
 const EMAIL_RECEIVE: &str = "emailReceive";
 const IMAP: &str = "imapAuthenticate";
@@ -219,6 +219,28 @@ const PROGRAMS: [&str; 49] = [
     "sieveRenameScript",
     "sieveSetActive",
 ];
+/// What the server asks for besides, before it shows a phone with ActiveSync its mail, calendar
+/// and contacts and lets it change them. It has no permission for ActiveSync itself. Found by
+/// leaving out one after another. By IMAP and CalDAV the same password can do all of this too.
+/// Not among them: making folders, because a program could share them in the same request.
+const ACTIVE_SYNC: [&str; 12] = [
+    "jmapMailboxGet",
+    "jmapEmailGet",
+    "jmapEmailUpdate",
+    "jmapEmailDestroy",
+    "jmapCalendarEventGet",
+    "jmapCalendarEventCreate",
+    "jmapCalendarEventUpdate",
+    "jmapCalendarEventDestroy",
+    "jmapContactCardGet",
+    "jmapContactCardCreate",
+    "jmapContactCardUpdate",
+    "jmapContactCardDestroy",
+];
+/// An app password with this and without [`MANAGE_SIEVE`] was made for a phone with ActiveSync.
+/// A phone never changes filters, so the difference costs nothing, and it stays when the rights
+/// above go.
+pub(crate) const FOR_A_PHONE: &str = EMAIL_RECEIVE;
 
 pub struct StalwartEngine {
     pub(crate) client: JmapClient,
@@ -337,8 +359,9 @@ impl RawAccount {
             }
             // One that has been narrowed stays so, and gets what a new version adds.
             let ours = credential.is_narrow() || narrow;
-            if credential.is_owners() && ours && !credential.is_for_programs() {
-                let rights = json!({"@type": "Replace", "permissions": for_programs()});
+            let rights = rights(credential.is_for_a_phone(), settings.active_sync);
+            if credential.is_owners() && ours && !credential.has_only(&rights) {
+                let rights = json!({"@type": "Replace", "permissions": rights});
                 patch.insert(format!("credentials/{slot}/permissions"), rights);
             }
         }
@@ -493,8 +516,17 @@ pub(crate) fn no_own_ways_in() -> Value {
     json!({APP_PASSWORDS: 0, API_KEYS: 0})
 }
 
-fn for_programs() -> BTreeMap<&'static str, bool> {
-    let all = PROGRAMS.iter().chain(&DAV);
+/// The rights of an app password.
+fn rights(for_a_phone: bool, active_sync: bool) -> BTreeMap<&'static str, bool> {
+    let programs = PROGRAMS
+        .iter()
+        .filter(|name| !(for_a_phone && name.starts_with("sieve")));
+    let more: &[&str] = if for_a_phone && active_sync {
+        &ACTIVE_SYNC
+    } else {
+        &[]
+    };
+    let all = programs.chain(&DAV).chain(more);
     all.map(|name| (*name, true)).collect()
 }
 
@@ -535,13 +567,19 @@ impl RawCredential {
         self.permissions["@type"] == "Replace"
     }
 
-    fn is_for_programs(&self) -> bool {
+    fn has_only(&self, rights: &BTreeMap<&str, bool>) -> bool {
         let has = self.permissions["permissions"].as_object();
         self.is_narrow()
             && has.is_some_and(|has| {
-                has.len() == PROGRAMS.len() + DAV.len()
-                    && for_programs().keys().all(|name| has.contains_key(*name))
+                has.len() == rights.len() && rights.keys().all(|name| has.contains_key(*name))
             })
+    }
+
+    fn is_for_a_phone(&self) -> bool {
+        let has = self.permissions["permissions"].as_object();
+        self.is_narrow()
+            && has
+                .is_some_and(|has| has.contains_key(FOR_A_PHONE) && !has.contains_key(MANAGE_SIEVE))
     }
 
     /// `None` for the password itself and what else the server may have.
@@ -557,6 +595,7 @@ impl RawCredential {
             description: self.description.clone().unwrap_or_default(),
             created_at: self.created_at,
             expires_at: self.expires_at,
+            active_sync: self.is_for_a_phone(),
         })
     }
 }
@@ -803,6 +842,7 @@ impl EngineAccount {
                     .map(|(_, found)| found.allowed_ips.keys().cloned().collect())
                     .unwrap_or_default(),
                 programs_only: false,
+                active_sync: false,
                 app_password_place: false,
             },
             owner_ref,

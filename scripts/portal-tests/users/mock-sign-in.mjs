@@ -107,7 +107,7 @@ export function signInRoutes({ boxes, one, person, link, opened, links, mail, hi
     [`POST ${RULES}/mailboxes/preview`](body, _, __, who) {
       const list = networks(body.networks);
       const seen = PEOPLE[who].permissions.includes("mail-log:read");
-      const rows = list.length === 0 ? [] : owners().slice(-3).map((box, index) => ({ mailbox: box.id, address: box.address, way: ["webmail", "imap", "sending"][index], network: `198.51.100.${index}/32`, last_address: `198.51.100.${index}`, last_at: at(-index * DAY), country: ["IN", "DE", null][index] }));
+      const rows = list.length === 0 ? [] : owners().slice(-3).map((box, index) => ({ mailbox: box.id, address: box.address, way: ["webmail", "imap", "sending"][index], network: `198.51.100.${index}/32`, last_address: `198.51.100.${index}`, last_at: at(-index * DAY), country: ["IN", "DE", null][index], refused: index === 1, also_at: index === 0 ? "2001:db8:1::7" : null }));
       return [200, { networks: list, your_address: MINE, covers_you: inside(list, MINE), days: 30, mailboxes_limited: owners().length, mailboxes_outside: rows.length, sign_ins: seen ? rows : null, total: seen ? rows.length : null, country_source: seen ? source() : null }];
     },
     [`GET ${RULES}/countries`]: () => [200, { warnings: world.warnings, country_source: source() }],
@@ -229,7 +229,8 @@ export function signInRoutes({ boxes, one, person, link, opened, links, mail, hi
       if (!state(now).app_passwords_allowed) throw conflict("Set up two-step sign-in first.");
       proven(now.box, body);
       if (!body.description) throw invalid({ description: "Enter 1 to 60 letters." });
-      const made = { id: randomBytes(3).toString("hex"), kind: "app_password", description: body.description, created_at: at(), expires_at: body.days ? at(body.days * DAY) : null };
+      if (body.active_sync && !phones().on(now.box)) throw conflict("This mailbox may not be used by ActiveSync. Phones can use IMAP, CalDAV and CardDAV.");
+      const made = { active_sync: body.active_sync === true, id: randomBytes(3).toString("hex"), kind: "app_password", description: body.description, created_at: at(), expires_at: body.days ? at(body.days * DAY) : null };
       secrets(now.box).apps.push(made);
       return [201, { id: made.id, password: `app_${randomBytes(16).toString("base64url")}`, address: now.box.address, state: state(now) }];
     },

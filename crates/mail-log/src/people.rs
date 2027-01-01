@@ -5,6 +5,7 @@ use std::{
     net::IpAddr,
 };
 
+use ipnetwork::IpNetwork;
 use resellermail_mail_engine::id_text;
 use time::{Date, Duration, OffsetDateTime, UtcOffset};
 use uuid::Uuid;
@@ -122,12 +123,31 @@ pub struct Refusals {
     pub count: i32,
 }
 
+/// Refusals that the mail server counts together before it shuts an address out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Corner {
+    /// Of the clock, as there.
+    pub hour: OffsetDateTime,
+    /// With IPv6 the whole /64.
+    pub address: IpNetwork,
+    pub customer: Uuid,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Near {
+    pub count: i32,
+    /// How many of them had the right password.
+    pub networks: i32,
+    pub last: OffsetDateTime,
+}
+
 #[derive(Debug, Default)]
 pub struct SignIns {
     pub counts: BTreeMap<Key, Count>,
     pub taken_back: Vec<TakenBack>,
     /// The worst hour of each mailbox.
     pub wrong_networks: BTreeMap<Uuid, Refusals>,
+    pub refused_addresses: BTreeMap<Corner, Near>,
 }
 
 /// A success that could still be taken back.
@@ -236,6 +256,21 @@ pub fn sign_ins(events: &[Event], known: &Directory, now: OffsetDateTime) -> Sig
                 .or_default()
                 .push((at, *customer, key.way));
         }
+        // The mail server counts no others.
+        if matches!(
+            result,
+            SignInResult::WrongPassword | SignInResult::WrongNetwork
+        ) && let Some(corner) = key.address.and_then(|ip| corner(ip, at, *customer))
+        {
+            let near = all.refused_addresses.entry(corner).or_insert(Near {
+                count: 0,
+                networks: 0,
+                last: at,
+            });
+            near.count += 1;
+            near.networks += i32::from(result == SignInResult::WrongNetwork);
+            near.last = near.last.max(at);
+        }
         let count = all.counts.entry(key).or_insert(Count {
             customer: *customer,
             count: 0,
@@ -253,6 +288,17 @@ pub fn sign_ins(events: &[Event], known: &Directory, now: OffsetDateTime) -> Sig
         }
     }
     all
+}
+
+fn corner(address: IpAddr, at: OffsetDateTime, customer: Uuid) -> Option<Corner> {
+    let whole = IpNetwork::new(address, if address.is_ipv4() { 32 } else { 64 }).ok()?;
+    Some(Corner {
+        hour: at
+            - Duration::seconds(at.unix_timestamp().rem_euclid(3600))
+            - Duration::nanoseconds(at.nanosecond().into()),
+        address: IpNetwork::new(whole.network(), whole.prefix()).ok()?,
+        customer,
+    })
 }
 
 /// After a pause one batch can have many hours. The last one, if two are as bad: more may follow.
@@ -494,6 +540,47 @@ mod tests {
         assert_eq!(of("wrong_network"), [3, 2, 2, 2, 2]);
         assert_eq!(of("wrong_password"), [0, 0, 1, 0, 0]);
         assert_eq!(all.wrong_networks[&Uuid::from_u128(1)].count, 11);
+    }
+
+    /// As the mail server counts before it shuts an address out.
+    #[test]
+    fn refusals_are_counted_for_each_address() {
+        let minute = 60_000;
+        let wrong = |at, ip: &str| event(at, "auth.failed", &json!({"remoteIp": ip}));
+        let mut events: Vec<Event> = (0..4).map(|n| refused(n * 20 * minute, 0)).collect();
+        events.push(wrong(1, "::ffff:192.0.2.9"));
+        events.push(wrong(2, "2001:db8:1:7::1"));
+        events.push(wrong(3, "2001:db8:1:7:ffff::1"));
+        events.push(wrong(4, "2001:db8:1:8::1"));
+        // Neither counts there.
+        events.push(success(5, 0));
+        events.push(event(6, "auth.mfa-required", &json!({})));
+        let all = sign_ins(&events, &known(), NOW);
+        let by_network: Vec<(u8, i32)> = all
+            .refused_addresses
+            .iter()
+            .filter(|(_, near)| near.networks > 0)
+            .map(|(at, near)| (at.hour.hour(), near.networks))
+            .collect();
+        assert_eq!(by_network, [(10, 3), (11, 1)]);
+        let by_password: Vec<(String, i32)> = all
+            .refused_addresses
+            .iter()
+            .filter(|(_, near)| near.networks == 0)
+            .map(|(at, near)| (at.address.to_string(), near.count))
+            .collect();
+        let of = |address: &str, count| (address.to_owned(), count);
+        assert_eq!(
+            by_password,
+            [
+                of("192.0.2.9/32", 1),
+                of("2001:db8:1:7::/64", 2),
+                of("2001:db8:1:8::/64", 1)
+            ]
+        );
+        let late = datetime!(2026-12-25 10:59:59.9 UTC);
+        let found = corner("::1".parse().unwrap(), late, Uuid::nil()).unwrap();
+        assert_eq!(found.hour, datetime!(2026-12-25 10:00 UTC));
     }
 
     #[test]

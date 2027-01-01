@@ -979,6 +979,7 @@ fn app_password() -> AccountCredential {
         description: "telephone".into(),
         created_at: None,
         expires_at: None,
+        active_sync: false,
     }
 }
 

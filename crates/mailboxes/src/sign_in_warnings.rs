@@ -1,5 +1,6 @@
 //! Emails about sign-ins to mailboxes: from a country that is new for one, and of a program that
-//! keeps trying from a network that the company does not allow.
+//! keeps trying from a network that the company does not allow. And before the mail server shuts
+//! a whole office out.
 //!
 //! The intake of the mail log counts; here is decided what is worth an email. Nothing is ever
 //! blocked because of a country: it is a guess, and people travel. Each email and the time of
@@ -31,6 +32,9 @@ const JUDGED_AT_ONCE: i64 = 1000;
 const NAMED: usize = 50;
 /// So many refusals within one hour are a program, and not a person who tries.
 const STUBBORN: i32 = 20;
+/// So many refusals of one address within one hour of the clock, over all mailboxes. At 100 the
+/// mail server shuts it out (`BANS` of `scripts/stalwart_bootstrap.py`).
+const NEAR_A_BAN: i64 = 50;
 /// A warning that could not be delivered for two days says nothing any more.
 const USEFUL: Validity = Validity {
     minutes: 2 * 24 * 60,
@@ -107,6 +111,11 @@ pub async fn warn_about_sign_ins(emails: &AccountEmails) -> Result<bool, Mailbox
     }
     for _ in 0..AT_ONCE {
         if !tell_administrators_of_refusals(emails).await? {
+            break;
+        }
+    }
+    for _ in 0..AT_ONCE {
+        if !tell_of_a_ban(emails).await? {
             break;
         }
     }
@@ -322,8 +331,8 @@ async fn tell_owner_of_refusals(emails: &AccountEmails) -> Result<bool, MailboxE
          this one is not among them.\n\n\
          If it is your own phone or computer, there is nothing wrong with it. It works again in \
          a network of your company. Until then, switch the mailbox off in the settings of the \
-         program: otherwise the mail server can block the whole network that it is in for a \
-         while.\n\n\
+         program: otherwise the mail server can block the whole network that it is in for an \
+         hour, for everybody there.\n\n\
          If you use no such program, somebody else knows your password. Ask the person who looks \
          after the mailboxes in your company for a new one at once.\n\n\
          You get this email at most once a day. It has no link, and nobody needs your password \
@@ -377,7 +386,8 @@ async fn tell_administrators_of_refusals(emails: &AccountEmails) -> Result<bool,
              owner, who got an email as well. If the owner does not know the program, somebody \
              else knows the password: set a new one at once.\n\n\
              If somebody has to work from everywhere, exempt the mailbox from the networks, or \
-             add the network. You get this email at most once a day.\n\n\
+             add the network. After too many refusals the mail server blocks an address for an \
+             hour, for everybody there. You get this email at most once a day.\n\n\
              You find the mailboxes in your portal:",
             list(lines.collect())
         );
@@ -386,6 +396,120 @@ async fn tell_administrators_of_refusals(emails: &AccountEmails) -> Result<bool,
     }
     tx.commit().await?;
     Ok(true)
+}
+
+/// Before the mail server shuts an address out, and with it everybody there. Once for each
+/// company, address and hour. Only companies whose people are at that address: somebody had the
+/// right password there during the last 30 days. Otherwise everybody who guesses passwords could
+/// send emails to all administrators.
+async fn tell_of_a_ban(emails: &AccountEmails) -> Result<bool, MailboxError> {
+    let mut tx = emails.db().begin_system().await?;
+    let found = sqlx::query!(
+        r#"WITH near AS (
+               SELECT hour, address FROM trace.refused_addresses
+               WHERE hour > now() - interval '2 hours' AND infrastructure.time_is_sure()
+               GROUP BY 1, 2
+               HAVING sum(count) >= $1 AND max(last_at) > now() - interval '1 hour'
+           ), due AS (
+               SELECT r.hour, r.address, r.customer_id FROM trace.refused_addresses r
+               JOIN near USING (hour, address)
+               WHERE r.told_at IS NULL AND (r.networks > 0 OR EXISTS (
+                   SELECT 1 FROM trace.sign_ins s
+                   WHERE s.customer_id = r.customer_id AND s.result IN ('ok', 'wrong_network')
+                     AND s.day >= (now() AT TIME ZONE 'UTC')::date - 30
+                     AND s.address <<= r.address))
+               LIMIT 1 FOR UPDATE OF r SKIP LOCKED)
+           UPDATE trace.refused_addresses r SET told_at = now() FROM due
+           WHERE r.hour = due.hour AND r.address = due.address AND r.customer_id = due.customer_id
+           RETURNING r.hour, r.address, r.customer_id, r.count, r.networks"#,
+        NEAR_A_BAN
+    )
+    .fetch_optional(tx.conn())
+    .await?;
+    let Some(found) = found else {
+        return Ok(false);
+    };
+    let mailboxes = sqlx::query!(
+        r#"SELECT DISTINCT v.address AS "address!", s.way FROM trace.sign_ins s
+           JOIN mail.mailbox_details v ON v.id = s.mailbox_id AND v.customer_id = $1
+           WHERE s.customer_id = $1 AND s.result IN ('wrong_password', 'wrong_network')
+             AND s.day = ($3::timestamptz AT TIME ZONE 'UTC')::date
+             AND s.address <<= $2 AND s.last_at >= $3
+           ORDER BY 1, 2"#,
+        found.customer_id,
+        found.address,
+        found.hour
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    let lines = mailboxes
+        .iter()
+        .map(|one| format!("{}, {}", one.address, by(&one.way)))
+        .collect();
+    let (address, place) = if found.address.is_ipv4() {
+        (found.address.ip().to_string(), "address")
+    } else {
+        (found.address.to_string(), "network")
+    };
+    let (count, networks) = (found.count, found.networks);
+    let text = ban_text(
+        &address,
+        place,
+        moment(found.hour),
+        (count, networks),
+        lines,
+    );
+    let subject = "Your people could soon be unable to open their mail";
+    let customer = found.customer_id;
+    tell_administrators_by(tx.conn(), emails, customer, subject, &text, "/mailboxes").await?;
+    tx.commit().await?;
+    tracing::info!(customer_id = %customer, "an address is near a ban by the mail server");
+    Ok(true)
+}
+
+/// Only what happened at the mailboxes of this company: other companies can be at the same
+/// address, and nobody may learn that.
+fn ban_text(
+    address: &str,
+    place: &str,
+    since: String,
+    (count, networks): (i32, i32),
+    mailboxes: Vec<String>,
+) -> String {
+    let mut causes = Vec::new();
+    if networks > 0 {
+        causes.push(
+            "- Your company allows sign-ins only from certain networks, and this one is not \
+             among them. If it is your office, add it to the list: Account, Sign-in rules.",
+        );
+    }
+    if count > networks {
+        causes.push(
+            "- A program has a wrong password, most often a phone or computer with an old one. \
+             Enter the new one there, or switch the mailbox off in it.",
+        );
+    }
+    let mailboxes = if mailboxes.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "These mailboxes were to be opened:\n\n{}\n\n",
+            list(mailboxes)
+        )
+    };
+    format!(
+        "Since {since} the mail server has refused programs at the {place} {address} again and \
+         again, {count} times at mailboxes of your company.\n\n\
+         After too many refusals within an hour it blocks the {place} for an hour. Then nobody \
+         there can open mail, neither with a program nor in the webmail, also people who did \
+         nothing wrong.\n\n{mailboxes}\
+         What to do:\n\n{}\n\n\
+         A block that has begun does not end when you correct this. It ends by itself after an \
+         hour. Until then mail can be opened from another network, for example that of a phone.\n\n\
+         You get this email at most once an hour for each {place}.\n\n\
+         You find the mailboxes in your portal:",
+        causes.join("\n")
+    )
 }
 
 impl Mailboxes {

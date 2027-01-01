@@ -20,7 +20,7 @@ use super::{
 };
 use crate::{
     app::AppState,
-    confirm::confirmed,
+    confirm::{OnlyConfirm, confirmed, confirmed_by_people},
     error::Result,
     extract::{
         Body, Caller, ClientInfo, Id, IdempotencyKey, MaybeBody, Params, SignedIn, page_request,
@@ -251,7 +251,7 @@ pub struct DeleteParams {
 /// be restored for 30 days and is then destroyed with all mail. Its address stays taken for that
 /// time, unless it is given away with `release_address`.
 #[utoipa::path(delete, path = "/api/v1/mailboxes/{id}", tag = "mailboxes",
-    params(("id" = Uuid, Path), DeleteParams), security(("access_token" = []), ("api_key" = [])),
+    params(("id" = Uuid, Path), DeleteParams), request_body = Option<OnlyConfirm>, security(("access_token" = []), ("api_key" = [])),
     responses((status = 202, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 409, body = ApiError),
               (status = 422, body = ApiError)))]
@@ -261,7 +261,19 @@ pub async fn delete(
     ClientInfo(client): ClientInfo,
     Id(id): Id,
     Params(params): Params<DeleteParams>,
+    MaybeBody(body): MaybeBody<OnlyConfirm>,
 ) -> Result<(StatusCode, ApiResponse<Mailbox>)> {
+    let given = body.and_then(|body| body.confirm);
+    if params.permanent || params.release_address {
+        confirmed_by_people(
+            &state,
+            &actor,
+            Permission::MailboxesManage,
+            given.as_ref(),
+            &client,
+        )
+        .await?;
+    }
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let id = MailboxId::from_uuid(id);
@@ -324,8 +336,8 @@ pub struct NewHandover {
     reason: Option<String>,
     /// Name of the shared mailbox. Absent: that of the person. Empty: none.
     display_name: Option<String>,
-    /// Your own password, see `CONFIRMATION_NEEDED`. Needed with `old_mail`, unless you entered
-    /// it in the last ten minutes. Then an API key cannot do this.
+    /// Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last
+    /// time. An API key needs none, but cannot do this with `old_mail`.
     confirm: Option<Confirm>,
 }
 
@@ -352,6 +364,15 @@ pub async fn hand_over(
     if body.old_mail {
         let given = body.confirm.as_ref();
         confirmed(&state, &actor, Permission::MailboxesManage, given, &client).await?;
+    } else {
+        confirmed_by_people(
+            &state,
+            &actor,
+            Permission::MailboxesManage,
+            body.confirm.as_ref(),
+            &client,
+        )
+        .await?;
     }
     let new = HandOver {
         members: body.members,
@@ -373,6 +394,9 @@ pub struct UndoHandover {
     /// the shared mailbox was destroyed or gave it away.
     #[serde(default)]
     address: Option<String>,
+    /// Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last
+    /// time, nor with an API key.
+    confirm: Option<Confirm>,
 }
 
 /// Take the hand-over of a mailbox back.
@@ -395,6 +419,14 @@ pub async fn undo_hand_over(
     Id(id): Id,
     Body(body): Body<UndoHandover>,
 ) -> Result<(StatusCode, ApiResponse<Mailbox>)> {
+    confirmed_by_people(
+        &state,
+        &actor,
+        Permission::MailboxesManage,
+        body.confirm.as_ref(),
+        &client,
+    )
+    .await?;
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let id = MailboxId::from_uuid(id);
@@ -411,6 +443,9 @@ pub struct SetAliases {
     /// Names in the domain of the mailbox, complete or without the
     /// part after @.
     aliases: Vec<String>,
+    /// Your own password, see `CONFIRMATION_NEEDED`. Needed if an alias goes, except with an API
+    /// key or within ten minutes after the last time.
+    confirm: Option<Confirm>,
 }
 
 /// Replace the aliases of a mailbox.
@@ -430,9 +465,14 @@ pub async fn set_aliases(
     Id(id): Id,
     Body(body): Body<SetAliases>,
 ) -> Result<ApiResponse<Mailbox>> {
+    let id = MailboxId::from_uuid(id);
+    let mailboxes = &state.mailboxes;
+    if mailboxes.frees_alias(&actor, id, &body.aliases).await? {
+        let given = body.confirm.as_ref();
+        confirmed_by_people(&state, &actor, Permission::MailboxesManage, given, &client).await?;
+    }
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
-    let id = MailboxId::from_uuid(id);
     let data = state
         .mailboxes
         .set_aliases(&actor, id, &body.aliases, &client)
@@ -682,6 +722,9 @@ pub struct ChangeMembers {
     /// Replaces all of them. A shared mailbox may have none: then nobody can open it, and it
     /// still gets mail.
     pub members: Vec<Uuid>,
+    /// Your own password, see `CONFIRMATION_NEEDED`. Needed to add one, except with an API key
+    /// or within ten minutes after the last time.
+    pub confirm: Option<Confirm>,
 }
 
 /// Choose who can open a shared mailbox.
@@ -701,9 +744,14 @@ pub async fn set_members(
     Id(id): Id,
     Body(body): Body<ChangeMembers>,
 ) -> Result<ApiResponse<Members>> {
+    let id = MailboxId::from_uuid(id);
+    let mailboxes = &state.mailboxes;
+    if mailboxes.adds_members(&actor, id, &body.members).await? {
+        let given = body.confirm.as_ref();
+        confirmed_by_people(&state, &actor, Permission::MailboxesManage, given, &client).await?;
+    }
     let who = actor.user_id.to_string();
     state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
-    let id = MailboxId::from_uuid(id);
     let data = state
         .mailboxes
         .set_members(&actor, id, &body.members, &client)

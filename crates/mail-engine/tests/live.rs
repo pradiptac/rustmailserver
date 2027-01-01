@@ -56,6 +56,7 @@ async fn app_password(
     engine.configure_account(account, &place).await.unwrap();
     let new = NewAppPassword {
         description: "phone".into(),
+        active_sync: false,
         networks: settings.networks.clone(),
         expires_at: None,
     };
@@ -471,6 +472,7 @@ async fn domain_and_mailbox_lifecycle() {
         locked: false,
         networks: Vec::new(),
         programs_only: false,
+        active_sync: false,
         app_password_place: false,
     };
     let alice_account = engine.create_account(account("alice")).await.unwrap().value;
@@ -520,6 +522,7 @@ async fn domain_and_mailbox_lifecycle() {
         locked: false,
         networks: Vec::new(),
         programs_only: false,
+        active_sync: false,
         app_password_place: false,
     };
     for access in [
@@ -836,6 +839,7 @@ async fn shared_mailbox_lifecycle() {
         locked: false,
         networks: Vec::new(),
         programs_only: false,
+        active_sync: false,
         app_password_place: false,
     };
     let mut people = Vec::new();
@@ -1128,6 +1132,7 @@ impl Fixture {
                 locked: false,
                 networks: Vec::new(),
                 programs_only: false,
+                active_sync: false,
                 app_password_place: false,
             };
             engine.configure_account(&account, &open).await.unwrap();
@@ -1464,6 +1469,7 @@ async fn a_mailbox_reaches_100_recipients_an_hour() {
         locked: false,
         networks: Vec::new(),
         programs_only: false,
+        active_sync: false,
         app_password_place: false,
     };
     let engine = &world.engine;
@@ -1496,6 +1502,7 @@ async fn uses_and_app_passwords_of_a_mailbox() {
             locked: false,
             networks: Vec::new(),
             programs_only: false,
+            active_sync: false,
             app_password_place: false,
         };
         engine.configure_account(account, &settings).await.unwrap()
@@ -1536,6 +1543,7 @@ async fn uses_and_app_passwords_of_a_mailbox() {
         locked: false,
         networks: Vec::new(),
         programs_only: false,
+        active_sync: false,
         app_password_place: false,
     };
     let app = app_password(engine, account, &usual, None).await;
@@ -1587,6 +1595,7 @@ async fn a_locked_mailbox_waits_for_its_owner() {
         locked: false,
         networks: Vec::new(),
         programs_only: true,
+        active_sync: false,
         app_password_place: false,
     };
     let page = owners();
@@ -1629,6 +1638,7 @@ async fn a_locked_mailbox_waits_for_its_owner() {
     }
     let nowhere = NewAppPassword {
         description: "phone".into(),
+        active_sync: false,
         networks: Vec::new(),
         expires_at: None,
     };
@@ -1900,6 +1910,7 @@ async fn a_mailbox_that_may_not_send_invites_nobody() {
             locked: false,
             networks: Vec::new(),
             programs_only: false,
+            active_sync: false,
             app_password_place: false,
         };
         let account = &world.accounts[0];
@@ -1975,6 +1986,7 @@ async fn second_domain_catch_all_and_lists_of_the_rules() {
         locked: false,
         networks: Vec::new(),
         programs_only: false,
+        active_sync: false,
         app_password_place: false,
     };
     let wrong = DomainRef {
@@ -2106,6 +2118,7 @@ async fn an_address_changes_and_goes_to_somebody_else() {
         locked: false,
         networks: Vec::new(),
         programs_only: false,
+        active_sync: false,
         app_password_place: false,
     };
     let engine = &world.engine;
@@ -2342,6 +2355,7 @@ async fn a_transfer_that_began_before_reaches_no_new_holder() {
         locked: false,
         networks: Vec::new(),
         programs_only: false,
+        active_sync: false,
         app_password_place: false,
     };
     let domain = world.domain.name.clone();
@@ -2550,6 +2564,7 @@ async fn old_mail_of_somebody_who_left_goes_to_the_colleagues() {
             locked: false,
             networks: Vec::new(),
             programs_only: false,
+            active_sync: false,
             app_password_place: false,
         };
         engine.configure_account(&group, &open).await.unwrap();
@@ -2626,6 +2641,7 @@ async fn old_mail_of_somebody_who_left_goes_to_the_colleagues() {
         locked: false,
         networks: Vec::new(),
         programs_only: false,
+        active_sync: false,
         app_password_place: false,
     };
     let app = app_password(engine, &ann, &usual, None).await;
@@ -2657,6 +2673,7 @@ async fn old_mail_of_somebody_who_left_goes_to_the_colleagues() {
         locked: false,
         networks: Vec::new(),
         programs_only: false,
+        active_sync: false,
         app_password_place: false,
     };
     engine.configure_account(&ann, &closed).await.unwrap();

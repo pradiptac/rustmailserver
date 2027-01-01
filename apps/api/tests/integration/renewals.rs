@@ -843,7 +843,8 @@ async fn nobody_pays_or_is_blocked_while_the_clock_may_be_wrong() {
     // Three days later.
     w.sql(
         "UPDATE billing.subscriptions SET period_start = period_start - 3,
-             period_end = period_end - 3, next_run_at = next_run_at - interval '3 days'",
+             period_end = period_end - 3, next_run_at = next_run_at - interval '3 days',
+             anchor_day = coalesce(extract(day FROM period_end - 3)::smallint, anchor_day)",
     )
     .await;
     let first = state(w, renewed).await.period_end;

@@ -206,6 +206,11 @@ const AHEAD: &[(&str, &str)] = &[
         "bool_and(greatest(since, last_at, told_at) <= now()) FROM trace.wrong_networks",
     ),
     (
+        "INSERT INTO trace.refused_addresses (hour, address, customer_id, count, networks, last_at, told_at)
+         SELECT {t}, '198.51.100.9', id, 1, 0, {t}, {t} FROM customer.customers",
+        "count(*) = 0 FROM trace.refused_addresses",
+    ),
+    (
         "UPDATE mail.domain_dns_records SET checked_at = {t}, failing_since = {t}",
         "bool_and(checked_at <= now() AND failing_since <= now()) FROM mail.domain_dns_records",
     ),

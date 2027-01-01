@@ -69,8 +69,13 @@ async fn new_networks_are_work_for_the_mail_server() {
     let revision = "SELECT revision::text FROM mail.mailboxes WHERE id = $1";
     let networks = "SELECT mail.networks_of(customer_id, networks_exempt)::text
                     FROM mail.mailboxes WHERE id = $1";
-    let before = one(&w, revision, anna).await;
+    let without = one(&w, revision, anna).await;
+    // App passwords from before have fewer rights from now on.
     rule(&w, customer, "mailbox_two_step_days = 14").await;
+    let before = one(&w, revision, anna).await;
+    assert_ne!(before, without);
+    // Another date changes nothing there.
+    rule(&w, customer, "mailbox_two_step_days = 7").await;
     assert_eq!(one(&w, revision, anna).await, before);
     assert_eq!(one(&w, networks, anna).await, "{}");
     rule(&w, customer, "mailbox_networks = '{203.0.113.0/24}'").await;

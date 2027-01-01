@@ -9,7 +9,7 @@ import { Loading } from "../../../components/ui";
 import { CopyValue } from "../../../features/mail/parts";
 import { AndroidByHand, IphoneByHand, phonesCan, Steps } from "../../../features/mail/phone-help";
 import { PhoneList, phonesAsOf, phonesBusy, PhoneStays, removed, removePhoneTitle } from "../../../features/mail/phones";
-import type { CreatedAppPassword, Phone, PhoneProfile, Phones } from "../../../lib/api-types";
+import type { CreatedAppPassword, Phone, PhoneProfile, Phones, PhoneSettings } from "../../../lib/api-types";
 import { dateTime } from "../../../lib/format";
 import { ownerCall } from "../../../lib/session";
 import { Alert } from "../../../ui/alert";
@@ -23,9 +23,13 @@ type Kind = "iphone" | "android";
 /** The settings, or why there are none. The app password is there in any case and must not get lost. */
 type Profile = { is: "there"; profile: PhoneProfile } | { is: "failed"; why: string };
 
+const withoutExchange = (phones: PhoneSettings): PhoneSettings => ({ ...phones, active_sync: null });
+/** Android does everything with one account of that kind. An iPhone has the profile, unless Exchange is all that is allowed. */
+const byExchange = (kind: Kind, phones: PhoneSettings) => Boolean(phones.active_sync) && (kind === "android" || !phonesCan(withoutExchange(phones)));
+
 /** First the app password, because the phone asks for it in the middle of the rest. */
 export function SetUpPhone(props: Part) {
-  const { state, go, changed } = props;
+  const { state, go, changed, expired } = props;
   const [kind, setKind] = useState<Kind | null>(null);
   const [made, setMade] = useState<CreatedAppPassword | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -34,6 +38,22 @@ export function SetUpPhone(props: Part) {
       (one) => setProfile({ is: "there", profile: one }),
       (error: unknown) => setProfile({ is: "failed", why: said(error) }),
     );
+
+  const [looking, setLooking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  /** What the phone may use decides which app password it needs, and may have changed since the page was opened. */
+  const choose = async (one: Kind) => {
+    if (looking) return;
+    setLooking(true);
+    setError(null);
+    try {
+      changed(await within(expired, () => ownerCall<State>("GET", "")));
+      setKind(one);
+    } catch (failure) {
+      setError(said(failure));
+    }
+    setLooking(false);
+  };
 
   if (made && kind) {
     const done = () => {
@@ -51,10 +71,10 @@ export function SetUpPhone(props: Part) {
         title={`First an app password for the ${kind === "iphone" ? "iPhone" : "phone"}`}
         hint="Step 1 of 2. The phone uses it instead of your password. If you lose the phone, you remove only this one."
         name={kind === "iphone" ? "My iPhone" : "My Android phone"}
+        exchange={byExchange(kind, state.phones)}
         back={() => setKind(null)}
         done={async (one) => {
-          const { mail, calendars, contacts } = one.state.phones;
-          if (kind === "iphone" && (mail.imap || calendars || contacts)) await fetchProfile();
+          if (kind === "iphone" && phonesCan(withoutExchange(one.state.phones))) await fetchProfile();
           else setProfile(null);
           setMade(one);
         }}
@@ -76,9 +96,10 @@ export function SetUpPhone(props: Part) {
       ) : (
         <>
           <p className="text-sm">Which phone is it? Have it at hand. It takes about five minutes.</p>
-          <div className="grid gap-2">
-            <Button size="lg" onClick={() => setKind("iphone")}>iPhone or iPad</Button>
-            <Button size="lg" onClick={() => setKind("android")}>Android phone</Button>
+          <ErrorAlert>{error}</ErrorAlert>
+          <div className="grid gap-2" aria-busy={looking}>
+            <Button size="lg" onClick={() => void choose("iphone")}>iPhone or iPad</Button>
+            <Button size="lg" onClick={() => void choose("android")}>Android phone</Button>
           </div>
         </>
       )}
@@ -144,7 +165,7 @@ function Iphone({ made, profile, again, done }: { made: CreatedAppPassword; prof
       <Disclosure title="It does not work?" className="text-sm">
         <div className="space-y-5">
           <p>If nothing happens after the scan, open the link in Safari: other browsers do not pass the settings on. If the iPhone does not find Profile Downloaded, look under General, VPN &amp; Device Management. Or enter everything by hand:</p>
-          <IphoneByHand phones={phones} />
+          <IphoneByHand phones={withoutExchange(phones)} />
         </div>
       </Disclosure>
       <Finish done={done} />
@@ -187,7 +208,7 @@ function Scan({ profile: { url, expires_at }, again }: { profile: PhoneProfile; 
 
 function Android({ made, done }: { made: CreatedAppPassword; done: () => void }) {
   const { phones } = made.state;
-  const others = { ...phones, active_sync: null };
+  const others = withoutExchange(phones);
   return (
     <Step title="Set up your Android phone" hint="Step 2 of 2. The names of the buttons differ a little from phone to phone.">
       <Password made={made} hint="Enter this one where the phone asks for a password, not that of your mailbox." />

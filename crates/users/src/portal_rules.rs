@@ -6,7 +6,7 @@ use resellermail_audit::{Action, Event};
 use resellermail_auth::{AccountEmails, AuthError, valid_networks};
 use resellermail_core::{Client, CustomerId, ResellerId, UserId};
 use resellermail_notifications::{Envelope, Job, enqueue};
-use resellermail_rbac::{Identity, Permission, Role, ScopedTx, Tenant, TenantKind};
+use resellermail_rbac::{Identity, Permission, Role, ScopedTx, Tenant, TenantKind, whom_to_ask};
 use resellermail_tenants::{resolve_customer, resolve_reseller};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -271,7 +271,7 @@ async fn write_to(
     Ok(())
 }
 
-fn changed_text(who: &str, company: &str, (from, networks): &Stored) -> String {
+fn changed_text(who: &str, company: &str, (from, networks): &Stored, ask: &str) -> String {
     let two_step = from.map_or_else(
         || "not required".to_owned(),
         |from| {
@@ -282,15 +282,24 @@ fn changed_text(who: &str, company: &str, (from, networks): &Stored) -> String {
         },
     );
     let networks: Vec<_> = networks.iter().map(ToString::to_string).collect();
-    let networks = if networks.is_empty() {
-        "from everywhere".to_owned()
+    let (networks, change) = if networks.is_empty() {
+        (
+            "from everywhere".to_owned(),
+            "You can change it yourself in your portal:".to_owned(),
+        )
     } else {
-        format!("only from {}", networks.join(", "))
+        (
+            format!("only from {}", networks.join(", ")),
+            format!(
+                "If the portal does not open where you are now, only somebody else can change it: \
+                 ask {ask}. In one of these networks you can change it yourself in your portal:"
+            ),
+        )
     };
     format!(
         "{who} changed how the people of {company} sign in to this portal.\n\n\
          Two-step sign-in: {two_step}\nSigning in: {networks}\n\n\
-         If you did not expect this, ask them. You can change it yourself in your portal:"
+         If you did not expect this, ask them. {change}"
     )
 }
 
@@ -369,7 +378,8 @@ impl Users {
                 };
                 let to = people(tx.conn(), tenant, true).await?;
                 let subject = "The rules for signing in to your portal were changed";
-                let text = |company: &str| changed_text(who, company, &after);
+                let ask = whom_to_ask(tx.conn(), tenant).await?;
+                let text = |company: &str| changed_text(who, company, &after, &ask);
                 write_to(tx.conn(), self.auth.emails(), to, subject, text, "").await?;
             }
         }

@@ -1241,6 +1241,7 @@ impl Worker {
                     locked: row.locked,
                     networks: Vec::new(),
                     programs_only: false,
+                    active_sync: false,
                     app_password_place: false,
                 };
                 if row.shared {

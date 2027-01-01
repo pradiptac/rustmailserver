@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET password_hash = $2, password_changed_at = now(),\n                 urgent = true, next_run_at = now(),\n                 remove_two_step = remove_two_step OR $3, awaiting_password = false,\n                 invited_to = NULL, invitation_expires_at = NULL\n             WHERE id = $1\n             RETURNING old.awaiting_password AND old.password_changed_at IS NOT NULL\n                 AND old.two_step IS FALSE AS \"came_back!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "came_back!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c8e63f09f6c75369f3d11409a8bfd2723afe79adac8a267e8b23d903408e54b9"
+}

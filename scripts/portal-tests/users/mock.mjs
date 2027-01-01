@@ -241,7 +241,8 @@ export async function mockApi(port, portals, problems) {
     [`GET ${M}/imports/{id}`]: (_, [id]) => [200, imports.get(id)],
     [`GET ${M}/{id}`]: (_, [id]) => [200, shown(one(id))],
     [`PATCH ${M}/{id}`]: (body, [id], _, who) => ((body.two_step_exempt || body.networks_exempt) && signIn.confirm(who, body), change(one(id), body), [200, shown(one(id))]),
-    [`DELETE ${M}/{id}`](_, [id], query) {
+    [`DELETE ${M}/{id}`](body, [id], query, who) {
+      if (query.permanent === "true" || query.release_address === "true") signIn.confirm(who, body);
       const box = one(id);
       if (query.permanent === "true") {
         boxes.splice(boxes.indexOf(box), 1);
@@ -258,8 +259,9 @@ export async function mockApi(port, portals, problems) {
     [`POST ${M}/{id}/restore`]: (body, [id]) => (act.restore(one(id), body?.address), [200, shown(later(one(id)))]),
     [`POST ${M}/{id}/suspend`]: ({ reason }, [id]) => (act.suspend(one(id), reason), [202, shown(later(one(id)))]),
     [`POST ${M}/{id}/password`]: ({ password, keep_recovery, confirm }, [id], _, who) => (strong(password), signIn.confirm(who, { confirm }), setPassword(person(id)), keep_recovery || Object.assign(one(id), { recovery: null, outside: null }), [202, shown(one(id))]),
-    [`PUT ${M}/{id}/aliases`]({ aliases }, [id]) {
+    [`PUT ${M}/{id}/aliases`]({ aliases, confirm }, [id], _, who) {
       const wanted = aliases.map((name) => (name.includes("@") ? name : `${name}@${DOMAIN}`));
+      if (one(id).aliases.some((alias) => !wanted.includes(alias))) signIn.confirm(who, { confirm });
       for (const alias of wanted) free(alias, one(id), "CONFLICT", "aliases");
       return [202, shown(later(Object.assign(one(id), { aliases: wanted })))];
     },
@@ -309,7 +311,7 @@ export async function mockApi(port, portals, problems) {
       return [202, replyOf(box)];
     },
     [`POST ${M}/{id}/handover`]({ members, old_mail, reason, display_name, confirm }, [id], _, who) {
-      if (old_mail) signIn.confirm(who, { confirm });
+      signIn.confirm(who, { confirm });
       const box = person(id);
       if (members.length < 1 || members.length > 20) throw invalid({ members: "Choose 1 to 20 people." });
       if (old_mail && !reason) throw invalid({ reason: "Say why the old mail is needed." });
@@ -324,7 +326,8 @@ export async function mockApi(port, portals, problems) {
       }
       return [202, shown(later(box))];
     },
-    [`DELETE ${M}/{id}/handover`]({ address_for_shared }, [id]) {
+    [`DELETE ${M}/{id}/handover`]({ address_for_shared, confirm }, [id], _, who) {
+      signIn.confirm(who, { confirm });
       const box = person(id);
       const shared = one(box.handed_over.to);
       const wanted = usable(address_for_shared, "address_for_shared");
@@ -334,7 +337,7 @@ export async function mockApi(port, portals, problems) {
       return [202, shown(later(box))];
     },
     [`GET ${M}/{id}/members`]: (_, [id]) => [200, membersOf(one(id))],
-    [`PUT ${M}/{id}/members`]: ({ members }, [id]) => (Object.assign(later(one(id)), { people: members, members: members.length }), [200, membersOf(one(id))]),
+    [`PUT ${M}/{id}/members`]: ({ members, confirm }, [id], _, who) => (members.some((added) => !one(id).people.includes(added)) && signIn.confirm(who, { confirm }), Object.assign(later(one(id)), { people: members, members: members.length }), [200, membersOf(one(id))]),
     [`GET ${M}/{id}/memberships`]: (_, [id]) => [200, { shared: boxes.filter((box) => box.people.includes(id)).map((box) => ({ id: box.id, address: box.address })), lists: [], catch_all: null }],
     [`GET ${M}/{id}/connection`]: (_, [id]) => [200, { username: one(id).address, webmail_url: "http://mail.bluewave.localhost:8090", servers: [["imap", 993], ["smtp", 465]].map(([protocol, port]) => ({ protocol, host: "mail.bluewave.localhost", port, encryption: "tls" })), phones: phones.settings(one(id)) }],
     [`GET ${M}/{id}/app-passwords`]: () => [200, { items: [], checking: false, revoking: false, checked_at: at() }],
@@ -447,7 +450,7 @@ export async function mockApi(port, portals, problems) {
   const phones = phoneRoutes({ boxes, person, later: (box) => shown(later(box)), confirm: signIn.confirm, session: signIn.session, at, conflict, missing, portal: portals.customer });
   /** People of a company with a rule about networks, who are somewhere else now. */
   const near = (who) => {
-    if (signIn.world.elsewhere.has(who)) throw new Refused(401, "NETWORK_NOT_ALLOWED", "Your company allows signing in only from certain networks, and you are in another one. Ask your administrator.");
+    if (signIn.world.elsewhere.has(who)) throw new Refused(401, "NETWORK_NOT_ALLOWED", "Your company allows signing in only from certain networks, and you are in another one. Ask an administrator of your company. If you are the only one, ask Acme Mail (help@acme.test).");
   };
   const table = Object.entries({ ...routes, ...signIn.routes, ...phones.routes }).map(([name, run]) => {
     const [method, path] = name.split(" ");

@@ -57,7 +57,7 @@ async fn a_rule_that_ends_while_a_mailbox_is_being_locked_leaves_no_lock() {
 }
 
 /// Sets the password with a new invitation.
-async fn opens_an_invitation(w: &World, token: &str, id: &str) {
+pub async fn opens_an_invitation(w: &World, token: &str, id: &str) {
     let path = format!("/mailboxes/{id}/invitation");
     let link = call(w, token, "POST", &path, json!({"link": true})).await;
     let link = link.expect(202).data()["invitation_link"].clone();
@@ -353,6 +353,52 @@ async fn without_a_key_there_is_no_rule_that_nobody_can_follow() {
     let networks = json!({"networks": ["203.0.113.0/24"]});
     let set = call(&w, &token, "PUT", &path, networks).await;
     set.expect(200);
+}
+
+/// App passwords from before lose the webmail, and that must not wait for the daily visit.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_rule_reaches_the_mail_server_at_once() {
+    let (w, customer, token, anna) = with_anna().await;
+    let programs_only = || account(&w).settings.programs_only;
+    let runs = "SELECT count(*) FROM mail.mailboxes WHERE id = $1 AND next_run_at <= now()";
+    let id: Uuid = anna.parse().unwrap();
+    w.provision().await;
+    assert!(!programs_only());
+    for (change, asked) in [
+        ("mailbox_two_step_days = 14", true),
+        ("mailbox_two_step_days = 7", true),
+        ("mailbox_two_step_days = NULL", false),
+        ("mailbox_two_step_days = 14", true),
+    ] {
+        assert_eq!(w.count(runs, id).await, 0);
+        rule(&w, customer, change).await;
+        assert_eq!(w.count(runs, id).await, 1, "{change}");
+        w.provision().await;
+        assert_eq!(programs_only(), asked, "{change}");
+    }
+    let path = format!("/mailboxes/{anna}");
+    for exempt in [true, false] {
+        let body = json!({"two_step_exempt": exempt});
+        call(&w, &token, "PATCH", &path, body).await.expect(200);
+        w.provision().await;
+        assert_eq!(programs_only(), !exempt);
+    }
+    // A worker that is there just now has read the old state.
+    rule(&w, customer, "mailbox_two_step_days = NULL").await;
+    w.provision().await;
+    w.sql("UPDATE mail.mailboxes SET next_run_at = now()").await;
+    *w.engine.slow.lock().unwrap() = Some(Duration::from_secs(1));
+    let worker = w.mailbox_worker();
+    let begins = async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        rule(&w, customer, "mailbox_two_step_days = 14").await;
+    };
+    let (done, ()) = tokio::join!(worker.run_once(Lane::Mailboxes), begins);
+    done.unwrap();
+    *w.engine.slow.lock().unwrap() = None;
+    w.provision().await;
+    assert!(programs_only());
 }
 
 /// The version before knows nothing of networks and locks. They would stay on the mail server.

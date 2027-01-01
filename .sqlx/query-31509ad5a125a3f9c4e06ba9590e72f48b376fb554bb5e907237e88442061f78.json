@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET awaiting_password = true, two_step = false,\n                     password_changed_at = coalesce(password_changed_at, now())\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "31509ad5a125a3f9c4e06ba9590e72f48b376fb554bb5e907237e88442061f78"
+}

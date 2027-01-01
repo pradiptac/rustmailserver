@@ -904,6 +904,7 @@ impl MailEngine for FakeEngine {
                     locked: false,
                     networks: Vec::new(),
                     programs_only: false,
+                    active_sync: false,
                     app_password_place: false,
                 },
                 used_bytes: 0,
@@ -969,6 +970,7 @@ impl MailEngine for FakeEngine {
                 locked: found.settings.locked,
                 networks: found.settings.networks.clone(),
                 programs_only: found.settings.programs_only,
+                active_sync: found.settings.active_sync,
                 app_password_place: found.settings.app_password_place,
                 ..settings.clone()
             };
@@ -1216,6 +1218,7 @@ impl MailEngine for FakeEngine {
                     locked: false,
                     networks: Vec::new(),
                     programs_only: false,
+                    active_sync: false,
                     app_password_place: false,
                 },
                 used_bytes: 0,
@@ -1446,6 +1449,7 @@ impl Owners for FakeOwners {
             description: new.description.clone(),
             created_at: Some(time::OffsetDateTime::now_utc()),
             expires_at: new.expires_at,
+            active_sync: new.active_sync,
         });
         Ok(MadeAppPassword {
             password: format!("app_{id}").into(),

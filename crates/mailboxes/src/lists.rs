@@ -541,6 +541,35 @@ impl Mailboxes {
         Ok(after)
     }
 
+    /// Whether somebody would get mail of this list who does not get it now.
+    pub async fn adds_recipients(
+        &self,
+        actor: &Identity,
+        id: Uuid,
+        changes: &ChangeList,
+    ) -> Result<bool, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        let before = find(&mut tx, id).await?;
+        // Also those who rest while everyone is a member.
+        let members = sqlx::query_scalar!(
+            "SELECT mailbox_id FROM mail.list_members WHERE forwarder_id = $1",
+            id
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        tx.commit().await?;
+        let destinations = match &changes.destinations {
+            Some(all) => parse_outside(all, &Address::parse(&before.address)?)?,
+            None => Vec::new(),
+        };
+        let chosen = changes.members.as_deref().unwrap_or_default();
+        Ok(changes.everyone == Some(true) && !before.everyone
+            || destinations
+                .iter()
+                .any(|one| !before.destinations.contains(one))
+            || chosen.iter().any(|one| !members.contains(one)))
+    }
+
     /// Replaces all of them.
     pub async fn set_list_members(
         &self,

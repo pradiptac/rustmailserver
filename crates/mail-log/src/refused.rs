@@ -7,7 +7,7 @@ use resellermail_countries::Countries;
 use resellermail_rbac::SystemTx;
 use uuid::Uuid;
 
-use crate::people::{Refusals, TAKEN_BACK_WITHIN, TakenBack};
+use crate::people::{Corner, Near, Refusals, TAKEN_BACK_WITHIN, TakenBack};
 
 /// A success and its refusal can come in two batches, and then the first one stands in the log
 /// already. Without this, everybody would read that somebody got in from a network that is not
@@ -83,6 +83,39 @@ pub async fn take_back(
             .await?;
         }
     }
+    Ok(())
+}
+
+/// Each refusal once: a batch that comes again is not taken.
+pub async fn count_addresses(
+    tx: &mut SystemTx,
+    near: BTreeMap<Corner, Near>,
+) -> Result<(), sqlx::Error> {
+    if near.is_empty() {
+        return Ok(());
+    }
+    macro_rules! column {
+        ($pattern:pat => $value:expr) => {
+            near.iter().map(|$pattern| $value).collect::<Vec<_>>()
+        };
+    }
+    sqlx::query!(
+        "INSERT INTO trace.refused_addresses AS r
+             (hour, address, customer_id, count, networks, last_at)
+         SELECT * FROM unnest($1::timestamptz[], $2::inet[], $3::uuid[], $4::integer[],
+                              $5::integer[], $6::timestamptz[])
+         ON CONFLICT (hour, address, customer_id) DO UPDATE SET
+             count = r.count + excluded.count, networks = r.networks + excluded.networks,
+             last_at = greatest(r.last_at, excluded.last_at)",
+        &column!((corner, _) => corner.hour),
+        &column!((corner, _) => corner.address),
+        &column!((corner, _) => corner.customer),
+        &column!((_, near) => near.count),
+        &column!((_, near) => near.networks),
+        &column!((_, near) => near.last),
+    )
+    .execute(tx.conn())
+    .await?;
     Ok(())
 }
 

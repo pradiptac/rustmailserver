@@ -76,6 +76,7 @@ fn settings() -> AccountSettings {
         locked: false,
         networks: Vec::new(),
         programs_only: false,
+        active_sync: false,
         app_password_place: false,
     }
 }
@@ -396,6 +397,89 @@ async fn app_passwords_do_not_go_round_the_code() {
     }
 }
 
+/// The server shows a phone with ActiveSync only what its password may read by JMAP.
+#[tokio::test]
+async fn an_app_password_for_a_phone_has_little_more_and_only_while_phones_may() {
+    let phones = AccountSettings {
+        active_sync: true,
+        ..settings()
+    };
+    let rights = async |has: Value, wanted: &AccountSettings| {
+        let mut account = person();
+        account["credentials"]["1"] = app_password("d");
+        account["credentials"]["1"]["permissions"] =
+            json!({"@type": "Replace", "permissions": has});
+        let (engine, patches, _server) = with(account).await;
+        let state = engine.configure_account(&bob(), wanted).await.unwrap();
+        let patch = patches.lock().unwrap().pop();
+        let given = patch.map(|mut patch| patch["credentials/1/permissions"]["permissions"].take());
+        (given, state.credentials[0].active_sync)
+    };
+    let begun = json!({"authenticate": true, "emailReceive": true});
+    let (on, for_a_phone) = rights(begun.clone(), &phones).await;
+    let on = on.unwrap();
+    assert!(for_a_phone);
+    let (off, for_a_phone) = rights(begun, &settings()).await;
+    let off = off.unwrap();
+    assert!(for_a_phone);
+    let more: Vec<&String> = on
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|name| off.get(name.as_str()).is_none())
+        .collect();
+    // Never without a look at docs/11: what else the server would open with one more.
+    assert_eq!(
+        more,
+        [
+            "jmapCalendarEventCreate",
+            "jmapCalendarEventDestroy",
+            "jmapCalendarEventGet",
+            "jmapCalendarEventUpdate",
+            "jmapContactCardCreate",
+            "jmapContactCardDestroy",
+            "jmapContactCardGet",
+            "jmapContactCardUpdate",
+            "jmapEmailDestroy",
+            "jmapEmailGet",
+            "jmapEmailUpdate",
+            "jmapMailboxGet",
+        ]
+    );
+    for names in [&on, &off] {
+        let names = names.as_object().unwrap();
+        assert!(names.contains_key("imapAuthenticate") && names.contains_key("emailSend"));
+        let closed = |name: &String| name.starts_with("sieve") || name.starts_with("sys");
+        assert!(!names.keys().any(closed), "{names:?}");
+    }
+    assert!(
+        !off.as_object()
+            .unwrap()
+            .keys()
+            .any(|name| name.starts_with("jmap"))
+    );
+    // Given, taken and given again, and nothing to do in between.
+    assert_eq!(rights(on.clone(), &phones).await, (None, true));
+    assert_eq!(
+        rights(on.clone(), &settings()).await,
+        (Some(off.clone()), true)
+    );
+    assert_eq!(rights(off.clone(), &settings()).await, (None, true));
+    assert_eq!(rights(off, &phones).await, (Some(on), true));
+    // One without that choice stays as it is, and one of the owner himself too.
+    let (usual, for_a_phone) = rights(json!({"authenticate": true}), &phones).await;
+    let usual = usual.unwrap();
+    assert!(!for_a_phone && usual["sieveAuthenticate"] == true);
+    assert!(
+        !usual
+            .as_object()
+            .unwrap()
+            .keys()
+            .any(|name| name.starts_with("jmap"))
+    );
+    assert_eq!(rights(usual, &phones).await, (None, false));
+}
+
 /// One of our page begins without rights.
 #[tokio::test]
 async fn a_new_app_password_gets_its_rights_and_its_place_goes() {
@@ -481,6 +565,7 @@ fn phone() -> NewAppPassword {
     NewAppPassword {
         description: "Phone".into(),
         networks: vec!["192.0.2.0/24".into()],
+        active_sync: false,
         expires_at: None,
     }
 }

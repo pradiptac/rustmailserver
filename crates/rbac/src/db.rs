@@ -83,7 +83,7 @@ impl Scope {
     }
 
     /// Value of `app.scope`, which the row-level security policies read.
-    fn setting(self) -> String {
+    pub(crate) fn setting(self) -> String {
         match self.reach {
             Reach::Platform => "platform".into(),
             Reach::Reseller(id) => format!("reseller:{id}"),

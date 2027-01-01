@@ -1290,6 +1290,7 @@ impl OwnPage {
         proof: Proof,
         description: &str,
         days: Option<u16>,
+        active_sync: bool,
         client: &Client,
     ) -> Result<MadeForOwner, MailboxError> {
         let description = description.trim().to_owned();
@@ -1310,6 +1311,11 @@ impl OwnPage {
         let owner = Self::hold(&mut tx, session).await?;
         let now = Self::of(&mut tx, session, client).await?;
         now.past_the_rule_or(NOT_SET_UP)?;
+        if active_sync && !phones::allowed(&mut tx, owner.id, &self.phones).await? {
+            return Err(MailboxError::Conflict(
+                "This mailbox may not be used by ActiveSync. Phones can use IMAP, CalDAV and CardDAV.",
+            ));
+        }
         let there = sqlx::query_scalar!(
             r#"SELECT jsonb_array_length(credentials) AS "n!" FROM mail.mailboxes WHERE id = $1"#,
             owner.id
@@ -1344,6 +1350,7 @@ impl OwnPage {
             expires_at: days
                 .map(|days| OffsetDateTime::now_utc() + time::Duration::days(days.into())),
             description,
+            active_sync,
         };
         let (page, client) = (self.clone(), client.clone());
         let work = tokio::spawn(async move {
@@ -1388,7 +1395,8 @@ impl OwnPage {
         .await?
         .rows_affected();
         let owner = there.filter(|_| stored == 1).ok_or_else(slow)?;
-        let detail = json!({"description": new.description, "expires_at": new.expires_at
+        let detail = json!({"description": new.description, "active_sync": new.active_sync,
+            "expires_at": new.expires_at
             .map(|at| at.date().to_string())});
         let action = Action::MailboxAppPasswordCreated;
         record_own(tx.conn(), action, &owner, client, detail).await?;

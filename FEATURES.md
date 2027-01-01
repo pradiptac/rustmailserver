@@ -70,6 +70,7 @@ Three more kinds of people:
 - A company can require two-step sign-in from all its people in the portal, from a day at most 30 days ahead. Whoever has none gets an email seven days and one day before.
 - A company can limit the portal and its API keys to certain networks. Nobody can shut themselves out with that, and whoever is above the company can always help.
 - Inviting people, changing roles, permissions, passwords of mailboxes and rules for signing in needs the own password again, and a code with two-step sign-in. It counts for ten minutes.
+- The same holds for whoever changes where mail goes: members, lists, forwarding, unknown names, hand-overs and addresses that become free. Somebody at an open portal cannot lead mail to a mailbox of his own. API keys go on as before.
 - The last sign-in of each person is shown.
 - After 5 wrong passwords or codes, waiting times grow. Nobody is locked out for good.
 - Each person sees their open sessions and last sign-ins, and can end one session or all. A session ends after 90 days at the latest, or after 30 days without use.
@@ -184,7 +185,7 @@ Three more kinds of people:
 - **Security of my mailbox,** a page under the brand, without an account in the portal, linked in the webmail, also under its sign-in: two-step sign-in with an app and 10 recovery codes, app passwords for phones and mail programs, a new password. Every change is told in the mailbox and at the private address. A stolen password alone, or a stolen app password, sets up nothing there while the company asks for two-step sign-in. Strangers who guess passwords do not shut the owner out.
 - **Calendar and contacts** in other programs and on phones, by CalDAV and CardDAV. The programs find them with the address and password alone. An administrator can switch it off for a mailbox.
 - **iPhone:** a QR code that sets up mail, calendar and contacts. It works for 10 minutes and has no password in it. The iPhone calls the profile "Not Signed".
-- **ActiveSync** for mail, calendar and contacts on phones, if the operator, the company and the mailbox allow it. Only with the password of the mailbox, not with an app password, and not with two-step sign-in. The owner sees the phones and can remove one.
+- **ActiveSync** for mail, calendar and contacts on phones, if the operator, the company and the mailbox allow it. Also with two-step sign-in: the owner makes an app password for each phone on "Security of my mailbox". Making folders and switching on the automatic reply do not work from the phone. The owner sees the phones and can remove one.
 - Replace a forgotten password without an administrator, with a code to a confirmed private address. The link is on the sign-in page of the webmail. The administrators get one email a day about it. Not for mailboxes that also open a portal.
 - Set or change that address with a link that is sent into the mailbox. A changed one works after 7 days, and until then the old one can take the change back.
 - Nobody sees when somebody else is busy, not even colleagues, unless that person shares the calendar.
@@ -245,7 +246,8 @@ Three more kinds of people:
 | Usage | Domains, mailboxes and storage by day or month | For resellers and the platform. At most 400 days at a time |
 
 - Warnings by email: a mailbox is opened from a country that is new for it, or a program keeps trying from a network that the company does not allow. To the owner, also at the private address, and to the administrators; at most one a day. Not in the first 14 days of a mailbox. A company can switch those about countries off. Nothing is blocked.
-- Before a company limits the networks of its mailboxes, a preview says who would be kept out.
+- Before a company limits the networks of its mailboxes, a preview says who would be kept out, or is already. Administrators who would shut out themselves have to confirm it.
+- Too many refused sign-ins from one address make the mail server block it for an hour, with everybody there. Administrators get an email at half of that, which names the mailboxes and what to do.
 - Every search for emails and sign-ins is noted in the customer's audit log.
 - Where the mail log has a gap, the report says so.
 - As CSV files: mailboxes, customers, audit log and usage, at most 100,000 lines each. There is no file of the mail log.

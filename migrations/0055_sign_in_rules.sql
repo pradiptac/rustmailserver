@@ -74,19 +74,20 @@ BEGIN
     PERFORM 1 FROM mail.mailboxes WHERE customer_id = NEW.customer_id ORDER BY id FOR NO KEY UPDATE;
     IF TG_OP = 'INSERT' OR OLD.mailbox_two_step_days IS DISTINCT FROM NEW.mailbox_two_step_days THEN
         -- A shorter time counts from now on, a longer one gives those more time who still have
-        -- some. Whoever is locked already stays so until the rule ends. A worker that is at a
-        -- mailbox when it ends may just lock it: the new revision brings it back at once.
+        -- some. Whoever is locked already stays so until the rule ends. The mail server hears of it
+        -- at once: app passwords from before open no webmail while there is a rule. A worker may
+        -- be at a mailbox just now, or even lock it: the new revision brings it back.
         UPDATE mail.mailboxes SET
             two_step_due_at = CASE
-                WHEN NEW.mailbox_two_step_days IS NULL OR two_step_exempt THEN NULL
+                WHEN NEW.mailbox_two_step_days IS NULL THEN NULL
                 WHEN two_step_due_at <= now() THEN two_step_due_at
                 ELSE now() + make_interval(days => NEW.mailbox_two_step_days) END,
-            revision = revision + CASE WHEN unconfirmed AND NEW.mailbox_two_step_days IS NULL
-                                       THEN 1 ELSE 0 END,
-            next_run_at = CASE WHEN (two_step_locked OR unconfirmed) AND NEW.mailbox_two_step_days IS NULL
-                               THEN now() ELSE next_run_at END,
+            revision = revision
+                + ((two_step_due_at IS NULL) <> (NEW.mailbox_two_step_days IS NULL))::int,
+            next_run_at = now(),
             urgent = urgent OR (two_step_locked OR unconfirmed) AND NEW.mailbox_two_step_days IS NULL
         WHERE customer_id = NEW.customer_id AND status <> 'deleted' AND kind = 'person'
+          AND NOT two_step_exempt
           AND (two_step_due_at IS NOT NULL OR NEW.mailbox_two_step_days IS NOT NULL);
     END IF;
     IF (CASE WHEN TG_OP = 'INSERT' THEN NEW.mailbox_networks <> '{}'

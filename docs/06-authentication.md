@@ -27,10 +27,14 @@ A stolen session must not become a lasting way in. So some routes need the own p
 
 - inviting a person, resetting the two-step sign-in of one, changing a role or permissions;
 - a new password for a mailbox, also when it removes the two-step sign-in, and an invitation to one, by email as well as with a link to show;
-- a hand-over that copies old mail;
+- **whatever gives mail to somebody who does not get it now:** a new member of a shared mailbox or a list, a new forwarding address or list, one more destination, also inside the company, the mailbox for unknown names, a hand-over and taking it back;
+- whatever makes an address free, because a new mailbox could take it and its mail: an alias that goes, a mailbox destroyed or deleted with its address given away, a forwarding address, a list or a second name of a domain that ends;
+- letting a blocked person in again;
 - the rules for signing in.
 
-Without it, or if it is wrong, the answer is `403 CONFIRMATION_NEEDED`, and `fields` names `password` and `code`. The session remembers it for ten minutes (`user_sessions.confirmed_at`), and a new session begins without it. A time ahead of the clock does not count. Wrong passwords count as at the sign-in, and there are at most 20 tries in ten minutes. An API key has no password to give and is always refused.
+Without it, or if it is wrong, the answer is `403 CONFIRMATION_NEEDED`, and `fields` names `password` and `code`. The session remembers it for ten minutes (`user_sessions.confirmed_at`), and a new session begins without it. A time ahead of the clock does not count. Wrong passwords count as at the sign-in, and there are at most 20 tries in ten minutes. People can remember it so: whoever changes where mail goes confirms it is really them. Taking mail away from somebody needs nothing, nor does a new mailbox: it is empty.
+
+An API key has no password to give. For where mail goes, and for free addresses, it needs none and works as before: it was made by somebody signed in, for exactly these permissions (`confirmed_by_people`). For all else on this list it is refused, also for a hand-over with old mail.
 
 ## Rules of a company
 
@@ -88,7 +92,7 @@ Two-step sign-in, app passwords and a new password have a page of ours (`/mailbo
 
 The mail server checks the sign-in of a mailbox. After a new address the old one signs in as well, because it is an alias. Once an address is given away it signs in to nothing, and whoever gets it next has his own password: nothing of the mailbox before goes along, see [09](09-provisioning-workflow.md#another-address).
 
-**Handed over to colleagues:** nobody signs in to the closed mailbox, not even its owner. If old mail is copied, the platform replaces the password by a random one that it does not keep, and app passwords end. So after taking the hand-over back, the owner needs a new password.
+**Handed over to colleagues:** nobody signs in to the closed mailbox, not even its owner. If old mail is copied, the platform replaces the password by a random one that it does not keep, and app passwords end. So after taking the hand-over back, the owner needs a new password. **Two-step sign-in ends as well,** and nothing brings it back: until the owner sets it up again, the new password alone opens the mailbox. The emails about the hand-over and about the new password say so, with the address of the page; if an administrator sets the password, an email in the mailbox does.
 
 All links and codes of the owner end with a hand-over, and none is made while it lasts: an administrator cannot set a password or invite either. The private address gets an email about it. Once the hand-over is taken back, it helps with a forgotten password again only if the old password still works and the address was 30 days old before the hand-over. Otherwise it goes, and the owner can name it again. For the seconds until the mail server has given the address back, no code and no link into the mailbox is sent, because it would still reach the colleagues.
 
