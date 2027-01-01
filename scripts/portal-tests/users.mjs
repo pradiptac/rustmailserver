@@ -60,11 +60,12 @@ async function answered(method, where, response) {
   assert(response.ok, `${method} ${where}: ${response.status} ${await response.clone().text()}`);
   return (await response.json().catch(() => ({}))).data;
 }
-async function until(what, check) {
-  for (let i = 0; i < 80; i++) {
+/** Searches are limited to one a second, so whoever searches asks less often. */
+async function until(what, check, pause = 500) {
+  for (const end = Date.now() + Math.max(40_000, pause * 60); Date.now() < end;) {
     const found = await check();
     if (found) return found;
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await new Promise((resolve) => setTimeout(resolve, pause));
   }
   assert.fail(`in vain: ${what}`);
 }
@@ -77,7 +78,7 @@ async function clean() {
 }
 await clean();
 const boxOf = async (address) => (await call("GET", `/mailboxes?search=${address.split("@")[0]}`)).find((box) => box.address === address);
-const ready = (address) => until(`${address} is ready`, async () => { const box = await boxOf(address); return box?.status === "active" && !box.pending && box; });
+const ready = (address) => until(`${address} is ready`, async () => { const box = await boxOf(address); return box?.status === "active" && !box.pending && box; }, 2000);
 /** A mailbox that works, made without the screens. */
 async function make(what, more = {}) {
   const address = at(named(what));

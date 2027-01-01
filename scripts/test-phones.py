@@ -152,9 +152,10 @@ def call(node, method, arguments):
     return json.loads(text)["methodResponses"][0][1]
 
 
-def webmail_does(address, password, method, arguments):
-    """Whether it did it, or at least would for other values."""
-    said = webmail_says(address, password, method, arguments, whole=True)
+def server_does(address, password, method, arguments, node="node01"):
+    """Whether it did it, or at least would for other values. At the mail server itself: the
+    gateway lets no app password come so far, and its rights have to be right without that."""
+    said = webmail_says(address, password, method, arguments, whole=True, server=node)
     refused = [one["type"] for part in ("notCreated", "notUpdated", "notDestroyed") for one in (said[1].get(part) or {}).values()]
     return said[0] == method and not (refused and set(refused) == {"forbidden"})
 
@@ -164,14 +165,16 @@ def make_id(address):
     return sql(f"SELECT m.id FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id WHERE m.local_part = '{local}' AND d.name = '{domain}'")
 
 
-def webmail_says(address, password, method, arguments, whole=False):
+def webmail_says(address, password, method, arguments, whole=False, server=None):
     """What the interface of the webmail answers: the name of the method, or an error."""
-    account = next(one["id"] for one in call("node01", "x:Account/get", {"ids": None})["list"] if one.get("emailAddress") == address)
+    account = next(one["id"] for one in call(server or "node01", "x:Account/get", {"ids": None})["list"] if one.get("emailAddress") == address)
     body = {"using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission",
                       "urn:ietf:params:jmap:vacationresponse", "urn:ietf:params:jmap:sieve", "urn:ietf:params:jmap:calendars",
                       "urn:ietf:params:jmap:contacts", "urn:ietf:params:jmap:filenode", "urn:ietf:params:jmap:principals", "urn:stalwart:jmap"],
             "methodCalls": [[method, {"accountId": account, **arguments}, "0"]]}
-    status, _, text = visit(WEBMAIL, "POST", "/jmap/", (address, password), json.dumps(body), headers={"Content-Type": "application/json"})
+    sent = ("POST", "/jmap/", (address, password), json.dumps(body))
+    headers = {"Content-Type": "application/json"}
+    status, _, text = request(f"http://{MAIL[server]}:8080", *sent, headers) if server else visit(WEBMAIL, *sent, headers=headers)
     if status != 200:
         return (str(status), {}) if whole else str(status)
     said = json.loads(text)["methodResponses"][0]
@@ -787,6 +790,16 @@ def sieve(address, password):
             return said.decode()
 
 
+def password_for_a_phone():
+    """Of Anna."""
+    return ask("POST", "/mailbox-security/app-passwords", {"password": PASSWORD, "description": "Phone", "active_sync": True}, cookie=page_of(ANNA))["password"]
+
+
+def opens(address, password, node):
+    """Whether that mail server knows it, for anything at all."""
+    return request(f"http://{MAIL[node]}:8080", "GET", "/jmap/session", (address, password))[0] == 200
+
+
 # What somebody who has the app password of a phone must not be able to do.
 CLOSED_TO_PHONES = [
     ("Email/query", {}), ("Email/set", {"create": {"n": {}}}), ("Email/import", {"emails": {}}), ("Mailbox/set", {"create": {"n": {"name": "x"}}}),
@@ -798,6 +811,12 @@ CLOSED_TO_PHONES = [
     *((f"x:{name}/set", {"create": {"n": {"description": "x"}}, "update": {"singleton": {"description": "x"}}})
       for name in ("Account", "AccountPassword", "AppPassword", "ApiKey", "AccountSettings", "MailRule", "MaskedEmail", "PublicKey", "BlockedSender", "SafeSender")),
 ]
+
+
+def credential(address, description, node="node01"):
+    """Its place at the mail server, and what is there."""
+    account = next(one for one in call(node, "x:Account/get", {"ids": None})["list"] if one.get("emailAddress") == address)
+    return next((place, one) for place, one in account["credentials"].items() if one.get("description") == description)
 
 
 def app_passwords():
@@ -837,14 +856,20 @@ def app_passwords():
     phone = does_everything(twice, made["password"])
     check("the usual one shows a phone nothing", Phone(twice, usual["password"]).begin().places, {})
 
-    opened = [name for name, more in CLOSED_TO_PHONES if webmail_does(twice, made["password"], name, more)]
+    opened = [name for name, more in CLOSED_TO_PHONES if server_does(twice, made["password"], name, more)]
     check("it changes no filter, reply, password or setting", opened, [])
-    check("the usual one nothing at all", [name for name in ("Mailbox/get", "Email/get", "ContactCard/get") if webmail_does(twice, usual["password"], name, {"ids": []})], [])
+    check("the usual one nothing at all", [name for name in ("Mailbox/get", "Email/get", "ContactCard/get") if server_does(twice, usual["password"], name, {"ids": []})], [])
     check("not by ManageSieve either", ("OK" in sieve(twice, made["password"]).split("\r\n")[-2][:3], "OK" in sieve(twice, usual["password"]).split("\r\n")[-2][:3]), (False, True))
     out = Phone(twice, made["password"], device=phone.device)
     out.policy = phone.policy
     reply = out.ask("Settings", ("Settings:Settings", [("Settings:Oof", [("Settings:Set", [("Settings:OofState", "1")])])]))
     check("nor the automatic reply from the phone", "1" in texts(reply, "Status")[1:], False)
+    # The mail server takes more than one way to write it, so each has to end at the gateway.
+    written = [made["password"], "app-" + made["password"][4:], "appX" + made["password"][4:], made["password"] + " ", usual["password"]]
+    for path in ("/jmap/session", "/jmap/eventsource/", "/api/account", "/auth/userinfo"):
+        check(f"the gateway lets none of them come to {path}", {visit(WEBMAIL, "GET", path, (twice, one))[0] for one in written}, {401})
+        check("nor without the end of the base64", visit(WEBMAIL, "GET", path, headers={"Authorization":
+            "Basic " + base64.b64encode(f"{twice}:{made['password']}".encode()).decode().rstrip("=")})[0], 401)
     for code in (None, totp(secret)):
         body = {"address": twice, "password": made["password"], **({"code": code} if code else {})}
         ask("POST", "/mailbox-security/open", body, cookie="", status=401)
@@ -854,11 +879,18 @@ def app_passwords():
         check("it signs in neither to the page of owners nor to the webmail", said.get("type"), "failure")
 
     # What is more than IMAP goes with ActiveSync, and the rest of the password goes on.
-    reads = lambda: webmail_does(twice, made["password"], "Email/get", {"ids": []})
+    reads = lambda: server_does(twice, made["password"], "Email/get", {"ids": []})
     mine = make_id(twice)
     check("it reads by JMAP", reads())
+    place, before = credential(twice, "Phone")
     change(mine, allowed={"active_sync": False})
     until("not without ActiveSync for the mailbox", lambda: not reads())
+    # A mail server that was restored has the rights of that time. after-restore then looks at
+    # every mailbox again, with these words.
+    call("node01", "x:Account/set", {"update": {account["id"]: {f"credentials/{place}/permissions": before["permissions"]}}})
+    check("an old backup brings the rights back", reads())
+    sql(f"UPDATE mail.mailboxes SET revision = revision + 1, urgent = true, next_run_at = now(), leased_until = NULL WHERE id = '{mine}'")
+    until("and the look after a restore takes them away", lambda: not reads())
     check("calendar and contacts go on", isinstance(Dav("caldav", twice, made["password"]).begin(), Dav))
     change(mine, allowed={"active_sync": True})
     until("and again", reads)
@@ -866,6 +898,13 @@ def app_passwords():
     until("not without ActiveSync for the company", lambda: not reads())
     company(one, True)
     until("and again", lambda: reads() and phone.status() == 200)
+    rule(one, "mailboxes", two_step_days=None, networks=["198.51.100.0/24"])
+    until("only from the networks of the company", lambda: phone.status() in (401, 403) and not reads())
+    check("not by CalDAV either", isinstance(Dav("caldav", twice, made["password"]).begin(), Dav), False)
+    inside = lambda _host, *args, headers=None, **more: request(f"http://{GATEWAY}:8082", *args, headers={**headers, "X-Forwarded-For": "198.51.100.7"}, **more)
+    check("and from there it works", phone.raw("FolderSync", ("Folders:FolderSync", [("Folders:SyncKey", "0")]), way=inside)[0], 200)
+    rule(one, "mailboxes", two_step_days=None, networks=[])
+    until("from everywhere again", lambda: phone.status() == 200 and reads())
     ask("DELETE", f"/mailbox-security/app-passwords/{made['id']}", cookie=page_of(twice, totp(secret)))
     until("without it that phone is out", lambda: phone.status() == 401, 20)
 
@@ -916,6 +955,8 @@ def new_name():
 def moved():
     print("\nThe domain moves to the other mail server")
     phone, calendar = Phone(ANNA).begin(), Dav("caldav", ANNA).begin()
+    made = password_for_a_phone()
+    check("its app password reads by JMAP", server_does(ANNA, made, "Email/get", {"ids": []}))
     before = (sorted(texts(all_of(phone, "inbox"), "Subject")), calendar.all())
     # The names in the DNS and how they change are the matter of test-nodes.py.
     sql("""UPDATE infrastructure.mail_nodes SET ipv4 = CASE name WHEN 'node01' THEN '192.0.2.1' ELSE '192.0.2.2' END::inet;
@@ -941,14 +982,26 @@ def moved():
     until("and gets new mail", lambda: "at the new server" in texts(phone.sync("inbox"), "Subject"))
     check("it is the other server", phone.device in [one["deviceId"] for one in json.loads(
         request(f"http://{MAIL['node02']}:8080", "GET", f"{ACTIVE_SYNC}/devices?account={ANNA}", keys["node02 API_KEY"])[2])])
+    # App passwords do not move: the owner makes new ones.
+    check("the old app password opens nothing at either server", (Phone(ANNA, made).status(), *(opens(ANNA, made, node) for node in MAIL)), (401, False, False))
+    made = password_for_a_phone()
+    reads = lambda: server_does(ANNA, made, "Email/get", {"ids": []}, "node02")
+    check("a new one works", (Phone(ANNA, made).status(), reads()), (200, True))
+    change(anna, allowed={"active_sync": False})
+    until("and loses its rights with the switch", lambda: not reads())
+    change(anna, allowed={"active_sync": True})
+    until("and has them again", reads)
 
 
 def handed_over():
     print("\nAnna leaves, and colleagues get her mailbox")
-    phone = Phone(ANNA).begin()
+    phone, made = Phone(ANNA).begin(), password_for_a_phone()
+    node = sql("SELECT n.name FROM mail.domains d JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id WHERE d.name = 'one.test'")
+    check("her phone has an app password", opens(ANNA, made, node))
     ask("POST", f"/mailboxes/{anna}/handover", {"members": [ben], "old_mail": True, "reason": "Open orders of customers"}, token)
     until("her phone is out", lambda: phone.status() in (401, 403), 60)
     time.sleep(5)
+    check("its app password opens nothing", (Phone(ANNA, made).status() in (401, 403), opens(ANNA, made, node)), (True, False))
     check("and stays out", (phone.status() in (401, 403), Phone(ANNA, "wrong").status()), (True, 401))
 
 

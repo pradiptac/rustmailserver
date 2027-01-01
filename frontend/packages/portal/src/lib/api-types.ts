@@ -6510,7 +6510,7 @@ export interface components {
             contact_phone?: string | null;
         };
         ChangeCountryWarnings: {
-            confirm?: null | components["schemas"]["Confirm"];
+            confirm?: components["schemas"]["Confirm"] | null;
             warnings: boolean;
         };
         ChangeEmail: {

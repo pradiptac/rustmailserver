@@ -57,6 +57,10 @@ fn route(method: &Method, path: &str) -> Option<Route> {
             | "/users/{id}/permissions"
             | "/audit-logs"
             | "/domains"
+            // Whoever helps somebody who cannot get in has to see why.
+            | "/customers/{id}/sign-in-rules/countries"
+            | "/customers/{id}/sign-in-rules/mailboxes"
+            | "/customers/{id}/sign-in-rules/phones"
             | "/customers/{id}/sign-in-rules/portal"
             | "/domains/{id}"
             | "/domains/{id}/dmarc"
