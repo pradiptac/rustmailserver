@@ -358,8 +358,7 @@ def before():
     expect("mail to ben", send(f"ben@{B}", f"ben@{B}", "before", node="node02"), True)
     arrives(f"ben@{B}", "before", node="node02")
     act(world["early"], "suspend", {"reason": "abuse"})
-    phone = jmap(f"stolen@{A}", "x:AppPassword/set", {"create": {"n": {"description": "phone"}}})
-    world["phone"] = phone["created"]["n"]["secret"]
+    world["phone"] = app_password(f"stolen@{A}")
     expect("the program of the thief", inbox(f"stolen@{A}", world["phone"]), [])
     expect("mail of the thief", send(f"stolen@{A}", f"gone@{A}", "from the thief"), True)
     world["leaver"] = call("POST", "/customers", {"name": f"Leaver {RUN}"}, 201)["id"]
