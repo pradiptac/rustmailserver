@@ -399,9 +399,9 @@ async fn tell_administrators_of_refusals(emails: &AccountEmails) -> Result<bool,
 }
 
 /// Before the mail server shuts an address out, and with it everybody there. Once for each
-/// company, address and hour. Only companies whose people are at that address: with the right
-/// password they were refused there just now, or got in during the last 30 days. Otherwise
-/// everybody who guesses passwords could send emails to all administrators.
+/// company, address and hour. Only companies whose people are at that address: somebody had the
+/// right password there during the last 30 days. Otherwise everybody who guesses passwords could
+/// send emails to all administrators.
 async fn tell_of_a_ban(emails: &AccountEmails) -> Result<bool, MailboxError> {
     let mut tx = emails.db().begin_system().await?;
     let found = sqlx::query!(
@@ -415,7 +415,7 @@ async fn tell_of_a_ban(emails: &AccountEmails) -> Result<bool, MailboxError> {
                JOIN near USING (hour, address)
                WHERE r.told_at IS NULL AND (r.networks > 0 OR EXISTS (
                    SELECT 1 FROM trace.sign_ins s
-                   WHERE s.customer_id = r.customer_id AND s.result = 'ok'
+                   WHERE s.customer_id = r.customer_id AND s.result IN ('ok', 'wrong_network')
                      AND s.day >= (now() AT TIME ZONE 'UTC')::date - 30
                      AND s.address <<= r.address))
                LIMIT 1 FOR UPDATE OF r SKIP LOCKED)

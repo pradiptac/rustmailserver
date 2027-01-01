@@ -532,9 +532,11 @@ async fn a_stubborn_program_is_told_once_a_day() {
     to.sort();
     assert_eq!(to, o.both());
     assert!(sent.iter().all(|one| !one.text.contains(INDIA)));
-    // It goes on all day.
-    o.refused("anna", INDIA, 40).await;
+    // It goes on all day. Only when the address is near its ban the administrator hears of that.
+    o.refused("anna", INDIA, 29).await;
     assert_eq!(o.told().await, NOBODY);
+    o.refused("anna", INDIA, 11).await;
+    assert_eq!(o.told().await, [o.admin.email.as_str()]);
     o.next_day().await;
     assert_eq!(o.told().await, o.both());
     // It has stopped.
@@ -614,7 +616,7 @@ async fn a_guesser_warns_nobody_and_a_neighbour_is_not_named() {
     for (address, times) in [("2001:db8:1:7::1", 20), ("2001:db8:1:7:aaaa::2", 20)] {
         o.turned_away("auth.failed", "anna", address, times).await;
     }
-    o.signs_in("anna", "2001:db8:1:7::9", Duration::days(2))
+    o.signs_in("anna", "2001:db8:1:7::9", Duration::hours(20))
         .await;
     assert_eq!(o.told().await, NOBODY);
     // Another company at the same address makes it full.
