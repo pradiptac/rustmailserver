@@ -450,7 +450,7 @@ export async function mockApi(port, portals, problems) {
   const phones = phoneRoutes({ boxes, person, later: (box) => shown(later(box)), confirm: signIn.confirm, session: signIn.session, at, conflict, missing, portal: portals.customer });
   /** People of a company with a rule about networks, who are somewhere else now. */
   const near = (who) => {
-    if (signIn.world.elsewhere.has(who)) throw new Refused(401, "NETWORK_NOT_ALLOWED", "Your company allows signing in only from certain networks, and you are in another one. Ask your administrator.");
+    if (signIn.world.elsewhere.has(who)) throw new Refused(401, "NETWORK_NOT_ALLOWED", "Your company allows signing in only from certain networks, and you are in another one. Ask an administrator of your company. If you are the only one, ask Acme Mail (help@acme.test).");
   };
   const table = Object.entries({ ...routes, ...signIn.routes, ...phones.routes }).map(([name, run]) => {
     const [method, path] = name.split(" ");

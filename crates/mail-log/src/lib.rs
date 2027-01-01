@@ -44,6 +44,8 @@ pub async fn turn_days(db: &Db, keep: u16) -> Result<bool, sqlx::Error> {
                     AND (SELECT infrastructure.time_is_sure())),
               -- Of the last hour, only for a warning.
               e AS (DELETE FROM trace.wrong_networks WHERE last_at < now() - interval '7 days'
+                    AND (SELECT infrastructure.time_is_sure())),
+              f AS (DELETE FROM trace.refused_addresses WHERE hour < now() - interval '2 days'
                     AND (SELECT infrastructure.time_is_sure()))
          DELETE FROM trace.gaps WHERE to_at < now() - make_interval(days => $1)
              AND (SELECT infrastructure.time_is_sure())",

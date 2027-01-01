@@ -19,10 +19,11 @@ Stricter sign-in, phones and a new look.
 
 **Where people sign in from**
 
-- A company can limit its mailboxes and its portal to its own networks. It sees first whose mailbox was opened from elsewhere in the last 30 days, and nobody can lock out themselves.
+- A company can limit its mailboxes and its portal to its own networks. It sees first whose mailbox was opened from elsewhere in the last 30 days, and nobody locks out themselves by accident.
 - Owners hear by email about a sign-in from a country that is new for them, administrators get a summary. Nothing is blocked, the first 14 days are only for learning, and a company can turn it off.
 - Sign-ins show their country, and lists of people show their last sign-in.
-- A reseller, or the platform, can lift a rule for a company that locked itself out.
+- Before the mail server blocks an office because of too many refused sign-ins, its administrators get an email.
+- A reseller, or the platform, can lift a rule for a company that locked itself out. Whoever is shut out of the portal reads whom to ask.
 - Whoever changes where mail goes, or lets a blocked person in again, enters the own password again, once in ten minutes. Programs with an API key need nothing new.
 
 **Repaired**

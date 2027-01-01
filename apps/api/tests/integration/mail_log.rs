@@ -34,6 +34,10 @@ const COUNTRIES: &str = "INSERT INTO trace.sign_in_countries
 const REFUSED: &str = "INSERT INTO trace.wrong_networks
          (mailbox_id, customer_id, since, last_at, count, way)
      SELECT id, customer_id, now(), now(), 3, 'imap' FROM mail.mailboxes";
+const ADDRESSES: &str = "INSERT INTO trace.refused_addresses
+         (hour, address, customer_id, count, networks, last_at)
+     SELECT date_trunc('hour', now()), '198.51.100.9', id, 3, 1, now() FROM customer.customers
+     ON CONFLICT DO NOTHING";
 
 /// The customers of one.test and two.test, each of a reseller of its own.
 struct Scene {
@@ -412,6 +416,7 @@ async fn whoever_is_not_the_customer_names_one_address() {
     // The database itself refuses as well.
     s.w.sql(COUNTRIES).await;
     s.w.sql(REFUSED).await;
+    s.w.sql(ADDRESSES).await;
     let mut tx = scoped(&s.w, &format!("customer:{}", s.two)).await;
     for table in [
         "deliveries",
@@ -420,6 +425,7 @@ async fn whoever_is_not_the_customer_names_one_address() {
         "last_sign_ins",
         "sign_in_countries",
         "wrong_networks",
+        "refused_addresses",
     ] {
         let sql = format!("SELECT count(*) FROM trace.{table} WHERE customer_id <> $1");
         let foreign: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
@@ -1103,6 +1109,7 @@ async fn a_customer_takes_its_log_along_and_can_have_it_erased() {
     s.w.sql("DELETE FROM trace.sign_in_countries").await;
     s.w.sql(COUNTRIES).await;
     s.w.sql(REFUSED).await;
+    s.w.sql(ADDRESSES).await;
     let mut out = Vec::new();
     export_customer(&s.db, s.two, &mut out).await.unwrap();
     let all: Value = serde_json::from_slice(&out).unwrap();
@@ -1110,6 +1117,7 @@ async fn a_customer_takes_its_log_along_and_can_have_it_erased() {
         "mail_log",
         "countries_of_sign_ins",
         "refused_because_of_their_network",
+        "addresses_with_many_refusals",
     ] {
         assert!(!all[part].as_array().unwrap().is_empty(), "{part}");
     }
@@ -1125,6 +1133,7 @@ async fn a_customer_takes_its_log_along_and_can_have_it_erased() {
             "last_sign_ins",
             "sign_in_countries",
             "wrong_networks",
+            "refused_addresses",
         ] {
             let sql = format!("SELECT count(*) FROM trace.{table} WHERE customer_id = $1");
             count += sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql))

@@ -4,7 +4,9 @@ use ipnetwork::IpNetwork;
 use resellermail_audit::Action;
 use resellermail_core::{Client, SessionId, UserId};
 use resellermail_crypto::{OpaqueToken, sha256};
-use resellermail_rbac::{Identity, RbacError, Role, Stage, SystemTx, Tenant, mfa_required};
+use resellermail_rbac::{
+    Identity, RbacError, Role, Stage, SystemTx, Tenant, mfa_required, whom_to_ask,
+};
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -105,7 +107,13 @@ impl Auth {
         // Only after the right password: nobody else learns that the company has such a rule.
         if !found.network_allowed {
             self.record_login(user_id, "wrong_network", client).await?;
-            return Err(RbacError::NetworkNotAllowed.into());
+            let tenant =
+                Tenant::from_columns(&found.tenant_kind, found.reseller_id, found.customer_id)
+                    .ok_or(AuthError::Internal("tenant"))?;
+            let mut tx = self.db.begin_system().await?;
+            let ask = whom_to_ask(tx.conn(), tenant).await?;
+            tx.commit().await?;
+            return Err(RbacError::NetworkNotAllowed { ask }.into());
         }
         let new_hash = if verified.outdated {
             Some(self.hasher.hash(password).await?)
@@ -388,7 +396,8 @@ impl Auth {
         }
         // The token stays unused, for when the person is back in an allowed network.
         if !row.network_allowed {
-            return Err(RbacError::NetworkNotAllowed.into());
+            let ask = whom_to_ask(tx.conn(), user.tenant).await?;
+            return Err(RbacError::NetworkNotAllowed { ask }.into());
         }
         sqlx::query!(
             "UPDATE identity.refresh_tokens SET used_at = now()

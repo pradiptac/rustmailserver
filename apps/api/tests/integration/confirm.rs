@@ -503,6 +503,9 @@ async fn an_api_key_leads_mail_as_before() {
     let owner = w.sign_in(&boss).await;
     let mail = mail(&w, &owner, customer, anna).await;
     with_api_access(&w, customer).await;
+    // This time everything happens, which is more than the small plan allows.
+    w.sql("UPDATE billing.plans SET forwarders = 20, aliases = 20")
+        .await;
     let key = w
         .api_key(boss.id, &["mailboxes:manage", "domains:manage"])
         .await;

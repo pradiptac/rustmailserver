@@ -6,7 +6,7 @@ use sqlx::{
     types::{ipnetwork::IpNetwork, time::OffsetDateTime},
 };
 
-use crate::{Db, ForSupport, Permission, RbacError, Role, Scope, Tenant};
+use crate::{Db, ForSupport, Permission, RbacError, Role, Scope, Tenant, whom_to_ask};
 
 /// How far the sign-in of a session has come.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,7 +143,7 @@ impl Identity {
         // Also refuses a user who still has to set up a second factor, and one
         // who could not revoke the key any more.
         let identity = match Self::read(tx.conn(), user, credential, Some(ip)).await {
-            Err(RbacError::NetworkNotAllowed) => None,
+            Err(RbacError::NetworkNotAllowed { .. }) => None,
             read => read?.filter(|identity| identity.has(Permission::ApiKeysManage)),
         };
         let Some(mut identity) = identity else {
@@ -211,11 +211,14 @@ impl Identity {
             user.as_uuid(),
             ip.map(IpNetwork::from)
         )
-        .fetch_optional(conn)
+        .fetch_optional(&mut *conn)
         .await?;
         let Some(row) = row else { return Ok(None) };
+        let tenant = Tenant::from_columns(&row.tenant_kind, row.reseller_id, row.customer_id)
+            .ok_or(RbacError::Data("tenant"))?;
         if !row.network_allowed {
-            return Err(RbacError::NetworkNotAllowed);
+            let ask = whom_to_ask(conn, tenant).await?;
+            return Err(RbacError::NetworkNotAllowed { ask });
         }
         let stage = match row.stage.as_str() {
             "active" => Stage::Active,
@@ -237,8 +240,7 @@ impl Identity {
                 .map(|p| Permission::parse(p).ok_or(RbacError::Data("permission")))
                 .collect::<Result<_, _>>()?,
             personal_permissions: row.personal_permissions,
-            tenant: Tenant::from_columns(&row.tenant_kind, row.reseller_id, row.customer_id)
-                .ok_or(RbacError::Data("tenant"))?,
+            tenant,
             tenant_name: row.tenant_name,
             direct: row.direct,
             mfa_enabled: row.mfa_enabled,

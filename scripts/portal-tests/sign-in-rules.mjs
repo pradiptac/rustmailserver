@@ -192,11 +192,23 @@ await part("portal", async () => {
 
   await button("Change allowed networks").click();
   const field = dialog.getByLabel("Another address or network");
+  // What is wrong is said at once, stays in the field, and never gets into the list.
+  await field.fill("hello 0.0.0.0/0 198.51.100.0/24");
+  await page.keyboard.press("Enter");
+  await dialog.getByText("“hello” is not an address or network.").waitFor();
+  assert.equal(await field.inputValue(), "hello 0.0.0.0/0");
+  assert.equal(await field.getAttribute("aria-invalid"), "true");
+  await look("portal-networks-wrong");
+  await field.fill("0.0.0.0/0");
+  assert.equal(await field.getAttribute("aria-invalid"), null, "an error ends when somebody corrects it");
+  await button("Add", dialog).click();
+  await dialog.getByText("0.0.0.0/0 is too large.").waitFor();
+  assert.equal(await dialog.getByRole("list", { name: "Allowed networks" }).getByRole("listitem").count(), 1);
+  // Also what was not added yet.
   await field.fill("192.168.1");
   await button("Save", dialog).click();
   await dialog.getByText("“192.168.1” is not a network.").waitFor();
-  await field.fill("198.51.100.0/24");
-  await page.keyboard.press("Enter");
+  await field.fill("");
   await dialog.getByRole("list", { name: "Allowed networks" }).getByText("198.51.100.0/24").waitFor();
   assert(await focused(field), "after Enter the next one can be typed");
   await button("Save", dialog).click();
@@ -227,10 +239,27 @@ await part("rules", async () => {
   const before = JSON.stringify(world.boxes);
   await button("Change allowed networks of mailboxes").click();
   await dialog.getByText("Your address now").waitFor();
+  await dialog.getByText(/blocks an address for an hour/).waitFor();
+  // Without the own address: possible, but never by accident.
+  await dialog.getByLabel("Another address or network").fill("203.0.114.0/24");
+  await button("Next: check who is affected", dialog).click();
+  await dialog.getByText("You would shut yourself out.").waitFor();
+  const sure = dialog.getByRole("checkbox", { name: /the list is right/ });
+  await button("Allow only these networks", dialog).click();
+  await page.waitForTimeout(300);
+  assert.equal(JSON.stringify(world.boxes), before, "nothing is saved without the tick");
+  await look("mailboxes-preview-without-me");
+  await sure.check();
+  await button("Change the list", dialog).click();
+  await button("Remove 203.0.114.0/24", dialog).click();
   await button("Add your address", dialog).click();
   await button("Next: check who is affected", dialog).click();
+  await dialog.getByText("Germany").waitFor();
+  assert.equal(await sure.count(), 0, "who is in the list has nothing to tick");
+  await dialog.getByText("also from 2001:db8:1::7").waitFor();
+  await dialog.getByText(/, refused$/).waitFor();
   await page.getByRole("dialog", { name: "Who would be locked out" }).waitFor();
-  await dialog.getByText(/were opened from elsewhere in the last 30 days/).waitFor();
+  await dialog.getByText(/were opened from elsewhere in the last 30 days, or refused there/).waitFor();
   await dialog.getByText("Germany").waitFor();
   assert.equal(await dialog.getByRole("link", { name: /DB-IP/ }).getAttribute("href"), "https://db-ip.com");
   assert.equal(JSON.stringify(world.boxes), before, "looking changes nothing");
@@ -568,6 +597,7 @@ await part("elsewhere", async () => {
   await page.getByText("You cannot use the portal from here").waitFor();
   await page.waitForTimeout(500);
   assert.equal(await page.getByText("Your company allows signing in only from certain networks").count(), 1, "the reason is said once");
+  await page.getByText(/ask Acme Mail \(help@acme.test\)/).waitFor();
   await look("elsewhere");
   world.elsewhere.clear();
   await button("Try again").click();

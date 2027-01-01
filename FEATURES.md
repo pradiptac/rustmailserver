@@ -246,7 +246,8 @@ Three more kinds of people:
 | Usage | Domains, mailboxes and storage by day or month | For resellers and the platform. At most 400 days at a time |
 
 - Warnings by email: a mailbox is opened from a country that is new for it, or a program keeps trying from a network that the company does not allow. To the owner, also at the private address, and to the administrators; at most one a day. Not in the first 14 days of a mailbox. A company can switch those about countries off. Nothing is blocked.
-- Before a company limits the networks of its mailboxes, a preview says who would be kept out.
+- Before a company limits the networks of its mailboxes, a preview says who would be kept out, or is already. Administrators who would shut out themselves have to confirm it.
+- Too many refused sign-ins from one address make the mail server block it for an hour, with everybody there. Administrators get an email at half of that, which names the mailboxes and what to do.
 - Every search for emails and sign-ins is noted in the customer's audit log.
 - Where the mail log has a gap, the report says so.
 - As CSV files: mailboxes, customers, audit log and usage, at most 100,000 lines each. There is no file of the mail log.
