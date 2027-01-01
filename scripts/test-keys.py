@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Replaces every key and password of the platform that needs no mail server, on a small
-platform of its own, and shows that nobody has to sign in again and no email is lost. This
-is how docs/10-docker-deployment.md says to do it.
+"""Replaces the keys and passwords of the platform on a small one of its own, and shows that
+nobody has to sign in again, no email is lost, and owners of mailboxes who are just setting up
+two-step sign-in can finish. This is how docs/10-docker-deployment.md says to do it. The keys
+of the mail server are not replaced here.
 
     python3 scripts/test-keys.py
     OLD_IMAGE=resellermail/platform:0.9 python3 scripts/test-keys.py   begins with version 0.9
@@ -69,8 +70,10 @@ def public_half(private):
 # What is in the files of the processes.
 secret = {
     "postgres": secrets.token_hex(24), "redis": secrets.token_hex(24), "signing": signing_key(), "public": "",
-    "two_step": key("a1"), "emails": key("e1"),
+    "two_step": key("a1"), "emails": key("e1"), "mailboxes": key("m1"),
 }
+# Of the mail server, which comes late: only the last key needs it.
+mail = {}
 
 
 def database(role="platform_app"):
@@ -91,10 +94,14 @@ def settings(program, old):
     common |= {f"RM__PORTALS__{name}_URL": value for name, value in portals.items()}
     if program == "api":
         hidden["RM__REDIS__URL"] = f"redis://:{secret['redis']}@{NAME}-redis/0"
-        # Nobody is there. Only the mail queue would need it.
-        common["RM__MAIL_NODES__NODE01__BASE_URL"] = "http://127.0.0.1:9"
-        hidden["RM__MAIL_NODES__NODE01__API_KEY"] = "none"
+        # Nobody is there until the last key. Only the mail queue would need it.
+        common["RM__MAIL_NODES__NODE01__BASE_URL"] = f"http://{NAME}-mail:8080" if mail else "http://127.0.0.1:9"
+        hidden["RM__MAIL_NODES__NODE01__API_KEY"] = mail.get("STALWART_QUEUE_KEY", "none")
         common["RM__AUTH__PREVIOUS_PUBLIC_KEYS"] = secret["public"]
+    elif program == "provisioning":
+        common |= {"RM__MAIL_NODES__NODE01__BASE_URL": f"http://{NAME}-mail:8080", "RM__MAIL_NODES__NODE01__HOSTNAME": "mail.keys.test"}
+        hidden |= {"RM__MAIL_NODES__NODE01__API_KEY": mail["STALWART_API_KEY"], "RM__MAILBOXES__ENCRYPTION_KEYS": secret["mailboxes"]}
+        return common, hidden
     else:
         common |= {"RM__SMTP__HOST": f"{NAME}-mailpit", "RM__SMTP__PORT": "1025", "RM__SMTP__TLS": "none",
                    "RM__SMTP__FROM": "Keys <no-reply@keys.example.com>"}
@@ -102,6 +109,8 @@ def settings(program, old):
         hidden |= {"RM__AUTH__SIGNING_KEY": secret["signing"], "RM__AUTH__ENCRYPTION_KEYS": secret["two_step"]}
     if not old:
         hidden["RM__EMAILS__ENCRYPTION_KEYS"] = secret["emails"]
+    if program == "api" and mail:
+        hidden["RM__MAILBOXES__ENCRYPTION_KEYS"] = secret["mailboxes"]
     return common, hidden
 
 
@@ -113,12 +122,13 @@ def start(program, *command, old=False, wait=True):
         common |= hidden
     else:
         folder = os.path.join(FOLDER, program)
-        os.makedirs(folder, exist_ok=True)
+        shutil.rmtree(folder, ignore_errors=True)
+        os.makedirs(folder)
         for name, value in hidden.items():
             with open(os.path.join(folder, name), "w") as file:
                 file.write(value + "\n")
             common[f"{name}__FILE"] = f"/run/secrets/{name}"
-    binary = "resellermail-notification-worker" if program == "worker" else "resellermail-api"
+    binary = {"worker": "resellermail-notification-worker", "provisioning": "resellermail-provisioning-worker"}.get(program, "resellermail-api")
     options = ["-v", f"{FOLDER}/{program}:/run/secrets:ro"] if not old else []
     if BINARIES and not old:
         options += ["-v", f"{os.path.abspath(BINARIES)}/{binary}:/usr/local/bin/{binary}:ro"]
@@ -212,6 +222,124 @@ def refresh(what):
     expect(what, call("GET", "/me", status=None), 200)
 
 
+# ------------------------------------------------------------------ mailboxes, for the last key
+
+def mail_server():
+    """A real one, because only that says whether the password and the code of an owner are right."""
+    recovery = secrets.token_hex(16)
+    sql("CREATE ROLE stalwart_node01 LOGIN PASSWORD 'test'")
+    sql("CREATE DATABASE stalwart_mail_node01 OWNER stalwart_node01")
+    docker("run", "-d", "--name", f"{NAME}-mail", "--network", NAME, "--init", "--hostname", "mail.keys.test", "-p", "127.0.0.1::8080",
+           "-e", "STALWART_DB_PASSWORD=test", "-e", f"STALWART_RECOVERY_ADMIN=recovery:{recovery}", "resellermail/stalwart:1.3.2-agpl")
+
+    def bootstrap(*command):
+        until("the mail server", lambda: docker("exec", f"{NAME}-mail", "curl", "-sf", "http://127.0.0.1:8080/healthz/live", check=False) or answers(), 90)
+        environment = {**os.environ, "STALWART_URL": f"http://127.0.0.1:{port('mail', 8080)}", "STALWART_RECOVERY_PASSWORD": recovery,
+                       "STALWART_NODE": "node01", "STALWART_HOSTNAME": "mail.keys.test", "STALWART_DB_HOST": f"{NAME}-pg", "NO_PROXY": "*"}
+        done = subprocess.run(["python3", f"{ROOT}/scripts/stalwart_bootstrap.py", *command], capture_output=True, text=True, env=environment)
+        if done.returncode:
+            sys.exit(f"FAIL  {command}: {done.stdout[-600:]}{done.stderr[-600:]}")
+        return done.stdout
+
+    def answers():
+        try:
+            with NO_PROXY.open(f"http://127.0.0.1:{port('mail', 8080)}/healthz/live", timeout=2) as reply:
+                return reply.status == 200
+        except OSError:
+            return False
+
+    bootstrap("init")
+    docker("restart", f"{NAME}-mail")
+    bootstrap("webmail")
+    mail.update(line.split("=", 1) for line in bootstrap("create-keys").split() if "=" in line)
+    docker("restart", f"{NAME}-mail")
+    bootstrap("session-limit")
+
+
+def mailboxes(*names):
+    """Of a customer with a domain. Its proof and its DNS are not what this is about."""
+    customer = call("POST", "/customers", {"name": "One"}, 201)["id"]
+    sql(f"UPDATE customer.customers SET billing_exempt = true WHERE id = '{customer}'")
+    domain = call("POST", "/domains", {"customer": customer, "name": "one.test"}, 201)["id"]
+    sql(f"""INSERT INTO infrastructure.mail_nodes (id, name, hostname) VALUES (uuidv7(), 'node01', 'mail.keys.test') ON CONFLICT DO NOTHING;
+            UPDATE mail.domains SET status = 'verified', verified_at = now(), next_run_at = now(), leased_until = NULL,
+                mail_node_id = (SELECT id FROM infrastructure.mail_nodes WHERE name = 'node01') WHERE id = '{domain}'""")
+    until("the domain", lambda: call("GET", f"/domains/{domain}")["status"] == "active")
+    made = {}
+    for name in names:
+        made[name] = call("POST", "/mailboxes", {"address": f"{name}@one.test", "password": PASSWORD}, 202)["id"]
+        until(name, lambda: not call("GET", f"/mailboxes/{made[name]}")["pending"])
+    return made
+
+
+class Owner:
+    """The owner of a mailbox on its page, with a link of the administrator."""
+
+    def __init__(self, box):
+        link = call("POST", f"/mailboxes/{box}/two-step/link", {"link": True}, 202)["security_link"]
+        self.box, self.cookie = box, None
+        self.page("/open", {"token": link.split("#token=")[1], "password": PASSWORD})
+        self.secret = self.page("/two-step/begin", {"password": PASSWORD})["secret"].replace(" ", "")
+
+    def page(self, path, body, status=200):
+        headers = {"content-type": "application/json", **({"cookie": self.cookie} if self.cookie else {})}
+        request = urllib.request.Request(f"http://127.0.0.1:{port('api', 8000)}/api/v1/mailbox-security{path}", json.dumps(body).encode(), headers)
+        try:
+            reply = NO_PROXY.open(request, timeout=60)
+        except urllib.error.HTTPError as error:
+            reply = error
+        with reply:
+            text = reply.read()
+            self.cookie = (reply.headers.get("set-cookie") or self.cookie or "").split(";")[0]
+            expect(f"{path} of the page of owners {text[:300]}", reply.status, status)
+            return json.loads(text).get("data")
+
+    def confirm(self, status=200):
+        digest = hmac.new(base64.b32decode(self.secret), struct.pack(">Q", int(time.time()) // 30), hashlib.sha1).digest()
+        now = f"{(struct.unpack('>I', digest[digest[19] & 15:][:4])[0] & 0x7FFFFFFF) % 1_000_000:06}"
+        return self.page("/two-step/confirm", {"code": now}, status)
+
+    def has_it(self):
+        return until("the mail server has it", lambda: call("GET", f"/mailboxes/{self.box}")["two_step"])
+
+
+def key_of_mailboxes(shared):
+    """What it seals lives for minutes, so nothing is encrypted again. Both keys are there in between."""
+    mail_server()
+    start("api")
+    start("provisioning")
+    box = mailboxes("open", "waits", "late", "new")
+    # The administrator enters his password once more, which counts for ten minutes.
+    confirm = {"password": PASSWORD, "code": code(shared)}
+    call("POST", f"/mailboxes/{box['late']}/two-step/link", {"link": True, "confirm": confirm}, 202)
+    people = {name: Owner(box[name]) for name in ("open", "waits", "late")}
+    # This one has entered the code, and the worker has not been there yet.
+    stop("provisioning")
+    expect("recovery codes", len(people["waits"].confirm()["recovery_codes"]), 10)
+    former = secret["mailboxes"]
+    for owner in people.values():
+        for word in (owner.secret, former.split(":")[1]):
+            expect("the secret of an owner in the database", sql(f"SELECT count(*) FROM mail.mailbox_security s WHERE s::text LIKE '%{word}%'"), "0")
+    secret["mailboxes"] = f"{key('m2')},{former}"
+    start("api")
+    start("provisioning")
+    people["waits"].has_it()
+    expect("recovery codes", len(people["open"].confirm()["recovery_codes"]), 10)
+    people["open"].has_it()
+    people["new"] = Owner(box["new"])
+    secret["mailboxes"] = secret["mailboxes"].split(",")[0]
+    start("api")
+    start("provisioning")
+    expect("recovery codes", len(people["new"].confirm()["recovery_codes"]), 10)
+    people["new"].has_it()
+    # Who waits longer than the 15 minutes of the instructions begins again, and that works.
+    people["late"].confirm(status=409)
+    people["late"].secret = people["late"].page("/two-step/begin", {"password": PASSWORD})["secret"].replace(" ", "")
+    people["late"].confirm()
+    people["late"].has_it()
+    ok("key of mailboxes: two-step sign-in that owners had begun or just confirmed is finished, the old key opens nothing")
+
+
 def reset_emails():
     with NO_PROXY.open(f"http://127.0.0.1:{port('mailpit', 8025)}/api/v1/search?query=subject:password") as reply:
         return json.load(reply)["messages_count"]
@@ -234,7 +362,7 @@ def renew():
 
 
 def remove():
-    for part in ("api", "worker", "pg", "redis", "mailpit"):
+    for part in ("api", "worker", "provisioning", "mail", "pg", "redis", "mailpit"):
         docker("rm", "-fv", f"{NAME}-{part}", check=False)
     docker("network", "rm", NAME, check=False)
 
@@ -347,6 +475,9 @@ def everything():
     session_goes_on("after the password of Redis")
     ok("passwords of PostgreSQL and Redis: replaced, open sessions go on")
 
+    # --- Key of mailboxes.
+    key_of_mailboxes(shared)
+
     # --- What must not work.
     with open(f"{FOLDER}/worker/RM__AUTH__SIGNING_KEY", "w") as file:
         file.write(secret["signing"])
@@ -359,9 +490,9 @@ def everything():
     text = refused.stdout + refused.stderr
     expect(f"a process with the secret of another one: {text}",
            (refused.returncode != 0, "database.migration_url" in text, secret["postgres"] in text), (True, True, False))
-    logs = "".join(docker("logs", f"{NAME}-{name}", check=False) for name in ("api", "worker"))
-    shown = docker("inspect", f"{NAME}-api", f"{NAME}-worker")
-    for name, value in secret.items():
+    logs = "".join(docker("logs", f"{NAME}-{name}", check=False) for name in ("api", "worker", "provisioning"))
+    shown = docker("inspect", f"{NAME}-api", f"{NAME}-worker", f"{NAME}-provisioning")
+    for name, value in {**secret, **mail}.items():
         for part in value.split(","):
             part = part.split(":")[-1]
             if part and part in logs + shown:
