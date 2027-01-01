@@ -16,15 +16,14 @@ const address = `${name}@${DOMAIN}`;
 
 /** For what this portal cannot do itself. */
 async function call(token, method, path, body) {
-  const send = (body) =>
-    fetch(`${API}/api/v1${path}`, {
-      method,
-      headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
-      body: body && JSON.stringify(body),
-    });
-  let response = await send(body);
-  const confirm = response.status === 403 && (await proof("customer", { status: 403, ...(await response.clone().json()) }));
-  if (confirm) response = await send({ ...body, confirm });
+  const response = await fetch(`${API}/api/v1${path}`, {
+    method,
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: body && JSON.stringify(body),
+  });
+  const confirm = response.status === 403 && !body?.confirm
+    && (await proof("customer", { status: 403, ...(await response.clone().json()) }));
+  if (confirm) return call(token, method, path, { ...body, confirm });
   assert(response.ok, `${method} ${path}: ${response.status} ${await response.clone().text()}`);
   return (await response.json().catch(() => ({}))).data;
 }
