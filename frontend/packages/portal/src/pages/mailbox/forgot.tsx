@@ -8,7 +8,7 @@ import { ApiFailure, publicCall } from "../../lib/session";
 import { Alert } from "../../ui/alert";
 import { Button } from "../../ui/button";
 import { Title } from "../title";
-import { RecoveryLink } from "./opened";
+import { RecoveryLink, SecurityPageLink } from "./opened";
 import { MailboxPassword } from "./password";
 
 /** As long as a code works. */
@@ -84,6 +84,7 @@ function AskForCode({ done }: { done: (address: string) => void }) {
       </form>
       <div className="space-y-2 border-t pt-5 text-sm text-muted-foreground">
         <p>You have not confirmed a private address, or cannot read it now? Ask the administrator of your company. They can send you a link.</p>
+        <p>The webmail asks for a code, and you have no app yet, or your phone is lost? <SecurityPageLink>Security of my mailbox</SecurityPageLink></p>
         <p>You still know your password? <RecoveryLink>Add a private address for next time</RecoveryLink></p>
       </div>
     </>

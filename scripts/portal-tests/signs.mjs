@@ -55,7 +55,10 @@ const write = (box) => `
   INSERT INTO abuse.blocklist_states (id, mail_node_id, address, list, state, codes)
   SELECT uuidv7(), id, '198.51.100.7', '${BLOCKLIST}', 'listed', '{127.0.0.2}' FROM infrastructure.mail_nodes ORDER BY name LIMIT 1;
   INSERT INTO tenant.usage_daily (customer_id, day, domains, mailboxes, storage_used_bytes, storage_booked_bytes, messages_sent)
-  SELECT c.id, billing.today() - ago, 2, 25 - ago / 20, (400 - ago) * 20000000::bigint, ${BOOKED}, CASE WHEN ago <> 5 THEN 30 + ago % 7 END
+  SELECT c.id, billing.today() - ago, 2, 25 - ago / 20, (400 - ago) * 20000000::bigint, ${BOOKED}, 
+      -- One day was not counted: the first that has no figures of its own.
+      CASE WHEN ago <> (SELECT min(free) FROM generate_series(5, 25) free WHERE NOT EXISTS (
+          SELECT FROM tenant.usage_daily WHERE customer_id = c.id AND day = billing.today() - free)) THEN 30 + ago % 7 END
   FROM customer.customers c, generate_series(1, 380) ago WHERE c.name = '${CUSTOMER}' ON CONFLICT DO NOTHING;`;
 
 /** Support staff may open few customers in a day, so those of tests do not stay. */

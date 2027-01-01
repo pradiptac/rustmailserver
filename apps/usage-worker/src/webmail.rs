@@ -74,6 +74,24 @@ impl Look {
     }
 }
 
+/// For a brand without a logo: nothing, so that only the name is there.
+const NO_LOGO: &str = "none.svg";
+const NOTHING: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#;
+
+/// An envelope in the colour of the brand, for the tab of the browser: name and content.
+fn tab_icon(tone: &Tone) -> (String, String) {
+    let (color, text) = (&tone.color, &tone.text);
+    let name = format!(
+        "mail-{}-{}.svg",
+        color.trim_start_matches('#'),
+        text.trim_start_matches('#')
+    );
+    let icon = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="{color}"/><path d="M5.5 7.5h13v9h-13zl6.5 5 6.5-5" fill="none" stroke="{text}" stroke-width="1.6" stroke-linejoin="round"/></svg>"#
+    );
+    (name, icon)
+}
+
 /// Nobody can guess it, and other bytes get another name.
 fn file_name(logo: &LiveLogo) -> Option<String> {
     let end = match logo.kind.as_str() {
@@ -163,6 +181,8 @@ fn bulwark(sites: &[Site], mail_url: &str) -> Value {
             entry.insert("host".into(), json!(site.host));
             entry.insert("loginServerId".into(), json!(server_id(site)));
             entry.insert("loginForgotPasswordUrl".into(), json!(site.forgot));
+            // "Help" below the sign-in, also while it asks for a code: the way on without the phone.
+            entry.insert("helpUrl".into(), json!(site.security));
             if let Some(look) = &site.look {
                 for key in ["appName", "appShortName", "loginCompanyName"] {
                     entry.insert(key.into(), json!(look.name));
@@ -185,6 +205,14 @@ fn bulwark(sites: &[Site], mail_url: &str) -> Value {
                 ] {
                     entry.insert(key.into(), json!(url));
                 }
+            }
+            // Or it shows its own, a red castle.
+            if let Some(look) = site.look.as_ref().filter(|look| look.logo.is_none()) {
+                for key in ["loginLogoLightUrl", "loginLogoDarkUrl"] {
+                    entry.insert(key.into(), json!(format!("/api/admin/{LOGOS}/{NO_LOGO}")));
+                }
+                let icon = format!("/api/admin/{LOGOS}/{}", tab_icon(&look.colors.light).0);
+                entry.insert("faviconUrl".into(), json!(icon));
             }
             Value::Object(entry)
         })
@@ -293,12 +321,29 @@ fn write_logos(dir: &Path, sites: &[Site]) -> io::Result<()> {
             }
         }
     }
+    for (name, icon) in drawn(sites) {
+        if !dir.join(&name).exists() {
+            replace(&dir.join(name), &icon)?;
+        }
+    }
     Ok(())
+}
+
+/// What stands in the place of a logo that a brand does not have.
+fn drawn(sites: &[Site]) -> Vec<(String, String)> {
+    let looks = sites.iter().filter_map(|site| site.look.as_ref());
+    let without = looks.filter(|look| look.logo.is_none());
+    let mut drawn: Vec<_> = without.map(|look| tab_icon(&look.colors.light)).collect();
+    if !drawn.is_empty() {
+        drawn.push((NO_LOGO.to_owned(), NOTHING.to_owned()));
+    }
+    drawn
 }
 
 /// Those that no brand uses any more.
 fn remove_logos(dir: &Path, sites: &[Site]) -> io::Result<()> {
-    let used: BTreeSet<String> = logos(sites).filter_map(file_name).collect();
+    let mut used: BTreeSet<String> = logos(sites).filter_map(file_name).collect();
+    used.extend(drawn(sites).into_iter().map(|(name, _)| name));
     for file in std::fs::read_dir(dir)? {
         let file = file?;
         if !file
@@ -582,8 +627,36 @@ mod tests {
                 page
             );
         }
+        // "Help" is there while the webmail asks for a code, and leads to where one gets on.
+        assert_eq!(acme["helpUrl"], "https://acme.example.com/mailbox/security");
         // Bulwark's own name and logo stay where there is no brand.
-        assert_eq!(config["domainBranding"][0].as_object().unwrap().len(), 3);
+        assert_eq!(config["domainBranding"][0].as_object().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn a_brand_without_a_logo_shows_only_its_name() {
+        let plain = LiveBrand {
+            logo: None,
+            ..brand(Some("acme"))
+        };
+        let sites = sites(vec![plain], &portals()).unwrap();
+        let config = bulwark(&sites, "http://stalwart:8080");
+        let acme = &config["domainBranding"][1];
+        for key in ["loginLogoLightUrl", "loginLogoDarkUrl"] {
+            assert_eq!(acme[key], "/api/admin/branding/none.svg");
+        }
+        let icon = "/api/admin/branding/mail-b91c1c-ffffff.svg";
+        assert_eq!(acme["faviconUrl"], icon);
+
+        let dir = std::env::temp_dir().join(format!("p14-plain-{}", std::process::id()));
+        write_logos(&dir, &sites).unwrap();
+        remove_logos(&dir, &sites).unwrap();
+        let drawn = std::fs::read_to_string(dir.join("mail-b91c1c-ffffff.svg")).unwrap();
+        assert!(drawn.contains("fill=\"#b91c1c\"") && dir.join("none.svg").exists());
+        // With a logo, or without the brand, they go.
+        remove_logos(&dir, &both()).unwrap();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -80,6 +80,12 @@ const key = { id: NOBODY, name: "Shop", prefix: "rm_abc", key: "rm_abc_made_up",
   );
   const heading = await window_.evaluate((element) => document.getElementById(element.getAttribute("aria-labelledby"))?.textContent);
   assert.equal(heading, "New customer", "the window has a name");
+  // It lies over the page, which is darker meanwhile.
+  const over = await page.evaluate(() => {
+    const at = document.elementFromPoint(5, innerHeight / 2);
+    return at && !at.closest("main, aside, header") && getComputedStyle(at).backgroundColor;
+  });
+  assert(over && !/^rgba\(0, 0, 0, 0\)$|^transparent$/.test(over), `a window dims the page: ${over}`);
   await page.keyboard.press("Escape");
   await gone("Escape closes a window");
   await focusOn("New customer", "the focus goes back to the button that opened the window");

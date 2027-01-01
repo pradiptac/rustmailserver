@@ -140,7 +140,7 @@ groups:
         expr: resellermail_clock_waits_until_timestamp_seconds > 0
         labels: { severity: urgent }
         annotations:
-          summary: "The clock of the platform jumped, or nothing ran for more than a day. Until {{ $value | humanizeTimestamp }} nothing old is deleted, and nobody pays or is blocked because of the time."
+          summary: "The clock of the platform jumped, or nothing ran for more than a day. Until {{ ($value | toTime).Format `2 January 2006, 15:04` }} (UTC) nothing old is deleted, and nobody pays or is blocked because of the time."
           action: "Compare timedatectl with the real time first, and set it right: with a wrong clock, mail would be deleted and money taken too early after that. If the clock is right, do nothing."
 
   - name: work

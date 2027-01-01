@@ -105,10 +105,9 @@ def sign_in(email):
     return secret
 
 
-def second_step(box, password=PASSWORD):
-    """What the owner does on the page "Security of my mailbox", with a link of the
-    administrator. Gives the secret of the app."""
-    link = call("POST", f"/mailboxes/{box}/two-step/link", {"link": True}, 202)["security_link"]
+def owner_page(**opened_with):
+    """The page "Security of my mailbox", opened with `address` or the `token` of a link,
+    and `password`. Gives a function that sends its requests."""
     cookie = None
 
     def page(path, body):
@@ -122,10 +121,22 @@ def second_step(box, password=PASSWORD):
         except urllib.error.HTTPError as error:
             sys.exit(f"FAIL  {path} of the page of owners: {error.code} {error.read()[:300]}")
 
-    page("/open", {"token": link.split("#token=")[1], "password": password})
+    page("/open", opened_with)
+    return page
+
+
+def second_step(box, password=PASSWORD):
+    """Sets up two-step sign-in with a link of the administrator. Gives the secret of the app."""
+    link = call("POST", f"/mailboxes/{box}/two-step/link", {"link": True}, 202)["security_link"]
+    page = owner_page(token=link.split("#token=")[1], password=password)
     secret = page("/two-step/begin", {"password": password})["secret"]
     expect("recovery codes", len(page("/two-step/confirm", {"code": totp(secret)})["recovery_codes"]), 10)
     return secret
+
+
+def app_password(address, description="phone", password=PASSWORD):
+    page = owner_page(address=address, password=password)
+    return page("/app-passwords", {"description": description, "days": None, "password": password})["password"]
 
 
 def inbox(address, password=PASSWORD, node="node01", folder="INBOX"):
