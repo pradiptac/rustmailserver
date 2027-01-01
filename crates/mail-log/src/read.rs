@@ -432,7 +432,7 @@ impl MailLog {
         )
         .fetch_all(tx.conn())
         .await?;
-        let known = self.known(&mut tx, whose.customer, &days).await?;
+        let known = self.known(&mut tx, whose.customer, &days, None).await?;
         tx.commit().await?;
         let limit = usize::try_from(page.limit).unwrap_or(0);
         let next = (rows.len() > limit)
@@ -497,8 +497,8 @@ impl MailLog {
         let days = span(period, self.kept_days, false)?;
         let mut tx = self.db.begin(actor.scope()).await?;
         let scope = tx.scope().filter();
-        let customer = sqlx::query_scalar!(
-            "SELECT customer_id FROM mail.mailboxes
+        let owner = sqlx::query!(
+            "SELECT customer_id, created_at FROM mail.mailboxes
              WHERE id = $1 AND status <> 'deleted' AND ($2 OR customer_id = $4
                  OR customer_id IN (SELECT id FROM customer.customers WHERE reseller_id IN
                      (SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $3)))",
@@ -510,6 +510,7 @@ impl MailLog {
         .fetch_optional(tx.conn())
         .await?
         .ok_or_else(not_found)?;
+        let customer = owner.customer_id;
         let detail = json!({"from": text(days.from), "to": text(days.to)});
         let resource = ("mailbox", mailbox);
         let event = Event {
@@ -555,7 +556,9 @@ impl MailLog {
         )
         .fetch_all(tx.conn())
         .await?;
-        let known = self.known(&mut tx, customer, &days).await?;
+        // Before it was made nobody can have signed in, so nothing is missing.
+        let born = Some(owner.created_at);
+        let known = self.known(&mut tx, customer, &days, born).await?;
         tx.commit().await?;
         let country = |address: &str| self.countries.of(address.parse().ok()?).map(str::to_owned);
         let sign_ins = rows.into_iter().filter_map(|row| {
@@ -638,19 +641,20 @@ impl MailLog {
         )
         .fetch_all(tx.conn())
         .await?;
-        let known = self.known(&mut tx, customer, &days).await?;
+        let known = self.known(&mut tx, customer, &days, None).await?;
         tx.commit().await?;
         Ok(UnknownAddresses { addresses, known })
     }
 
     /// Of the mail servers where the customer's domains are, and of those where they were, each
     /// for its time. Which servers these are, a customer may not read, so the platform does,
-    /// for the domains that the customer sees.
+    /// for the domains that the customer sees. Gaps from before `born` are left out.
     async fn known(
         &self,
         tx: &mut ScopedTx,
         customer: Uuid,
         days: &Span,
+        born: Option<OffsetDateTime>,
     ) -> Result<Known, LogError> {
         let oldest = OffsetDateTime::now_utc().date().midnight().assume_utc()
             - Duration::days(self.kept_days.into());
@@ -661,7 +665,7 @@ impl MailLog {
         .fetch_all(tx.conn())
         .await?;
         let mut own = self.db.begin_system().await?;
-        let stays = sqlx::query!(
+        let mut stays = sqlx::query!(
             r#"WITH moves AS (
                    SELECT domain_id, source_node_id, target_node_id, opened_at,
                           lag(opened_at, 1, '-infinity') OVER (PARTITION BY domain_id
@@ -687,6 +691,12 @@ impl MailLog {
             .map(|stay| stay.begins)
             .min()
             .map(|since| since.max(oldest));
+        if let Some(born) = born {
+            for stay in &mut stays {
+                stay.begins = stay.begins.max(born);
+            }
+            stays.retain(|stay| stay.begins < stay.ends);
+        }
         // A server that says nothing at this moment has a gap that is still open.
         let gaps = sqlx::query_as!(
             Gap,

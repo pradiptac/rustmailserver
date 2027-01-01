@@ -524,7 +524,7 @@ tests:
         exp_alerts:
           - exp_labels: { severity: urgent }
             exp_annotations:
-              summary: "The clock of the platform jumped, or nothing ran for more than a day. Until 2026-12-28 12:00:00 +0000 UTC nothing old is deleted, and nobody pays or is blocked because of the time."
+              summary: "The clock of the platform jumped, or nothing ran for more than a day. Until 28 December 2026, 12:00 (UTC) nothing old is deleted, and nobody pays or is blocked because of the time."
               action: "Compare timedatectl with the real time first, and set it right: with a wrong clock, mail would be deleted and money taken too early after that. If the clock is right, do nothing."
       - { eval_time: 5m, alertname: ClockJumped, exp_alerts: [] }
   - name: moves that do not end
