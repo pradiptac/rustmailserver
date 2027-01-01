@@ -197,7 +197,8 @@ def bootstrap(*command):
 
 class Gate(http.server.ThreadingHTTPServer):
     """Between one of our programs and the mail server. Hands on what comes, byte for byte, and can
-    kill the program at a request: before the mail server sees it, or after it has done it."""
+    kill the program at a request: before the mail server sees it, or after it has done it. Or it
+    holds the request back while something else happens."""
     daemon_threads = True
 
     def __init__(self, victim):
@@ -208,6 +209,7 @@ class Gate(http.server.ThreadingHTTPServer):
 
     def rest(self):
         self.about, self.at, self.after, self.seen, self.dead = None, 0, False, [], threading.Event()
+        self.held = self.go_on = None
         return self
 
     def wait(self, about, at, after):
@@ -215,6 +217,11 @@ class Gate(http.server.ThreadingHTTPServer):
         with self.lock:
             self.rest()
             self.about, self.at, self.after = about, at, after
+
+    def hold(self, about):
+        """Until `go_on` is set. `held` says that there is one."""
+        self.wait(about, 1, False)
+        self.held, self.go_on = threading.Event(), threading.Event()
 
     def watch(self, about):
         self.wait(about, 0, False)
@@ -244,6 +251,11 @@ class Handing(http.server.BaseHTTPRequestHandler):
                 gate.seen.append(name)
             last = mine and len(gate.seen) == gate.at
             after = gate.after
+            held, go_on = gate.held, gate.go_on
+        if last and held:
+            held.set()
+            go_on.wait(60)
+            last = False
         if last and not after:
             return self.kill(gate)
         connection = http.client.HTTPConnection(f"{NET}.11", 8080, timeout=60)
@@ -413,7 +425,7 @@ class Person:
 
     def set_up(self):
         code = run("mfa-setup-code", self.email).split()[-1]
-        self.secret = self.ask("POST", "/me/mfa/setup", {"email_code": code})["secret"].replace(" ", "")
+        self.secret = self.ask("POST", "/me/mfa/setup", {"email_code": code, "password": self.password})["secret"].replace(" ", "")
         self.token = self.ask("POST", "/me/mfa/confirm", {"code": new_code(self.secret)})["sign_in"]["access_token"]
         return self
 
@@ -477,13 +489,13 @@ class Company:
         at = call("x:Domain/set", {"create": {"new": {"name": self.domain, "description": f"resellermail:{ours}"}}})["created"]["new"]["id"]
         sql(f"""INSERT INTO mail.domains (id, customer_id, name, status, verified_at, mail_node_id, engine_id, engine_enabled, next_run_at, sending_since)
             VALUES ('{ours}', '{self.id}', '{self.domain}', 'active', now(), '{node}', '{at}', true, 'infinity', now())""")
-        self.boss = self.person("boss", "CUSTOMER_ADMIN")
+        self.boss = self.person("boss")
         until(f"the gateway knows {self.domain}", lambda: any(
             self.domain in open(f"{folder}/domains/{name}").read() for name in os.listdir(f"{folder}/domains")), 30)
 
-    def person(self, name, role):
+    def person(self, name):
         email = f"{name}@{self.domain.replace('.test', '')}.example.org"
-        admin.ask("POST", "/users", {"email": email, "display_name": name.title(), "role": role, "tenant": {"kind": "customer", "id": self.id}})
+        admin.ask("POST", "/users", {"email": email, "display_name": name.title(), "role": "CUSTOMER_ADMIN", "tenant": {"kind": "customer", "id": self.id}})
         api("POST", "/auth/invitation/accept", {"token": token_in(letter(email, "")), "password": PASSWORD})
         person = Person(email)
         person.sign_in()
@@ -939,7 +951,7 @@ def never_banned(place, on):
         call("x:AllowedIp/set", {"create": {"new": {"address": address, "reason": "test"}}})
     elif mine and not on:
         call("x:AllowedIp/set", {"destroy": mine})
-    call("x:Action/set", {"create": {"new": {"@type": "ReloadBlockedIps"}}})
+    call("x:Action/set", {"create": {"new": {"@type": "ReloadSettings"}}})
 
 
 def bans():
@@ -1031,9 +1043,9 @@ def networks():
     never_banned("home", False)
     came = knocks(nora, nora.apps["phone"], "home", 130)
     note(f"right app password, wrong network, 130 times: {came}; banned: {bans()}")
-    check("the phone is not let in", came["in"], 0)
-    at_all = {way for way in ("imap", "jmap", "webmail") if way in opens(paul, place="home")}
-    note(f"a colleague in the same network is let in by: {sorted(at_all) or 'nothing'}")
+    # The warning says so. The mail server cannot tell it from somebody who guesses.
+    check("the phone is not let in, and after 100 tries its whole network is banned, as the docs say", (came["in"], bans()), (0, [f"{NETS['home']}.1"]))
+    check("an exempt colleague in the same network as well", [one for one in opens(paul, place="home") if ":" not in one], [])
     # The programs report with a delay, and the worker looks each minute.
     until("the refusals are counted", lambda: int(sql(f"SELECT coalesce(sum(count), 0) FROM trace.wrong_networks WHERE mailbox_id = '{nora.id}'")) >= 20, 60)
     remind()
@@ -1162,13 +1174,13 @@ def kills():
                                  lambda: kim.locked(False, 90) and both([ALL]))
     company.rule(14)
 
-    def about_to_set_up():
+    def about_to_set_up(in_time=False):
         row = kim.settled()
         if row["two_step"]:
             # An administrator takes it away. The mailbox waits again then.
             kim.act(company.boss, "password", {"password": PASSWORD, "remove_two_step": True})
             owner.password = PASSWORD
-        is_locked()
+        is_open() if in_time else is_locked()
         owner.secret = None
         link = company.boss.ask("POST", f"/mailboxes/{kim.id}/two-step/link", {"link": True})["security_link"]
         owner.open(token=token_in(link))
@@ -1209,6 +1221,29 @@ def kills():
         return found if found is not True else by_webmail(kim.address, owner.password, "office", totp(owner.secret))
 
     total += killed_at_each_step("a new password that leaves it", WORKER, about, is_set_up, lambda: new_password(False), counts_with_code, lambda: alone() == [])
+
+    print("\nSomething else happens while the worker is at it")
+    gate = gates[WORKER]
+
+    def meanwhile(title, before, act, other, right):
+        gate.rest()
+        before()
+        gate.hold(about)
+        act()
+        check(f"{title}: the worker is at it", gate.held.wait(60))
+        other()
+        gate.go_on.set()
+        check(f"{title}: all is right afterwards", right(), True)
+        gate.rest()
+
+    def exempt():
+        company.boss.ask("PATCH", f"/mailboxes/{kim.id}", {"two_step_exempt": True})
+
+    meanwhile("the rule ends while it locks", is_open, lambda: time_passes(kim), lambda: company.rule(None), lambda: kim.settled() and both([ALL]))
+    company.rule(14)
+    meanwhile("an exemption comes while it locks", is_open, lambda: time_passes(kim), exempt, lambda: kim.settled() and both([ALL]))
+    kim.change(company.boss, two_step_exempt=False)
+    meanwhile("the day comes while it writes what the owner set up", lambda: about_to_set_up(True), confirms, lambda: time_passes(kim), has_it)
 
     print("\nSomebody dies while an app password is made")
 
@@ -1341,7 +1376,7 @@ def changes():
         note(f"old mail: {boss.ask('GET', f'/mailboxes/{box.id}')['handed_over']['old_mail']}")
 
     def back(box, name):
-        boss.ask("DELETE", f"/mailboxes/{box.id}/handover", {"address_for_shared": name})
+        boss.ask("DELETE", f"/mailboxes/{box.id}/handover", {"address_for_shared": f"{name}@{company.domain}"})
         box.settled()
 
     for box, name in ((lena, "the locked one"), (mia, "the one with two-step sign-in")):
@@ -1408,7 +1443,7 @@ def portal():
     company = Company("portal", reseller)
     host = f"example.{ZONE}"
     company.boss.host = host
-    boss, sam = company.boss, company.person("sam", "CUSTOMER_STAFF")
+    boss, sam = company.boss, company.person("sam")
     sam.host = host
     path, lists = f"/customers/{company.id}/sign-in-rules/portal", {place: f"{net}.0/24" for place, net in NETS.items()}
     check("both sign in under the brand", (boss.sign_in(), sam.sign_in()), ("active", "active"))
@@ -1431,6 +1466,11 @@ def portal():
     boss.set_up()
 
     print("\nNetworks for people and API keys")
+    # A plan with access for programs, paid.
+    sql(f"""INSERT INTO billing.plans (id, name, mailboxes, storage_bytes, domains, forwarders, aliases, api_access)
+                VALUES ('{company.id}', 'With API', 10, 10737418240, 10, 10, 10, true);
+            INSERT INTO billing.subscriptions (id, customer_id, plan_id, interval, status, period_start, period_end, anchor_day)
+                VALUES (uuidv7(), '{company.id}', '{company.id}', 'month', 'active', current_date, current_date + 30, 1)""")
     until_then = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=20)).isoformat()
     made = boss.ask("POST", "/api-keys", {"name": "program", "permissions": ["mailboxes:read"], "networks": [], "expires_at": until_then,
                                           "password": PASSWORD, "code": new_code(boss.secret)})["key"]
@@ -1447,11 +1487,11 @@ def portal():
     check("in the office all goes on", (refused(sam.ask, "GET", "/mailboxes"), by_key("office"), sam.sign_in()), ("taken", "taken", "active"))
     check("a session from elsewhere ends at its next request", refused(away.ask, "GET", "/mailboxes", renew=False), "NETWORK_NOT_ALLOWED")
     check("nobody signs in from there", refused(away.sign_in), "NETWORK_NOT_ALLOWED")
-    check("an API key does not work from there", by_key("home"), "NETWORK_NOT_ALLOWED")
+    check("an API key does not work from there, and says no more than a wrong one", by_key("home"), "UNAUTHENTICATED")
     office = f"{NETS['office']}.1"
     for name in ("x-forwarded-for", "x-real-ip", "forwarded", "true-client-ip"):
         value = f"for={office}" if name == "forwarded" else office
-        check(f"no visitor talks himself into the office with {name}", (by_key("home", **{name: value}), by_key("home", None, **{name: value})), ("NETWORK_NOT_ALLOWED",) * 2)
+        check(f"no visitor talks himself into the office with {name}", (by_key("home", **{name: value}), by_key("home", None, **{name: value})), ("UNAUTHENTICATED",) * 2)
     check("whoever is above the company is not bound by it", refused(admin.ask, "GET", f"/customers/{company.id}", None, "home"), "taken")
     boss.ask("PUT", path, {"two_step": "optional", "networks": []})
     check("without the list all works from everywhere again", (by_key("home"), away.sign_in()), ("taken", "active"))
