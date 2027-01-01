@@ -156,7 +156,7 @@ async fn the_days_begin_again_once_after_a_suspension() {
             } else {
                 json!({})
             };
-            let who = if what == "customers" { &boss } else { &token };
+            let who = if what == "mailboxes" { &token } else { &boss };
             let done = call(&w, who, "POST", &path, body).await;
             assert!(done.status.is_success(), "{what} {action}: {}", done.body);
         };
@@ -336,6 +336,23 @@ async fn the_worker_finds_out_whether_it_has_the_key_of_the_api() {
     time_is_over(&w).await;
     w.provision_later().await;
     assert!(!account(&w).locked);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn without_a_key_there_is_no_rule_that_nobody_can_follow() {
+    let (mut w, customer, token, _) = with_anna().await;
+    w.without_mailbox_key();
+    let path = format!("/customers/{customer}/sign-in-rules/mailboxes");
+    let rule = json!({"two_step_days": 14, "networks": []});
+    let refused = call(&w, &token, "PUT", &path, rule).await;
+    refused.expect_error(409, "CONFLICT");
+    let found = call(&w, &token, "GET", &path, Value::Null).await;
+    assert_eq!(found.expect(200).data()["two_step_days"], Value::Null);
+    // The mail server checks the networks, without any key of ours.
+    let networks = json!({"networks": ["203.0.113.0/24"]});
+    let set = call(&w, &token, "PUT", &path, networks).await;
+    set.expect(200);
 }
 
 /// The version before knows nothing of networks and locks. They would stay on the mail server.

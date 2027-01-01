@@ -454,6 +454,8 @@ async fn the_owner_sets_it_up_with_the_link_and_uses_it() {
     assert_eq!((to(&sent, ANNA).len(), to(&sent, PRIVATE).len()), (1, 1));
     for message in &sent {
         assert!(!message.text.contains(&secret) && !message.text.contains(&codes[0]));
+        let page = message.text.lines().find(|line| line.ends_with(PAGE));
+        assert!(page.is_some_and(|line| line.starts_with("http")), "where");
     }
     assert!(o.w.audited("mailbox.two_step_set", o.anna).await);
     assert!(o.w.audited("mailbox.unlocked", o.anna).await);

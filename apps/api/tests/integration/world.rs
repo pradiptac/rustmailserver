@@ -620,6 +620,13 @@ impl World {
         self.router = router(state, Arc::default());
     }
 
+    /// As if `MAILBOXES_ENCRYPTION_KEYS` were missing.
+    pub fn without_mailbox_key(&mut self) {
+        let mut state = self.state.clone();
+        state.own_page = state.own_page.with(std::collections::BTreeMap::new(), None);
+        self.router = router(state, Arc::default());
+    }
+
     pub fn switch_online_payment_off(&mut self) {
         self.router = self.offline.clone();
     }
