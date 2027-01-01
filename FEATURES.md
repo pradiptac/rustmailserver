@@ -181,7 +181,7 @@ Three more kinds of people:
 
 - Webmail (Bulwark 1.25.1, unchanged) at one address for the customers of all mail servers, and at an address of its own for each brand.
 - Owners set there: automatic replies, filters and forwarding.
-- **Security of my mailbox,** a page under the brand, without an account in the portal, linked in the webmail: two-step sign-in with an app and 10 recovery codes, app passwords for phones and mail programs, a new password. Every change is told in the mailbox and at the private address. A stolen password alone sets up nothing there while the company asks for two-step sign-in.
+- **Security of my mailbox,** a page under the brand, without an account in the portal, linked in the webmail, also under its sign-in: two-step sign-in with an app and 10 recovery codes, app passwords for phones and mail programs, a new password. Every change is told in the mailbox and at the private address. A stolen password alone sets up nothing there while the company asks for two-step sign-in.
 - **Calendar and contacts** in other programs and on phones, by CalDAV and CardDAV. The programs find them with the address and password alone. An administrator can switch it off for a mailbox.
 - **iPhone:** a QR code that sets up mail, calendar and contacts. It works for 10 minutes and has no password in it. The iPhone calls the profile "Not Signed".
 - **ActiveSync** for mail, calendar and contacts on phones, if the operator, the company and the mailbox allow it. Only with the password of the mailbox, not with an app password, and not with two-step sign-in. The owner sees the phones and can remove one.

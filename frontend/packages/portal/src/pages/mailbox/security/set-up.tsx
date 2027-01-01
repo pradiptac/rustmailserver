@@ -16,6 +16,18 @@ import { CodeList } from "../../mfa-setup";
 import { CodeField, digits, Name, NewPassword, newPasswordOf, Proof, proofOf, Step, within, wrong, type Part } from "./parts";
 
 const TITLE = "Set up two-step sign-in";
+/** With the new password after a lost phone, the API ends all app passwords: they may be on that phone. */
+const endingWith = (state: Part["state"]) => (state.recovering ? state.app_passwords.length : 0);
+
+function AppPasswordsEnd({ count }: { count: number }) {
+  return (
+    <Alert tone="warning">
+      {count === 1 ? "Your app password ends" : `Your ${count} app passwords end`} as well when you turn it on. Mail programs and phones that use {count === 1 ? "it" : "them"} then stop until you
+      make new ones. That is the last step here.
+    </Alert>
+  );
+}
+
 /** With a phone that the owner has at hand; the API says what else it wants to see. */
 export function SetUp(props: Part) {
   const { state, go, changed } = props;
@@ -23,8 +35,10 @@ export function SetUp(props: Part) {
   const [codes, setCodes] = useState<MailboxRecoveryCodes | null>(null);
   const [saved, setSaved] = useState(false);
   const [over, setOver] = useState(false);
+  // Afterwards the API knows nothing of them any more.
+  const [ended] = useState(() => endingWith(state));
   if (codes && !saved) return <Codes address={state.address} codes={codes.recovery_codes} step="Step 3 of 3" done={() => { setSaved(true); changed(codes.state); }} />;
-  if (codes) return <Ready {...props} />;
+  if (codes) return <Ready {...props} ended={ended} />;
   if (setup) return <Scan {...props} setup={setup} done={setCodes} again={(late) => { setOver(late); setSetup(null); }} />;
   const back = () => go("main");
   if (state.proof === "administrator") {
@@ -77,6 +91,7 @@ function Begin({ state, expired, back, late, started }: Part & { back: () => voi
     started(await within(expired, () => ownerCall<TwoStepToSetUp>("POST", "/two-step/begin", { ...proofOf(data), new_password })));
   });
   const other = state.two_step || state.recovering;
+  const ends = endingWith(state);
   return (
     <Step
       title={other ? "Move to another phone" : TITLE}
@@ -94,6 +109,7 @@ function Begin({ state, expired, back, late, started }: Part & { back: () => voi
       <form method="post" onSubmit={onSubmit} className="space-y-4 border-t pt-5">
         <ErrorAlert>{message}</ErrorAlert>
         {state.recovering && <p className="text-sm">Whoever took your phone may know the password as well, so it is replaced.</p>}
+        {ends && <AppPasswordsEnd count={ends} />}
         <Proof code={state.proof === "code"} fields={fields} address={state.address} />
         {state.recovering && <NewPassword fields={fields} />}
         <SubmitButton pending={pending}>I have the app, continue</SubmitButton>
@@ -113,6 +129,7 @@ function Scan({ state, setup, done, again, expired }: Part & { setup: TwoStepToS
       throw failure;
     }
   });
+  const ends = endingWith(state);
   return (
     <Step title="Connect the app" hint="Step 2 of 3. Open the app on your phone, press + and choose “Scan a QR code”." back={() => again(false)}>
       {/* Scanners need dark on light, whatever the theme is. */}
@@ -134,6 +151,7 @@ function Scan({ state, setup, done, again, expired }: Part & { setup: TwoStepToS
       <form method="post" onSubmit={onSubmit} className="space-y-4">
         <ErrorAlert>{message}</ErrorAlert>
         <CodeField label="Code that the app shows now" error={fields.code} hint="Six digits." />
+        {ends && <AppPasswordsEnd count={ends} />}
         <SubmitButton pending={pending}>{pending ? "Turning it on, up to 20 seconds…" : "Turn on two-step sign-in"}</SubmitButton>
       </form>
       <p className="text-sm text-muted-foreground">Everybody who is signed in with your password is then signed out, on every device. This step works until {dateTime(setup.expires_at)}.</p>
@@ -166,6 +184,8 @@ export function Codes({ address, codes, step, done }: { address: string; codes: 
   }, []);
   return (
     <Step title="Save your recovery codes" hint={<>{step && `${step}. `}If you lose your phone, one of these codes lets you in. Each works once. You will not see them again.</>}>
+      {/* On paper nothing else says it, and people have more than one mailbox. */}
+      <p className="text-sm">Mailbox: <Name>{address}</Name></p>
       <CodeList codes={codes} />
       <div className="grid gap-2 sm:grid-cols-3 print:hidden">
         <Button variant="outline" onClick={copy}><Copy aria-hidden />Copy</Button>
@@ -182,12 +202,17 @@ export function Codes({ address, codes, step, done }: { address: string; codes: 
   );
 }
 
-function Ready({ state, go }: Part) {
+function Ready({ state, go, ended }: Part & { ended: number }) {
   const programs = state.may_use.imap || state.may_use.pop3 || state.may_use.dav || state.may_use.active_sync || state.may_use.sending;
   return (
     <Step title="Two-step sign-in is on">
       <Alert role="status" tone="success">From now on webmail asks for the password and a code from your app.</Alert>
-      {programs && (
+      {programs && ended > 0 ? (
+        <Alert tone="warning">
+          <p className="font-medium">{ended === 1 ? "Your old app password has ended." : `Your ${ended} old app passwords have ended.`}</p>
+          <p>Phones and mail programs that used {ended === 1 ? "it" : "them"} get no mail now. Make a new app password for each of them and enter it there.</p>
+        </Alert>
+      ) : programs && (
         <div className="space-y-2 text-sm">
           <p className="font-medium">Do you read this mailbox on a phone or in a mail program?</p>
           <p>They cannot ask for a code. Make an app password for each of them and enter it there instead of your password.</p>

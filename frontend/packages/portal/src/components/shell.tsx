@@ -137,6 +137,7 @@ export function Shell({
   const [error, setError] = useState<string | null>(null);
   /** The page on which somebody opened the menu of phones. Another page closes it. */
   const [drawer, setDrawer] = useState<string | null>(null);
+  const [menu] = useState(() => Dialog.createHandle());
   // For good: otherwise it would be open again after "back".
   if (drawer !== null && drawer !== pathname) setDrawer(null);
   useKeptFocus();
@@ -240,7 +241,18 @@ export function Shell({
       <a href="#content" className={cn(buttonLook({ size: "sm" }), "sr-only z-30 focus:not-sr-only focus:absolute focus:m-2 focus:px-3")}>
         Skip to content
       </a>
-      <Dialog.Root open={drawer === pathname} onOpenChange={(open) => setDrawer(open ? pathname : null)}>
+      {/* Around nothing of the page: a window inside it would count as a second one and not dim the page. */}
+      <Dialog.Root handle={menu} open={drawer === pathname} onOpenChange={(open) => setDrawer(open ? pathname : null)}>
+        <SheetPopup aria-label="Menu" className="lg:hidden">
+          <div className="flex items-center justify-between gap-2 px-5 py-4">
+            {mark}
+            <Dialog.Close aria-label="Close menu" className={buttonLook({ variant: "ghost", size: "icon" })}>
+              <X aria-hidden />
+            </Dialog.Close>
+          </div>
+          <Menu entries={entries} pathname={pathname} name="menu-phone" />
+        </SheetPopup>
+      </Dialog.Root>
       <div className="min-h-dvh lg:flex">
         <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r bg-sidebar lg:flex">
           <div className="flex min-h-18 items-center px-5 py-3">{mark}</div>
@@ -253,18 +265,9 @@ export function Shell({
           <div className={`sticky top-0 z-20 ${opened ? "[@media(max-height:30rem)]:static" : ""}`}>
             {opened && <SupportBanner opened={opened} />}
             <header className="flex h-14 items-center gap-1 border-b bg-sidebar/95 px-4 backdrop-blur sm:gap-2 sm:px-6 lg:h-18 lg:px-8">
-                <Dialog.Trigger aria-label="Open menu" className={cn(buttonLook({ variant: "ghost", size: "icon" }), "-ml-2 size-9 pointer-coarse:size-10 lg:hidden")}>
+                <Dialog.Trigger handle={menu} aria-label="Open menu" className={cn(buttonLook({ variant: "ghost", size: "icon" }), "-ml-2 size-9 pointer-coarse:size-10 lg:hidden")}>
                   <MenuIcon className="size-5" aria-hidden />
                 </Dialog.Trigger>
-                <SheetPopup aria-label="Menu" className="lg:hidden">
-                  <div className="flex items-center justify-between gap-2 px-5 py-4">
-                    {mark}
-                    <Dialog.Close aria-label="Close menu" className={buttonLook({ variant: "ghost", size: "icon" })}>
-                      <X aria-hidden />
-                    </Dialog.Close>
-                  </div>
-                  <Menu entries={entries} pathname={pathname} name="menu-phone" />
-                </SheetPopup>
               <Link href="/" className="mr-auto min-w-0 truncate rounded-xs text-base font-semibold tracking-tight lg:hidden">{name}</Link>
               <SearchBox places={places} pages={itemsOf(entries)} />
               <AttentionBell />
@@ -281,10 +284,9 @@ export function Shell({
             <ConfirmPlace />
           </main>
           <Footer changes={portal.changes} />
-          <Bar items={bar} current={currentItem(entries, pathname)} />
+          <Bar menu={menu} items={bar} current={currentItem(entries, pathname)} />
         </div>
       </div>
-      </Dialog.Root>
       </AttentionProvider>
     </MeContext>
   );

@@ -270,6 +270,24 @@ async function twoSteps() {
   assert.equal(past.error, "forbidden", "an open webmail cannot change the password");
   const secret = await secondStep(BEN);
   assert.equal((await raw("/jmap/session", { user: BEN })).status, 402);
+  // Without an app or the phone, "Help" under the form is the way on.
+  const lost = await browser.newPage();
+  await lost.goto(`${WEBMAIL}/en/login?login_hint=${BEN}`);
+  await lost.locator("input[type=password]").fill(PASSWORD);
+  await lost.keyboard.press("Enter");
+  await lost.locator("input[autocomplete=one-time-code]").first().waitFor();
+  await shot(lost, "code");
+  const help = await lost.getByRole("link", { name: /^Help/ }).getAttribute("href");
+  // Where the link in the settings leads, too.
+  assert.equal((await raw("/mailbox-security")).headers.location, help);
+  assert.match(help, /\/mailbox\/security$/);
+  const forgot = await lost.getByRole("link", { name: "Forgot your password?" }).getAttribute("href");
+  await lost.goto(help);
+  await lost.getByRole("button", { name: "Lost your phone? Use a recovery code" }).waitFor();
+  await lost.goto(forgot);
+  await lost.getByRole("link", { name: "Security of my mailbox" }).waitFor();
+  await lost.close();
+  step("while the webmail asks for a code, two links lead on without the phone");
   const page = await open(BEN, WEBMAIL, () => totp(secret));
   await page.reload();
   await page.locator('button:has-text("Compose")').first().waitFor();
@@ -411,6 +429,16 @@ async function brands() {
   const look = { name: `Zeta ${letters}`, color: "#b91c1c" };
   await call("PUT", `/brands/${id}`, { ...look, subdomain: old });
   await call("PUT", `/brands/${id}`, { ...look, subdomain: name });
+  // Without a logo: only the name, and nothing of Bulwark.
+  const plain = await until("the brand without a logo", async () => {
+    const { status, text } = await raw("/api/config", { headers: { host: `${name}-mail.localhost:${PROXY}` } });
+    return status === 200 && JSON.parse(text);
+  });
+  for (const key of ["loginLogoLightUrl", "loginLogoDarkUrl", "faviconUrl"]) {
+    const drawn = await raw(plain[key], { headers: { host: `${name}-mail.localhost:${PROXY}` } });
+    assert.match(plain[key], /^\/api\/admin\/branding\//, key);
+    assert.equal(drawn.headers["content-type"], "image/svg+xml", key);
+  }
   // One pixel.
   const logo = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -429,7 +457,7 @@ async function brands() {
   const config = await until("the webmail of the brand", async () => {
     const { status, text } = await settings(host);
     seen.push(status === 200 && JSON.parse(text).jmapServers.length);
-    return status === 200 && JSON.parse(text);
+    return status === 200 && /\.png$/.test(JSON.parse(text).loginLogoLightUrl) && JSON.parse(text);
   });
   // Never the list of all brands, also not at the first moment.
   assert.equal(seen.at(-1), 1);

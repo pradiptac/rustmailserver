@@ -45,7 +45,8 @@ function Invite({ scope, close, done }: { scope?: Scope; close: () => void; done
   const links = useLinks();
   const roles = useApi("/api/v1/roles", { query: scopeQuery(scope) });
   const [role, setRole] = useState<Role | "">("");
-  const chosen = role || roles.data?.[0]?.role;
+  // The first would be the most powerful one. Whoever can give only one has nothing to choose.
+  const chosen = role || (roles.data?.length === 1 ? roles.data[0]?.role : undefined);
   const more = (all: GrantableRole[]) => (all.find((entry) => entry.role === chosen)?.permissions.length ?? 0) > 0;
   return (
     <FormDialog title="Invite someone" submit="Send invitation" close={close} action={async (data) => {
@@ -72,7 +73,8 @@ function Invite({ scope, close, done }: { scope?: Scope; close: () => void; done
               <>
                 <Field label="Name" name="display_name" error={fields.display_name} maxLength={100} autoComplete="off" required />
                 <Field label="Email" name="email" type="email" error={fields.email} maxLength={254} autoComplete="off" hint="The address to sign in with." required />
-                <Select label="Role" value={chosen} error={fields.role} hint={chosen && roleHint(chosen, me)} onChange={(event) => setRole(event.target.value as Role)}>
+                <Select label="Role" value={chosen ?? ""} error={fields.role} required hint={chosen ? roleHint(chosen, me) : "Choose what this person is there for."} onChange={(event) => setRole(event.target.value as Role)}>
+                  {!chosen && <option value="" disabled>Choose a role</option>}
                   {all.map((entry) => <option key={entry.role} value={entry.role}>{ROLES[entry.role]}</option>)}
                 </Select>
               </>

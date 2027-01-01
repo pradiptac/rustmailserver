@@ -3,7 +3,7 @@
 //   MOCK=yes node scripts/portal-tests/sign-in-rules.mjs [folder for pictures]
 // Always against a made-up API and portals of its own (users/mock.mjs), after `pnpm build`:
 // its states, such as a mailbox whose time is over, are hard to reach elsewhere.
-//   PORTS=3330   the first of its ports   ONLY=confirm,portal,rules,mailbox,owner,lost,link,elsewhere,above   some parts
+//   PORTS=3330   the first of its ports   ONLY=confirm,portal,rules,mailbox,owner,lost,link,elsewhere,above,lists   some parts
 import path from "node:path";
 import { looks, pretend } from "./users/stage.mjs";
 import { CODE, MINE } from "./users/mock-sign-in.mjs";
@@ -159,6 +159,12 @@ await part("confirm", async () => {
   const invite = page.getByRole("dialog", { name: "Invite someone" });
   await invite.getByLabel("Name").fill("Asha Sen");
   await invite.getByLabel("Email").fill("asha@portal.test");
+  // Nobody becomes an administrator because a choice was overlooked.
+  assert.equal(await invite.getByLabel("Role").inputValue(), "", "no role is chosen at first");
+  await look("invite-no-role");
+  await button("Send invitation", invite).click();
+  assert(await invite.getByLabel("Role").evaluate((field) => field === document.activeElement && !field.validity.valid), "the role is asked for");
+  assert.equal(await asks.count(), 0);
   await invite.getByLabel("Role").selectOption("CUSTOMER_STAFF");
   await button("Send invitation", invite).click();
   await asks.waitFor();
@@ -452,11 +458,69 @@ await part("owner", async () => {
   step("password, recovery codes and phone are changed there too");
 });
 
+// --- Lists on a tablet, and the look of a window over the page
+await part("lists", async () => {
+  await go("/mailboxes");
+  await button("Create mailbox").click();
+  await page.getByRole("dialog").waitFor();
+  const dimmed = await page.evaluate(() => {
+    const at = document.elementFromPoint(5, innerHeight / 2);
+    return at && !at.closest("main, aside, header") && getComputedStyle(at).backgroundColor;
+  });
+  assert(dimmed && !/^rgba\(0, 0, 0, 0\)$|^transparent$/.test(dimmed), `a window dims the page: ${dimmed}`);
+  await look("window-dims");
+  await page.keyboard.press("Escape");
+  await gone(page.getByRole("dialog"));
+
+  const box = api.find("zoya");
+  const before = { address: box.address, display_name: box.display_name };
+  Object.assign(box, { address: at("extraordinarily.long.address.of.the.accounts.receivable"), display_name: "Chitra Venkataraman-Subrahmanyam of the Kolkata office" });
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await go("/mailboxes");
+  const table = page.getByRole("region", { name: "Mailboxes" });
+  await table.waitFor();
+  assert(await table.evaluate((one) => one.scrollWidth - one.clientWidth) <= 8, "all columns are in sight on a tablet");
+  for (const name of ["Two-step sign-in", "Status"]) assert(await table.getByRole("columnheader", { name }).isVisible(), name);
+  await look("mailboxes-wide-names");
+  Object.assign(box, before);
+  step("a window dims the page, and on a tablet the list of mailboxes shows every state");
+
+  const entry = (resource_type, detail, id) => ({ id, action: "mailbox.created", resource_type, resource_id: id, detail, actor_user_id: null, actor_name: null, actor_email: null, customer_id: null, reseller_id: null, ip: null, request_id: null, created_at: new Date().toISOString() });
+  await page.route("**/api/v1/audit-logs?*", (route) => route.fulfill({ json: { data: [
+    entry("mailbox", { address: "extraordinarily.long.address.of.the.accounts.receivable@northwind-demo.example" }, "01900000-0000-7000-8000-0000000000a1"),
+    entry("customer", { name: "Kestrel Joinery and Interior Works Private Limited" }, "01900000-0000-7000-8000-0000000000a2"),
+  ] } }));
+  await go("/audit-log");
+  const name = page.getByText("Kestrel Joinery and Interior Works Private Limited");
+  await name.waitFor();
+  // Each word is as high as one line, so none is broken in two.
+  const broken = await name.evaluate((one) => {
+    const text = one.firstChild;
+    const range = document.createRange();
+    return [...text.data.matchAll(/\S+/g)].filter(({ 0: word, index }) => {
+      range.setStart(text, index);
+      range.setEnd(text, index + word.length);
+      return range.getClientRects().length > 1;
+    }).map(([word]) => word);
+  });
+  assert.deepEqual(broken, [], "names are not broken inside words");
+  await look("audit-about");
+  await page.unroute("**/api/v1/audit-logs?*");
+  await page.setViewportSize(size);
+  step("the audit log breaks names between words");
+});
+
 await part("lost", async () => {
   world.boxes = { two_step_days: null, networks: [] };
-  const box = Object.assign(api.find("arjun"), { two_step: "on", two_step_exempt: false, two_step_due_at: null, two_step_locked: false, own: { password: PASSWORD, codes: ["aaaa-bbbb-cccc-dddd", "eeee-ffff-0000-1111"], apps: [] } });
+  const box = Object.assign(api.find("arjun"), { two_step: "on", two_step_exempt: false, two_step_due_at: null, two_step_locked: false, own: { password: PASSWORD, codes: ["aaaa-bbbb-cccc-dddd", "eeee-ffff-0000-1111"], apps: [1, 2].map((id) => ({ id: String(id), name: `Phone ${id}`, created_at: new Date().toISOString(), phone: false })) } });
   const someone = await guest();
   const { on, title } = someone;
+  // From the webmail, which asks for a code, people come here.
+  await on.goto(`${portals.customer}/mailbox/forgot`);
+  await look("forgot-way-on", on);
+  await on.getByRole("link", { name: "Security of my mailbox" }).click();
+  await title("Security of my mailbox");
   await enter(someone, "arjun");
   await on.getByText("The password is right.").waitFor();
   await on.waitForFunction(() => document.activeElement?.getAttribute("name") === "code");
@@ -483,16 +547,26 @@ await part("lost", async () => {
   await look("owner-recovery-code", on);
   await button("Continue", on).click();
   await on.getByText("Your recovery code was right.").waitFor();
+  await on.getByText("Your 2 app passwords end as well when you turn it on.").waitFor();
   await look("owner-recovering", on);
   await on.getByLabel("Password of your mailbox").fill(PASSWORD);
   await on.getByLabel("New password", { exact: true }).fill(NEW);
   await on.getByLabel("Repeat the new password").fill(NEW);
   await button("I have the app, continue", on).click();
+  await on.getByText("Your 2 app passwords end as well when you turn it on.").waitFor();
+  await look("owner-recovering-scan", on);
   await connect(someone);
   assert.equal(box.own.password, NEW);
+  // On paper too.
+  await on.emulateMedia({ media: "print" });
+  assert(await on.getByText(`Mailbox: ${at("arjun")}`).isVisible(), "printed codes name their mailbox");
+  if (folder) await on.screenshot({ path: path.join(folder, "owner-codes-print.png"), fullPage: true });
+  await on.emulateMedia({ media: "screen" });
   await on.getByRole("checkbox").check();
   await button("Continue", on).click();
   await title("Two-step sign-in is on");
+  await on.getByText("Your 2 old app passwords have ended.").waitFor();
+  await look("owner-ready-ended", on);
   await button("Back to the overview", on).click();
   await button("Turn off two-step sign-in", on).click();
   await on.getByRole("dialog").getByLabel("Password of your mailbox").fill(NEW);
