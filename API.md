@@ -3288,6 +3288,7 @@ Opens the mailbox besides its password. The secret is not known here.
 
 | Field | Type | Notes |
 |---|---|---|
+| `active_sync` | boolean | Made for a phone with ActiveSync ("Exchange"). Others do not work there; optional |
 | `created_at` | date-time or null | optional |
 | `description` | string | As the owner of the mailbox wrote it. May be empty |
 | `expires_at` | date-time or null | Absent if it does not expire; optional |
@@ -3818,6 +3819,7 @@ The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country
 
 | Field | Type | Notes |
 |---|---|---|
+| `active_sync` | boolean | For a phone with ActiveSync ("Exchange"): only such an app password works there. It also works for mail, calendar and contacts, but not for filters. 409 if the mailbox may not use ActiveSync; optional |
 | `code` | string or null | From the app of the owner, with two-step sign-in; optional |
 | `days` | integer or null | 1 to 3650. Absent: it does not expire; at least 0; optional |
 | `description` | string | 1 to 60 letters, for example the phone it is for |
