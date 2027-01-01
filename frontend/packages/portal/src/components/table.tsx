@@ -144,7 +144,7 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
             </tbody>
           </table>
         </div>
-        {more && <div data-slot="more-columns" aria-hidden className={`pointer-events-none absolute inset-y-0 end-0 w-12 bg-linear-to-l from-foreground/20 to-transparent ${selection ? "rounded-ee-xl" : "rounded-e-xl"}`} />}
+        {more && <div data-slot="more-columns" aria-hidden className={`pointer-events-none absolute inset-y-0 end-0 w-8 bg-linear-to-l from-foreground/15 to-transparent ${selection ? "rounded-ee-xl" : "rounded-e-xl"}`} />}
         </div>
       </div>
       {list.more && (

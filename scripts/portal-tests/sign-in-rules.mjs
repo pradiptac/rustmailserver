@@ -487,7 +487,7 @@ await part("lists", async () => {
   step("a window dims the page, and on a tablet the list of mailboxes shows every state");
 
   const entry = (resource_type, detail, id) => ({ id, action: "mailbox.created", resource_type, resource_id: id, detail, actor_user_id: null, actor_name: null, actor_email: null, customer_id: null, reseller_id: null, ip: null, request_id: null, created_at: new Date().toISOString() });
-  await page.route("**/api/v1/audit-logs?*", (route) => route.fulfill({ json: { data: [
+  await page.route(/\/api\/v1\/audit-logs(\?|$)/, (route) => route.fulfill({ json: { data: [
     entry("mailbox", { address: "extraordinarily.long.address.of.the.accounts.receivable@northwind-demo.example" }, "01900000-0000-7000-8000-0000000000a1"),
     entry("customer", { name: "Kestrel Joinery and Interior Works Private Limited" }, "01900000-0000-7000-8000-0000000000a2"),
   ] } }));
@@ -506,14 +506,22 @@ await part("lists", async () => {
   });
   assert.deepEqual(broken, [], "names are not broken inside words");
   await look("audit-about");
-  await page.unroute("**/api/v1/audit-logs?*");
+  await page.unroute(/\/api\/v1\/audit-logs(\?|$)/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const name of ["Open menu", "More"]) {
+    await button(name).click();
+    await page.getByRole("dialog", { name: "Menu" }).waitFor();
+    await page.keyboard.press("Escape");
+    await gone(page.getByRole("dialog", { name: "Menu" }));
+    assert(await focused(button(name)), `the focus is back at "${name}"`);
+  }
   await page.setViewportSize(size);
   step("the audit log breaks names between words");
 });
 
 await part("lost", async () => {
   world.boxes = { two_step_days: null, networks: [] };
-  const box = Object.assign(api.find("arjun"), { two_step: "on", two_step_exempt: false, two_step_due_at: null, two_step_locked: false, own: { password: PASSWORD, codes: ["aaaa-bbbb-cccc-dddd", "eeee-ffff-0000-1111"], apps: [1, 2].map((id) => ({ id: String(id), name: `Phone ${id}`, created_at: new Date().toISOString(), phone: false })) } });
+  const box = Object.assign(api.find("arjun"), { two_step: "on", two_step_exempt: false, two_step_due_at: null, two_step_locked: false, own: { password: PASSWORD, codes: ["aaaa-bbbb-cccc-dddd", "eeee-ffff-0000-1111"], apps: [1, 2].map((id) => ({ id: String(id), kind: "app_password", description: `Phone ${id}`, created_at: new Date().toISOString(), expires_at: null })) } });
   const someone = await guest();
   const { on, title } = someone;
   // From the webmail, which asks for a code, people come here.

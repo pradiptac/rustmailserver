@@ -141,7 +141,7 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
           {
             header: "Address",
             cell: (row) => (
-              <span className="sm:max-lg:block sm:max-lg:min-w-40 sm:max-lg:wrap-anywhere">
+              <span className="sm:max-lg:block sm:max-lg:min-w-36 sm:max-lg:wrap-anywhere">
                 <LinkTo to="mailbox" id={row.id}>{row.address}</LinkTo>
                 {/* On a tablet, so that the state of the mailbox stays in sight. */}
                 {row.display_name && <span className="hidden font-normal text-muted-foreground sm:max-lg:block">{row.display_name}</span>}
@@ -209,7 +209,7 @@ export function Storage({ box }: { box: Mailbox }) {
   if (typeof box.used_bytes !== "number") return <>{bytes(box.quota_bytes)}, not measured yet</>;
   const share = box.used_bytes / box.quota_bytes;
   return (
-    <span className="block min-w-28 tabular-nums lg:min-w-36">
+    <span className="block min-w-24 tabular-nums lg:min-w-36">
       {bytes(box.used_bytes)} of {bytes(box.quota_bytes)}
       <Progress className="mt-1.5 h-1.5" tone={share >= 0.9 ? "error" : "default"} value={share} max={1} aria-label="Used storage" />
     </span>
