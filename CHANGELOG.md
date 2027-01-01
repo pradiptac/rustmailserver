@@ -24,8 +24,18 @@ Stricter sign-in, phones and a new look.
 - Sign-ins show their country, and lists of people show their last sign-in.
 - A reseller, or the platform, can lift a rule for a company that locked itself out.
 
+**Phones**
+
+- Calendar and contacts work on phones and in other programs, by CalDAV and CardDAV. An administrator can switch it off for a mailbox.
+- iPhone: a QR code on "Security of my mailbox" sets up mail, calendar and contacts. There is no password in it.
+- ActiveSync, off for everybody until the operator switches it on (`ACTIVE_SYNC=on`), then for each company and mailbox. **Ask a lawyer about the licence of Microsoft before.** People see and remove their phones. Nobody can erase a phone from here.
+- App passwords open mail programs and phones only, no longer the webmail.
+
 **Repaired**
 
+- Brands without a logo showed that of the webmail's maker. Now they show their name.
+- Reports name gaps of the mail log only from the time when the mailbox existed.
+- Whoever invites somebody has to choose the role. Before, the most powerful one was chosen already.
 - Mailboxes that were deleted together held up each other: each one that was finished began the 15 minutes anew in which the addresses of the others rest.
 - Whoever had a mailbox could ask the mail server when somebody else is busy, also at another customer. It told only the times, no titles. This is closed; colleagues who want to see each other's times share their calendar.
 
