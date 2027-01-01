@@ -1206,12 +1206,15 @@ def kills():
                                  lambda: kim.locked(False, 90) and both([ALL]))
     company.rule(14)
 
-    def about_to_set_up(in_time=False):
-        row = kim.settled()
-        if row["two_step"]:
+    def without_two_step():
+        if kim.settled()["two_step"]:
             # An administrator takes it away. The mailbox waits again then.
             kim.act(company.boss, "password", {"password": PASSWORD, "remove_two_step": True})
             owner.password = PASSWORD
+            kim.settled()
+
+    def about_to_set_up(in_time=False):
+        without_two_step()
         is_open() if in_time else is_locked()
         owner.secret = None
         link = company.boss.ask("POST", f"/mailboxes/{kim.id}/two-step/link", {"link": True})["security_link"]
@@ -1268,12 +1271,16 @@ def kills():
         check(f"{title}: all is right afterwards", right(), True)
         gate.rest()
 
+    def has_time():
+        without_two_step()
+        is_open()
+
     def exempt():
         company.boss.ask("PATCH", f"/mailboxes/{kim.id}", {"two_step_exempt": True})
 
-    meanwhile("the rule ends while it locks", is_open, lambda: time_passes(kim), lambda: company.rule(None), lambda: kim.settled() and both([ALL]))
+    meanwhile("the rule ends while it locks", has_time, lambda: time_passes(kim), lambda: company.rule(None), lambda: kim.settled() and both([ALL]))
     company.rule(14)
-    meanwhile("an exemption comes while it locks", is_open, lambda: time_passes(kim), exempt, lambda: kim.settled() and both([ALL]))
+    meanwhile("an exemption comes while it locks", has_time, lambda: time_passes(kim), exempt, lambda: kim.settled() and both([ALL]))
     kim.change(company.boss, two_step_exempt=False)
     meanwhile("the day comes while it writes what the owner set up", lambda: about_to_set_up(True), confirms, lambda: time_passes(kim), has_it)
 
@@ -1449,12 +1456,18 @@ def changes():
         back(box, "orders" + first.split("@")[0])
         still("taken back: as before", phone=False)
         hand_over(box, True)
+        # For the copy the mail server gets a password that nobody knows. All the owner had goes
+        # with the old one, two-step sign-in as well. So the mailbox is locked, as the company asks.
+        had, owner.secret = owner.secret, None
         still("handed over with the old mail: nothing opens it", phone=False)
         back(box, "more" + first.split("@")[0])
         still("taken back: nothing opens it", phone=False)
         password(box, THIRD)
-        opened = still("a new password after that", phone=False)
-        owner.secret and check("it opens the webmail with the code", opened)
+        still("a new password after that alone opens nothing", phone=False)
+        if had:
+            check(f"{name}: nor with the code of before", by_webmail(box.address, THIRD, "home", totp(had)), False)
+            sets_up(box)
+            check(f"{name}: with a link it is set up again", still("as before", phone=False))
         password(box, PASSWORD, remove_two_step=True)
         owner.secret = None
         still("a new password without the second step: it waits for its owner", phone=False)
@@ -1464,6 +1477,20 @@ def changes():
         check("its owner comes back with a link", by_webmail(box.address, PASSWORD, "home", totp(owner.secret)))
         check("and gets a new phone in", opens(box, owner.app_password("phone"), "home"), PROGRAMS)
         check("mail server and database agree", agrees(box))
+
+    # Nobody asks for it here, so nothing locks the mailbox. It is a note and no check: whether the
+    # second step should come back is not for this test to say.
+    company.rule(None)
+    nora = company.mailbox("nora")
+    people[nora] = Owner(nora)
+    sets_up(nora)
+    hand_over(nora, True)
+    back(nora, "morenora")
+    password(nora, ANOTHER)
+    nora.settled()
+    note(f"without a rule, handed over with the old mail and taken back: two-step sign-in {nora.row()['two_step']}, the new password alone opens {opens(nora, ANOTHER)}")
+    check("the password of before opens nothing", opens(nora, PASSWORD), [])
+    check("mail server and database agree", agrees(nora))
 
 
 # ------------------------------------------------------------------ the portals
