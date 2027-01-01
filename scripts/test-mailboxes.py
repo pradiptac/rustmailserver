@@ -239,26 +239,19 @@ def main(customer):
     expect("the list", call("GET", path)["items"], [])
     ok("app passwords are listed and revoked")
 
-    def own_password(new, current):
-        change = {"singleton": {"currentSecret": current, "secret": new}}
-        done = jmap(anna, "x:AccountPassword/set", {"update": change}, password=current)
-        return "singleton" in (done.get("updated") or {})
-
-    expect("eleven characters, set by the owner", own_password("k7#Qz9!xWp2", PASSWORD), False)
-    expect("twelve characters", own_password("k7#Qz9!xWp2m", PASSWORD), True)
-    expect("the way back", own_password(PASSWORD, "k7#Qz9!xWp2m"), True)
-    ok("a password set in the webmail is as long as one set in our portals")
-
+    # Whoever has an open webmail or the password alone must not take the mailbox over.
     key = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
     url = f"otpauth://totp/Mail:{anna}?secret={key}&issuer=Mail&algorithm=SHA1&digits=6&period=30"
-    otp = {"otpUrl": url, "otpCode": totp(key)}
-    change = {"singleton": {"currentSecret": PASSWORD, "otpAuth": otp}}
-    done = jmap(anna, "x:AccountPassword/set", {"update": change})
-    expect("two-step sign-in", "singleton" in (done.get("updated") or {}), True)
+    for what, change in (("password", {"secret": "k7#Qz9!xWp2m"}), ("second step", {"otpAuth": {"otpUrl": url, "otpCode": totp(key)}})):
+        done = jmap(anna, "x:AccountPassword/set", {"update": {"singleton": {"currentSecret": PASSWORD, **change}}})
+        expect(f"a new {what} past our page", done.get("type"), "forbidden")
+    ok("password and two-step sign-in change on our page only")
+
+    second_step(a)
     expect("sign-in without a code", inbox(anna), None)
     act(a, "password", {"password": OTHER}, 202)
     expect("the same after a new password", inbox(anna, OTHER), None)
-    expect("two-step sign-in is shown", call("GET", f"/mailboxes/{a}")["two_step"], True)
+    expect("two-step sign-in is shown", call("GET", f"/mailboxes/{a}")["two_step"], "on")
     act(a, "password", {"password": PASSWORD, "remove_two_step": True}, 202)
     expect("sign-in after its removal", inbox(anna), before)
     ok("a new password keeps two-step sign-in, or removes it if asked")

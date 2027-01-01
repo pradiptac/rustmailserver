@@ -60,6 +60,10 @@ async function call(method, path, body, status = 200) {
     body: body && JSON.stringify(body),
   });
   const text = await reply.text();
+  if (reply.status === 403 && text.includes("CONFIRMATION_NEEDED")) {
+    sql("UPDATE identity.user_sessions SET confirmed_at = now() WHERE revoked_at IS NULL");
+    return call(method, path, body, status);
+  }
   assert.equal(reply.status, status, `${method} ${path}: ${text}`);
   return text ? JSON.parse(text).data : undefined;
 }
@@ -234,15 +238,37 @@ async function people() {
   step("sending switched off covers the webmail, IMAP switched off does not");
 }
 
+/** What the owner does on the page "Security of my mailbox", with a link of the administrator. */
+async function secondStep(address) {
+  const { security_link } = await call("POST", `/mailboxes/${ids[address]}/two-step/link`, { link: true }, 202);
+  let cookie;
+  const page = async (path, body) => {
+    const reply = await fetch(`${API}/mailbox-security${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(cookie && { cookie }) },
+      body: JSON.stringify(body),
+    });
+    const text = await reply.text();
+    assert.equal(reply.status, 200, `${path}: ${text}`);
+    cookie = reply.headers.get("set-cookie")?.split(";")[0] ?? cookie;
+    return JSON.parse(text).data;
+  };
+  await page("/open", { token: security_link.split("#token=")[1], password: PASSWORD });
+  const { secret } = await page("/two-step/begin", { password: PASSWORD });
+  await page("/two-step/confirm", { code: totp(secret) });
+  // A code is good once.
+  await sleep(30_000 - (Date.now() % 30_000));
+  return secret;
+}
+
 /** Mail users switch on two-step sign-in themselves. The webmail then works with tokens. */
 async function twoSteps() {
-  const secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
-  const accountId = await accountOf(BEN);
-  const otpUrl = `otpauth://totp/Mail:${BEN}?secret=${secret}&issuer=Mail&algorithm=SHA1&digits=6&period=30`;
-  const change = (otpAuth) =>
-    jmap(BEN, "x:AccountPassword/set", { accountId, update: { singleton: { currentSecret: PASSWORD, otpAuth } } });
-  const on = await change({ otpUrl, otpCode: totp(secret) });
-  assert(on.updated, JSON.stringify(on));
+  const past = await jmap(BEN, "x:AccountPassword/set", {
+    accountId: await accountOf(BEN),
+    update: { singleton: { currentSecret: PASSWORD, secret: `${PASSWORD}-new` } },
+  });
+  assert.equal(past.error, "forbidden", "an open webmail cannot change the password");
+  const secret = await secondStep(BEN);
   assert.equal((await raw("/jmap/session", { user: BEN })).status, 402);
   const page = await open(BEN, WEBMAIL, () => totp(secret));
   await page.reload();
@@ -491,13 +517,7 @@ async function nodes() {
   const host = `t${letters}-mail.localhost:${PROXY}`;
   await until("the webmail of the brand", async () =>
     (await raw("/api/config", { headers: { host } })).status === 200);
-  const secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
-  const otpUrl = `otpauth://totp/Mail:${CARA}?secret=${secret}&issuer=Mail&algorithm=SHA1&digits=6&period=30`;
-  const on = await jmap(CARA, "x:AccountPassword/set", {
-    accountId: await accountOf(CARA),
-    update: { singleton: { currentSecret: PASSWORD, otpAuth: { otpUrl, otpCode: totp(secret) } } },
-  });
-  assert(on.updated, JSON.stringify(on));
+  const secret = await secondStep(CARA);
   for (const origin of [`http://${host}`, WEBMAIL]) {
     const branded = await open(CARA, origin, () => totp(secret));
     await branded.reload();
