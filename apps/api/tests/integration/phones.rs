@@ -532,9 +532,12 @@ async fn an_app_password_for_exchange_follows_the_switches() {
     assert!(o.w.engine.account(ANNA).unwrap().credentials.is_empty());
     o.company(true).await.expect(200);
     o.w.provision_later().await;
+    // The worker of `make` stops with its answer, and must not have begun something else.
     o.own(json!({"active_sync": false})).await;
+    o.w.provision().await;
     owner.make(exchange()).await.expect_error(409, "CONFLICT");
     o.own(json!({"active_sync": true})).await;
+    o.w.provision().await;
 
     let made = owner.make(exchange()).await.expect(201);
     assert_eq!(
