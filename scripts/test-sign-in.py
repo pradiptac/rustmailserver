@@ -522,13 +522,18 @@ class Company:
         return {name: found[name] for name in ("set_up", "missing", "locked", "exempt")}
 
 
-def time_passes(*boxes, by="1 second"):
-    """The date has come. Only that changes, as if time had passed: no trigger takes it for a new rule."""
+def knows(column):
+    """Whether these programs are so new that they have it. Without it the test does without what belongs to it."""
+    return sql(f"SELECT count(*) FROM information_schema.columns WHERE table_schema = 'mail' AND table_name = 'mailboxes' AND column_name = '{column}'") == "1"
+
+
+def time_passes(*boxes, reminded=True):
+    """The date has come, a day after the last reminder. Only that changes, as if time had passed: no
+    trigger takes it for a new rule."""
     ids = ", ".join(f"'{box.id}'" for box in boxes)
+    told = "two_step_told = coalesce(two_step_told, 1), two_step_told_at = now() - interval '25 hours'," if knows("two_step_told_at") and reminded else ""
     sql(f"""SET session_replication_role = replica;
-            UPDATE mail.mailboxes SET two_step_due_at = now() - interval '{by}', next_run_at = now(),
-                -- Nobody is locked who was never reminded.
-                two_step_told = coalesce(two_step_told, 1) WHERE id IN ({ids})""")
+            UPDATE mail.mailboxes SET two_step_due_at = now() - interval '1 second', {told} next_run_at = now() WHERE id IN ({ids})""")
 
 
 # ------------------------------------------------------------------ mailboxes and their owners
@@ -922,6 +927,33 @@ def rule():
     check("without the rule it opens at once", (opens(emil), agrees(emil)), (ALL, True))
     check("whoever has set it up keeps it", (opens(clara), agrees(clara)), ([], True))
 
+    if not knows("two_step_told_at"):
+        return note("these programs do not know yet when somebody was reminded")
+    print("\nNobody is locked who could not know or do anything")
+    fred, gina = company.mailbox("fred"), company.mailbox("gina")
+    stop(NOTIFIER)
+    company.rule(14)
+    time_passes(fred, reminded=False)
+    until("the worker was there", lambda: fred.row()["next_run_at"] > datetime.datetime.now(datetime.timezone.utc).isoformat())
+    check("without a reminder the date alone locks nobody", (fred.row()["two_step_locked"], opens(fred)), (False, ALL))
+    again(NOTIFIER)
+    until("he is reminded", lambda: has(fred, PASSWORD, "Set up two-step sign-in for"), 120)
+    until("and that is written down", lambda: fred.row()["two_step_told_at"], 90)
+    sql(f"UPDATE mail.mailboxes SET next_run_at = now() WHERE id = '{fred.id}'")
+    fred.settled()
+    check("on the same day he can still get in", (fred.row()["two_step_locked"], opens(fred)), (False, ALL))
+    time_passes(fred)
+    fred.locked()
+    check("a day later he cannot", (opens(fred), agrees(fred)), ([], True))
+    gina.act(company.boss, "suspend", {"reason": "admin"})
+    time_passes(gina)
+    gina.settled()
+    check("who was suspended when the day came is not locked", gina.row()["two_step_locked"], False)
+    gina.act(company.boss, "restore")
+    days = datetime.datetime.fromisoformat(gina.row()["two_step_due_at"]) - datetime.datetime.now(datetime.timezone.utc)
+    check("and has her days again afterwards", (days.days, opens(gina)), (13, ALL))
+    company.rule(None)
+
 
 # ------------------------------------------------------------------ networks
 
@@ -1065,7 +1097,7 @@ def networks():
     end_bans()
     came = knocks(nora, ANOTHER, "home", 130)
     note(f"a wrong password, 130 times: {came}; banned: {bans()}")
-    check("guessing ends with a ban after 100", (came["in"], came["refused"] <= 101, bans()), (0, True, [f"{NETS['home']}.1"]))
+    check("guessing ends with a ban, at once here: the tries before it still count after a ban was lifted", (came["in"], came["refused"] <= 101, bans()), (0, True, [f"{NETS['home']}.1"]))
     check("which closes every way from there, for everybody", [one for one in opens(paul, place="home") if ":" not in one], [])
     end_bans()
     never_banned("home", True)
