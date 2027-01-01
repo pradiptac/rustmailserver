@@ -129,11 +129,13 @@ pub async fn take(
         counts: mut sign_ins,
         taken_back,
         wrong_networks,
+        refused_addresses,
     } = people::sign_ins(&recent, &known, now);
     sign_ins.retain(|key, _| writable.contains(&key.day));
     let added = sign_ins.len();
     refused::take_back(&mut tx, countries, taken_back).await?;
     refused::count(&mut tx, wrong_networks).await?;
+    refused::count_addresses(&mut tx, refused_addresses).await?;
     seen::note(&mut tx, seen::of(countries, &sign_ins)).await?;
     store_sign_ins(&mut tx, sign_ins).await?;
     let mut unknown = people::unknown(&recent, &known, now);

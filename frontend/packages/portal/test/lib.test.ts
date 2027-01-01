@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { actionsFor, actionText } from "../src/features/security/actions.ts";
 import { brandColors } from "../src/lib/brand-colors.ts";
 import { ago, bytes, country, date, initials, money, network, paise, words } from "../src/lib/format.ts";
+import { networkError } from "../src/lib/networks.ts";
 import { messagesIn, periodsIn, rangeOf } from "../src/lib/periods.ts";
 import { barFor, type MenuItem } from "../src/lib/portal.ts";
 import { safeNext } from "../src/lib/next-page.ts";
@@ -149,4 +150,13 @@ test("the bar of phones has the first four pages that a person may see", () => {
 test("one address is written without the size of its network, and countries have names", () => {
   assert.deepEqual(["203.0.113.7/32", "203.0.113.0/24", "2001:db8::1/128", "2001:db8::/48"].map(network), ["203.0.113.7", "203.0.113.0/24", "2001:db8::1", "2001:db8::/48"]);
   assert.deepEqual(["IN", "??"].map(country), ["India", "??"]);
+});
+
+test("a wrong network is named where it is typed", () => {
+  for (const right of ["203.0.113.7", "203.0.113.0/24", "172.15.0.1", "2001:db8:1::/48", "2001:db8::7", "8.0.0.0/8"]) assert.equal(networkError(right), null, right);
+  for (const wrong of ["", "hello", "203.0.113", "203.0.113.256", "203.0.113.07", "203.0.113.0/33", "203.0.113.0/", "1.2.3.4/8/8", "2001:db8:::1", "2001:db8::/129", "[::1]", "a:b"]) {
+    assert.match(networkError(wrong) ?? "", /is not an address/, wrong);
+  }
+  for (const wide of ["0.0.0.0/0", "64.0.0.0/7", "::/0", "2000::/3"]) assert.match(networkError(wide) ?? "", /too large/, wide);
+  for (const own of ["192.168.1.5", "10.0.0.0/8", "172.31.0.1", "100.64.0.1", "127.0.0.1"]) assert.match(networkError(own) ?? "", /inside your own network/, own);
 });

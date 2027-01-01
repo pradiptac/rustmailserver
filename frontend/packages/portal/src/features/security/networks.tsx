@@ -1,9 +1,10 @@
 "use client";
 
 import { MapPin, X } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Field } from "../../components/form";
 import { network } from "../../lib/format";
+import { networkError } from "../../lib/networks";
 import { Alert } from "../../ui/alert";
 import { Button } from "../../ui/button";
 
@@ -24,13 +25,18 @@ export function NetworkList({ list, change, mine, error }: {
   error?: string;
 }) {
   const field = useRef<HTMLDivElement>(null);
+  const [wrong, setWrong] = useState<string | null>(null);
   const input = () => field.current?.querySelector("input");
   const add = (more: string[]) => change([...new Set([...list, ...more])]);
   function take() {
     const now = input();
     if (!now) return;
-    add(typed(now.value));
-    now.value = "";
+    const all = typed(now.value);
+    const refused = all.filter((one) => networkError(one));
+    add(all.filter((one) => !refused.includes(one)));
+    setWrong(refused.map(networkError)[0] ?? null);
+    // What is wrong stays, to be corrected.
+    now.value = refused.join(" ");
     now.focus();
   }
   const known = list.some((one) => one === mine || one === `${mine}/32` || one === `${mine}/128`);
@@ -74,7 +80,8 @@ export function NetworkList({ list, change, mine, error }: {
             name="network"
             placeholder="203.0.113.7 or 203.0.113.0/24"
             hint="At most 20 in the list."
-            error={error}
+            error={wrong ?? error}
+            onInput={() => setWrong(null)}
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}

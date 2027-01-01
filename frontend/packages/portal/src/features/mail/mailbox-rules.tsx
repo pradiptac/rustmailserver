@@ -4,7 +4,7 @@ import { Hourglass, LockKeyhole, ShieldCheck, UserRoundCheck } from "lucide-reac
 import { useCallback, useEffect, useState } from "react";
 import { CountrySource, From } from "../../components/country";
 import { FormDialog } from "../../components/dialog";
-import { Field, text } from "../../components/form";
+import { Checkbox, Field, text } from "../../components/form";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
 import { Badge, Card, Figures, Loaded, Loading, Stat } from "../../components/ui";
@@ -202,6 +202,10 @@ function ChangeNetworks({ customer, own, rules, save, close }: Change & { custom
           <>
             <NetworkAdvice />
             <NetworkList list={list} change={setList} mine={mine} error={fields.networks} />
+            <Alert tone="warning">
+              After 100 refusals within an hour the mail server blocks an address for an hour, for everybody there. So a mistake in this list can shut out a
+              whole office, and the block does not end when you correct the list.
+            </Alert>
             <p className="text-muted-foreground">Nothing changes yet. First you see who would be locked out.</p>
           </>
         )
@@ -213,6 +217,7 @@ function ChangeNetworks({ customer, own, rules, save, close }: Change & { custom
 function Affected({ preview, own }: { preview: NetworksPreview; own: boolean }) {
   const { mailboxes_outside: outside, sign_ins: rows } = preview;
   if (preview.networks.length === 0) return <p>All mailboxes can then be opened from everywhere again, with their password or an app password.</p>;
+  const bothKinds = rows?.some((row) => row.also_at);
   return (
     <div className="space-y-4">
       <div className="space-y-1.5">
@@ -221,13 +226,15 @@ function Affected({ preview, own }: { preview: NetworksPreview; own: boolean }) 
       </div>
       {outside > 0 ? (
         <Alert tone="warning">
-          <p className="font-medium">{number(outside)} of {boxes(preview.mailboxes_limited)} {outside === 1 ? "was" : "were"} opened from elsewhere in the last {preview.days} days.</p>
-          <p>That would not work any more, also not with an app password or on a phone. Exempt people who travel or work from home, on the page of their mailbox.</p>
+          <p className="font-medium">{number(outside)} of {boxes(preview.mailboxes_limited)} {outside === 1 ? "was" : "were"} opened from elsewhere in the last {preview.days} days, or refused there.</p>
+          <p>From there it does not work with this list, also not with an app password or on a phone. Exempt people who travel or work from home, on the page of their mailbox.</p>
         </Alert>
       ) : (
         <Alert tone="success">Nobody has opened a mailbox from elsewhere in the last {preview.days} days.</Alert>
       )}
-      {own && !preview.covers_you && <Alert tone="warning">You are at {preview.your_address} now, which is not in the list. From here you could not open your mailbox either.</Alert>}
+      {bothKinds && (
+        <Alert tone="info">Some were also opened from your networks with the other kind of address. Offices often have two, one for IPv4 and one for IPv6. If both are yours, add both.</Alert>
+      )}
       {rows === null || rows === undefined ? (
         outside > 0 && <p className="text-muted-foreground">Who that is, you see with the right to the mail log.</p>
       ) : (
@@ -239,9 +246,9 @@ function Affected({ preview, own }: { preview: NetworksPreview; own: boolean }) 
                   <li key={`${row.mailbox} ${row.way} ${row.network}`} className="flex flex-wrap justify-between gap-x-4 px-3 py-2">
                     <span className="min-w-0">
                       <span className="block font-medium wrap-anywhere">{row.address}</span>
-                      <span className="block text-muted-foreground">{WAYS[row.way]}, last on {dateTime(row.last_at)}</span>
+                      <span className="block text-muted-foreground">{WAYS[row.way]}, last on {dateTime(row.last_at)}{row.refused && ", refused"}</span>
                     </span>
-                    <span className="min-w-0"><From address={row.network} code={row.country} /></span>
+                    <span className="min-w-0"><From address={row.network} code={row.country} />{row.also_at && <span className="block text-muted-foreground">also from {row.also_at}</span>}</span>
                   </li>
                 ))}
               </ul>
@@ -250,6 +257,15 @@ function Affected({ preview, own }: { preview: NetworksPreview; own: boolean }) 
             <CountrySource source={preview.country_source} />
           </>
         )
+      )}
+      {own && !preview.covers_you && (
+        <Alert tone="warning">
+          <p>
+            <strong className="font-medium">You would shut yourself out.</strong> You are at {preview.your_address} now, which is not in the list. From here you could
+            not open your mailbox any more.
+          </p>
+          <div className="pt-2"><Checkbox label="I am not in the office now, and the list is right" required /></div>
+        </Alert>
       )}
     </div>
   );

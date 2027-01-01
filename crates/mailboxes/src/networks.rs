@@ -79,7 +79,7 @@ pub fn covers(networks: &[IpNetwork], address: IpAddr) -> bool {
     networks.is_empty() || networks.iter().any(|network| network.contains(address))
 }
 
-/// Somebody who signed in from outside the list.
+/// Somebody who signed in from outside the list, or tried to with the right password.
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct OutsideSignIn {
     pub mailbox: Uuid,
@@ -93,6 +93,11 @@ pub struct OutsideSignIn {
     pub country: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub last_at: OffsetDateTime,
+    /// The last time the networks that are allowed now refused it already.
+    pub refused: bool,
+    /// From where in the list the same mailbox was opened, if that was with the other kind of
+    /// address. Most often both are the same office, which has one for IPv4 and one for IPv6.
+    pub also_at: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
@@ -106,7 +111,8 @@ pub struct NetworksPreview {
     pub days: u16,
     /// Mailboxes that the list would hold for.
     pub mailboxes_limited: i64,
-    /// How many of them were opened from outside the list in these days.
+    /// How many of them were opened from outside the list in these days, or were to be opened
+    /// with the right password.
     pub mailboxes_outside: i64,
     /// Newest first, at most 200: one for each mailbox, way and network. Absent without the
     /// right to see the mail log.
@@ -159,15 +165,24 @@ impl Mailboxes {
                               network(set_masklen(s.address, CASE family(s.address) WHEN 4 THEN 24 ELSE 48 END))
                                   AS network,
                               max(s.last_at) AS last_at,
-                              (array_agg(s.address ORDER BY s.last_at DESC))[1] AS address
+                              (array_agg(s.address ORDER BY s.last_at DESC))[1] AS address,
+                              (array_agg(s.result ORDER BY s.last_at DESC))[1] AS result
                        FROM trace.sign_ins s
-                       WHERE s.customer_id = $1 AND s.result = 'ok' AND s.address IS NOT NULL
+                       WHERE s.customer_id = $1 AND s.result IN ('ok', 'wrong_network')
+                         AND s.address IS NOT NULL
                          AND s.day >= (now() AT TIME ZONE 'UTC')::date - $3::integer
                          AND NOT s.address <<= ANY($2::inet[])
                        GROUP BY 1, 2, 3)
                    SELECT o.mailbox_id AS "mailbox!", m.local_part || '@' || d.name AS "name!",
                           o.way, text(o.network) AS "network!", o.address AS "address!",
-                          o.last_at AS "last_at!", count(*) OVER () AS "total!",
+                          o.last_at AS "last_at!", o.result = 'wrong_network' AS "refused!",
+                          (SELECT s.address FROM trace.sign_ins s
+                           WHERE s.mailbox_id = o.mailbox_id AND s.result = 'ok'
+                             AND s.day >= (now() AT TIME ZONE 'UTC')::date - $3::integer
+                             AND family(s.address) <> family(o.address)
+                             AND s.address <<= ANY($2::inet[])
+                           ORDER BY s.last_at DESC LIMIT 1) AS also_at,
+                          count(*) OVER () AS "total!",
                           (SELECT count(DISTINCT x.mailbox_id) FROM outside x
                            JOIN mail.mailboxes y ON y.id = x.mailbox_id AND y.customer_id = $1
                                AND y.kind = 'person' AND NOT y.networks_exempt
@@ -199,6 +214,8 @@ impl Mailboxes {
                 last_address: address.to_string(),
                 country: countries.of(address).map(str::to_owned),
                 last_at: row.last_at,
+                refused: row.refused,
+                also_at: row.also_at.map(|address| address.ip().to_string()),
             })
         });
         let your_address = client.ip.to_canonical();

@@ -134,6 +134,8 @@ impl Scene {
              WHERE customer_id = $1",
             "INSERT INTO trace.wrong_networks (mailbox_id, customer_id, since, last_at, count, way)
              SELECT id, $1, now(), now(), 3, 'imap' FROM mail.mailboxes WHERE customer_id = $1",
+            "INSERT INTO trace.refused_addresses (hour, address, customer_id, count, networks, last_at)
+             VALUES (date_trunc('hour', now()), '203.0.113.77', $1, 3, 1, now())",
             "INSERT INTO mail.handovers (mailbox_id, shared_id, domain_id, customer_id, folder,
                  old_mail, next_run_at)
              SELECT p.id, s.id, p.domain_id, $1, 'Zorbax Quillon', 'done', 'infinity'

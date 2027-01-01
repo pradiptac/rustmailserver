@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT v.address AS \"address!\", s.way FROM trace.sign_ins s\n           JOIN mail.mailbox_details v ON v.id = s.mailbox_id AND v.customer_id = $1\n           WHERE s.customer_id = $1 AND s.result IN ('wrong_password', 'wrong_network')\n             AND s.day = ($3::timestamptz AT TIME ZONE 'UTC')::date\n             AND s.address <<= $2 AND s.last_at >= $3\n           ORDER BY 1, 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "way",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.sign_ins",
+            "name": "way"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Inet",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "89cc5abbfd12f87fec109416d6f00eeae37ec49950d675cf5d05d84432006727"
+}

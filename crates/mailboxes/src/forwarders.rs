@@ -465,6 +465,20 @@ impl Mailboxes {
         Ok(forwarder)
     }
 
+    /// Whether somebody would get mail of this address who does not get it now.
+    pub async fn adds_destinations(
+        &self,
+        actor: &Identity,
+        id: Uuid,
+        destinations: &[String],
+    ) -> Result<bool, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        let before = find(&mut tx, id).await?;
+        tx.commit().await?;
+        let wanted = parse_destinations(destinations, &Address::parse(&before.address)?)?;
+        Ok(wanted.iter().any(|one| !before.destinations.contains(one)))
+    }
+
     /// Replaces all destinations.
     pub async fn set_destinations(
         &self,

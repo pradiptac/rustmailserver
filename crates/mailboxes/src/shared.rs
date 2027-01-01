@@ -255,6 +255,25 @@ impl Mailboxes {
         })
     }
 
+    /// Whether somebody could open the mailbox who cannot now.
+    pub async fn adds_members(
+        &self,
+        actor: &Identity,
+        id: MailboxId,
+        members: &[Uuid],
+    ) -> Result<bool, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        find(&mut tx, id.as_uuid()).await?;
+        let before = sqlx::query_scalar!(
+            "SELECT member_id FROM mail.mailbox_members WHERE mailbox_id = $1",
+            id.as_uuid()
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(members.iter().any(|one| !before.contains(one)))
+    }
+
     /// Replaces all of them.
     pub async fn set_members(
         &self,

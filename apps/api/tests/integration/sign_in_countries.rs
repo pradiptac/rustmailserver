@@ -106,9 +106,21 @@ impl Office {
     }
 
     async fn refused(&self, name: &str, address: &str, times: usize) {
-        let at = OffsetDateTime::now_utc() - Duration::minutes(1);
-        let one = |_| self.event("security.ip-unauthorized", name, address, at);
+        self.turned_away("security.ip-unauthorized", name, address, times)
+            .await;
+    }
+
+    /// `kind` is what the mail server calls the refusal.
+    async fn turned_away(&self, kind: &str, name: &str, address: &str, times: usize) {
+        let at = last_minute();
+        let one = |_| self.event(kind, name, address, at);
         self.take(&(0..times).map(one).collect::<Vec<_>>()).await;
+    }
+
+    async fn next_hour(&self) {
+        self.w
+            .sql("UPDATE trace.refused_addresses SET hour = hour - interval '1 hour', last_at = last_at - interval '1 hour'")
+            .await;
     }
 
     /// Has used this mailbox from there for so long.
@@ -193,6 +205,16 @@ impl Office {
 }
 
 const NOBODY: [&str; 0] = [];
+
+/// A minute ago, or now if that was in the hour before: a test must not reach into two.
+fn last_minute() -> OffsetDateTime {
+    let now = OffsetDateTime::now_utc();
+    now - if now.minute() == 0 {
+        Duration::ZERO
+    } else {
+        Duration::minutes(1)
+    }
+}
 
 #[tokio::test]
 #[ignore = "needs services"]
@@ -537,6 +559,117 @@ async fn refusals_over_a_day_are_no_stubborn_program() {
     }
 }
 
+/// Six phones that nobody would notice one by one.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_office_hears_of_it_before_it_is_banned() {
+    let names = ["anna", "ben", "carla", "dora", "emil", "fritz"];
+    let o = Office::with(&names).await;
+    o.limit("{198.51.100.0/25}").await;
+    for name in names {
+        o.refused(name, INDIA, 8).await;
+    }
+    assert_eq!(o.told().await, NOBODY);
+    o.turned_away("security.ip-unauthorized", "anna", INDIA, 1)
+        .await;
+    o.turned_away("auth.failed", "ben", INDIA, 1).await;
+    let sent = o.warned().await;
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].to, o.admin.email);
+    for part in [
+        INDIA,
+        "50 times",
+        "anna@example.com",
+        "fritz@example.com",
+        "for an hour",
+        "does not end when you correct this",
+        "Sign-in rules",
+        "wrong password",
+    ] {
+        assert!(sent[0].text.contains(part), "{part}: {}", sent[0].text);
+    }
+    // Once in this hour, however long it goes on, and again in the next one.
+    o.turned_away("auth.failed", "ben", INDIA, 40).await;
+    assert_eq!(o.told().await, NOBODY);
+    o.next_hour().await;
+    o.turned_away("auth.failed", "ben", INDIA, 50).await;
+    assert_eq!(o.told().await, [o.admin.email.as_str()]);
+    // Hours are not added up: the mail server begins each one at nothing.
+    o.w.sql("DELETE FROM trace.refused_addresses").await;
+    o.turned_away("auth.failed", "ben", INDIA, 30).await;
+    o.next_hour().await;
+    o.turned_away("auth.failed", "ben", INDIA, 30).await;
+    assert_eq!(o.told().await, NOBODY);
+}
+
+/// Or everybody who guesses could write to all administrators.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_guesser_warns_nobody_and_a_neighbour_is_not_named() {
+    let o = Office::new().await;
+    turn_days(&o.db, 30).await.unwrap();
+    o.turned_away("auth.failed", "anna", BRAZIL, 60).await;
+    assert_eq!(o.told().await, NOBODY);
+    // Somebody of the company works there. Now it matters, and the whole /64 counts.
+    for (address, times) in [("2001:db8:1:7::1", 20), ("2001:db8:1:7:aaaa::2", 20)] {
+        o.turned_away("auth.failed", "anna", address, times).await;
+    }
+    o.signs_in("anna", "2001:db8:1:7::9", Duration::days(2))
+        .await;
+    assert_eq!(o.told().await, NOBODY);
+    // Another company at the same address makes it full.
+    let other = o.w.customer(None).await;
+    let neighbour = admin_of(&o.w, other).await;
+    assert!(!neighbour.is_empty());
+    o.w.deliver().await;
+    o.w.sql_with(format!(
+        "INSERT INTO trace.refused_addresses (hour, address, customer_id, count, networks, last_at)
+         SELECT hour, address, '{other}', 23, 0, last_at FROM trace.refused_addresses
+         WHERE family(address) = 6"
+    ))
+    .await;
+    let sent = o.warned().await;
+    assert_eq!(sent.len(), 1, "the neighbour has nobody there");
+    assert_eq!(sent[0].to, o.admin.email);
+    let text = &sent[0].text;
+    assert!(
+        text.contains("2001:db8:1:7::/64") && text.contains("40 times"),
+        "{text}"
+    );
+    assert!(!text.contains("63") && !text.contains("23 times"), "{text}");
+    assert!(!text.contains("Sign-in rules"), "{text}");
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_preview_shows_who_is_refused_already_and_the_other_kind_of_address() {
+    let o = Office::with(&["anna", "ben"]).await;
+    turn_days(&o.db, 30).await.unwrap();
+    // The list is in force. Only refusals tell of those outside.
+    o.limit("{198.51.100.0/25}").await;
+    o.signs_in("anna", GERMANY, NOW).await;
+    o.refused("anna", "2001:db8:1:7::1", 3).await;
+    o.signs_in("ben", INDIA, Duration::hours(1)).await;
+    let list = json!({"networks": ["198.51.100.0/25"]});
+    let reply = o.send(&o.token, "POST", "mailboxes/preview", list).await;
+    let data = reply.expect(200).data().clone();
+    assert_eq!(
+        (&data["mailboxes_outside"], &data["total"]),
+        (&json!(2), &json!(2))
+    );
+    let (anna, ben) = (&data["sign_ins"][0], &data["sign_ins"][1]);
+    assert_eq!(
+        (&anna["address"], &anna["refused"]),
+        (&json!(ANNA), &json!(true))
+    );
+    assert_eq!(anna["network"], "2001:db8:1::/48");
+    assert_eq!(anna["also_at"], GERMANY);
+    assert_eq!(
+        (&ben["refused"], &ben["also_at"]),
+        (&json!(false), &Value::Null)
+    );
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn a_preview_names_who_would_be_kept_out() {
@@ -548,8 +681,8 @@ async fn a_preview_names_who_would_be_kept_out() {
     o.signs_in("anna", "2001:db8:1:7::1", Duration::hours(4))
         .await;
     o.signs_in("ben", BRAZIL, Duration::hours(1)).await;
-    // Neither a refusal nor one who is exempt.
-    o.refused("carla", INDIA, 1).await;
+    // Neither a wrong password nor one who is exempt.
+    o.turned_away("auth.failed", "carla", INDIA, 1).await;
     o.w.sql("UPDATE mail.mailboxes SET networks_exempt = true WHERE local_part = 'ben'")
         .await;
     // Another customer signs in from the same place.

@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO trace.refused_addresses AS r\n             (hour, address, customer_id, count, networks, last_at)\n         SELECT * FROM unnest($1::timestamptz[], $2::inet[], $3::uuid[], $4::integer[],\n                              $5::integer[], $6::timestamptz[])\n         ON CONFLICT (hour, address, customer_id) DO UPDATE SET\n             count = r.count + excluded.count, networks = r.networks + excluded.networks,\n             last_at = greatest(r.last_at, excluded.last_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TimestamptzArray",
+        "InetArray",
+        "UuidArray",
+        "Int4Array",
+        "Int4Array",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "011aec63924b991159a47e8c21fc13a902030b743f9b75c577ec6fb8d5a5f444"
+}
