@@ -1422,14 +1422,14 @@ def changes():
         owner, first = people[box], box.address
         watches = [Watch(part) for part in tries(box)]
 
-        def still(what, phone=True):
+        def still(what, phone=True, locked=None):
             """Nobody gets in who could not before, and who could still can."""
             row = box.settled()
             box.address = row["address"]
             found = {"agrees": agrees(box), "locked": row["two_step_locked"], "two_step": row["two_step"],
                      "alone": [way for one in (PASSWORD, ANOTHER, THIRD) for way in opens(box, one, "home")],
                      "phone": opens(box, box.apps["phone"], "home"), "elsewhere": opens(box, box.apps["phone"])}
-            wanted = {"agrees": True, "locked": owner.secret is None, "two_step": owner.secret is not None, "alone": [],
+            wanted = {"agrees": True, "locked": owner.secret is None if locked is None else locked, "two_step": owner.secret is not None, "alone": [],
                       "phone": PROGRAMS if phone else [], "elsewhere": []}
             check(f"{name}, {what}", found, wanted)
             if owner.secret and phone is not None:
@@ -1457,9 +1457,11 @@ def changes():
         still("taken back: as before", phone=False)
         hand_over(box, True)
         # For the copy the mail server gets a password that nobody knows. All the owner had goes
-        # with the old one, two-step sign-in as well. So the mailbox is locked, as the company asks.
+        # with the old one, two-step sign-in as well. So the mailbox is locked, as the company asks:
+        # with newer programs only when it opens again, because nobody can do anything while it is
+        # closed. Whoever was locked before stays so.
         had, owner.secret = owner.secret, None
-        still("handed over with the old mail: nothing opens it", phone=False)
+        still("handed over with the old mail: nothing opens it", phone=False, locked=not (had and knows("two_step_told_at")))
         back(box, "more" + first.split("@")[0])
         still("taken back: nothing opens it", phone=False)
         password(box, THIRD)
