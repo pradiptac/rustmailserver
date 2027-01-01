@@ -226,7 +226,8 @@ def main(customer):
 
     path = f"/mailboxes/{a}/app-passwords"
     made = jmap(anna, "x:AppPassword/set", {"create": {"n": {"description": "phone"}}})
-    app = made["created"]["n"]["secret"]
+    expect("an app password past our page", made.get("created") or {}, {})
+    app = app_password(anna)
     expect("sign-in with the app password", inbox(anna, app), before)
     sql(f"UPDATE mail.mailboxes SET checked_at = now() - interval '1 hour' WHERE id = '{a}'")
     found = until("the list", lambda: call("GET", path)["items"])
@@ -262,6 +263,7 @@ def main(customer):
     act(a, "restore")
     expect("mail after restoring", inbox(anna), before)
     call("DELETE", f"/mailboxes/{a}", status=202)
+    settled(a)
     sql(f"UPDATE mail.mailboxes SET purge_at = now(), next_run_at = now() WHERE id = '{a}'")
     gone = lambda box: sql(f"SELECT status FROM mail.mailboxes WHERE id = '{box}'") == "deleted"
     until("the end of 30 days", lambda: names_rested(customer) and gone(a))

@@ -524,14 +524,11 @@ def visitors():
         check("somebody else's word about an address is no request", line.recv(20).startswith(b"HTTP/1.1 200"), False)
 
     print("\nTwo steps")
-    account = json.loads(DIRECT.open(urllib.request.Request(f"http://{GATEWAY}:8080/jmap/session", headers={
-        "Authorization": basic("dora@one.test"), "X-Forwarded-For": "203.0.113.40"})).read())["primaryAccounts"]["urn:ietf:params:jmap:mail"]
+    # As our page "Security of my mailbox" leaves it. That page is not part of this test.
     url = f"otpauth://totp/Mail:dora@one.test?secret={TOTP}&issuer=Mail&algorithm=SHA1&digits=6&period=30"
-    change = {"accountId": account, "update": {"singleton": {"currentSecret": PASSWORD, "otpAuth": {"otpUrl": url, "otpCode": totp()}}}}
-    body = {"using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"], "methodCalls": [["x:AccountPassword/set", change, "0"]]}
-    reply = json.loads(DIRECT.open(urllib.request.Request(f"http://{GATEWAY}:8080/jmap/", json.dumps(body).encode(), {
-        "Authorization": basic("dora@one.test"), "Content-Type": "application/json", "X-Forwarded-For": "203.0.113.40"})).read())
-    check("Dora switches on two steps", "updated" in reply["methodResponses"][0][1])
+    found = call("x:Account/get", {"ids": [ids["dora"]]})["list"][0]["credentials"]
+    slot = next(slot for slot, one in found.items() if one["@type"] == "Password")
+    call("x:Account/set", {"update": {ids["dora"]: {f"credentials/{slot}/otpUrl": url}}})
     check("without the code", two_steps("dora@one.test", "203.0.113.41"), (401, {"error": "totp_required"}))
     # The same code is not accepted twice.
     time.sleep(31 - time.time() % 30)
