@@ -1,7 +1,7 @@
 // Shared mailboxes, lists, second names of a domain and mail to unknown names in the customer
 // portal, with the accounts of scripts/demo-data.py and the running mail server:
 //   node scripts/portal-tests/groups.mjs [folder for screenshots]
-import { API, accounts, assert, fits, open, settled, shoot, step, unique } from "./common.mjs";
+import { API, accounts, assert, fits, open, proof, settled, shoot, step, unique } from "./common.mjs";
 import { sql } from "./servers.mjs";
 
 const PORTAL = process.env.PORTAL ?? "http://bluewave.localhost:3002";
@@ -15,11 +15,15 @@ const second = `groups-${mark}.example`;
 const { email, password } = accounts().customer;
 let token = null;
 async function call(method, path, body) {
-  const response = await fetch(`${API}/api/v1${path}`, {
-    method,
-    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
-    body: body && JSON.stringify(body),
-  });
+  const send = (body) =>
+    fetch(`${API}/api/v1${path}`, {
+      method,
+      headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: body && JSON.stringify(body),
+    });
+  let response = await send(body);
+  const confirm = response.status === 403 && (await proof("customer", { status: 403, ...(await response.clone().json()) }));
+  if (confirm) response = await send({ ...body, confirm });
   assert(response.ok, `${method} ${path}: ${response.status} ${await response.clone().text()}`);
   return (await response.json().catch(() => ({}))).data;
 }

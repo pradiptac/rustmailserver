@@ -230,6 +230,8 @@ A full mailbox gets nothing new: its mail waits in the queue and goes back to th
 - **At port 8080** the address of the client is the last one in `X-Forwarded-For` (`clientIpSource: xForwardedFor`, `forwardedHops: 1`). It is only for our own processes now.
 - **Whoever reaches the HTTP port directly can claim any address** and get it banned. The port must therefore be reachable only from the proxy, the webmail and our own processes, see [10](10-docker-deployment.md#networks-of-the-mail-server).
 - **Our own processes** send no such header, so their own address counts. Their network is in `x:AllowedIp` and is never banned.
+- **A warning comes before the ban.** The server counts wrong passwords and refused networks of an address together, over all mailboxes and by the hour of the clock. The intake of the mail log counts the same (`trace.refused_addresses`), and at 50 the administrators of each company concerned get an email, once for an address and hour (`tell_of_a_ban` in `crates/mailboxes/src/sign_in_warnings.rs`). Concerned is who had refusals there, and whose people are really there: somebody had the right password there during the last 30 days. So a guesser cannot send emails to everybody, and nobody learns that another company is at the same address. Not counted are guesses at addresses that do not exist and refusals that the server reports without an address (the first one on an open IMAP connection), so the warning can come a little late.
+- **Correcting the cause does not lift a ban.** It ends by itself after an hour.
 - **To lift a ban early,** destroy the `x:BlockedIp` and run the action `ReloadBlockedIps`. None of our keys may do that; it needs the recovery administrator.
 
 ## Abuse

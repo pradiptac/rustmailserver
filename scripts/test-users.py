@@ -169,7 +169,7 @@ def totp(secret):
     return f"{(struct.unpack('>I', digest[at:at + 4])[0] & 0x7fffffff) % 1000000:06}"
 
 
-def ask(method, path, body=None, token=None, status=None):
+def ask(method, path, body=None, token=None, status=None, again=True):
     # We look far more often than a person may.
     with socket.create_connection((f"{NET}.32", 6379), timeout=5) as redis:
         redis.sendall(b"FLUSHALL\r\n")
@@ -184,7 +184,11 @@ def ask(method, path, body=None, token=None, status=None):
     except urllib.error.HTTPError as error:
         if error.code == status:
             return json.loads(error.read())["error"]
-        sys.exit(f"{method} {path}: {error.code} {error.read()[:500]}")
+        text = error.read()
+        if again and b"CONFIRMATION_NEEDED" in text:
+            confirm_all()
+            return ask(method, path, body, token, status, again=False)
+        sys.exit(f"{method} {path}: {error.code} {text[:500]}")
 
 
 def confirm_all():

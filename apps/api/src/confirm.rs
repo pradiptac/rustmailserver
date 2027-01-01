@@ -38,3 +38,18 @@ pub async fn confirmed(
     }
     Ok(state.auth.confirm(actor, given, client).await?)
 }
+
+/// For what opens mail of somebody, or leads it elsewhere. A stolen session must not do that.
+/// API keys may: they were made with the password, and only for what they are meant for.
+pub async fn confirmed_by_people(
+    state: &AppState,
+    actor: &Identity,
+    needs: Permission,
+    given: Option<&Confirm>,
+    client: &Client,
+) -> Result<()> {
+    if actor.session().is_none() {
+        return Ok(actor.require(needs)?);
+    }
+    confirmed(state, actor, needs, given, client).await
+}

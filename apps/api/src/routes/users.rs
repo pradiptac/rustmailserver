@@ -285,14 +285,18 @@ pub async fn block(
 
 /// Let a blocked user sign in again.
 #[utoipa::path(post, path = "/api/v1/users/{id}/restore", tag = "users",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), request_body = Option<OnlyConfirm>, security(("access_token" = [])),
     responses((status = 200, body = ApiResponse<User>), (status = 404, body = ApiError)))]
 pub async fn restore(
     State(state): State<AppState>,
     SignedIn(actor): SignedIn,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
+    MaybeBody(body): MaybeBody<OnlyConfirm>,
 ) -> Result<ApiResponse<User>> {
+    let given = body.and_then(|body| body.confirm);
+    let needs = Permission::UsersManage;
+    confirmed(&state, &actor, needs, given.as_ref(), &client).await?;
     let user = state
         .users
         .restore(&actor, UserId::from_uuid(id), &client)

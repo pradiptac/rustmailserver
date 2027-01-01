@@ -265,7 +265,7 @@ def totp(secret):
     return f"{(struct.unpack('>I', digest[at:at + 4])[0] & 0x7fffffff) % 1000000:06}"
 
 
-def ask(method, path, body=None, token=None, status=None, cookie=None):
+def ask(method, path, body=None, token=None, status=None, cookie=None, again=True):
     # We look far more often than a person may.
     with socket.create_connection((f"{NET}.32", 6379), timeout=5) as redis:
         redis.sendall(b"FLUSHALL\r\n")
@@ -274,6 +274,10 @@ def ask(method, path, body=None, token=None, status=None, cookie=None):
     got, more, text = request(f"http://{HOST}:8000", method, f"/api/v1{path}", token, body and json.dumps(body), headers)
     if got == status:
         return json.loads(text)["error"]
+    if again and got == 403 and json.loads(text)["error"]["code"] == "CONFIRMATION_NEEDED":
+        # As if everybody had just entered the own password again: that has tests of its own.
+        sql("UPDATE identity.user_sessions SET confirmed_at = now() WHERE revoked_at IS NULL")
+        return ask(method, path, body, token, status, cookie, again=False)
     if got >= 300:
         sys.exit(f"{method} {path}: {got} {text[:500]}")
     data = json.loads(text)["data"] if text else None

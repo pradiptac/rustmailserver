@@ -70,6 +70,7 @@ Three more kinds of people:
 - A company can require two-step sign-in from all its people in the portal, from a day at most 30 days ahead. Whoever has none gets an email seven days and one day before.
 - A company can limit the portal and its API keys to certain networks. Nobody can shut themselves out with that, and whoever is above the company can always help.
 - Inviting people, changing roles, permissions, passwords of mailboxes and rules for signing in needs the own password again, and a code with two-step sign-in. It counts for ten minutes.
+- The same holds for whoever changes where mail goes: members, lists, forwarding, unknown names, hand-overs and addresses that become free. Somebody at an open portal cannot lead mail to a mailbox of his own. API keys go on as before.
 - The last sign-in of each person is shown.
 - After 5 wrong passwords or codes, waiting times grow. Nobody is locked out for good.
 - Each person sees their open sessions and last sign-ins, and can end one session or all. A session ends after 90 days at the latest, or after 30 days without use.
@@ -245,7 +246,8 @@ Three more kinds of people:
 | Usage | Domains, mailboxes and storage by day or month | For resellers and the platform. At most 400 days at a time |
 
 - Warnings by email: a mailbox is opened from a country that is new for it, or a program keeps trying from a network that the company does not allow. To the owner, also at the private address, and to the administrators; at most one a day. Not in the first 14 days of a mailbox. A company can switch those about countries off. Nothing is blocked.
-- Before a company limits the networks of its mailboxes, a preview says who would be kept out.
+- Before a company limits the networks of its mailboxes, a preview says who would be kept out, or is already. Administrators who would shut out themselves have to confirm it.
+- Too many refused sign-ins from one address make the mail server block it for an hour, with everybody there. Administrators get an email at half of that, which names the mailboxes and what to do.
 - Every search for emails and sign-ins is noted in the customer's audit log.
 - Where the mail log has a gap, the report says so.
 - As CSV files: mailboxes, customers, audit log and usage, at most 100,000 lines each. There is no file of the mail log.
