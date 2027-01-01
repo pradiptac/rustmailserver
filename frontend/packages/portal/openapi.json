@@ -7,7 +7,7 @@
       "name": "UNLICENSED",
       "identifier": "UNLICENSED"
     },
-    "version": "0.13.0"
+    "version": "0.14.0"
   },
   "paths": {
     "/api/v1/abuse-cases": {
@@ -9771,6 +9771,15 @@
             }
           },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
             "content": {
               "application/json": {
                 "schema": {

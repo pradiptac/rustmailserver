@@ -18,6 +18,8 @@ export const ALARMS: readonly (readonly [group: string, names: Readonly<Record<s
     ImportStandsStill: "Old mail does not come over",
     ExchangeIsOn: "An address of Exchange is open",
     AutomaticRepliesStandStill: "Automatic replies stand still",
+    MailboxKeyUnusable: "Two-step sign-in cannot be set up",
+    OwnersNotReminded: "Owners not reminded of two-step sign-in",
   }],
   ["Abuse", {
     AddressOnBlocklist: "Mail server on a blocklist",

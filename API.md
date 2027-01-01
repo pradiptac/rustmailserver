@@ -2,7 +2,7 @@
 
 <!-- Written by scripts/api-md.py. Do not change it by hand: run scripts/api-types.sh. -->
 
-Version 0.13.0, 272 operations. The API describes itself at `/api/v1/openapi.json`, and this page is made from that. Rules and reasons are in [docs/05](docs/05-api-specification.md), what the product can do is in [FEATURES.md](FEATURES.md).
+Version 0.14.0, 272 operations. The API describes itself at `/api/v1/openapi.json`, and this page is made from that. Rules and reasons are in [docs/05](docs/05-api-specification.md), what the product can do is in [FEATURES.md](FEATURES.md).
 
 ## How it works
 
@@ -1518,7 +1518,7 @@ mailbox or not.
 - **Access:** without signing in
 - **Body:** [OpenMailbox](#openmailbox)
 - **Answer:** `200` [MailboxSecurity](#mailboxsecurity)
-- **Refusals:** `401`, `403`, `422`, `429`, `503`
+- **Refusals:** `401`, `403`, `409`, `422`, `429`, `503`
 
 ### `POST /api/v1/mailbox-security/password`
 
