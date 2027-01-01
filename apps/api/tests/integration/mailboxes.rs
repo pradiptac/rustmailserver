@@ -1936,7 +1936,7 @@ async fn app_passwords_are_listed_and_revoked() {
     w.provision().await;
     let seen = list().await;
     let phone = json!([{"id": "phone", "kind": "app_password", "description": "phone",
-        "created_at": "2027-01-15T08:00:00Z", "expires_at": null}]);
+        "created_at": "2027-01-15T08:00:00Z", "expires_at": null, "active_sync": false}]);
     assert_eq!(seen["items"], phone);
     assert_eq!(
         (&seen["two_step"], &seen["checking"]),

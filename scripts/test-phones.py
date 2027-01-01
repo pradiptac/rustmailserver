@@ -356,6 +356,7 @@ PAGES = {
     13: ("Ping", "Ping=05 Status=07 HeartbeatInterval=08 Folders=09 Folder=0a Id=0b Class=0c"),
     14: ("Provision", "Provision=05 Policies=06 Policy=07 PolicyType=08 PolicyKey=09 Status=0b"),
     17: ("Body", "BodyPreference=05 Type=06 TruncationSize=07 Body=0a Data=0b"),
+    18: ("Settings", "Settings=05 Status=06 Set=08 Oof=09 OofState=0a"),
     21: ("Compose", "SendMail=05 SaveInSentItems=08 Mime=10 ClientId=11 Status=12"),
 }
 CODES = {f"{page}:{name}": (number, int(code, 16)) for number, (page, names) in PAGES.items() for name, code in (one.split("=") for one in names.split())}
@@ -776,18 +777,11 @@ def sieve(address, password):
         plain.sendall(b"STARTTLS\r\n")
         plain.recv(4000)
         with ssl._create_unverified_context().wrap_socket(plain) as line:
-            line.settimeout(3)
+            # It tells what it can once more.
+            time.sleep(0.5)
+            line.recv(4000)
             line.sendall(b'AUTHENTICATE "PLAIN" "' + base64.b64encode(f"\0{address}\0{password}".encode()) + b'"\r\n')
-            said = b""
-            try:
-                while not re.search(rb"^(OK|NO|BYE) (?!.*STARTTLS)", said.split(b"\r\n")[-2] if said.count(b"\r\n") > 1 else said):
-                    more = line.recv(4000)
-                    if not more:
-                        break
-                    said += more
-            except TimeoutError:
-                pass
-            return said.decode()
+            return line.recv(4000).decode()
 
 
 def password_for_a_phone():
@@ -859,24 +853,25 @@ def app_passwords():
     opened = [name for name, more in CLOSED_TO_PHONES if server_does(twice, made["password"], name, more)]
     check("it changes no filter, reply, password or setting", opened, [])
     check("the usual one nothing at all", [name for name in ("Mailbox/get", "Email/get", "ContactCard/get") if server_does(twice, usual["password"], name, {"ids": []})], [])
-    check("not by ManageSieve either", ("OK" in sieve(twice, made["password"]).split("\r\n")[-2][:3], "OK" in sieve(twice, usual["password"]).split("\r\n")[-2][:3]), (False, True))
-    out = Phone(twice, made["password"], device=phone.device)
-    out.policy = phone.policy
-    reply = out.ask("Settings", ("Settings:Settings", [("Settings:Oof", [("Settings:Set", [("Settings:OofState", "1")])])]))
-    check("nor the automatic reply from the phone", "1" in texts(reply, "Status")[1:], False)
+    check("not by ManageSieve either", [sieve(twice, one["password"])[:2] for one in (made, usual)], ["NO", "OK"])
+    away = lambda one: texts(one.ask("Settings", ("Settings:Settings", [("Settings:Oof", [("Settings:Set", [("Settings:OofState", "0")])])])), "Status")
+    with_main, with_its_own = away(Phone(ANNA).begin()), away(phone)
+    check("nor the automatic reply from the phone", (with_main, with_its_own[1:] not in ([], ["1"])), (["1", "1"], True))
+    print("     ", with_its_own)
     # The mail server takes more than one way to write it, so each has to end at the gateway.
     written = [made["password"], "app-" + made["password"][4:], "appX" + made["password"][4:], made["password"] + " ", usual["password"]]
     for path in ("/jmap/session", "/jmap/eventsource/", "/api/account", "/auth/userinfo"):
-        check(f"the gateway lets none of them come to {path}", {visit(WEBMAIL, "GET", path, (twice, one))[0] for one in written}, {401})
-        check("nor without the end of the base64", visit(WEBMAIL, "GET", path, headers={"Authorization":
+        check(f"the gateway lets none of them come to {path}", {request(f"http://{GATEWAY}:8080", "GET", path, (twice, one))[0] for one in written}, {401})
+        check("nor without the end of the base64", request(f"http://{GATEWAY}:8080", "GET", path, headers={"Authorization":
             "Basic " + base64.b64encode(f"{twice}:{made['password']}".encode()).decode().rstrip("=")})[0], 401)
     for code in (None, totp(secret)):
         body = {"address": twice, "password": made["password"], **({"code": code} if code else {})}
         ask("POST", "/mailbox-security/open", body, cookie="", status=401)
         body = {"type": "authCode", "accountName": twice, "accountSecret": made["password"], "consent": True, **({"mfaToken": code} if code else {}),
-                "query": "response_type=code&client_id=resellermail-owners&redirect_uri=http%3A%2F%2F127.0.0.1%2Fresellermail%2Fapp-password&state=-"}
-        said = json.loads(request(f"http://{MAIL['node01']}:8080", "POST", "/api/auth", body=json.dumps(body), headers={"Content-Type": "application/json"})[2])
-        check("it signs in neither to the page of owners nor to the webmail", said.get("type"), "failure")
+                "query": "response_type=code&client_id=resellermail-owners&redirect_uri=http%3A%2F%2F127.0.0.1%2Fresellermail%2Fapp-password&state=-"
+                "&scope=urn%3Aietf%3Aparams%3Aoauth%3Ascope%3Amail&code_challenge_method=S256&code_challenge=" + "A" * 43}
+        sign_in = lambda secret: json.loads(request(f"http://{MAIL['node01']}:8080", "POST", "/api/auth", body=json.dumps({**body, "accountSecret": secret}), headers={"Content-Type": "application/json"})[2])["type"]
+        check("it signs in neither to the page of owners nor to the webmail", (sign_in(made["password"]), sign_in(PASSWORD)), ("failure", "authenticated" if code else "mfaRequired"))
 
     # What is more than IMAP goes with ActiveSync, and the rest of the password goes on.
     reads = lambda: server_does(twice, made["password"], "Email/get", {"ids": []})
