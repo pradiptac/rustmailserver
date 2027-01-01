@@ -21,6 +21,7 @@ scripts/test-live.sh         # mail engine against the running Stalwart
 scripts/test-imports.sh      # old mail from another server, worker killed at every step
 python3 scripts/test-mailboxes.py # mailbox lifecycle through the API, worker killed
 python3 scripts/test-users.py     # hand-over and new addresses on a real mail server of its own, worker killed
+python3 scripts/test-sign-in.py   # two-step sign-in that a company asks for, and its networks, on a real mail server of its own, worker and API killed
 python3 scripts/test-billing.py   # unpaid, blocked and paid again, with real mail
 scripts/dev-up.sh --nodes 2  # with a second mail server and a DNS server
 python3 scripts/test-nodes.py # two mail servers: mail between them, passing on, bans

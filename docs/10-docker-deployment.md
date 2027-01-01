@@ -658,7 +658,7 @@ As root in `/opt/resellermail`, one secret after the other:
 
 A new copy of the settings goes to the backup storage at once. If it says that this failed, run `scripts/backup-secrets.sh now`: without it, a restore brings back the old secrets.
 
-"Tried" says how we know it. **Yes:** `scripts/test-keys.py` replaces it on a small platform of its own, with somebody signed in and an email that waits. There the programs get the new settings without `deploy.sh`. **No:** known from the code or from the maker only.
+"Tried" says how we know it. **Yes:** `scripts/test-keys.py` replaces it on a small platform of its own, with somebody signed in, an email that waits, and owners who are just setting up two-step sign-in for their mailboxes. There the programs get the new settings without `deploy.sh`. **No:** known from the code or from the maker only.
 
 ### Only `.env`
 
@@ -722,7 +722,7 @@ The database has to learn the password too. `\password` asks for it twice and sh
 |---|---|---|---|---|
 | `AUTH_SIGNING_KEY` | API | [Below](#the-key-that-signs-sessions) | Nothing | Yes |
 | `AUTH_ENCRYPTION_KEYS`, `EMAILS_ENCRYPTION_KEYS` | API; the second also the notification, billing, monitoring, move and import worker | [Below](#encryption-keys) | Nothing | Yes |
-| `MAILBOXES_ENCRYPTION_KEYS` | API, provisioning worker | Put the new key in front (`m202712:<new>,m202612:<old>`), run `scripts/deploy.sh apply`, wait 15 minutes, remove the old one. **After a leak** nothing else: what it seals lives for minutes | Nothing. Without it, or if the two differ, owners of mailboxes cannot set up two-step sign-in, nobody is locked by such a rule, and the alarm `MailboxKeyUnusable` comes | In the integration tests |
+| `MAILBOXES_ENCRYPTION_KEYS` | API, provisioning worker | Put the new key in front (`m202712:<new>,m202612:<old>`), run `scripts/deploy.sh apply`, wait 15 minutes, remove the old one. **After a leak** nothing else: what it seals lives for minutes | Nothing. Without it, or if the two differ, owners of mailboxes cannot set up two-step sign-in, nobody is locked by such a rule, and the alarm `MailboxKeyUnusable` comes | Yes |
 | `IMPORTS_ENCRYPTION_KEYS` | API, import worker | [Below](#encryption-keys). **After a leak** ask the customers to change the passwords of their old mailboxes | Nothing | In the integration tests |
 | `STALWART_API_KEY`, `STALWART_QUEUE_KEY`, `STALWART_MONITOR_KEY`, `STALWART_REPORTS_KEY`, and the keys in `.env.move`, `.env.import` and `.env.absence` | One process each | `scripts/deploy.sh mail`. It makes new ones for all and puts them into `.env`; the old ones stop at once | Mail server and portals are away for about a minute. Work that waits goes on | Not in Phase 10 |
 | `STALWART_EVENT_SECRET`, `STALWART_METRICS_PASSWORD` | Mail server and monitoring worker; mail server and Prometheus | Remove the line from `.env`, then `scripts/deploy.sh mail` | The same | No |
