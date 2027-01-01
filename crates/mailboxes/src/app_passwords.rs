@@ -40,6 +40,9 @@ pub struct AppPassword {
     /// Absent if it does not expire.
     #[serde(with = "time::serde::rfc3339::option")]
     pub expires_at: Option<OffsetDateTime>,
+    /// Made for a phone with ActiveSync ("Exchange"). Others do not work there.
+    #[serde(default)]
+    pub active_sync: bool,
 }
 
 impl From<AccountCredential> for AppPassword {
@@ -60,6 +63,7 @@ impl From<AccountCredential> for AppPassword {
                 .collect(),
             created_at: seen.created_at,
             expires_at: seen.expires_at,
+            active_sync: seen.active_sync,
         }
     }
 }

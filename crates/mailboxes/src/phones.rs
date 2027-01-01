@@ -14,7 +14,7 @@ use resellermail_audit::Action;
 use resellermail_core::{Client, CustomerId, MailboxId};
 use resellermail_crypto::sha256;
 use resellermail_mail_engine::{AccountRef, EnginePhone, MailError};
-use resellermail_rbac::{Identity, Permission, ScopedTx, SystemTx, Tenant};
+use resellermail_rbac::{Db, Identity, Permission, ScopedTx, SystemTx, Tenant};
 use resellermail_tenants::{refuse_while_moving, resolve_customer};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -220,6 +220,39 @@ async fn look_again(conn: &mut PgConnection, mailbox: Uuid) -> Result<(), sqlx::
     Ok(())
 }
 
+/// Whether all three switches are on.
+pub(crate) async fn allowed(
+    tx: &mut SystemTx,
+    mailbox: Uuid,
+    server: &PhoneServer,
+) -> Result<bool, sqlx::Error> {
+    Ok(stored(tx.conn(), mailbox, server).await?.active_sync)
+}
+
+/// For the start of the worker: the switch of the platform may have changed while none ran.
+pub async fn look_at_phones_again(db: &Db) -> Result<(), sqlx::Error> {
+    let mut tx = db.begin_system().await?;
+    look_at_app_passwords(tx.conn(), None).await?;
+    tx.commit().await
+}
+
+/// App passwords for phones have more rights while ActiveSync is on. The worker gives and takes
+/// them, for one company or for all.
+pub(crate) async fn look_at_app_passwords(
+    conn: &mut PgConnection,
+    customer: Option<Uuid>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"UPDATE mail.mailboxes SET next_run_at = now(), urgent = true
+           WHERE ($1::uuid IS NULL OR customer_id = $1) AND status = 'active'
+             AND credentials @> '[{"active_sync": true}]'"#,
+        customer
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// The name of the phone that goes, or nothing if there is no such one.
 async fn ask_to_remove(
     conn: &mut PgConnection,
@@ -309,6 +342,7 @@ impl Mailboxes {
         )
         .execute(tx.conn())
         .await?;
+        look_at_app_passwords(tx.conn(), Some(id)).await?;
         let entry = Entry {
             actor,
             resource: Tenant::Customer(customer).as_resource(),

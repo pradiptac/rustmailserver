@@ -61,7 +61,7 @@ pub use own_page::{
 pub use phone_profile::{
     PhoneActiveSync, PhoneDav, PhoneMail, PhoneMailServer, PhoneProfileLink, PhoneSettings,
 };
-pub use phones::{Phone, PhoneRules, PhoneServer, Phones};
+pub use phones::{Phone, PhoneRules, PhoneServer, Phones, look_at_phones_again};
 pub use recovery::{RecoveryLink, address_requested, code_requested, tell_recovered_passwords};
 pub use shared::{Member, Members, Membership, Memberships};
 pub use sign_in_rules::{
