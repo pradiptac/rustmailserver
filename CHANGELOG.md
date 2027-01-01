@@ -2,7 +2,7 @@
 
 The version is in `Cargo.toml`. The API, the workers and the portals show the same number. The middle number is the development phase; the last one is raised with every release within a phase.
 
-## 0.14.0 (in work)
+## 0.14.0
 
 Stricter sign-in, phones and a new look.
 
