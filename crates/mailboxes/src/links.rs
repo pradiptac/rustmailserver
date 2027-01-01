@@ -802,6 +802,9 @@ impl Mailboxes {
         )
         .execute(tx.conn())
         .await?;
+        if invited && owner.never_used {
+            self.first_password(&mut tx, &owner, client).await?;
+        }
         // Not the one that takes back a change of the private address.
         end_links(
             tx.conn(),
@@ -840,6 +843,33 @@ impl Mailboxes {
             recovery::vouch(tx.conn(), owner.id, email).await?;
         }
         tx.commit().await?;
+        Ok(())
+    }
+
+    /// A mailbox can wait for weeks for its owner. So the days for two-step sign-in begin when
+    /// somebody comes. Only with the first password, which there is once.
+    async fn first_password(
+        &self,
+        tx: &mut SystemTx,
+        owner: &Owner,
+        client: &Client,
+    ) -> Result<(), MailboxError> {
+        let unlocked = sqlx::query_scalar!(
+            r#"UPDATE mail.mailboxes m SET two_step_locked = false,
+                   two_step_due_at = greatest(m.two_step_due_at,
+                                              now() + make_interval(days => r.mailbox_two_step_days))
+               FROM customer.sign_in_rules r
+               WHERE m.id = $1 AND r.customer_id = m.customer_id AND m.two_step_due_at IS NOT NULL
+                 AND r.mailbox_two_step_days IS NOT NULL AND m.two_step IS NOT TRUE
+               RETURNING old.two_step_locked AS "locked!""#,
+            owner.id
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        if unlocked == Some(true) {
+            let action = Action::MailboxUnlocked;
+            record_own(tx.conn(), action, owner, client, json!({})).await?;
+        }
         Ok(())
     }
 

@@ -476,6 +476,12 @@ impl World {
         let auth = auth_with(&app, &signing_key, &two_step_keys(), &encryption_keys());
         let limits = Limits::new(redis).unwrap();
         let root = pool(admin);
+        // The worker has the key of the API.
+        sqlx::query("INSERT INTO infrastructure.mailbox_key (sealed, readable) VALUES ($1, true)")
+            .bind(mailbox_sealer().seal("mailbox key", b"").unwrap())
+            .execute(&root)
+            .await
+            .unwrap();
         let queue = Arc::new(FakeQueue {
             root: root.clone(),
             waiting: Mutex::default(),

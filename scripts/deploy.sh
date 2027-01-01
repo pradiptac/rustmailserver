@@ -913,7 +913,7 @@ unknown_to() { # version
   found="$(sql "SELECT to_regprocedure('infrastructure.unknown_before()') IS NOT NULL")" || return 1
   [[ "$found" == t ]] || return 0
   found="$(sql "SELECT what, how_many FROM infrastructure.unknown_before()")" || return 1
-  local newest='companies and resellers with rules|two-step sign-in|companies whose phones'
+  local newest='companies and resellers with rules|two-step sign-in|companies whose phones|mailboxes whose last change'
   if knows_absences "$1"; then
     found="$(grep -E "$newest" <<<"$found" || true)"
   elif knows_groups "$1"; then
@@ -929,6 +929,7 @@ unknown_to() { # version
       "imports of old mail") what+=". They stand still" ;;
       "automatic replies") what+=". Those that are on answer until their last day, but none begins, and filters of their owners that rest for them do not come back" ;;
       "companies and resellers with rules for signing in") what+=". Nobody enforces them until the next upgrade, except the networks and locks that the mail server has already" ;;
+      "mailboxes whose last change is not on the mail server yet, perhaps the end of such a rule") what+=". Wait some minutes and begin again: what the mail server still has of a rule stays there, and nobody but the next upgrade takes it away" ;;
       "companies whose phones synchronize by ActiveSync") what+=". These phones get nothing until the next upgrade" ;;
       "mailboxes that wait for the password of their owner") what+=". Their links do not work until the next upgrade, and may have expired by then. An administrator can set a password" ;;
     esac

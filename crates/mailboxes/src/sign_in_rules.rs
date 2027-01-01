@@ -314,7 +314,8 @@ impl Mailboxes {
         let when = if before.two_step_locked {
             When::Locked
         } else {
-            When::Until(due)
+            // Whoever was not told in time has one day more.
+            When::Until(due.max(OffsetDateTime::now_utc() + time::Duration::DAY))
         };
         remind_owner(&mut tx, &post, before.id, &before.address, when).await?;
         tx.commit().await?;
@@ -360,6 +361,7 @@ async fn remind_owner(
     address: &str,
     when: When,
 ) -> Result<(), MailboxError> {
+    let mut first = None;
     let page = format!("{}{PAGE}", post.envelope.portal);
     let (subject, text) = match when {
         When::Until(due) => (
@@ -387,14 +389,39 @@ async fn remind_owner(
         ),
     };
     for to in owner_addresses(tx.conn(), mailbox, address).await? {
-        post.send(tx.conn(), &to, &subject, text.clone(), None)
-            .await?;
+        let queued = post.queue(tx.conn(), &to, &subject, text.clone(), None);
+        let queued = queued.await?;
+        // The one into the mailbox comes first.
+        first.get_or_insert(queued);
     }
+    // Nobody is locked before it has left (`reminders_have_left`).
+    sqlx::query!(
+        "UPDATE mail.mailboxes SET two_step_mail = $2
+         WHERE id = $1 AND two_step_told_at IS NULL AND two_step_mail IS NULL",
+        mailbox,
+        first
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// Since when the owners know of their date: an email that only waits says nothing to them.
+async fn reminders_have_left(tx: &mut SystemTx) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE mail.mailboxes m SET two_step_mail = NULL,
+             two_step_told_at = CASE WHEN e.status = 'done' THEN e.finished_at END
+         FROM mail.mailboxes w LEFT JOIN identity.outgoing_emails e ON e.id = w.two_step_mail
+         WHERE w.two_step_mail IS NOT NULL AND m.id = w.id AND e.status IS DISTINCT FROM 'queued'"
+    )
+    .execute(tx.conn())
+    .await?;
     Ok(())
 }
 
 /// Reminds one owner: at the start, 7, 3 and 1 days before the end, and when the mailbox is
-/// locked. `false`: nobody has to be told now.
+/// locked. Before that it is once a day at most, whoever reminds. If the time is over and nothing
+/// was sent, there is one day more. `false`: nobody has to be told now.
 pub async fn remind_owners_of_two_step(emails: &AccountEmails) -> Result<bool, MailboxError> {
     let mut tx = emails.db().begin_system().await?;
     // A mail server that was not asked yet may know that the owner has it already.
@@ -403,7 +430,7 @@ pub async fn remind_owners_of_two_step(emails: &AccountEmails) -> Result<bool, M
                SELECT m.id, s.stage FROM mail.mailboxes m
                CROSS JOIN LATERAL (SELECT CASE
                    WHEN m.two_step_locked THEN 0
-                   WHEN m.two_step_due_at <= now() THEN NULL
+                   WHEN m.two_step_due_at <= now() AND m.two_step_told_at IS NOT NULL THEN NULL
                    WHEN m.two_step_due_at <= now() + interval '1 day' THEN 1
                    WHEN m.two_step_due_at <= now() + interval '3 days' THEN 3
                    WHEN m.two_step_due_at <= now() + interval '7 days' THEN 7
@@ -411,17 +438,23 @@ pub async fn remind_owners_of_two_step(emails: &AccountEmails) -> Result<bool, M
                WHERE m.two_step_due_at IS NOT NULL AND m.kind = 'person' AND m.two_step = false
                  AND NOT m.two_step_exempt AND m.status = 'active' AND m.purge_at IS NULL
                  AND m.suspension_reason IS NULL
+                 AND (s.stage = 0
+                      OR (m.two_step_reminded_at > now() - interval '1 day') IS NOT TRUE)
                  AND s.stage IS NOT NULL AND (m.two_step_told IS NULL OR m.two_step_told > s.stage)
                  AND infrastructure.time_is_sure()
                LIMIT 1 FOR NO KEY UPDATE OF m SKIP LOCKED)
-           UPDATE mail.mailboxes m SET two_step_told = next.stage
+           UPDATE mail.mailboxes m SET two_step_told = next.stage,
+               two_step_reminded_at = now()
            FROM next, mail.domains d WHERE m.id = next.id AND d.id = m.domain_id
            RETURNING m.id, m.customer_id, m.local_part || '@' || d.name AS "address!",
-                     m.two_step_locked, m.two_step_due_at AS "due!""#
+                     m.two_step_locked,
+                     greatest(m.two_step_due_at, now() + interval '1 day') AS "due!""#
     )
     .fetch_optional(tx.conn())
     .await?;
     let Some(next) = next else {
+        reminders_have_left(&mut tx).await?;
+        tx.commit().await?;
         return Ok(false);
     };
     let post = Post::of(tx.conn(), emails, next.customer_id).await?;

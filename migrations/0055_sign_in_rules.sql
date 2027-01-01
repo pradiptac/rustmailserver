@@ -54,6 +54,9 @@ CREATE INDEX mailboxes_two_step_due ON mail.mailboxes (two_step_due_at)
     WHERE two_step_due_at IS NOT NULL;
 
 -- Who has no mail program from outside today does not get one through the back door.
+-- Row-level policies hold for the owner of the tables as well.
+-- The version before goes on: this ends with the migration.
+SELECT set_config('app.scope', 'system', true);
 -- The version before goes on: it does not know the column, and only looks at the mailbox again.
 UPDATE mail.mailboxes SET allow_dav = false, revision = revision + 1, next_run_at = now()
 WHERE NOT allow_imap AND status <> 'deleted';
@@ -71,15 +74,18 @@ BEGIN
     PERFORM 1 FROM mail.mailboxes WHERE customer_id = NEW.customer_id ORDER BY id FOR NO KEY UPDATE;
     IF TG_OP = 'INSERT' OR OLD.mailbox_two_step_days IS DISTINCT FROM NEW.mailbox_two_step_days THEN
         -- A shorter time counts from now on, a longer one gives those more time who still have
-        -- some. Whoever is locked already stays so until the rule ends.
+        -- some. Whoever is locked already stays so until the rule ends. A worker that is at a
+        -- mailbox when it ends may just lock it: the new revision brings it back at once.
         UPDATE mail.mailboxes SET
             two_step_due_at = CASE
                 WHEN NEW.mailbox_two_step_days IS NULL OR two_step_exempt THEN NULL
                 WHEN two_step_due_at <= now() THEN two_step_due_at
                 ELSE now() + make_interval(days => NEW.mailbox_two_step_days) END,
-            next_run_at = CASE WHEN two_step_locked AND NEW.mailbox_two_step_days IS NULL
+            revision = revision + CASE WHEN unconfirmed AND NEW.mailbox_two_step_days IS NULL
+                                       THEN 1 ELSE 0 END,
+            next_run_at = CASE WHEN (two_step_locked OR unconfirmed) AND NEW.mailbox_two_step_days IS NULL
                                THEN now() ELSE next_run_at END,
-            urgent = urgent OR (two_step_locked AND NEW.mailbox_two_step_days IS NULL)
+            urgent = urgent OR (two_step_locked OR unconfirmed) AND NEW.mailbox_two_step_days IS NULL
         WHERE customer_id = NEW.customer_id AND status <> 'deleted' AND kind = 'person'
           AND (two_step_due_at IS NOT NULL OR NEW.mailbox_two_step_days IS NOT NULL);
     END IF;
@@ -165,7 +171,12 @@ BEGIN
              + (SELECT count(*) FROM reseller.sign_in_rules r
                 WHERE r.portal_two_step_from IS NOT NULL OR r.portal_networks <> '{}'))),
         ('mailboxes that wait for their two-step sign-in', (
-        SELECT count(*) FROM mail.mailboxes WHERE two_step_locked AND status <> 'deleted'))
+        SELECT count(*) FROM mail.mailboxes WHERE two_step_locked AND status <> 'deleted')),
+        -- It would leave them there for ever, because it knows nothing of them.
+        ('mailboxes whose last change is not on the mail server yet, perhaps the end of such a rule', (
+        SELECT count(*) FROM mail.mailboxes m
+        WHERE m.server_work AND m.engine_id IS NOT NULL AND m.kind = 'person' AND m.status <> 'deleted'
+          AND EXISTS (SELECT 1 FROM customer.sign_in_rules r WHERE r.customer_id = m.customer_id)))
     ) x (what, how_many)$$),
         -- The end of a time that people were given: never more than 30 days. A clock that was
         -- years ahead must not switch a rule off for years.

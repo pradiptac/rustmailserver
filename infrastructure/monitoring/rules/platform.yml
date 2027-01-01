@@ -257,6 +257,24 @@ groups:
           summary: "Automatic replies do not begin or end ({{ $labels.reason }}: {{ $value }} mailboxes)."
           action: "{{ if eq $labels.reason \"no_key\" }}The mail server has no key for them. Make new keys with scripts/deploy.sh mail.{{ else }}Read the errors in the log of the container provisioning-worker.{{ end }}"
 
+      # Nobody is locked meanwhile. The worker looks once a minute.
+      - alert: MailboxKeyUnusable
+        expr: resellermail_mailbox_key_unusable > 0
+        for: 10m
+        labels: { severity: important, hidden_by: database }
+        annotations:
+          summary: "Owners of mailboxes cannot set up two-step sign-in: the API and the provisioning worker do not have the same key. Rules that ask for it lock nobody until then."
+          action: Put the same MAILBOXES_ENCRYPTION_KEYS into .env for both, then run scripts/deploy.sh apply. docs/10, "Replacing secrets".
+
+      # After a week without any reminder the mailbox is locked nevertheless.
+      - alert: OwnersNotReminded
+        expr: resellermail_two_step_not_told > 0
+        for: 30m
+        labels: { severity: important, hidden_by: database }
+        annotations:
+          summary: "The time for two-step sign-in is over for {{ $value }} mailboxes, but no reminder to their owners has left. They are locked a week after the time was over."
+          action: Look why emails of the platform do not leave, at the server that sends them and in the log of the container notification-worker.
+
   - name: money
     rules:
       - alert: WalletBooksDiffer

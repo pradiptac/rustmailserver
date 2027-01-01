@@ -60,6 +60,9 @@ const LOOK_AGAIN: Duration = Duration::from_millis(300);
 const NOT_SET_UP: &str = "Your company asks for two-step sign-in. Set it up first.";
 const ONLY_SET_UP: &str = "You came with a recovery code. Set up two-step sign-in again first.";
 const BUSY: &str = "The last change is still being made. Try again in a minute.";
+/// What the API seals for the worker to try its key on.
+pub(crate) const KEY_SHOWN: &str = "mailbox key";
+
 const UNAVAILABLE: &str =
     "Two-step sign-in cannot be set up here at the moment. Ask your administrator.";
 
@@ -376,6 +379,36 @@ impl OwnPage {
         if self.sealer.is_none() || self.owners.is_empty() {
             return Err(MailboxError::Conflict(UNAVAILABLE));
         }
+        Ok(())
+    }
+
+    /// Lets the worker see whether it has the same key ([`Worker::check_key`](crate::Worker)).
+    pub async fn show_key(&self) -> Result<(), MailboxError> {
+        let mut tx = self.begin().await?;
+        let Some(sealer) = &self.sealer else {
+            sqlx::query!("DELETE FROM infrastructure.mailbox_key")
+                .execute(tx.conn())
+                .await?;
+            tx.commit().await?;
+            return Ok(());
+        };
+        let there = sqlx::query_scalar!("SELECT sealed FROM infrastructure.mailbox_key")
+            .fetch_optional(tx.conn())
+            .await?;
+        let newest = sealer.marks().into_iter().next().unwrap_or_default();
+        let right = there.is_some_and(|sealed| {
+            sealed.starts_with(&newest) && sealer.open(KEY_SHOWN, &sealed).is_ok()
+        });
+        if !right {
+            sqlx::query!(
+                "INSERT INTO infrastructure.mailbox_key (sealed) VALUES ($1)
+                 ON CONFLICT (single) DO UPDATE SET sealed = excluded.sealed, readable = NULL",
+                sealer.seal(KEY_SHOWN, b"").map_err(AuthError::from)?
+            )
+            .execute(tx.conn())
+            .await?;
+        }
+        tx.commit().await?;
         Ok(())
     }
 
@@ -1024,6 +1057,7 @@ impl OwnPage {
         let action = Action::MailboxTwoStepSet;
         record_own(tx.conn(), action, &owner, client, detail).await?;
         let address = &owner.address;
+        let post = Post::of(tx.conn(), self.auth.emails(), owner.customer).await?;
         let password = if step.new_password {
             " The password is new as well, and all app passwords have stopped working."
         } else {
@@ -1032,7 +1066,8 @@ impl OwnPage {
         let text = format!(
             "Two-step sign-in was set up for the mailbox {address}. Signing in with the password \
              now takes a code from the app on your phone.{password} Mail programs need an app \
-             password, which you make on the same page."
+             password, which you make here:\n{}{PAGE}",
+            post.envelope.portal
         );
         let subject = format!("Two-step sign-in is on for {address}");
         self.tell(&mut tx, &owner, &subject, &text).await?;

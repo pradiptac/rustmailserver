@@ -357,6 +357,8 @@ pub struct EngineAccount {
     /// forbidden [`AccountUses::sending`]. While the access is closed, `sending` is
     /// always off. Masked addresses and the mark are left out of the aliases.
     pub settings: AccountSettings,
+    /// Its owner has set up two-step sign-in.
+    pub two_step: bool,
     pub kind: AccountKind,
     /// IDs of the shared mailboxes that it can open.
     pub member_of: Vec<String>,

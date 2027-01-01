@@ -806,6 +806,7 @@ impl EngineAccount {
                 app_password_place: false,
             },
             owner_ref,
+            two_step: raw.two_step(),
             kind: if raw.is_group() {
                 AccountKind::Shared
             } else {

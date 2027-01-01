@@ -7,6 +7,7 @@ use resellermail_mail_engine::{AccountRef, AccountState, MailEngine, MailError, 
 use secrecy::SecretString;
 use uuid::Uuid;
 
+use crate::own_page::KEY_SHOWN;
 use crate::work::{Claimed, StepError, Worker};
 
 /// How long the mail server takes one more app password, if nobody says that it is made.
@@ -96,6 +97,37 @@ impl OwnWork {
 }
 
 impl Worker {
+    /// Whether it can open what the API seals. If not, an owner could not set up two-step sign-in,
+    /// so nobody is locked until it can. `false`: nothing more to do now.
+    pub async fn check_key(&self) -> Result<bool, sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        let shown = sqlx::query!("SELECT sealed, readable FROM infrastructure.mailbox_key")
+            .fetch_optional(tx.conn())
+            .await?;
+        if let Some(shown) = shown {
+            let sealer = self.sealer.as_ref();
+            let opens = sealer.is_some_and(|own| own.open(KEY_SHOWN, &shown.sealed).is_ok());
+            if shown.readable != Some(opens) {
+                if !opens {
+                    tracing::error!(
+                        "the API seals two-step sign-in with a key that is missing here: compare \
+                         MAILBOXES_ENCRYPTION_KEYS of both. Until then no owner can set it up, \
+                         and nobody is locked"
+                    );
+                }
+                sqlx::query!(
+                    "UPDATE infrastructure.mailbox_key SET readable = $1 WHERE sealed = $2",
+                    opens,
+                    shown.sealed
+                )
+                .execute(tx.conn())
+                .await?;
+            }
+        }
+        tx.commit().await?;
+        Ok(false)
+    }
+
     pub(crate) async fn own_work(&self, mailbox: &Claimed) -> Result<OwnWork, StepError> {
         let mut tx = self.db.begin_system().await?;
         let row = sqlx::query!(

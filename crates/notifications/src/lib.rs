@@ -107,18 +107,19 @@ pub async fn enqueue_valid(
     job: &Job,
     validity: Option<Validity>,
 ) -> Result<(), QueueError> {
-    insert(conn, sealer, user.map(UserId::as_uuid), None, job, validity).await
+    insert(conn, sealer, user.map(UserId::as_uuid), None, job, validity).await?;
+    Ok(())
 }
 
 /// For somebody who has a mailbox of this customer, but no account in a portal. The email goes
-/// when the customer is erased.
+/// when the customer is erased. Returns its ID in the queue.
 pub async fn enqueue_for_customer(
     conn: &mut PgConnection,
     sealer: &Sealer,
     customer: CustomerId,
     job: &Job,
     validity: Option<Validity>,
-) -> Result<(), QueueError> {
+) -> Result<Uuid, QueueError> {
     insert(conn, sealer, None, Some(customer.as_uuid()), job, validity).await
 }
 
@@ -129,7 +130,7 @@ async fn insert(
     customer: Option<Uuid>,
     job: &Job,
     validity: Option<Validity>,
-) -> Result<(), QueueError> {
+) -> Result<Uuid, QueueError> {
     let id = Uuid::now_v7();
     let payload = sealer.seal(&context(id), &serde_json::to_vec(job)?)?;
     let kind = match job {
@@ -152,7 +153,7 @@ async fn insert(
     )
     .execute(conn)
     .await?;
-    Ok(())
+    Ok(id)
 }
 
 /// Takes the next due job and hides it for two minutes. If the worker dies,

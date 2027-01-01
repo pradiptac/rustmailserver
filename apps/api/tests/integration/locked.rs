@@ -13,11 +13,11 @@ use crate::{
 };
 
 const ANNA: &str = "anna@example.com";
-const LOCKED: &str = "SELECT count(*) FROM mail.mailboxes WHERE id = $1 AND two_step_locked";
+pub const LOCKED: &str = "SELECT count(*) FROM mail.mailboxes WHERE id = $1 AND two_step_locked";
 const HOURS: &str = "SELECT ceil(extract(epoch FROM next_run_at - now()) / 3600)::bigint
                      FROM mail.mailboxes WHERE id = $1";
 
-async fn rule(w: &World, customer: Uuid, set: &str) {
+pub async fn rule(w: &World, customer: Uuid, set: &str) {
     w.sql_with(format!(
         "INSERT INTO customer.sign_in_rules (customer_id) VALUES ('{customer}') ON CONFLICT DO NOTHING;
          UPDATE customer.sign_in_rules SET {set} WHERE customer_id = '{customer}'"
@@ -29,9 +29,13 @@ pub fn account(w: &World) -> Account {
     w.engine.account(ANNA).unwrap()
 }
 
-async fn time_is_over(w: &World) {
-    w.sql("UPDATE mail.mailboxes SET two_step_due_at = now() - interval '1 minute'")
-        .await;
+/// The owner was told of it in time.
+pub async fn time_is_over(w: &World) {
+    w.sql(
+        "UPDATE mail.mailboxes SET two_step_due_at = now() - interval '1 minute',
+             two_step_told_at = now() - interval '2 days'",
+    )
+    .await;
 }
 
 /// Her company asks for it, she did nothing, and the time is over.

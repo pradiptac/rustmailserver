@@ -914,7 +914,9 @@ async fn owners_and_administrators_are_told_in_time() {
         // The time passes: the trigger is for another date, not for this.
         o.sql(format!(
             "ALTER TABLE mail.mailboxes DISABLE TRIGGER two_step_date_changed;
-             UPDATE mail.mailboxes SET two_step_due_at = now() + interval '{days} days 1 hour';
+             UPDATE mail.mailboxes SET two_step_due_at = now() + interval '{days} days 1 hour',
+                 two_step_reminded_at = two_step_reminded_at - interval '2 days',
+                 two_step_told_at = two_step_told_at - interval '2 days';
              ALTER TABLE mail.mailboxes ENABLE TRIGGER two_step_date_changed"
         ))
         .await;
@@ -989,7 +991,8 @@ async fn days_pass(o: &Office, days: u8) {
         "UPDATE mail.mailbox_recovery SET usable_from = usable_from - interval '{days} days',
              confirmed_at = confirmed_at - interval '{days} days';
          UPDATE mail.mailboxes SET two_step_asked_at = two_step_asked_at - interval '{days} days',
-             two_step_due_at = two_step_due_at - interval '{days} days'
+             two_step_due_at = two_step_due_at - interval '{days} days',
+             two_step_told_at = coalesce(two_step_told_at, now()) - interval '{days} days'
          WHERE two_step_due_at IS NOT NULL"
     ))
     .await;

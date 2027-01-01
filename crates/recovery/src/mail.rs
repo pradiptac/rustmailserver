@@ -876,9 +876,8 @@ impl<'a> Work<'a> {
                    v.access AS "access!", v.state AS "state!",
                    (m.sending_blocked_at IS NOT NULL OR v.customer_sending_blocked_at IS NOT NULL)
                        AS "no_sending!",
-                   -- An older server may have lost what the owner had set up in time.
-                   m.two_step_locked OR coalesce(m.two_step AND m.two_step_due_at <= now(), false)
-                       AS "locked!",
+                   m.two_step_locked AS "locked!",
+                   coalesce(m.two_step AND m.two_step_due_at <= now(), false) AS "set_up_in_time!",
                    CASE WHEN m.kind = 'person'
                         THEN mail.networks_of(m.customer_id, m.networks_exempt)::text[]
                         ELSE '{}' END AS "networks!",
@@ -917,18 +916,22 @@ impl<'a> Work<'a> {
             };
             let sends = wanted.no_sending && account.settings.allowed.sending;
             // Its owner has not set up two-step sign-in, or signs in from the office only. An older
-            // server does not know. One that is locked stays so: only its worker opens it.
-            let limited = wanted.locked && !account.settings.locked
-                || !wanted.networks.is_empty()
-                    && !same(&wanted.networks, &account.settings.networks);
-            let closes =
-                sends || limited || closedness(account.settings.access) < closedness(access);
+            // server does not know, or has lost what the owner had set up in time. One that is
+            // locked stays so: only its worker opens it. Whoever has two-step sign-in there never
+            // is.
+            let locks = (wanted.locked || wanted.set_up_in_time)
+                && !account.settings.locked
+                && !account.two_step;
+            let limits =
+                !wanted.networks.is_empty() && !same(&wanted.networks, &account.settings.networks);
+            let suspends = closedness(account.settings.access) < closedness(access);
+            let closes = sends || locks || limits || suspends;
             if step.apply && closes {
                 let mut settings = account.settings.clone();
                 if sends || closedness(settings.access) < closedness(access) {
                     settings.access = access;
                 }
-                settings.locked |= wanted.locked;
+                settings.locked |= locks;
                 if !wanted.networks.is_empty() {
                     settings.networks.clone_from(&wanted.networks);
                 }
@@ -964,6 +967,17 @@ impl<'a> Work<'a> {
                     "{address}: closed on {} again, because it is to be deleted.",
                     found.node
                 )
+            } else if (locks || limits) && !suspends && !sends {
+                // What is missing here belongs to a rule of the company, not to a suspension.
+                let why = match (locks, limits) {
+                    (true, false) => "waits for two-step sign-in, as its company asks, so locked",
+                    (false, _) => "limited to the networks of its company",
+                    (true, true) => {
+                        "waits for two-step sign-in and is limited to the networks of its company, \
+                         so locked"
+                    }
+                };
+                format!("{address}: {why} on {} again.", found.node)
             } else if access == AccountAccess::NoSending {
                 let mut text = format!(
                     "{address}: stopped from sending again on {}, as on the platform.",

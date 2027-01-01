@@ -164,6 +164,7 @@ pub(crate) struct Claimed {
     pub two_step_asked: bool,
     /// Until the time for it is over. `None`: nobody asks.
     two_step_seconds: Option<f64>,
+    two_step_due_at: Option<OffsetDateTime>,
     /// Without a code of its owner, the password alone opens nothing.
     lock: bool,
     /// From which it may be opened. Empty: everywhere.
@@ -612,11 +613,22 @@ impl Worker {
                         m.allow_imap, m.allow_pop3, m.allow_manage_sieve, m.allow_dav, m.allow_sending,
                         m.two_step_due_at IS NOT NULL AS "two_step_asked!",
                         extract(epoch FROM m.two_step_due_at - now())::float8 AS two_step_seconds,
+                        m.two_step_due_at,
                         -- Whoever is locked stays so for as long as there is a rule. While the
-                        -- clock may be wrong, nobody is locked only because time has passed.
+                        -- clock may be wrong, nobody is locked only because time has passed. Nor
+                        -- while nobody could set it up: because the mailbox is closed, or the
+                        -- keys are missing. The owner has known of it for a day; only if no
+                        -- email has left in a week, that no longer counts.
                         m.kind = 'person' AND NOT m.two_step_exempt AND m.two_step_due_at IS NOT NULL
                             AND (m.two_step_locked OR m.two_step_due_at <= now()
-                                 AND infrastructure.time_is_sure()) AS "lock!",
+                                 AND infrastructure.time_is_sure()
+                                 AND v.access IN ('full', 'no_sending')
+                                 AND d.suspension_reason IS NULL
+                                 AND $4 AND EXISTS (SELECT 1 FROM infrastructure.mailbox_key
+                                                    WHERE readable)
+                                 AND (m.two_step_told_at <= now() - interval '1 day'
+                                      OR m.two_step_due_at <= now() - interval '7 days') IS TRUE
+                                ) AS "lock!",
                         CASE WHEN m.kind = 'person'
                              THEN mail.networks_of(m.customer_id, m.networks_exempt)::text[]
                              ELSE '{}' END AS "networks!",
@@ -643,7 +655,8 @@ impl Worker {
                     "#,
                     found.id,
                     &*self.node,
-                    found.unconfirmed
+                    found.unconfirmed,
+                    self.sealer.is_some()
                 )
                 .fetch_optional(tx.conn())
                 .await?
@@ -1159,7 +1172,9 @@ impl Worker {
             "UPDATE mail.mailboxes SET
                  status = 'active', applied_revision = $2, used_bytes = $3, checked_at = now(),
                  missing_since = NULL, credentials = $5, two_step = $6,
-                 two_step_locked = $12,
+                 -- Its days may have begun again meanwhile, see `first_password`.
+                 two_step_locked = $12 AND (two_step_due_at > now()
+                     AND two_step_due_at IS DISTINCT FROM $13::timestamptz) IS NOT TRUE,
                  revoke_requested_at = CASE WHEN revoke_requested_at = $7 THEN NULL
                                             ELSE revoke_requested_at END,
                  remove_two_step = remove_two_step AND password_hash IS DISTINCT FROM $4,
@@ -1187,7 +1202,8 @@ impl Worker {
             mailbox.cancel_mail_requested_at,
             mailbox.access == "refused",
             changed,
-            state.locked
+            state.locked,
+            mailbox.two_step_due_at
         )
         .execute(tx.conn())
         .await?

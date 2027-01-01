@@ -10,7 +10,7 @@ use resellermail_dns::Cloudflare;
 use resellermail_domains::{Domains, ReservedNames};
 use resellermail_mail_engine::{Owners, StalwartOwners, StalwartQueue};
 use resellermail_mail_imports::{Imports, Setup};
-use resellermail_mailboxes::PhoneServer;
+use resellermail_mailboxes::{OwnPage, PhoneServer};
 use resellermail_monitoring::{Monitoring, Prometheus};
 use resellermail_nodes::{Nodes, Queues};
 use resellermail_payments::WebhookSecrets;
@@ -263,7 +263,7 @@ fn owners(settings: &Settings) -> anyhow::Result<BTreeMap<String, Arc<dyn Owners
 }
 
 /// Runs beside the API, because no other process has the keys of two-step sign-in.
-async fn keep_renewing(auth: Arc<Auth>, imports: Imports) {
+async fn keep_renewing(auth: Arc<Auth>, imports: Imports, own_page: OwnPage) {
     let unreadable = std::sync::atomic::AtomicU64::new(0);
     resellermail_runtime::repeat::<_, _, (), _>(
         "encryption_keys",
@@ -271,6 +271,7 @@ async fn keep_renewing(auth: Arc<Auth>, imports: Imports) {
         async || -> anyhow::Result<bool> {
             let done = auth.renew_encryption().await?;
             let old_mail = imports.renew_encryption().await?;
+            own_page.show_key().await?;
             let renewed = done.two_step.renewed + done.emails.renewed + old_mail.renewed;
             if renewed > 0 {
                 tracing::info!(
@@ -374,6 +375,7 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
     tokio::spawn(keep_renewing(
         Arc::clone(&state.auth),
         state.imports.clone(),
+        state.own_page.clone(),
     ));
     let checks = Arc::new(resellermail_runtime::base_checks(pool, Some(redis)));
     let router = router(state, Arc::clone(&checks));

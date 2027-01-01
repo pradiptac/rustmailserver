@@ -468,10 +468,12 @@ if part "a way back that forgets rules for signing in, and phones"; then
   versions 19
   echo 0.11.0 > "$W/site/releases/previous"
   printf '%s\n' "lists|3" "automatic replies|2" "companies and resellers with rules for signing in|4" \
+    "mailboxes whose last change is not on the mail server yet, perhaps the end of such a rule|6" \
     "companies whose phones synchronize by ActiveSync|5" > "$W/world/groups"
   refuses scripts/deploy.sh rollback
   says "4 companies and resellers with rules for signing in. Nobody enforces them"
   says "5 companies whose phones synchronize by ActiveSync. These phones get nothing"
+  says "6 mailboxes whose last change is not on the mail server yet, perhaps the end of such a rule. Wait some minutes"
   never_says "3 lists"
   never_says "2 automatic replies"
   ok "$what: says which, and not what the version before knows"

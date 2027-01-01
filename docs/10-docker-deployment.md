@@ -509,6 +509,7 @@ This starts the images and files of the version before. The databases stay, so n
 - **The mail server and PostgreSQL keep their new version:** they may have changed their own files, and the old one could not read them.
 - **Not to 0.9.** It has no production form. It also cannot read emails that wait under a key of their own (`EMAILS_ENCRYPTION_KEYS`), so they would never be sent.
 - It refuses while a restore is not finished.
+- **To 0.13, it refuses while companies have rules for signing in,** while mailboxes are locked, and for some minutes after the last rule was taken away: until the mail servers have every change. 0.13 knows nothing of networks and locks, so they would stay there. Wait and begin again.
 - **To 0.11, it refuses while there are second domains, lists, shared mailboxes or running imports.** It says how many, and what would happen to them. `scripts/deploy.sh rollback --anyway` goes back nevertheless. Better repair what is wrong, or wait for the next version. `scripts/test-way-back.sh` tried it with the real programs of 0.11.0:
 
   | | With 0.11.0 |
@@ -722,7 +723,7 @@ The database has to learn the password too. `\password` asks for it twice and sh
 |---|---|---|---|---|
 | `AUTH_SIGNING_KEY` | API | [Below](#the-key-that-signs-sessions) | Nothing | Yes |
 | `AUTH_ENCRYPTION_KEYS`, `EMAILS_ENCRYPTION_KEYS` | API; the second also the notification, billing, monitoring, move and import worker | [Below](#encryption-keys) | Nothing | Yes |
-| `MAILBOXES_ENCRYPTION_KEYS` | API, provisioning worker | Put the new key in front (`m202712:<new>,m202612:<old>`), run `scripts/deploy.sh apply`, wait 15 minutes, remove the old one. **After a leak** nothing else: what it seals lives for minutes | Nothing. Without it, owners of mailboxes cannot set up two-step sign-in | In the integration tests |
+| `MAILBOXES_ENCRYPTION_KEYS` | API, provisioning worker | Put the new key in front (`m202712:<new>,m202612:<old>`), run `scripts/deploy.sh apply`, wait 15 minutes, remove the old one. **After a leak** nothing else: what it seals lives for minutes | Nothing. Without it, or if the two differ, owners of mailboxes cannot set up two-step sign-in, nobody is locked by such a rule, and the alarm `MailboxKeyUnusable` comes | In the integration tests |
 | `IMPORTS_ENCRYPTION_KEYS` | API, import worker | [Below](#encryption-keys). **After a leak** ask the customers to change the passwords of their old mailboxes | Nothing | In the integration tests |
 | `STALWART_API_KEY`, `STALWART_QUEUE_KEY`, `STALWART_MONITOR_KEY`, `STALWART_REPORTS_KEY`, and the keys in `.env.move`, `.env.import` and `.env.absence` | One process each | `scripts/deploy.sh mail`. It makes new ones for all and puts them into `.env`; the old ones stop at once | Mail server and portals are away for about a minute. Work that waits goes on | Not in Phase 10 |
 | `STALWART_EVENT_SECRET`, `STALWART_METRICS_PASSWORD` | Mail server and monitoring worker; mail server and Prometheus | Remove the line from `.env`, then `scripts/deploy.sh mail` | The same | No |

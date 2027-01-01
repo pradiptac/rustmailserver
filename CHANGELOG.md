@@ -13,7 +13,7 @@ Stricter sign-in, phones and a new look.
 
 **Two-step sign-in**
 
-- A company can require two-step sign-in for its mailboxes, with 3 to 30 days to set it up, and for its people in the portal from a date on. Owners and administrators are reminded. Single mailboxes can be exempt.
+- A company can require two-step sign-in for its mailboxes, with 3 to 30 days to set it up, and for its people in the portal from a date on. Owners and administrators are reminded. Single mailboxes can be exempt. Whoever chooses the first password later, or was suspended, has all the days from then on, and nobody is locked who was not reminded at least a day before.
 - When the time is over, only the password alone stops working. Mail arrives, and app passwords that exist go on.
 - Owners have a page of their own, "Security of my mailbox": two-step sign-in, app passwords for phones and mail programs, a new password, and 10 recovery codes for a lost phone.
 
@@ -34,7 +34,7 @@ Stricter sign-in, phones and a new look.
 - **API keys cannot set the password of a mailbox any more,** nor remove two-step sign-in, change roles, send an invitation as a link or hand over old mail. These now need the password of the person who does it, and a key has none.
 - The webmail no longer has its own pages for app passwords, masked addresses, API keys and encryption keys. App passwords are on the new page.
 - The first visit of the worker after the upgrade closes the open connections of each mailbox once. Mail programs connect again by themselves.
-- The way back to 0.13 is refused while companies have such rules, because 0.13 would drop them silently.
+- The way back to 0.13 is refused while companies have such rules, because 0.13 would drop them silently, and for some minutes after they were taken away.
 
 ## 0.13.0
 
