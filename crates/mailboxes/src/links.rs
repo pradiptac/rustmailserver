@@ -28,6 +28,7 @@ use crate::{
     invalid,
     limits::Limits,
     manage::{find, not_deleted, of_a_person, target},
+    own_page,
     recovery::{self, Stays, drop_address},
     told::{Post, outsider},
     words::plain,
@@ -781,6 +782,8 @@ impl Mailboxes {
             let stays = Stays::Only(link.email.as_deref());
             removed = drop_address(tx.conn(), owner.id, stays).await?;
         } else {
+            // It would end the set-up that the mail server does not have yet.
+            own_page::refuse_while_written(tx.conn(), owner.id).await?;
             // The administrator may have removed the address, or the owner changed it.
             let email = link.email.as_deref().unwrap_or_default();
             if recovery::usable(tx.conn(), owner.id).await?.as_deref() != Some(email) {
@@ -799,6 +802,9 @@ impl Mailboxes {
         )
         .execute(tx.conn())
         .await?;
+        if invited && owner.never_used {
+            self.first_password(&mut tx, &owner, client).await?;
+        }
         // Not the one that takes back a change of the private address.
         end_links(
             tx.conn(),
@@ -833,7 +839,37 @@ impl Mailboxes {
         {
             recovery::put(&mut tx, &post, &owner, email, owner.never_used, client).await?;
         }
+        if let Some(email) = link.email.as_deref().filter(|_| invited) {
+            recovery::vouch(tx.conn(), owner.id, email).await?;
+        }
         tx.commit().await?;
+        Ok(())
+    }
+
+    /// A mailbox can wait for weeks for its owner. So the days for two-step sign-in begin when
+    /// somebody comes. Only with the first password, which there is once.
+    async fn first_password(
+        &self,
+        tx: &mut SystemTx,
+        owner: &Owner,
+        client: &Client,
+    ) -> Result<(), MailboxError> {
+        let unlocked = sqlx::query_scalar!(
+            r#"UPDATE mail.mailboxes m SET two_step_locked = false,
+                   two_step_due_at = greatest(m.two_step_due_at,
+                                              now() + make_interval(days => r.mailbox_two_step_days))
+               FROM customer.sign_in_rules r
+               WHERE m.id = $1 AND r.customer_id = m.customer_id AND m.two_step_due_at IS NOT NULL
+                 AND r.mailbox_two_step_days IS NOT NULL AND m.two_step IS NOT TRUE
+               RETURNING old.two_step_locked AS "locked!""#,
+            owner.id
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        if unlocked == Some(true) {
+            let action = Action::MailboxUnlocked;
+            record_own(tx.conn(), action, owner, client, json!({})).await?;
+        }
         Ok(())
     }
 

@@ -13,7 +13,7 @@ use resellermail_auth::Confirm;
 use resellermail_core::{CustomerId, MailboxId};
 use resellermail_mailboxes::{
     Claim, Mailbox, MailboxSecurity, MailboxSignInRules, OwnPage, Proof, SecurityLink, SentTo,
-    Session,
+    Session, Visitor,
 };
 use resellermail_rbac::Permission;
 use secrecy::{ExposeSecret, SecretString};
@@ -231,8 +231,9 @@ pub async fn look_at_link(
 #[utoipa::path(post, path = "/api/v1/mailbox-security/open", tag = "mailbox owners",
     request_body = OpenMailbox,
     responses((status = 200, body = ApiResponse<MailboxSecurity>), (status = 401, body = ApiError),
-              (status = 403, body = ApiError), (status = 422, body = ApiError),
-              (status = 429, body = ApiError), (status = 503, body = ApiError)))]
+              (status = 403, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError), (status = 429, body = ApiError),
+              (status = 503, body = ApiError)))]
 pub async fn open(
     State(state): State<AppState>,
     ClientInfo(client): ClientInfo,
@@ -247,12 +248,23 @@ pub async fn open(
             _ => return Err(ApiError::invalid("address", "Enter the address.").into()),
         };
         let page: &OwnPage = &state.own_page;
-        let asked = page.asked(claim).await?;
-        let from = format!("{} {}", asked.limited_as, client.ip.to_canonical());
-        let limit = limits::MAILBOX_OPEN_ONE;
-        state.limits.check(limit, &from).await?;
-        let limit = limits::MAILBOX_OPEN_DAY;
-        state.limits.check(limit, &asked.limited_as).await?;
+        let asked = page.asked(claim, &client).await?;
+        let mailbox = &asked.limited_as;
+        let (limit, who) = match &asked.from {
+            Visitor::Link(name) => (limits::MAILBOX_OPEN_LINK, name.clone()),
+            from => {
+                let one = format!("{mailbox} {}", client.ip.to_canonical());
+                let limit = limits::MAILBOX_OPEN_ONE;
+                state.limits.check(limit, &one).await?;
+                match from {
+                    Visitor::Known(network) => {
+                        (limits::MAILBOX_OPEN_KNOWN, format!("{mailbox} {network}"))
+                    }
+                    _ => (limits::MAILBOX_OPEN_DAY, mailbox.clone()),
+                }
+            }
+        };
+        state.limits.check(limit, &who).await?;
         let proof = Proof {
             password: body.password,
             code: body.code,

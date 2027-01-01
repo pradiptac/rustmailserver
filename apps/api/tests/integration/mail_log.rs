@@ -957,6 +957,31 @@ async fn gaps_are_told() {
     s.take(&batch(&[event("telemetry.webhook-error", at, &lost)]))
         .await;
     assert!(s.number("SELECT count(*) FROM trace.gaps").await >= 3);
+    // Nobody can have signed in before the mailbox was there.
+    let of_anna = async || {
+        let path = format!("mailboxes/{}/sign-ins", s.anna);
+        let data = s.get(&s.owner, &path).await.expect(200).data().clone();
+        data["gaps"].as_array().unwrap().clone()
+    };
+    let made = async |ago: i64| {
+        let at = now - Duration::minutes(ago);
+        sqlx::query("UPDATE mail.mailboxes SET created_at = $2 WHERE id = $1")
+            .bind(s.anna)
+            .bind(at)
+            .execute(&s.w.root)
+            .await
+            .unwrap();
+        at.unix_timestamp()
+    };
+    made(300).await;
+    let all = of_anna().await.len();
+    made(57).await;
+    assert_eq!(of_anna().await.len(), all - 1, "the gap before is none");
+    let begins = made(30).await;
+    let gaps = of_anna().await;
+    let from = gaps.last().unwrap()["from"].as_str().unwrap();
+    let from = OffsetDateTime::parse(from, &Rfc3339).unwrap();
+    assert_eq!(from.unix_timestamp(), begins, "and one is shorter");
     // Others see nothing of a server where they have no domain.
     let customer = s.w.customer(None).await;
     let mut tx = scoped(&s.w, &format!("customer:{customer}")).await;

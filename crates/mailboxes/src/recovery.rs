@@ -10,6 +10,11 @@
 //! Whoever sits in the mailbox of somebody else could name an own address, to come back after
 //! a new password. So a new address works after 7 days, the one from before and the
 //! administrators hear of it at once, and both can take it back.
+//!
+//! An app password is enough to read the link into the mailbox. So while the company asks for
+//! two-step sign-in and it is not set up, nobody names an address with it, and one that did not
+//! work yet when the company began to ask helps with nothing. Otherwise a stolen app password
+//! would lead to a new password, and from there to two-step sign-in of the thief.
 
 use std::net::IpAddr;
 
@@ -58,6 +63,9 @@ const TO_KNOWN: i64 = 5;
 const CONFIRMATIONS: i64 = 5;
 
 const RECOVERY_PAGE: &str = "/mailbox/recovery";
+
+const TWO_STEP_FIRST: &str = "Your company asks for two-step sign-in. Set it up first: until \
+                              then the private address cannot be changed here.";
 
 const HERE_AS_WELL: &str = "This address is on this platform as well. Enter a private address \
                             at another provider, which works when you cannot sign in here.";
@@ -119,7 +127,8 @@ async fn mailbox_at(conn: &mut PgConnection, address: &str) -> Result<Option<Uui
 }
 
 /// The address that can help now. While the clock may be wrong, nobody knows whether the wait
-/// is over.
+/// is over. Before two-step sign-in is set up where the company asks for it, only one that worked
+/// before that, or to which an administrator sent an invitation.
 pub(crate) async fn usable(
     conn: &mut PgConnection,
     mailbox: Uuid,
@@ -127,11 +136,43 @@ pub(crate) async fn usable(
     sqlx::query_scalar!(
         "SELECT email FROM mail.mailbox_recovery
          WHERE mailbox_id = $1 AND usable_from <= now() AND mail.is_outside(email)
-           AND (SELECT infrastructure.time_is_sure())",
+           AND (SELECT infrastructure.time_is_sure())
+           AND (vouched OR NOT mail.waits_for_two_step($1)
+                OR usable_from <= (SELECT two_step_asked_at FROM mail.mailboxes WHERE id = $1))",
         mailbox
     )
     .fetch_optional(conn)
     .await
+}
+
+/// Whether somebody who only reads the mail may name an address.
+async fn may_name(conn: &mut PgConnection, mailbox: Uuid) -> Result<(), MailboxError> {
+    if waits_for_two_step(conn, mailbox).await? {
+        return Err(MailboxError::Conflict(TWO_STEP_FIRST));
+    }
+    Ok(())
+}
+
+async fn waits_for_two_step(conn: &mut PgConnection, mailbox: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(r#"SELECT mail.waits_for_two_step($1) AS "waits!""#, mailbox)
+        .fetch_one(conn)
+        .await
+}
+
+/// An administrator has sent an invitation to this address, so he knows it.
+pub(crate) async fn vouch(
+    conn: &mut PgConnection,
+    mailbox: Uuid,
+    email: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE mail.mailbox_recovery SET vouched = true WHERE mailbox_id = $1 AND email = $2",
+        mailbox,
+        email
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 /// Where the owner reads what happened: in the mailbox, and at the private address. One that
@@ -254,7 +295,8 @@ pub(crate) async fn put(
     client: &Client,
 ) -> Result<OffsetDateTime, MailboxError> {
     let before = sqlx::query!(
-        r#"SELECT email, confirmed_at, former_email, former_confirmed_at, usable_from,
+        r#"SELECT email, confirmed_at, vouched, former_email, former_confirmed_at,
+                  former_vouched, usable_from,
                   usable_from <= now() AS "usable!"
            FROM mail.mailbox_recovery WHERE mailbox_id = $1"#,
         owner.id
@@ -267,30 +309,38 @@ pub(crate) async fn put(
     // The last one that worked. Changing twice does not make the first one forget.
     let former = before.and_then(|before| {
         if before.usable {
-            Some((before.email, before.confirmed_at))
+            Some((before.email, before.confirmed_at, before.vouched))
         } else {
-            before.former_email.zip(before.former_confirmed_at)
+            let former = before.former_email.zip(before.former_confirmed_at);
+            former.map(|(email, at)| (email, at, before.former_vouched))
         }
     });
-    let back = former.as_ref().is_some_and(|(former, _)| former == email);
-    let confirmed_at = former.as_ref().filter(|_| back).map(|(_, at)| *at);
+    let back = former.as_ref().is_some_and(|(former, ..)| former == email);
+    let confirmed_at = former.as_ref().filter(|_| back).map(|(_, at, _)| *at);
+    let vouched = former
+        .as_ref()
+        .is_some_and(|(.., vouched)| back && *vouched);
     let former = former.filter(|_| !back);
     let now = at_once || back;
     let usable_from = sqlx::query_scalar!(
         "INSERT INTO mail.mailbox_recovery
-             (mailbox_id, customer_id, email, confirmed_at, usable_from, former_email, former_confirmed_at)
-         VALUES ($1, $2, $3, coalesce($4, now()), now() + make_interval(days => $5), $6, $7)
+             (mailbox_id, customer_id, email, confirmed_at, usable_from, former_email,
+              former_confirmed_at, vouched, former_vouched)
+         VALUES ($1, $2, $3, coalesce($4, now()), now() + make_interval(days => $5), $6, $7, $8, $9)
          ON CONFLICT (mailbox_id) DO UPDATE SET email = excluded.email,
              confirmed_at = excluded.confirmed_at, usable_from = excluded.usable_from,
-             former_email = excluded.former_email, former_confirmed_at = excluded.former_confirmed_at
+             former_email = excluded.former_email, former_confirmed_at = excluded.former_confirmed_at,
+             vouched = excluded.vouched, former_vouched = excluded.former_vouched
          RETURNING usable_from",
         owner.id,
         owner.customer,
         email,
         confirmed_at,
         if now { 0 } else { WAIT_DAYS },
-        former.as_ref().map(|(former, _)| former),
-        former.as_ref().map(|(_, at)| *at)
+        former.as_ref().map(|(former, ..)| former),
+        former.as_ref().map(|(_, at, _)| *at),
+        vouched,
+        former.as_ref().is_some_and(|(.., vouched)| *vouched)
     )
     .fetch_one(tx.conn())
     .await?;
@@ -319,7 +369,7 @@ pub(crate) async fn put(
          to set a new password. That removes this address as well.\n"
     );
     post.send(tx.conn(), address, &subject, own, None).await?;
-    if let Some((former, _)) = &former {
+    if let Some((former, ..)) = &former {
         let minutes = WAIT_DAYS * 24 * 60;
         let token = write_link(tx.conn(), owner.id, UNDO, minutes, Some(former)).await?;
         let text = format!(
@@ -525,6 +575,7 @@ pub async fn address_requested(
     let Some(known) = within_budget(tx.conn(), mailbox, ADDRESS, ip).await? else {
         return Ok(());
     };
+    let two_step_first = !portal && waits_for_two_step(tx.conn(), mailbox).await?;
     end_links(tx.conn(), mailbox, &[ADDRESS]).await?;
     let link = write_link(tx.conn(), mailbox, ADDRESS, ADDRESS_MINUTES, None).await?;
     note_asker(tx.conn(), &link, ip, known).await?;
@@ -540,6 +591,20 @@ pub async fn address_requested(
              into the portal as well.\n\n\
              If you forget the password, ask your administrator for a new one.\n",
             post.envelope.product
+        );
+        (text, None)
+    } else if two_step_first {
+        // Only for the budget.
+        end_links(tx.conn(), mailbox, &[ADDRESS]).await?;
+        let text = format!(
+            "You wanted to add or change the private address that helps when you forget the \
+             password of {address}. Your company asks for two-step sign-in, so please set that \
+             up first:\n\
+             {}{}\n\n\
+             After that you can ask for this link again. If you cannot set it up, ask your \
+             administrator.\n",
+            post.envelope.portal,
+            crate::own_page::PAGE
         );
         (text, None)
     } else {
@@ -719,6 +784,9 @@ impl Mailboxes {
             .ok_or(MailboxError::Auth(AuthError::InvalidLink))?;
         let undo = (link.purpose == UNDO).then(OffsetDateTime::now_utc);
         may_change(tx.conn(), owner.id, owner.domain, undo).await?;
+        if link.purpose != UNDO {
+            may_name(tx.conn(), owner.id).await?;
+        }
         let email = if link.purpose == ADDRESS {
             sqlx::query_scalar!(
                 "SELECT email FROM mail.mailbox_recovery WHERE mailbox_id = $1",
@@ -751,6 +819,7 @@ impl Mailboxes {
         // Whoever ended it holds the lock that we waited for.
         look(tx.conn(), token, &[ADDRESS]).await?;
         may_change(tx.conn(), owner.id, owner.domain, None).await?;
+        may_name(tx.conn(), owner.id).await?;
         let email = outside_address(email, "email")?;
         let outside = sqlx::query_scalar!(r#"SELECT mail.is_outside($1) AS "outside!""#, email)
             .fetch_one(tx.conn())
@@ -807,6 +876,7 @@ impl Mailboxes {
         let mut tx = self.auth.db().begin_system().await?;
         let (link, owner) = take(tx.conn(), token, &[CONFIRM]).await?;
         may_change(tx.conn(), owner.id, owner.domain, None).await?;
+        may_name(tx.conn(), owner.id).await?;
         let email = link.email.unwrap_or_default();
         // Its domain may have come here since.
         let outside = sqlx::query_scalar!(r#"SELECT mail.is_outside($1) AS "outside!""#, email)
@@ -835,12 +905,16 @@ impl Mailboxes {
                    SELECT mailbox_id, email FROM mail.mailbox_recovery
                    WHERE mailbox_id = $1 AND former_email = $2)
                UPDATE mail.mailbox_recovery r SET email = r.former_email,
-                   confirmed_at = r.former_confirmed_at, usable_from = now(),
-                   former_email = NULL, former_confirmed_at = NULL
+                   -- Since when it has worked says whether it helps before two-step sign-in is
+                   -- set up.
+                   confirmed_at = r.former_confirmed_at, vouched = r.former_vouched,
+                   usable_from = least(now(), r.former_confirmed_at + make_interval(days => $3)),
+                   former_email = NULL, former_confirmed_at = NULL, former_vouched = false
                FROM before WHERE r.mailbox_id = before.mailbox_id
                RETURNING before.email AS "email!""#,
             owner.id,
-            link.email
+            link.email,
+            WAIT_DAYS
         )
         .fetch_optional(tx.conn())
         .await?

@@ -544,6 +544,7 @@ async fn domain_and_mailbox_lifecycle() {
             account: alice_account.clone(),
             owner_ref: None,
             settings: settings.clone(),
+            two_step: false,
             kind: AccountKind::Person,
             member_of: Vec::new(),
             copying: false,

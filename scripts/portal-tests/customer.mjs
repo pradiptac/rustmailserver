@@ -152,8 +152,9 @@ await page.getByRole("heading", { name: `${name}.example`, level: 1 }).waitFor()
 await page.getByText("Step 1: Prove that the domain is yours").waitFor();
 assert.match(await page.locator("code").nth(1).innerText(), /=\S{20,}$/, "the value of the proof");
 await fits(page);
-await button("Check again").click();
-await page.getByText("Looking up the records…").waitFor();
+// The first look at the records began by itself. Its answer would end the next one on the screen.
+await page.getByRole("status").getByText(/last check|answer/).waitFor({ timeout: 60_000 });
+await Promise.all([page.getByText("Looking up the records…").waitFor(), button("Check again").click()]);
 await button("Set them at Cloudflare").click();
 const token = dialog.getByLabel("API token");
 assert.equal(await token.getAttribute("type"), "password");
@@ -208,18 +209,21 @@ await dialog.waitFor({ state: "hidden" });
 await until("sign-in with the new password", () => opens(address, own));
 assert.equal(await opens(address, password), false, "the old password has to end");
 password = own;
-const made = await fetch(`${MAIL}/jmap/`, {
-  method: "POST",
-  headers: {
-    "content-type": "application/json",
-    authorization: `Basic ${Buffer.from(`${address}:${password}`).toString("base64")}`,
-  },
-  body: JSON.stringify({
-    using: ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
-    methodCalls: [["x:AppPassword/set", { create: { n: { description: "Portal phone" } } }, "0"]],
-  }),
-});
-const app = (await made.json()).methodResponses[0][1].created.n.secret;
+// The owner makes one on the page "Security of my mailbox".
+let cookie = "";
+const ownPage = async (path, body) => {
+  const reply = await fetch(`${API}/api/v1/mailbox-security${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify(body),
+  });
+  const text = await reply.text();
+  assert(reply.ok, `${path}: ${reply.status} ${text}`);
+  cookie = reply.headers.get("set-cookie")?.split(";")[0] ?? cookie;
+  return JSON.parse(text).data;
+};
+await ownPage("/open", { address, password });
+const { password: app } = await ownPage("/app-passwords", { description: "Portal phone", days: null, password });
 assert(await opens(address, app));
 // The API asks the mail server once a minute at most.
 for (let i = 0; i < 10 && !(await page.getByText("Portal phone").isVisible()); i++) {
@@ -347,7 +351,7 @@ await settled(staff);
 // Not "Unused mailboxes": it says when people signed in, which needs the right to the mail log.
 assert.deepEqual(await walkMenu(staff, BRANDED), [
   "Dashboard", "Mailboxes", "Shared mailboxes", "Aliases", "Lists", "Forwarding", "Bring old mail",
-  "Nearly full", "Usage", "Support",
+  "Nearly full", "Usage", "Sign-in rules", "Support",
 ]);
 await staff.goto(`${BRANDED}/mailboxes`);
 await settled(staff);

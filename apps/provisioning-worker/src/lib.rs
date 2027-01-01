@@ -106,6 +106,11 @@ fn start(loops: &mut JoinSet<()>, node: &Workers, idle: Duration) {
         let worker = worker.clone();
         async move { worker.rules_once().await }
     }));
+    let worker = node.mailboxes.clone();
+    loops.spawn(repeat("mailbox_key", idle * 30, move || {
+        let worker = worker.clone();
+        async move { worker.check_key().await }
+    }));
     let worker = node.absences.clone();
     loops.spawn(repeat("absences", idle, move || {
         let worker = worker.clone();

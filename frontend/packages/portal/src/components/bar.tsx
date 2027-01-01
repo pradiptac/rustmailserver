@@ -10,10 +10,10 @@ const PLACE = "flex min-w-0 flex-1 flex-col items-center justify-center gap-1 ro
 
 /**
  * At the bottom of phones, under the thumb: the pages that people need most, and the whole
- * menu. Only inside the `Dialog.Root` of that menu. Not on a phone on its side, where it
+ * menu. `menu` is the handle of that one. Not on a phone on its side, where it
  * would take a fifth of the page.
  */
-export function Bar({ items, current }: { items: readonly MenuItem[]; current: MenuItem | undefined }) {
+export function Bar({ menu, items, current }: { menu: ReturnType<typeof Dialog.createHandle>; items: readonly MenuItem[]; current: MenuItem | undefined }) {
   const elsewhere = !items.some((item) => item.href === current?.href);
   return (
     <>
@@ -37,7 +37,7 @@ export function Bar({ items, current }: { items: readonly MenuItem[]; current: M
             );
           })}
           <li>
-            <Dialog.Trigger className={cn(PLACE, elsewhere && "font-semibold text-brand-text")}>
+            <Dialog.Trigger handle={menu} className={cn(PLACE, elsewhere && "font-semibold text-brand-text")}>
               <MenuIcon className="size-5.5 shrink-0" aria-hidden />
               <span className="pb-0.5">More</span>
             </Dialog.Trigger>

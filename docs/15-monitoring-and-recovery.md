@@ -392,7 +392,7 @@ You need: the archive of the version that ran last (`resellermail-VERSION.tar.gz
 
 From the restore until its end **the whole platform is locked**: every change is refused (`503`), no job runs, and a restored mail server can be reached by nobody. An alarm says so and hides those that follow from it.
 
-It first shows a report and asks. `change` means it does this now, `check` that you should look, `DECIDE` that only you can.
+It first shows a report and asks. `change` means it does this now, `check` that you should look, `DECIDE` that only you can. If an older mail server had opened a mailbox again, the report says what closed it: a suspension, two-step sign-in that its company asks for, or the networks of the company.
 
 | It finds | It does |
 |---|---|

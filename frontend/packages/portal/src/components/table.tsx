@@ -1,7 +1,7 @@
 "use client";
 
 import { Inbox, Search } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { useFilters } from "../lib/use-filters";
 import { Button } from "../ui/button";
 import { Input, NativeSelect } from "../ui/input";
@@ -16,7 +16,29 @@ export type Column<R> = {
   right?: boolean;
   /** Buttons at the end of a row; the header is only read aloud. */
   actions?: boolean;
+  /** Not on a tablet, where another column says it too. */
+  spare?: boolean;
 };
+
+const SPARE = "sm:max-lg:hidden";
+
+/** Whether columns lie out of sight at the right. Touch screens and some computers show no scroll bar. */
+function useMore() {
+  const [more, setMore] = useState(false);
+  const watch = useCallback((box: HTMLDivElement | null) => {
+    if (!box) return;
+    const look = () => setMore(box.scrollWidth - box.clientWidth - box.scrollLeft > 8);
+    const size = new ResizeObserver(look);
+    size.observe(box);
+    if (box.firstElementChild) size.observe(box.firstElementChild);
+    box.addEventListener("scroll", look, { passive: true });
+    return () => {
+      size.disconnect();
+      box.removeEventListener("scroll", look);
+    };
+  }, []);
+  return [more, watch] as const;
+}
 
 /**
  * A list from `useList`. On phones each row becomes a card with the headers in
@@ -44,6 +66,7 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
 }) {
   const columns = wanted.filter((column) => column !== false);
   const body = useRef<HTMLTableSectionElement>(null);
+  const [more, watch] = useMore();
   /** The button moves down or disappears, so the first new row gets the focus. */
   const showMore = async () => {
     const before = list.rows.length;
@@ -73,7 +96,9 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
       {list.error ? <LoadError error={list.error} retry={list.reload} /> : null}
       <div className={bare ? "[&_:is(th,td):first-child]:sm:ps-5 [&_tr]:max-sm:px-5" : "rounded-xl border bg-card shadow-xs"}>
         {selection && <SelectionBar rows={list.rows} of={selection} />}
+        <div className="relative">
         <div
+          ref={watch}
           // Relative, so that what is only read aloud scrolls with it and does not widen the page.
           className={`relative overflow-x-auto ${selection ? "rounded-b-xl" : "rounded-xl"}`}
           role="region"
@@ -85,7 +110,7 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
               <tr role="row">
                 {selection && <th role="columnheader" scope="col" className="w-0 border-b ps-4"><span className="sr-only">Choose</span></th>}
                 {columns.map((column) => (
-                  <th key={column.header} role="columnheader" scope="col" className={`h-11 border-b px-4 font-medium whitespace-nowrap text-muted-foreground ${column.right ? "text-right" : "text-left"}`}>
+                  <th key={column.header} role="columnheader" scope="col" className={`h-11 border-b px-4 font-medium whitespace-nowrap text-muted-foreground ${column.right ? "text-right" : "text-left"} ${column.spare ? SPARE : ""}`}>
                     {column.actions ? <span className="sr-only">{column.header}</span> : column.header}
                   </th>
                 ))}
@@ -106,7 +131,7 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
                       role="cell"
                       className={`px-4 py-3 align-middle max-sm:flex max-sm:items-start max-sm:justify-between max-sm:gap-4 max-sm:px-0 max-sm:py-1 max-sm:text-right ${
                         column.right || column.actions ? "text-right tabular-nums" : ""
-                      } ${index === 0 ? "font-medium" : ""}`}
+                      } ${index === 0 ? "font-medium" : ""} ${column.spare ? SPARE : ""}`}
                     >
                       <span aria-hidden className="shrink-0 font-normal text-muted-foreground sm:hidden">
                         {column.actions ? "" : column.header}
@@ -118,6 +143,8 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
               ))}
             </tbody>
           </table>
+        </div>
+        {more && <div data-slot="more-columns" aria-hidden className={`pointer-events-none absolute inset-y-0 end-0 w-8 bg-linear-to-l from-foreground/15 to-transparent ${selection ? "rounded-ee-xl" : "rounded-e-xl"}`} />}
         </div>
       </div>
       {list.more && (

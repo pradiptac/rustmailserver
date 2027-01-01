@@ -1802,6 +1802,7 @@ async fn a_mailbox_that_waits_for_two_step_sign_in_waits_on_the_new_server() {
                 "INSERT INTO customer.sign_in_rules (customer_id, mailbox_two_step_days)
                  SELECT customer_id, 14 FROM mail.mailboxes WHERE local_part = 'anna';
                  UPDATE mail.mailboxes SET two_step_due_at = now() - interval '1 minute',
+                     two_step_told_at = now() - interval '2 days',
                      next_run_at = now() WHERE local_part = 'anna'",
             )
             .await;

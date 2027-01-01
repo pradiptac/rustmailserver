@@ -2076,3 +2076,78 @@ async fn a_large_platform_has_time_to_come_back() {
     let open = "SELECT count(*) FROM identity.user_sessions WHERE revoked_at IS NULL";
     assert_eq!(lab.one::<i64>(open).await, 0);
 }
+
+/// Anna has set up two-step sign-in, and nothing is wrong with her on the older server. The real
+/// one says `locked: false` of her, whatever was asked of it.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_restore_has_nothing_to_say_of_people_with_two_step_sign_in() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    lab.create("anna").await;
+    w.provision().await;
+    w.engine
+        .accounts
+        .lock()
+        .unwrap()
+        .get_mut("anna@example.com")
+        .unwrap()
+        .two_step = true;
+    w.sql_with(format!(
+        "INSERT INTO customer.sign_in_rules (customer_id, mailbox_two_step_days) VALUES ('{}', 14)",
+        lab.customer
+    ))
+    .await;
+    crate::locked::time_is_over(w).await;
+    w.provision_later().await;
+    assert!(!w.engine.account("anna@example.com").unwrap().locked);
+    let backup = ServerThen::of(&w.engine);
+    let since = now(w).await;
+    backup.comes_back(&w.engine);
+    node_reports(w, NODE, Some(since)).await;
+    let told = Went::back(w, since).finish(w).await;
+    let wrong: Vec<&Note> = told
+        .0
+        .iter()
+        .filter(|n| n.text.contains("anna@") && n.text.contains("closed"))
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// A server of before the rule opens what the company has closed. It is closed again, and the report
+/// says by which rule: nobody was suspended.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_restore_says_which_rule_closed_a_mailbox_again() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    for name in ["anna", "ben"] {
+        lab.create(name).await;
+    }
+    w.provision().await;
+    let backup = ServerThen::of(&w.engine);
+    w.sql_with(format!(
+        "INSERT INTO customer.sign_in_rules (customer_id, mailbox_two_step_days, mailbox_networks)
+             VALUES ('{}', 14, '{{203.0.113.0/24}}');
+         UPDATE mail.mailboxes SET two_step_exempt = true, two_step_due_at = NULL
+             WHERE local_part = 'ben';
+         UPDATE mail.mailboxes SET networks_exempt = true WHERE local_part = 'anna';
+         UPDATE mail.mailboxes SET two_step_due_at = now() - interval '1 minute',
+             two_step_told_at = now() - interval '2 days' WHERE local_part = 'anna'",
+        lab.customer
+    ))
+    .await;
+    w.provision_later().await;
+    assert!(w.engine.account("anna@example.com").unwrap().locked);
+    let since = now(w).await;
+    backup.comes_back(&w.engine);
+    node_reports(w, NODE, Some(since)).await;
+    let told = Went::back(w, since).finish(w).await;
+    told.about("anna@", "waits for two-step sign-in");
+    told.about("ben@", "networks");
+    assert!(told.0.iter().all(|note| !note.text.contains("suspended")));
+    let there = w.engine.account("anna@example.com").unwrap();
+    assert!(there.locked);
+    let ben = w.engine.account("ben@example.com").unwrap();
+    assert_eq!(ben.settings.networks, ["203.0.113.0/24"]);
+}

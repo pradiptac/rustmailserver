@@ -189,7 +189,7 @@ Paths are below `/api/v1`.
 - **`remind`** as an action of `POST /mailboxes/bulk` sends the reminder now, at most once a day for each mailbox.
 - **Audit:** `sign_in_rules.mailboxes_changed`, `mailbox.locked`, `.unlocked`, `.two_step_link`, `.two_step_set`, `.two_step_off`, `.app_password_created`, `.app_password_removed`, `.password_changed_by_owner`, never with a secret.
 
-**The page of owners** has no account and no token: `POST /mailbox-security/open` with `address`, `password` and, with two-step sign-in, `code` or `recovery_code` sets a cookie for 15 minutes. It answers after at least a second, with `INVALID_CREDENTIALS` for whatever is wrong and `MFA_REQUIRED` if only the code is missing. Why each step needs what it needs is in [06](06-authentication.md#security-of-my-mailbox).
+**The page of owners** has no account and no token: `POST /mailbox-security/open` with `address`, `password` and, with two-step sign-in, `code` or `recovery_code` sets a cookie for 15 minutes. It answers after at least a second, with `INVALID_CREDENTIALS` for whatever is wrong and `MFA_REQUIRED` if only the code is missing. `409` with the right password means that two-step sign-in was just set up and the mail server does not have it yet: a few seconds. Why each step needs what it needs is in [06](06-authentication.md#security-of-my-mailbox).
 
 | Endpoint below `/mailbox-security` | Notes |
 |---|---|
@@ -232,7 +232,7 @@ A person who owns a mailbox has no account in the portals. A link or a code is t
 | `/mailbox-password/set` | `204`. `token`, `password`, and `keep_recovery` to keep that address |
 | `/mailbox-password/forgot` | Always `202`. `address`. Sends a code to the private address, if there is one that works. Sets a cookie |
 | `/mailbox-password/code` | `address`, `code`, in the same browser. A `token` for the two above |
-| `/mailbox-recovery/request` | Always `202`. `address`. Sends a link **into** the mailbox |
+| `/mailbox-recovery/request` | Always `202`. `address`. Sends a link **into** the mailbox. While the company asks for two-step sign-in and it is not set up, the email says to do that first, and `open`, `change` and `confirm` answer `409` |
 | `/mailbox-recovery/open` | `token`. `address`, `purpose` (`address`, `confirm`, `undo`), `email_hint` |
 | `/mailbox-recovery/change` | `202`. `token`, `email`. Sends a link to the new address |
 | `/mailbox-recovery/confirm` | `200` with `email_hint` and `usable_from`. The new address counts, after 7 days if somebody used the mailbox before |
@@ -275,7 +275,7 @@ A list needs at least one member or destination (`422`). It counts as a forwardi
 | `GET /mailboxes/{id}/sign-ins` | `last`: one time for each way, also from before the log. `sign_ins`: per day, way, address and result, at most 500, with the `country` if it is known. Result `wrong_network`: the password was right, but the company does not allow this network. `countries`: from where the mailbox was opened within a year. `country_source` has to be shown wherever a country is |
 | `GET /domains/{id}/unknown-recipients` | Mail that was refused because nobody has the address, most tries first, at most 200. In the audit log: `mail_log.unknown_viewed`. While `mail_arrives` is not `here`, another provider refuses mail that we never see |
 
-- **All three** also say `kept_days`, `since` (nothing is known from before) and `gaps`. Always show the gaps: mail of that time can be missing in the log, but it was delivered.
+- **All three** also say `kept_days`, `since` (nothing is known from before) and `gaps`. Always show the gaps: mail of that time can be missing in the log, but it was delivered. For the sign-ins of a mailbox only those since it was made.
 - **Whom would a list of networks keep out?** `POST /customers/{id}/sign-in-rules/mailboxes/preview` with `networks`, before the list is saved: the mailboxes that were opened from outside of it in the last 30 days, or that the list of now refused there (`refused`), at most 200 lines and `total`, and whether the caller's own address is inside (`your_address`, `covers_you`). `also_at` is an address inside the list from which the same mailbox was opened with the other kind, IPv4 or IPv6: most often the same office. Without `mail-log:read` only numbers come. At most 20 networks, `/8` or smaller with IPv4 and `/16` with IPv6, none that is only valid inside a company.
 - **Emails about new countries:** `GET` and `PUT /customers/{id}/sign-in-rules/countries` with `warnings`. On from the beginning. `GET /me/sessions` and `/me/login-history` have the `country` as well.
 - **Each request is in the audit log of the customer:** whose mailbox and which days, and whether another address was looked for, but not which one, because that log is kept for years.

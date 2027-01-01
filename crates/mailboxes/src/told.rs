@@ -129,9 +129,21 @@ impl<'a> Post<'a> {
         text: String,
         validity: Option<Validity>,
     ) -> Result<(), MailboxError> {
-        let job = Job::Message(self.envelope.message(to, subject, text));
-        enqueue_for_customer(conn, self.sealer, self.customer, &job, validity).await?;
+        self.queue(conn, to, subject, text, validity).await?;
         Ok(())
+    }
+
+    /// The same, for whoever wants to know when it has left.
+    pub async fn queue(
+        &self,
+        conn: &mut PgConnection,
+        to: &str,
+        subject: &str,
+        text: String,
+        validity: Option<Validity>,
+    ) -> Result<Uuid, MailboxError> {
+        let job = Job::Message(self.envelope.message(to, subject, text));
+        Ok(enqueue_for_customer(conn, self.sealer, self.customer, &job, validity).await?)
     }
 
     /// One email for each. `path` is a page of the portal, such as `/mailboxes/ID`.

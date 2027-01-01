@@ -1162,6 +1162,7 @@ impl MailEngine for FakeEngine {
         Ok(found
             .map(|(address, found)| {
                 let mut settings = found.settings.clone();
+                settings.locked = found.locked;
                 settings.allowed.sending &= settings.access == AccountAccess::Full;
                 if settings.access == AccountAccess::NoSending {
                     settings.access = AccountAccess::Full;
@@ -1174,6 +1175,7 @@ impl MailEngine for FakeEngine {
                         ..Default::default()
                     },
                     owner_ref: found.new_for,
+                    two_step: found.two_step,
                     settings,
                     kind: if found.members.is_some() {
                         AccountKind::Shared

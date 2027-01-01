@@ -524,7 +524,7 @@ tests:
         exp_alerts:
           - exp_labels: { severity: urgent }
             exp_annotations:
-              summary: "The clock of the platform jumped, or nothing ran for more than a day. Until 2026-12-28 12:00:00 +0000 UTC nothing old is deleted, and nobody pays or is blocked because of the time."
+              summary: "The clock of the platform jumped, or nothing ran for more than a day. Until 28 December 2026, 12:00 (UTC) nothing old is deleted, and nobody pays or is blocked because of the time."
               action: "Compare timedatectl with the real time first, and set it right: with a wrong clock, mail would be deleted and money taken too early after that. If the clock is right, do nothing."
       - { eval_time: 5m, alertname: ClockJumped, exp_alerts: [] }
   - name: moves that do not end
@@ -686,3 +686,27 @@ tests:
               summary: "The database of the mail server node01 is down, so its customers have no mail."
               action: "Look at the state and the log of this PostgreSQL, and at the free disk space. If both are well, at the log of its exporter."
       - { eval_time: 8m, alertname: MailDatabaseDown, exp_alerts: [] }
+  - name: the worker has another key for two-step sign-in, and reminders do not leave
+    interval: 1m
+    input_series:
+      - { series: 'resellermail_mailbox_key_unusable', values: "0x5 1x30 0x10" }
+      - { series: 'resellermail_two_step_not_told', values: "0x5 12x60 0x10" }
+    alert_rule_test:
+      - { eval_time: 12m, alertname: MailboxKeyUnusable, exp_alerts: [] }
+      - eval_time: 17m
+        alertname: MailboxKeyUnusable
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: database }
+            exp_annotations:
+              summary: "Owners of mailboxes cannot set up two-step sign-in: the API and the provisioning worker do not have the same key. Rules that ask for it lock nobody until then."
+              action: Put the same MAILBOXES_ENCRYPTION_KEYS into .env for both, then run scripts/deploy.sh apply. docs/10, "Replacing secrets".
+      - { eval_time: 40m, alertname: MailboxKeyUnusable, exp_alerts: [] }
+      - { eval_time: 30m, alertname: OwnersNotReminded, exp_alerts: [] }
+      - eval_time: 40m
+        alertname: OwnersNotReminded
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: database }
+            exp_annotations:
+              summary: "The time for two-step sign-in is over for 12 mailboxes, but no reminder to their owners has left. They are locked a week after the time was over."
+              action: Look why emails of the platform do not leave, at the server that sends them and in the log of the container notification-worker.
+      - { eval_time: 70m, alertname: OwnersNotReminded, exp_alerts: [] }

@@ -88,7 +88,22 @@ ALTER TABLE mail.mailboxes
     -- An administrator reminded the owner. One a day.
     ADD COLUMN two_step_reminded_at timestamptz,
     -- The administrators know that it is about to be locked (3), or is locked (0).
-    ADD COLUMN two_step_summary smallint;
+    ADD COLUMN two_step_summary smallint,
+    -- Since when the company asks. NULL: it does not.
+    ADD COLUMN two_step_asked_at timestamptz,
+    -- The first reminder about this date, and when it has left. Nobody is locked without one.
+    ADD COLUMN two_step_mail uuid,
+    ADD COLUMN two_step_told_at timestamptz,
+    -- The days have begun again once after the mailbox had been closed. More often would be a way
+    -- around the rule.
+    ADD COLUMN two_step_days_again boolean NOT NULL DEFAULT false;
+CREATE INDEX mailboxes_two_step_mail ON mail.mailboxes (two_step_mail) WHERE two_step_mail IS NOT NULL;
+
+ALTER TABLE mail.mailbox_recovery
+    -- An administrator sent an invitation there. Any other address was named by somebody who
+    -- could read the mail, and an app password is enough for that.
+    ADD COLUMN vouched boolean NOT NULL DEFAULT false,
+    ADD COLUMN former_vouched boolean NOT NULL DEFAULT false;
 
 ALTER TABLE customer.sign_in_rules
     -- The administrators know that the rule has begun.
@@ -96,12 +111,30 @@ ALTER TABLE customer.sign_in_rules
     -- Their last summary about owners who have not set it up. One a day.
     ADD COLUMN mailbox_summary_at timestamptz;
 
+-- The company asks, and the owner has not set it up. Then whoever reads the mail, perhaps with an
+-- app password that was stolen, must not get further with it.
+CREATE FUNCTION mail.waits_for_two_step(of uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+    SELECT EXISTS (SELECT 1 FROM mail.mailboxes
+                   WHERE id = of AND two_step_due_at IS NOT NULL AND two_step IS NOT TRUE)
+$$;
+
 -- Dates and marks that belong to a time that is over.
 CREATE FUNCTION mail.two_step_date_changed() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+    IF NEW.two_step_due_at IS NULL THEN
+        NEW.two_step_asked_at := NULL;
+        NEW.two_step_days_again := false;
+    ELSIF TG_OP = 'INSERT' OR OLD.two_step_due_at IS NULL THEN
+        NEW.two_step_asked_at := now();
+    END IF;
     -- Somebody who gets another date is told anew, from there on.
     NEW.two_step_told := NULL;
     NEW.two_step_summary := NULL;
+    NEW.two_step_mail := NULL;
+    IF TG_OP = 'INSERT' OR NEW.two_step_told_at IS NOT DISTINCT FROM OLD.two_step_told_at THEN
+        NEW.two_step_told_at := NULL;
+    END IF;
     RETURN NEW;
 END
 $$;
@@ -109,6 +142,77 @@ $$;
 CREATE TRIGGER two_step_date_changed BEFORE UPDATE OF two_step_due_at ON mail.mailboxes
     FOR EACH ROW WHEN (OLD.two_step_due_at IS DISTINCT FROM NEW.two_step_due_at)
     EXECUTE FUNCTION mail.two_step_date_changed();
+
+-- After `new_mailbox_under_rules`, which gives it the date: triggers go by their names.
+-- The version before goes on: it has no such rules, so this changes nothing.
+CREATE TRIGGER two_step_date_new BEFORE INSERT ON mail.mailboxes
+    FOR EACH ROW EXECUTE FUNCTION mail.two_step_date_changed();
+
+-- While a mailbox, its domain or its customer is suspended, nobody can set up anything. So the days
+-- begin again when it opens, if fewer than half of them are left. Not for one that was locked
+-- before: its owner had all the time, and the password alone must not open it again.
+CREATE FUNCTION mail.two_step_days_begin_again(of_customer uuid, of_domain uuid, of_mailbox uuid)
+RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM customer.sign_in_rules
+                   WHERE customer_id = of_customer AND mailbox_two_step_days IS NOT NULL) THEN
+        RETURN;
+    END IF;
+    -- Always in the same order, so that two changes never wait for each other.
+    PERFORM 1 FROM mail.mailboxes
+    WHERE customer_id = of_customer AND (of_domain IS NULL OR domain_id = of_domain)
+      AND (of_mailbox IS NULL OR id = of_mailbox)
+    ORDER BY kind, id FOR NO KEY UPDATE;
+    UPDATE mail.mailboxes m
+    SET two_step_due_at = now() + make_interval(days => r.mailbox_two_step_days),
+        two_step_days_again = true, next_run_at = now()
+    FROM customer.sign_in_rules r, mail.mailbox_details v
+    WHERE r.customer_id = m.customer_id AND v.id = m.id
+      AND m.customer_id = of_customer AND (of_domain IS NULL OR m.domain_id = of_domain)
+      AND (of_mailbox IS NULL OR m.id = of_mailbox)
+      AND m.two_step IS NOT TRUE AND NOT m.two_step_locked AND NOT m.two_step_days_again
+      AND m.two_step_due_at < now() + make_interval(days => r.mailbox_two_step_days) / 2
+      AND v.access IN ('full', 'no_sending') AND NOT v.domain_suspended;
+END
+$$;
+CREATE FUNCTION mail.two_step_after_closing() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    CASE TG_TABLE_NAME
+        WHEN 'customers' THEN PERFORM mail.two_step_days_begin_again(NEW.id, NULL, NULL);
+        WHEN 'domains' THEN PERFORM mail.two_step_days_begin_again(NEW.customer_id, NEW.id, NULL);
+        ELSE PERFORM mail.two_step_days_begin_again(NEW.customer_id, NEW.domain_id, NEW.id);
+    END CASE;
+    RETURN NULL;
+END
+$$;
+-- The version before goes on: it finds no dates, so these three change nothing.
+CREATE TRIGGER two_step_after_closing AFTER UPDATE OF suspension_reason, purge_at ON mail.mailboxes
+    FOR EACH ROW WHEN (NEW.two_step_due_at IS NOT NULL
+        AND (OLD.suspension_reason IS NOT NULL AND NEW.suspension_reason IS NULL
+             OR OLD.purge_at IS NOT NULL AND NEW.purge_at IS NULL))
+    EXECUTE FUNCTION mail.two_step_after_closing();
+-- The version before goes on: it finds no dates.
+CREATE TRIGGER two_step_after_closing AFTER UPDATE OF suspension_reason ON mail.domains
+    FOR EACH ROW WHEN (OLD.suspension_reason IS NOT NULL AND NEW.suspension_reason IS NULL)
+    EXECUTE FUNCTION mail.two_step_after_closing();
+-- The version before goes on: it finds no dates. After `mail_follows`: triggers go by their names.
+CREATE TRIGGER two_step_after_closing AFTER UPDATE OF status, billing_blocked_at ON customer.customers
+    FOR EACH ROW WHEN (NEW.status = 'active' AND NEW.billing_blocked_at IS NULL
+        AND (OLD.status <> 'active' OR OLD.billing_blocked_at IS NOT NULL))
+    EXECUTE FUNCTION mail.two_step_after_closing();
+
+-- Two-step sign-in is sealed by the API and opened by the worker. If their keys differ, nobody can
+-- set it up, and then nobody may be locked either.
+CREATE TABLE infrastructure.mailbox_key (
+    single boolean PRIMARY KEY DEFAULT true CHECK (single),
+    -- A word without any meaning, by the API. No row: it has no key.
+    sealed bytea NOT NULL,
+    -- Whether the worker can open it. NULL: it has not looked yet.
+    readable boolean
+);
+ALTER TABLE infrastructure.mailbox_key ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+CREATE POLICY scope ON infrastructure.mailbox_key
+    USING ((SELECT identity.sees_everything())) WITH CHECK ((SELECT identity.sees_everything()));
 
 -- A new password, whoever sets it, ends what somebody with the one before has begun here.
 -- Whatever destroys a mailbox takes along what could open it. Recovery codes stay with a new
@@ -165,7 +269,7 @@ BEGIN
         ('mail.mailbox_sessions', ARRAY['expires_at'])
     ) given (place, columns)
     UNION ALL
-    SELECT 'mail.mailboxes', ARRAY['two_step_reminded_at'], 'now() + interval ''10 minutes''', 'now()', 'true', true, false
+    SELECT 'mail.mailboxes', ARRAY['two_step_reminded_at', 'two_step_asked_at', 'two_step_told_at'], 'now() + interval ''10 minutes''', 'now()', 'true', true, false
     UNION ALL
     SELECT 'customer.sign_in_rules', ARRAY['mailbox_summary_at'], 'now() + interval ''10 minutes''', 'now()', 'true', false, false
     UNION ALL

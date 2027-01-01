@@ -138,8 +138,17 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
           actions: <BulkActions chosen={chosen} choose={choose} changed={list.reload} show={setOutcome} />,
         }}
         columns={[
-          { header: "Address", cell: (row) => <LinkTo to="mailbox" id={row.id}>{row.address}</LinkTo> },
-          { header: "Name", cell: (row) => row.display_name || "–" },
+          {
+            header: "Address",
+            cell: (row) => (
+              <span className="sm:max-lg:block sm:max-lg:min-w-36 sm:max-lg:wrap-anywhere">
+                <LinkTo to="mailbox" id={row.id}>{row.address}</LinkTo>
+                {/* On a tablet, so that the state of the mailbox stays in sight. */}
+                {row.display_name && <span className="hidden font-normal text-muted-foreground sm:max-lg:block">{row.display_name}</span>}
+              </span>
+            ),
+          },
+          { header: "Name", spare: true, cell: (row) => row.display_name || "–" },
           !own && !customer && { header: "Customer", cell: (row) => <LinkTo to="customer" id={row.customer}>{row.customer_name}</LinkTo> },
           { header: "Storage", cell: (row) => <Storage box={row} /> },
           { header: "Two-step sign-in", cell: (row) => <TwoStepBadge box={row} /> },
@@ -200,7 +209,7 @@ export function Storage({ box }: { box: Mailbox }) {
   if (typeof box.used_bytes !== "number") return <>{bytes(box.quota_bytes)}, not measured yet</>;
   const share = box.used_bytes / box.quota_bytes;
   return (
-    <span className="block min-w-36 tabular-nums">
+    <span className="block min-w-24 tabular-nums lg:min-w-36">
       {bytes(box.used_bytes)} of {bytes(box.quota_bytes)}
       <Progress className="mt-1.5 h-1.5" tone={share >= 0.9 ? "error" : "default"} value={share} max={1} aria-label="Used storage" />
     </span>
