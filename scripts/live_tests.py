@@ -61,7 +61,7 @@ def expect(what, value, wanted):
 token = None
 
 
-def call(method, path, body=None, status=200, key=None, again=True):
+def call(method, path, body=None, status=200, key=None):
     headers = {"content-type": "application/json"} if body is not None else {}
     if key:
         headers["idempotency-key"] = key
@@ -74,9 +74,9 @@ def call(method, path, body=None, status=200, key=None, again=True):
             code, text = reply.status, reply.read()
     except urllib.error.HTTPError as error:
         code, text = error.code, error.read()
-    if again and code == 403 != status and json.loads(text)["error"]["code"] == "CONFIRMATION_NEEDED":
+    if code == 403 != status and b'"CONFIRMATION_NEEDED"' in text:
         confirm_all()
-        return call(method, path, body, status, key, again=False)
+        return call(method, path, body, status, key)
     expect(f"{method} {path} {text[:300]}", code, status)
     return json.loads(text).get("data") if text else None
 
@@ -102,6 +102,29 @@ def sign_in(email):
     token = call("POST", "/auth/login", {"email": email, "password": PASSWORD})["access_token"]
     secret = call("POST", "/me/mfa/setup", {"email_code": setup_code(email)})["secret"]
     token = call("POST", "/me/mfa/confirm", {"code": totp(secret)})["sign_in"]["access_token"]
+    return secret
+
+
+def second_step(box, password=PASSWORD):
+    """What the owner does on the page "Security of my mailbox", with a link of the
+    administrator. Gives the secret of the app."""
+    link = call("POST", f"/mailboxes/{box}/two-step/link", {"link": True}, 202)["security_link"]
+    cookie = None
+
+    def page(path, body):
+        nonlocal cookie
+        headers = {"content-type": "application/json", **({"cookie": cookie} if cookie else {})}
+        request = urllib.request.Request(f"{API}/mailbox-security{path}", json.dumps(body).encode(), headers, method="POST")
+        try:
+            with NO_PROXY.open(request, timeout=60) as reply:
+                cookie = (reply.headers.get("set-cookie") or cookie).split(";")[0]
+                return json.loads(reply.read())["data"]
+        except urllib.error.HTTPError as error:
+            sys.exit(f"FAIL  {path} of the page of owners: {error.code} {error.read()[:300]}")
+
+    page("/open", {"token": link.split("#token=")[1], "password": password})
+    secret = page("/two-step/begin", {"password": password})["secret"]
+    expect("recovery codes", len(page("/two-step/confirm", {"code": totp(secret)})["recovery_codes"]), 10)
     return secret
 
 
