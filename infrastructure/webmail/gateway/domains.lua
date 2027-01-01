@@ -57,6 +57,25 @@ core.register_converters("phone_of", function(person)
   return lists.phones[main_address(person:gsub("^.*\\", ""))] ~= nil
 end)
 
+-- Whether the password of this sign-in is an app password. The mail server makes "app_" and 36
+-- more characters, but takes any other character for the "_", and base64 that is not finished
+-- properly. So this reads it itself, and no less than the server does. A word that somebody has
+-- chosen, like "apple-tree-7", is none.
+local DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+core.register_fetches("app_password", function(txn)
+  local text = (txn.sf:req_fhdr("authorization") or ""):match("^%S+ ([%w+/]+)")
+  if not text then return false end
+  local bytes, bits, held = {}, 0, 0
+  for digit in text:gmatch(".") do
+    bits, held = ((bits << 6) | (DIGITS:find(digit, 1, true) - 1)) & 0xffffff, held + 6
+    if held >= 8 then
+      held = held - 8
+      bytes[#bytes + 1] = string.char((bits >> held) & 0xff)
+    end
+  end
+  return table.concat(bytes):match("^[^:]*:app." .. ("%w"):rep(35)) ~= nil
+end)
+
 -- Calendars and contacts (/dav). The mail server answers differently for an address that
 -- exists and one that does not, so nobody may ask about the address of somebody else:
 --   dav_refused  the request names one where only the own may stand

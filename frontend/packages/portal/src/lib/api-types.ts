@@ -6205,6 +6205,8 @@ export interface components {
         };
         /** @description Opens the mailbox besides its password. The secret is not known here. */
         AppPassword: {
+            /** @description Made for a phone with ActiveSync ("Exchange"). Others do not work there. */
+            active_sync?: boolean;
             /** Format: date-time */
             created_at?: string | null;
             /** @description As the owner of the mailbox wrote it. May be empty. */
@@ -6837,6 +6839,12 @@ export interface components {
             permissions: components["schemas"]["Permission"][];
         };
         CreateAppPassword: {
+            /**
+             * @description For a phone with ActiveSync ("Exchange"): only such an app password works there. It also
+             *     works for mail, calendar and contacts, but not for filters. 409 if the mailbox may not
+             *     use ActiveSync.
+             */
+            active_sync?: boolean;
             /** @description From the app of the owner, with two-step sign-in. */
             code?: string | null;
             /**

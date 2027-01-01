@@ -94,6 +94,7 @@ async fn main() -> anyhow::Result<()> {
         };
         let names = Names::new(db.clone(), resolver, own.zone.clone(), cloudflare);
         Ok(Parts::jobs(async move {
+            resellermail_mailboxes::look_at_phones_again(&db).await?;
             tokio::select! {
                 ended = work(nodes, IDLE) => ended,
                 () = work_on_names(&names, IDLE) => Ok(()),

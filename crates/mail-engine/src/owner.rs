@@ -21,6 +21,7 @@ use url::{Url, form_urlencoded};
 use crate::{
     MailError,
     client::{SetResponse, check_status, transport},
+    stalwart::{AUTHENTICATE, FOR_A_PHONE},
 };
 
 /// Set up by `scripts/stalwart_bootstrap.py`. No browser is ever sent to the address.
@@ -59,6 +60,8 @@ pub struct NewAppPassword {
     /// As in [`crate::AccountSettings`].
     pub networks: Vec<String>,
     pub expires_at: Option<OffsetDateTime>,
+    /// For a phone with ActiveSync, see [`crate::AccountSettings::active_sync`].
+    pub active_sync: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -212,10 +215,14 @@ impl StalwartOwners {
         account: &str,
         new: &NewAppPassword,
     ) -> Result<MadeAppPassword, MailError> {
+        // Opens nothing yet.
+        let mut rights = BTreeMap::from([(AUTHENTICATE, true)]);
+        if new.active_sync {
+            rights.insert(FOR_A_PHONE, true);
+        }
         let mut value = json!({
             "description": new.description,
-            // Opens nothing yet.
-            "permissions": {"@type": "Replace", "permissions": {"authenticate": true}},
+            "permissions": {"@type": "Replace", "permissions": rights},
             "allowedIps": new.networks.iter().map(|one| (one, true)).collect::<BTreeMap<_, _>>(),
         });
         if let Some(end) = new.expires_at {

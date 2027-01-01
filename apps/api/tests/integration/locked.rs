@@ -56,6 +56,7 @@ fn app_password(id: &str) -> AccountCredential {
         description: id.into(),
         created_at: None,
         expires_at: None,
+        active_sync: false,
     }
 }
 

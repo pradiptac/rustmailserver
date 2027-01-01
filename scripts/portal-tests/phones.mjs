@@ -32,6 +32,9 @@ const go = async (where, on = page, portal = portals.customer) => {
   await settled(on);
 };
 
+/** Exchange takes only an app password that was made for it, and that one may a little more. */
+const madeFor = (box, exchange, what) => assert.equal(api.secrets(box).apps.at(-1).active_sync, exchange, what);
+
 const guests = new Set();
 /** Somebody on a phone, signed in on the page of owners. */
 async function owner(local) {
@@ -214,8 +217,10 @@ await part("iphone", async () => {
   assert.match(await on.locator("code").first().innerText(), /^app_/);
   await honest(on);
   await look("owner-iphone", on);
+  madeFor(box, false, "the profile needs no more than IMAP and CalDAV");
   await on.getByText("It does not work?").click();
-  await on.getByText(SERVER, { exact: true }).waitFor();
+  await on.getByText("Choose Add Mail Account.").waitFor();
+  assert.equal(await on.getByText(SERVER, { exact: true }).count(), 0, "Exchange with a password that does not work there");
   await look("owner-iphone-by-hand", on);
   await button("Done", on).click();
   await title("Set up your iPhone");
@@ -250,6 +255,7 @@ await part("iphone", async () => {
   await button("Make the password", on).click();
   await title("Set up your iPhone");
   await on.getByText("choose Microsoft Exchange").waitFor();
+  madeFor(box, true, "an iPhone that may use only Exchange");
   assert.equal(world.profiles.length, before);
   await look("owner-iphone-only-exchange", on);
   Object.assign(box.allowed, { imap: true, dav: true });
@@ -258,11 +264,12 @@ await part("iphone", async () => {
 });
 
 await part("android", async () => {
-  const { on, title, begin, leave } = await owner("sunil");
+  const { on, box, title, begin, leave } = await owner("sunil");
   await begin("Android phone");
   await button("Make the password", on).click();
   await title("Set up your Android phone");
   await on.getByText("Choose Exchange.").waitFor();
+  madeFor(box, true, "Android with Exchange");
   await on.getByText("We have no function that erases a phone.").waitFor();
   await look("owner-android-exchange", on);
   await on.getByRole("checkbox").check();
@@ -272,6 +279,7 @@ await part("android", async () => {
   await button("Make the password", on).click();
   await title("Set up your Android phone");
   await on.getByText("such as DAVx5").waitFor();
+  madeFor(box, false, "without ActiveSync");
   assert.equal(await on.getByText("Exchange").count(), 0);
   await on.getByText("https://mail.bluewave.localhost:8090/dav/cal", { exact: true }).waitFor();
   await look("owner-android", on);

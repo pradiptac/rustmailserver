@@ -135,6 +135,7 @@ async fn object_errors_inside_http_200_are_reported() {
         locked: false,
         networks: Vec::new(),
         programs_only: false,
+        active_sync: false,
         app_password_place: false,
     };
     let error = engine(&server)
@@ -360,6 +361,7 @@ fn plain(access: AccountAccess, aliases: &[&str]) -> AccountSettings {
         locked: false,
         networks: Vec::new(),
         programs_only: false,
+        active_sync: false,
         app_password_place: false,
     }
 }

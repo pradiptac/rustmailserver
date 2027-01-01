@@ -131,6 +131,9 @@ pub struct AccountSettings {
     /// its owner made himself also opens the webmail, without the code. The server never gives
     /// back what was taken from one. Holds in any case for an account with two-step sign-in.
     pub programs_only: bool,
+    /// Phones may use ActiveSync. App passwords that were made for one then have what the server
+    /// asks for there, and otherwise not. Others never have it.
+    pub active_sync: bool,
     /// Room for one more app password, for the moment in which [`crate::Owners`] makes it.
     /// Without it nobody can add one, whatever he knows.
     pub app_password_place: bool,
@@ -183,6 +186,8 @@ pub struct AccountCredential {
     pub description: String,
     pub created_at: Option<OffsetDateTime>,
     pub expires_at: Option<OffsetDateTime>,
+    /// Made for a phone with ActiveSync.
+    pub active_sync: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

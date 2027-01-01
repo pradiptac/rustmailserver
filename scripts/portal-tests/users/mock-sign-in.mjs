@@ -229,7 +229,8 @@ export function signInRoutes({ boxes, one, person, link, opened, links, mail, hi
       if (!state(now).app_passwords_allowed) throw conflict("Set up two-step sign-in first.");
       proven(now.box, body);
       if (!body.description) throw invalid({ description: "Enter 1 to 60 letters." });
-      const made = { id: randomBytes(3).toString("hex"), kind: "app_password", description: body.description, created_at: at(), expires_at: body.days ? at(body.days * DAY) : null };
+      if (body.active_sync && !phones().on(now.box)) throw conflict("This mailbox may not be used by ActiveSync. Phones can use IMAP, CalDAV and CardDAV.");
+      const made = { active_sync: body.active_sync === true, id: randomBytes(3).toString("hex"), kind: "app_password", description: body.description, created_at: at(), expires_at: body.days ? at(body.days * DAY) : null };
       secrets(now.box).apps.push(made);
       return [201, { id: made.id, password: `app_${randomBytes(16).toString("base64url")}`, address: now.box.address, state: state(now) }];
     },
