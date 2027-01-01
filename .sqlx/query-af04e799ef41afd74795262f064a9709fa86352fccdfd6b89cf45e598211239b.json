@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM mail.mailbox_security\n                          WHERE mailbox_id = $1 AND step = 'confirmed') AS \"waits!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "waits!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "af04e799ef41afd74795262f064a9709fa86352fccdfd6b89cf45e598211239b"
+}

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.id, CASE WHEN m.release_requested_at IS NULL THEN m.local_part END AS name,\n                   v.access AS \"access!\", v.state AS \"state!\",\n                   (m.sending_blocked_at IS NOT NULL OR v.customer_sending_blocked_at IS NOT NULL)\n                       AS \"no_sending!\",\n                   -- An older server may have lost what the owner had set up in time.\n                   m.two_step_locked OR coalesce(m.two_step AND m.two_step_due_at <= now(), false)\n                       AS \"locked!\",\n                   CASE WHEN m.kind = 'person'\n                        THEN mail.networks_of(m.customer_id, m.networks_exempt)::text[]\n                        ELSE '{}' END AS \"networks!\",\n                   m.revoke_requested_at IS NOT NULL AS \"revoke!\",\n                   m.cancel_mail_requested_at IS NOT NULL AS \"cancel!\",\n                   ARRAY(SELECT a.local_part || '@' || d.name FROM mail.addresses a\n                         JOIN mail.domains d ON d.id = a.domain_id\n                         WHERE a.mailbox_id = m.id AND (a.alias OR a.mirrored)) AS \"aliases!\"\n               FROM mail.mailboxes m JOIN mail.mailbox_details v ON v.id = m.id\n               WHERE m.domain_id = $1",
+  "query": "SELECT m.id, CASE WHEN m.release_requested_at IS NULL THEN m.local_part END AS name,\n                   v.access AS \"access!\", v.state AS \"state!\",\n                   (m.sending_blocked_at IS NOT NULL OR v.customer_sending_blocked_at IS NOT NULL)\n                       AS \"no_sending!\",\n                   m.two_step_locked AS \"locked!\",\n                   coalesce(m.two_step AND m.two_step_due_at <= now(), false) AS \"set_up_in_time!\",\n                   CASE WHEN m.kind = 'person'\n                        THEN mail.networks_of(m.customer_id, m.networks_exempt)::text[]\n                        ELSE '{}' END AS \"networks!\",\n                   m.revoke_requested_at IS NOT NULL AS \"revoke!\",\n                   m.cancel_mail_requested_at IS NOT NULL AS \"cancel!\",\n                   ARRAY(SELECT a.local_part || '@' || d.name FROM mail.addresses a\n                         JOIN mail.domains d ON d.id = a.domain_id\n                         WHERE a.mailbox_id = m.id AND (a.alias OR a.mirrored)) AS \"aliases!\"\n               FROM mail.mailboxes m JOIN mail.mailbox_details v ON v.id = m.id\n               WHERE m.domain_id = $1",
   "describe": {
     "columns": [
       {
@@ -52,28 +52,39 @@
         "ordinal": 5,
         "name": "locked!",
         "type_info": "Bool",
-        "origin": "Expression"
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "two_step_locked"
+          }
+        }
       },
       {
         "ordinal": 6,
+        "name": "set_up_in_time!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
         "name": "networks!",
         "type_info": "TextArray",
         "origin": "Expression"
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "revoke!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "cancel!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "aliases!",
         "type_info": "TextArray",
         "origin": "Expression"
@@ -90,6 +101,7 @@
       true,
       true,
       null,
+      false,
       null,
       null,
       null,
@@ -97,5 +109,5 @@
       null
     ]
   },
-  "hash": "a1346ea0b24d85207745321d7bbc7b47f240b53b761abd7aca39a0fac8093a0e"
+  "hash": "deec81288956cdc47ae81413838291039c5cb3168ae70d1cb6b9af5e5b3d0110"
 }

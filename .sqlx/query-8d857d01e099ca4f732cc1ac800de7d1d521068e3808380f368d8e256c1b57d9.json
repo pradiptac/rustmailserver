@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET two_step_mail = $2\n         WHERE id = $1 AND two_step_told_at IS NULL AND two_step_mail IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8d857d01e099ca4f732cc1ac800de7d1d521068e3808380f368d8e256c1b57d9"
+}

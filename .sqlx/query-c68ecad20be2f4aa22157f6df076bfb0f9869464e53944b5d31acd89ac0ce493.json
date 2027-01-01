@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailbox_recovery SET vouched = true WHERE mailbox_id = $1 AND email = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c68ecad20be2f4aa22157f6df076bfb0f9869464e53944b5d31acd89ac0ce493"
+}

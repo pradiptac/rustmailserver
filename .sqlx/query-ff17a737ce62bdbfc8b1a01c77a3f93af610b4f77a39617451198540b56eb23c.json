@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.id, m.customer_id AS customer,\n                      m.local_part || '@' || d.name AS \"address!\", m.display_name,\n                      m.engine_id AS account, n.name AS \"node?\",\n                      coalesce(m.two_step, false) OR EXISTS (\n                          SELECT 1 FROM mail.mailbox_security s\n                          WHERE s.mailbox_id = m.id AND s.step = 'confirmed') AS \"two_step!\", m.two_step_due_at AS due_at,\n                      m.two_step_locked AS locked, a.networks AS \"networks!\",\n                      a.networks = '{}' OR $3::inet <<= ANY (a.networks::inet[]) AS \"inside!\",\n                      mail.password_refused(m.id, $2) IS NOT NULL AS \"refused!\"\n               FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id\n               LEFT JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n               CROSS JOIN LATERAL (\n                   SELECT mail.networks_of(m.customer_id, m.networks_exempt) AS networks) a\n               WHERE m.id = $1 AND m.status <> 'deleted'",
+  "query": "SELECT m.id, m.customer_id AS customer,\n                      m.local_part || '@' || d.name AS \"address!\", m.display_name,\n                      m.engine_id AS account, n.name AS \"node?\",\n                      coalesce(m.two_step, false) OR w.written AS \"two_step!\",\n                      w.written AS \"being_written!\", m.two_step_due_at AS due_at,\n                      m.two_step_locked AS locked, a.networks AS \"networks!\",\n                      a.networks = '{}' OR $3::inet <<= ANY (a.networks::inet[]) AS \"inside!\",\n                      mail.password_refused(m.id, $2) IS NOT NULL AS \"refused!\"\n               FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id\n               LEFT JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n               CROSS JOIN LATERAL (\n                   SELECT mail.networks_of(m.customer_id, m.networks_exempt) AS networks) a\n               CROSS JOIN LATERAL (\n                   SELECT EXISTS (SELECT 1 FROM mail.mailbox_security s\n                                  WHERE s.mailbox_id = m.id AND s.step = 'confirmed') AS written) w\n               WHERE m.id = $1 AND m.status <> 'deleted'",
   "describe": {
     "columns": [
       {
@@ -72,6 +72,12 @@
       },
       {
         "ordinal": 7,
+        "name": "being_written!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
         "name": "due_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -82,7 +88,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "locked",
         "type_info": "Bool",
         "origin": {
@@ -93,19 +99,19 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "networks!",
         "type_info": "CidrArray",
         "origin": "Expression"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "inside!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "refused!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -126,6 +132,7 @@
       true,
       true,
       null,
+      null,
       true,
       false,
       null,
@@ -133,5 +140,5 @@
       null
     ]
   },
-  "hash": "a6a794bbb50240648dbc510a70b2513249ac657fcc02dc7349b6a7600dd5d2c0"
+  "hash": "ff17a737ce62bdbfc8b1a01c77a3f93af610b4f77a39617451198540b56eb23c"
 }

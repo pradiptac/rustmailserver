@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO infrastructure.mailbox_key (sealed) VALUES ($1)\n                 ON CONFLICT (single) DO UPDATE SET sealed = excluded.sealed, readable = NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9493c9b4e91dfc9e7e0f0b222c7db88820aefde9b6ff877d25e1b4a44c4ec087"
+}

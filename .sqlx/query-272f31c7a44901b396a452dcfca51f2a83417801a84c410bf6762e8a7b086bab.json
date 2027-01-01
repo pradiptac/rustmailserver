@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT sealed, readable FROM infrastructure.mailbox_key",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sealed",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mailbox_key",
+            "name": "sealed"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "readable",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mailbox_key",
+            "name": "readable"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "272f31c7a44901b396a452dcfca51f2a83417801a84c410bf6762e8a7b086bab"
+}

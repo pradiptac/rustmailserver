@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM infrastructure.mailbox_key",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "bdc1f21c14e0e92e4783ad1aca4b16bba499e1dcd06b9de723688585d4d1abba"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes m SET two_step_locked = false,\n                   two_step_due_at = greatest(m.two_step_due_at,\n                                              now() + make_interval(days => r.mailbox_two_step_days))\n               FROM customer.sign_in_rules r\n               WHERE m.id = $1 AND r.customer_id = m.customer_id AND m.two_step_due_at IS NOT NULL\n                 AND r.mailbox_two_step_days IS NOT NULL AND m.two_step IS NOT TRUE\n               RETURNING old.two_step_locked AS \"locked!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "locked!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "two_step_locked"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ba12d7f0f940050211c567c659d85b380f5e099a7127b1533f454309efae5a01"
+}

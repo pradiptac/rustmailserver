@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT email FROM mail.mailbox_recovery\n         WHERE mailbox_id = $1 AND usable_from <= now() AND mail.is_outside(email)\n           AND (SELECT infrastructure.time_is_sure())\n           AND (vouched OR NOT mail.waits_for_two_step($1)\n                OR usable_from <= (SELECT two_step_asked_at FROM mail.mailboxes WHERE id = $1))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_recovery",
+            "name": "email"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "24db07716abadc66de55d03c3fe0d02875adecd15a84aad37e7aa0d14099b113"
+}

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH before AS (\n                   SELECT mailbox_id, email FROM mail.mailbox_recovery\n                   WHERE mailbox_id = $1 AND former_email = $2)\n               UPDATE mail.mailbox_recovery r SET email = r.former_email,\n                   -- Since when it has worked says whether it helps before two-step sign-in is\n                   -- set up.\n                   confirmed_at = r.former_confirmed_at, vouched = r.former_vouched,\n                   usable_from = least(now(), r.former_confirmed_at + make_interval(days => $3)),\n                   former_email = NULL, former_confirmed_at = NULL, former_vouched = false\n               FROM before WHERE r.mailbox_id = before.mailbox_id\n               RETURNING before.email AS \"email!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "email!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_recovery",
+            "name": "email"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6dbcd859104ac85ba1dc6a78362835016958bea0390a10ae19d1f75410d077ee"
+}

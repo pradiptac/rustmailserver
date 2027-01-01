@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH v AS (SELECT network(set_masklen($2::inet,\n                              CASE family($2::inet) WHEN 4 THEN 24 ELSE 48 END)) AS network)\n               SELECT v.network::inet AS \"network!: IpNetwork\" FROM v\n               WHERE EXISTS (SELECT 1 FROM abuse.sign_in_networks n\n                             WHERE n.mailbox_id = $1 AND n.network = v.network)\n                  OR EXISTS (SELECT 1 FROM trace.sign_ins s\n                             WHERE s.mailbox_id = $1 AND s.result = 'ok'\n                               AND s.address <<= v.network)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "network!: IpNetwork",
+        "type_info": "Inet",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Inet"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5b4a64e9a643c122d760459ff7f0415def1b12dfb53b536daccac470138caa7a"
+}

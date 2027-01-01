@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH next AS (\n               SELECT m.id, s.stage FROM mail.mailboxes m\n               CROSS JOIN LATERAL (SELECT CASE\n                   WHEN m.two_step_locked THEN 0\n                   WHEN m.two_step_due_at <= now() AND m.two_step_told_at IS NOT NULL THEN NULL\n                   WHEN m.two_step_due_at <= now() + interval '1 day' THEN 1\n                   WHEN m.two_step_due_at <= now() + interval '3 days' THEN 3\n                   WHEN m.two_step_due_at <= now() + interval '7 days' THEN 7\n                   ELSE 30 END::smallint AS stage) s\n               WHERE m.two_step_due_at IS NOT NULL AND m.kind = 'person' AND m.two_step = false\n                 AND NOT m.two_step_exempt AND m.status = 'active' AND m.purge_at IS NULL\n                 AND m.suspension_reason IS NULL\n                 AND (s.stage = 0\n                      OR (m.two_step_reminded_at > now() - interval '1 day') IS NOT TRUE)\n                 AND s.stage IS NOT NULL AND (m.two_step_told IS NULL OR m.two_step_told > s.stage)\n                 AND infrastructure.time_is_sure()\n               LIMIT 1 FOR NO KEY UPDATE OF m SKIP LOCKED)\n           UPDATE mail.mailboxes m SET two_step_told = next.stage,\n               two_step_reminded_at = now()\n           FROM next, mail.domains d WHERE m.id = next.id AND d.id = m.domain_id\n           RETURNING m.id, m.customer_id, m.local_part || '@' || d.name AS \"address!\",\n                     m.two_step_locked,\n                     greatest(m.two_step_due_at, now() + interval '1 day') AS \"due!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "two_step_locked",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "two_step_locked"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "due!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      null
+    ]
+  },
+  "hash": "a7489e5a10663ed4fd5d0a314d8ddd3460eb47a71678f64c463c745cc1a03e6a"
+}

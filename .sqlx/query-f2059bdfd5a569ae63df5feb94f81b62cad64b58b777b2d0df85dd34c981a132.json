@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mailbox_key SET readable = $1 WHERE sealed = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f2059bdfd5a569ae63df5feb94f81b62cad64b58b777b2d0df85dd34c981a132"
+}

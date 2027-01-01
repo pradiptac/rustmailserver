@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT email, confirmed_at, former_email, former_confirmed_at, usable_from,\n                  usable_from <= now() AS \"usable!\"\n           FROM mail.mailbox_recovery WHERE mailbox_id = $1",
+  "query": "SELECT email, confirmed_at, vouched, former_email, former_confirmed_at,\n                  former_vouched, usable_from,\n                  usable_from <= now() AS \"usable!\"\n           FROM mail.mailbox_recovery WHERE mailbox_id = $1",
   "describe": {
     "columns": [
       {
@@ -27,6 +27,17 @@
       },
       {
         "ordinal": 2,
+        "name": "vouched",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_recovery",
+            "name": "vouched"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
         "name": "former_email",
         "type_info": "Text",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "former_confirmed_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -48,7 +59,18 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
+        "name": "former_vouched",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_recovery",
+            "name": "former_vouched"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
         "name": "usable_from",
         "type_info": "Timestamptz",
         "origin": {
@@ -59,7 +81,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 7,
         "name": "usable!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -73,11 +95,13 @@
     "nullable": [
       false,
       false,
+      false,
       true,
       true,
+      false,
       false,
       null
     ]
   },
-  "hash": "18ee22af87d773607fd2fbc7ed8bf4cc74000f5c52a21aaeae9b9415b38c8fd5"
+  "hash": "d433f084f37493ff328b1c18f8f0f38c56835b0e098451db530db168f4263371"
 }

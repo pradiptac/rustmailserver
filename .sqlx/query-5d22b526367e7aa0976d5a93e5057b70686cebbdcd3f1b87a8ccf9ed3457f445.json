@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (EXISTS (SELECT 1 FROM infrastructure.mailbox_key WHERE readable IS NOT TRUE)\n                       OR NOT EXISTS (SELECT 1 FROM infrastructure.mailbox_key)\n                          AND EXISTS (SELECT 1 FROM customer.sign_in_rules\n                                      WHERE mailbox_two_step_days IS NOT NULL)) AS \"no_key!\",\n                      (SELECT count(*) FROM mail.mailboxes\n                       WHERE two_step_due_at <= now() - interval '1 day' AND two_step_told_at IS NULL\n                         AND two_step = false AND NOT two_step_exempt AND kind = 'person'\n                         AND status = 'active' AND purge_at IS NULL AND suspension_reason IS NULL\n                      ) AS \"not_told!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "no_key!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "not_told!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "5d22b526367e7aa0976d5a93e5057b70686cebbdcd3f1b87a8ccf9ed3457f445"
+}

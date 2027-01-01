@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes m SET two_step_mail = NULL,\n             two_step_told_at = CASE WHEN e.status = 'done' THEN e.finished_at END\n         FROM mail.mailboxes w LEFT JOIN identity.outgoing_emails e ON e.id = w.two_step_mail\n         WHERE w.two_step_mail IS NOT NULL AND m.id = w.id AND e.status IS DISTINCT FROM 'queued'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "0a3633a91da5f85c148b6fb155a77c605e1db626e79e469a406990ba2030e9d4"
+}
