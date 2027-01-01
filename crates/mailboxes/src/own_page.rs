@@ -22,6 +22,7 @@ use resellermail_rbac::SystemTx;
 use secrecy::{ExposeSecret, SecretString};
 use serde::Serialize;
 use serde_json::json;
+use sqlx::PgConnection;
 use time::OffsetDateTime;
 use tokio::time::Instant;
 use totp_rs::{Algorithm, Builder, Secret, Totp};
@@ -85,10 +86,20 @@ pub struct Proof {
     pub code: Option<SecretString>,
 }
 
+/// Whose tries a sign-in counts among. Strangers can use up only their own.
+pub enum Visitor {
+    /// A network from which the owner has signed in before.
+    Known(IpNetwork),
+    /// Whoever has a link. The name of the link, which is no secret.
+    Link(String),
+    Stranger,
+}
+
 /// For the limits, which count before the mail server is asked. For an address that nobody has
 /// it is the address, so that nobody learns that from the limit.
 pub struct Asked {
     pub limited_as: String,
+    pub from: Visitor,
     claim: Claim,
     mailbox: Option<Uuid>,
 }
@@ -221,7 +232,10 @@ struct Found {
     /// On the mail server.
     account: Option<String>,
     node: Option<String>,
+    /// Also when only the worker has to write it.
     two_step: bool,
+    /// It is confirmed, and the mail server does not have it yet: the password alone still opens.
+    being_written: bool,
     due_at: Option<OffsetDateTime>,
     locked: bool,
     networks: Vec<IpNetwork>,
@@ -235,8 +249,36 @@ impl Found {
     }
     /// It opens with a second factor, or nobody asks for one.
     fn past_the_rule(&self) -> bool {
-        self.two_step || !self.asked()
+        self.two_step && !self.being_written || !self.asked()
     }
+    fn past_the_rule_or(&self, otherwise: &'static str) -> Result<(), MailboxError> {
+        if self.being_written {
+            return Err(MailboxError::Conflict(BUSY));
+        }
+        if !self.past_the_rule() {
+            return Err(MailboxError::Conflict(otherwise));
+        }
+        Ok(())
+    }
+}
+
+/// Until the mail server has the two-step sign-in that the owner has just confirmed, the password
+/// alone counts there. Nothing that it opens may undo the set-up. The mailbox is held.
+pub(crate) async fn refuse_while_written(
+    conn: &mut PgConnection,
+    mailbox: Uuid,
+) -> Result<(), MailboxError> {
+    let waits = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM mail.mailbox_security
+                          WHERE mailbox_id = $1 AND step = 'confirmed') AS "waits!""#,
+        mailbox
+    )
+    .fetch_one(conn)
+    .await?;
+    if waits {
+        return Err(MailboxError::Conflict(BUSY));
+    }
+    Ok(())
 }
 
 fn totp(secret: Vec<u8>, account: &str, issuer: &str) -> Result<Totp, MailboxError> {
@@ -356,9 +398,8 @@ impl OwnPage {
             r#"SELECT m.id, m.customer_id AS customer,
                       m.local_part || '@' || d.name AS "address!", m.display_name,
                       m.engine_id AS account, n.name AS "node?",
-                      coalesce(m.two_step, false) OR EXISTS (
-                          SELECT 1 FROM mail.mailbox_security s
-                          WHERE s.mailbox_id = m.id AND s.step = 'confirmed') AS "two_step!", m.two_step_due_at AS due_at,
+                      coalesce(m.two_step, false) OR w.written AS "two_step!",
+                      w.written AS "being_written!", m.two_step_due_at AS due_at,
                       m.two_step_locked AS locked, a.networks AS "networks!",
                       a.networks = '{}' OR $3::inet <<= ANY (a.networks::inet[]) AS "inside!",
                       mail.password_refused(m.id, $2) IS NOT NULL AS "refused!"
@@ -366,6 +407,9 @@ impl OwnPage {
                LEFT JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
                CROSS JOIN LATERAL (
                    SELECT mail.networks_of(m.customer_id, m.networks_exempt) AS networks) a
+               CROSS JOIN LATERAL (
+                   SELECT EXISTS (SELECT 1 FROM mail.mailbox_security s
+                                  WHERE s.mailbox_id = m.id AND s.step = 'confirmed') AS written) w
                WHERE m.id = $1 AND m.status <> 'deleted'"#,
             mailbox,
             trusted,
@@ -410,26 +454,60 @@ impl OwnPage {
 
     // Signing in -------------------------------------------------------------------------------
 
-    pub async fn asked(&self, claim: Claim) -> Result<Asked, MailboxError> {
+    pub async fn asked(&self, claim: Claim, client: &Client) -> Result<Asked, MailboxError> {
         let mut tx = self.begin().await?;
+        let mut from = Visitor::Stranger;
         let (mailbox, name) = match &claim {
             Claim::Address(text) => {
                 let name: String = text.trim().chars().take(320).collect::<String>();
                 let name = name.to_lowercase();
                 let found = Self::named(&mut tx, &name).await?;
+                if let Some(mailbox) = found
+                    && let Some(network) = Self::known_network(&mut tx, mailbox, client.ip).await?
+                {
+                    from = Visitor::Known(network);
+                }
                 (found, name)
             }
             Claim::Link(token) => {
-                let link = look(tx.conn(), token.expose_secret(), &[SECURITY]).await?;
+                let token = token.expose_secret();
+                let link = look(tx.conn(), token, &[SECURITY]).await?;
+                let hash = sha256(token.as_bytes());
+                let name = hash[..8].iter();
+                from = Visitor::Link(name.map(|byte| format!("{byte:02x}")).collect());
                 (Some(link.mailbox), String::new())
             }
         };
         tx.commit().await?;
         Ok(Asked {
             limited_as: mailbox.map_or(name, |id| id.to_string()),
+            from,
             claim,
             mailbox,
         })
+    }
+
+    /// The network of a visitor, if the owner has signed in from there: with a mail program, or
+    /// in the webmail while the mail log goes back so far.
+    async fn known_network(
+        tx: &mut SystemTx,
+        mailbox: Uuid,
+        ip: IpAddr,
+    ) -> Result<Option<IpNetwork>, sqlx::Error> {
+        sqlx::query_scalar!(
+            r#"WITH v AS (SELECT network(set_masklen($2::inet,
+                              CASE family($2::inet) WHEN 4 THEN 24 ELSE 48 END)) AS network)
+               SELECT v.network::inet AS "network!: IpNetwork" FROM v
+               WHERE EXISTS (SELECT 1 FROM abuse.sign_in_networks n
+                             WHERE n.mailbox_id = $1 AND n.network = v.network)
+                  OR EXISTS (SELECT 1 FROM trace.sign_ins s
+                             WHERE s.mailbox_id = $1 AND s.result = 'ok'
+                               AND s.address <<= v.network)"#,
+            mailbox,
+            IpNetwork::from(ip.to_canonical())
+        )
+        .fetch_optional(tx.conn())
+        .await
     }
 
     /// Only by its first address: with that it signs in.
@@ -506,6 +584,8 @@ impl OwnPage {
             }
         };
         let owner = owner.ok_or(MailboxError::Refused)?;
+        // The password was right, so this says nothing to strangers.
+        refuse_while_written(tx.conn(), mailbox).await?;
         if let Some(code) = recovery_code.filter(|_| recovering) {
             self.use_recovery_code(&mut tx, &owner, code, client)
                 .await?;
@@ -700,7 +780,8 @@ impl OwnPage {
             recovery_hint: private.as_deref().map(hint),
             networks_limited: !found.networks.is_empty(),
             app_passwords: more.app_passwords.0,
-            app_passwords_allowed: found.past_the_rule() && !session.recovering,
+            app_passwords_allowed: found.past_the_rule_or(NOT_SET_UP).is_ok()
+                && !session.recovering,
             may_use: about.may,
             phones: about.settings,
             pending: more.pending,
@@ -1091,9 +1172,7 @@ impl OwnPage {
         if session.recovering {
             return Err(MailboxError::Conflict(ONLY_SET_UP));
         }
-        if !found.past_the_rule() {
-            return Err(MailboxError::Conflict(NOT_SET_UP));
-        }
+        found.past_the_rule_or(NOT_SET_UP)?;
         match self.check(&found, proof, client).await? {
             OwnerCheck::Right => Ok(found),
             OwnerCheck::CodeNeeded => Err(MailboxError::CodeNeeded),
@@ -1129,9 +1208,8 @@ impl OwnPage {
         let mut tx = self.begin().await?;
         let owner = Self::hold(&mut tx, session).await?;
         // The rule may have come meanwhile.
-        if !Self::of(&mut tx, session, client).await?.past_the_rule() {
-            return Err(MailboxError::Conflict(NOT_SET_UP));
-        }
+        let now = Self::of(&mut tx, session, client).await?;
+        now.past_the_rule_or(NOT_SET_UP)?;
         // Ends everybody who is signed in here, and what they have begun.
         sqlx::query!(
             "UPDATE mail.mailboxes SET password_hash = $2, urgent = true, next_run_at = now()
@@ -1195,9 +1273,8 @@ impl OwnPage {
         let found = self.right(session, &proof, client).await?;
         let mut tx = self.begin().await?;
         let owner = Self::hold(&mut tx, session).await?;
-        if !Self::of(&mut tx, session, client).await?.past_the_rule() {
-            return Err(MailboxError::Conflict(NOT_SET_UP));
-        }
+        let now = Self::of(&mut tx, session, client).await?;
+        now.past_the_rule_or(NOT_SET_UP)?;
         let there = sqlx::query_scalar!(
             r#"SELECT jsonb_array_length(credentials) AS "n!" FROM mail.mailboxes WHERE id = $1"#,
             owner.id
@@ -1335,8 +1412,8 @@ impl OwnPage {
             return Err(MailboxError::Conflict(ONLY_SET_UP));
         }
         // Whoever only knows the password does not turn the phone of the owner off.
-        if !found.past_the_rule() && !session.proven {
-            return Err(MailboxError::Conflict(NOT_SET_UP));
+        if !session.proven {
+            found.past_the_rule_or(NOT_SET_UP)?;
         }
         let there = sqlx::query_scalar!(
             r#"SELECT credentials AS "all!: sqlx::types::Json<Vec<AppPassword>>"
@@ -1409,8 +1486,8 @@ impl OwnPage {
         if session.recovering {
             return Err(MailboxError::Conflict(ONLY_SET_UP));
         }
-        if !found.past_the_rule() && !session.proven {
-            return Err(MailboxError::Conflict(NOT_SET_UP));
+        if !session.proven {
+            found.past_the_rule_or(NOT_SET_UP)?;
         }
         let left = phones::remove_as_owner(&mut tx, &owner, phone, &self.phones, client).await?;
         tx.commit().await?;

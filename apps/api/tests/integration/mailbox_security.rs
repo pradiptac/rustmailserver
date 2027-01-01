@@ -943,3 +943,319 @@ async fn owners_and_administrators_are_told_in_time() {
     assert!(told[0].text.contains("no longer opens"));
     assert!(owner().await.is_empty());
 }
+
+/// Names a private address with nothing but what comes into the mailbox, as somebody with an app
+/// password could. Returns the first answer that is not good.
+async fn names(o: &Office, email: &str) -> Result<(), Reply> {
+    let ip = random_ip();
+    let guest = |path: &'static str, body: Value| {
+        let w = &o.w;
+        async move {
+            let path = format!("/api/v1/mailbox-recovery/{path}");
+            w.post(&path, body).from(ip).send().await
+        }
+    };
+    guest("request", json!({"address": ANNA})).await.expect(202);
+    let sent = o.w.deliver().await;
+    let text = &to(&sent, ANNA)[0].text;
+    if !text.contains("mailbox/recovery#token=") {
+        assert!(text.contains(PAGE), "{text}");
+        // It is told, and a link from before does not help.
+        o.sql(format!(
+            "INSERT INTO mail.mailbox_links (token_hash, mailbox_id, customer_id, purpose, expires_at)
+             VALUES (sha256('from before'), '{}', '{}', 'address', now() + interval '1 hour')",
+            o.anna, o.customer
+        ))
+        .await;
+        let body = json!({"token": "from before", "email": email});
+        let open = guest("open", json!({"token": "from before"})).await;
+        open.expect_error(409, "CONFLICT");
+        return Err(guest("change", body).await);
+    }
+    let read = link_token(to(&sent, ANNA)[0], "mailbox/recovery");
+    let named = guest("change", json!({"token": read, "email": email})).await;
+    named.expect(202);
+    let read = link_token(
+        to(&o.w.deliver().await, email)[0],
+        "mailbox/recovery/confirm",
+    );
+    guest("confirm", json!({"token": read})).await.expect(200);
+    o.w.deliver().await;
+    Ok(())
+}
+
+async fn days_pass(o: &Office, days: u8) {
+    o.sql(format!(
+        "UPDATE mail.mailbox_recovery SET usable_from = usable_from - interval '{days} days',
+             confirmed_at = confirmed_at - interval '{days} days';
+         UPDATE mail.mailboxes SET two_step_asked_at = two_step_asked_at - interval '{days} days',
+             two_step_due_at = two_step_due_at - interval '{days} days'
+         WHERE two_step_due_at IS NOT NULL"
+    ))
+    .await;
+}
+
+/// Whether a code for a new password goes to a private address.
+async fn helps(o: &Office, email: &str) -> bool {
+    let asked =
+        o.w.post("/api/v1/mailbox-password/forgot", json!({"address": ANNA}));
+    asked.from(random_ip()).send().await.expect(202);
+    !to(&o.w.deliver().await, email).is_empty()
+}
+
+/// The thief has an app password, so he reads what arrives and nothing else.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn whoever_only_reads_the_mail_gets_no_further_where_the_company_asks() {
+    const THIEF: &str = "thief@gmail.test";
+    for locked in [false, true] {
+        let o = if locked {
+            Office::locked().await
+        } else {
+            let o = Office::new().await;
+            o.asks().await;
+            o
+        };
+        o.w.deliver().await;
+        let refused = names(&o, THIEF).await.expect_err("named an address");
+        refused.expect_error(409, "CONFLICT");
+        // The link to confirm it was sent before the company asked.
+        o.sql(format!(
+            "INSERT INTO mail.mailbox_links (token_hash, mailbox_id, customer_id, purpose, email, expires_at)
+             VALUES (sha256('confirms'), '{}', '{}', 'confirm', '{THIEF}', now() + interval '1 hour')",
+            o.anna, o.customer
+        ))
+        .await;
+        let confirm = o.w.post(
+            "/api/v1/mailbox-recovery/confirm",
+            json!({"token": "confirms"}),
+        );
+        let confirm = confirm.from(random_ip()).send().await;
+        confirm.expect_error(409, "CONFLICT");
+        assert!(!helps(&o, THIEF).await);
+    }
+    // With two-step sign-in the owner names one again.
+    let o = Office::new().await;
+    o.asks().await;
+    o.set_up().await;
+    assert!(names(&o, PRIVATE).await.is_ok());
+}
+
+/// Named by a thief some days before the company began to ask: it helps with nothing until
+/// two-step sign-in is set up. The owner still can do that alone, while there is time.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_address_counts_only_if_it_worked_before_the_company_asked() {
+    for (days_before, counts) in [(6, false), (8, true)] {
+        let o = Office::new().await;
+        assert!(names(&o, PRIVATE).await.is_ok());
+        days_pass(&o, days_before).await;
+        o.asks().await;
+        days_pass(&o, 5).await;
+        assert_eq!(helps(&o, PRIVATE).await, counts);
+        let mut v = o.visitor();
+        let proof = if counts { "private" } else { "mailbox" };
+        assert_eq!(v.signs_in().await["proof"], proof);
+        days_pass(&o, 10).await;
+        o.w.provision_later().await;
+        assert!(o.account().locked);
+        o.w.deliver().await;
+        let proof = if counts { "private" } else { "administrator" };
+        assert_eq!(v.signs_in().await["proof"], proof);
+        assert_eq!(helps(&o, PRIVATE).await, counts);
+        // An administrator who invites the owner there knows the address.
+        let path = format!("/mailboxes/{}/invitation", o.anna);
+        let invited = o.call("POST", &path, json!({"email": PRIVATE})).await;
+        invited.expect(202);
+        let sent = o.w.deliver().await;
+        let token = link_token(to(&sent, PRIVATE)[0], "mailbox/password");
+        o.sql("UPDATE mail.mailbox_recovery SET confirmed_at = now() - interval '40 days'".into())
+            .await;
+        let body = json!({"token": token, "password": NEW});
+        let chosen = o.w.post("/api/v1/mailbox-password/set", body);
+        chosen.from(random_ip()).send().await.expect(204);
+        o.w.provision_later().await;
+        o.w.deliver().await;
+        assert!(o.account().locked);
+        let state = v.open(json!({"address": ANNA, "password": NEW})).await;
+        assert_eq!(state.expect(200).data()["proof"], "private");
+        // The end of the rule ends that as well.
+        o.sql("UPDATE customer.sign_in_rules SET mailbox_two_step_days = NULL".into())
+            .await;
+        o.sql("UPDATE mail.mailbox_recovery SET vouched = false".into())
+            .await;
+        assert!(helps(&o, PRIVATE).await);
+    }
+}
+
+/// Without a private address and without an administrator, before the time is over.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_owner_sets_it_up_alone_while_there_is_time() {
+    let o = Office::new().await;
+    o.asks().await;
+    let mut v = o.visitor();
+    assert_eq!(v.signs_in().await["proof"], "mailbox");
+    let sent = v.send("POST", "/two-step/link", Value::Null).await;
+    sent.expect(202);
+    let link = link_token(to(&o.w.deliver().await, ANNA)[0], PAGE);
+    v.open(json!({"token": link, "password": PASSWORD}))
+        .await
+        .expect(200);
+    v.sets_up(json!({"password": PASSWORD})).await;
+    assert!(o.account().two_step);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn strangers_do_not_shut_the_owner_out() {
+    let o = Office::new().await;
+    let (link, second) = (o.admin_link().await, "second");
+    let mut at_home = o.visitor();
+    at_home.ip = "198.51.100.7".parse().unwrap();
+    let mut in_the_webmail = o.visitor();
+    in_the_webmail.ip = "203.0.113.7".parse().unwrap();
+    o.sql(format!(
+        "INSERT INTO abuse.sign_in_networks (mailbox_id, customer_id, day, network, last_at)
+         VALUES ('{0}', '{1}', current_date, '198.51.100.0/24', now());
+         INSERT INTO trace.sign_ins (day, mailbox_id, customer_id, way, result, address, count, first_at, last_at)
+         VALUES (current_date, '{0}', '{1}', 'webmail', 'ok', '203.0.113.200', 1, now(), now()),
+                (current_date, '{0}', '{1}', 'webmail', 'wrong_password', '192.0.2.9', 1, now(), now());
+         INSERT INTO mail.mailbox_links (token_hash, mailbox_id, customer_id, purpose, expires_at)
+         VALUES (sha256('{second}'), '{0}', '{1}', 'security', now() + interval '1 hour')",
+        o.anna, o.customer
+    ))
+    .await;
+    let wrong = json!({"address": ANNA, "password": "a wrong one"});
+    let tries = async |ips: &[IpAddr], body: &Value| {
+        o.w.engine.calls.lock().unwrap().clear();
+        for ip in ips {
+            let mut one = o.visitor();
+            one.ip = *ip;
+            one.open(body.clone()).await;
+        }
+        let calls = o.w.engine.calls.lock().unwrap();
+        calls
+            .iter()
+            .filter(|call| call.starts_with("owner"))
+            .count()
+    };
+    // However many they are, they ask the mail server only so often.
+    let strangers: Vec<IpAddr> = (0..70).map(|_| random_ip()).collect();
+    assert_eq!(tries(&strangers, &wrong).await, 60);
+    let right = json!({"address": ANNA, "password": PASSWORD});
+    let refused = o.visitor().open(right.clone()).await;
+    refused.expect_error(429, "RATE_LIMITED");
+    let mut unlucky = o.visitor();
+    unlucky.ip = "192.0.2.10".parse().unwrap();
+    let refused = unlucky.open(right.clone()).await;
+    refused.expect_error(429, "RATE_LIMITED");
+    // The owner gets in where he did before, and with a link from everywhere.
+    at_home.open(right.clone()).await.expect(200);
+    in_the_webmail.open(right.clone()).await.expect(200);
+    // Nobody guesses for ever with a link, or in such a network.
+    let guess = json!({"token": second, "password": "a wrong one"});
+    assert_eq!(tries(&strangers[..12], &guess).await, 10);
+    let neighbours: Vec<IpAddr> = (10..40)
+        .map(|host| format!("198.51.100.{host}").parse().unwrap())
+        .collect();
+    assert_eq!(tries(&neighbours, &wrong).await, 19);
+    in_the_webmail.open(right).await.expect(200);
+    let linked = json!({"token": link, "password": PASSWORD});
+    o.visitor().open(linked).await.expect(200);
+}
+
+/// The owner has confirmed the set-up, and the worker is busy or away: for the mail server the
+/// password alone is still enough.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_password_alone_undoes_no_set_up_that_is_not_written_yet() {
+    for asks in [true, false] {
+        let o = Office::new().await;
+        if asks {
+            o.asks().await;
+        }
+        o.private_address().await;
+        let code_asked =
+            o.w.post("/api/v1/mailbox-password/forgot", json!({"address": ANNA}));
+        code_asked.from(random_ip()).send().await.expect(202);
+        o.w.deliver().await;
+        let mut owner = o.visitor();
+        let link = o.admin_link().await;
+        owner
+            .open(json!({"token": link, "password": PASSWORD}))
+            .await
+            .expect(200);
+        let begun = json!({"password": PASSWORD});
+        let begun = owner
+            .send("POST", "/two-step/begin", begun)
+            .await
+            .expect(200);
+        let secret = begun.data()["secret"].as_str().unwrap().to_owned();
+        let cookie = format!("__Host-rm_mailbox={}", owner.cookie.clone().unwrap());
+        let page = |path: &str, body: Value| {
+            let path = format!("/api/v1/mailbox-security{path}");
+            let call = o.w.call("POST", &path).from(owner.ip);
+            call.header("cookie", &cookie).json(body).send()
+        };
+        // Nobody works, so this waits, and ends with what it has.
+        let confirmed = page("/two-step/confirm", json!({"code": code(&secret, 0)}));
+        let others = async {
+            while !step_is(&o, "confirmed").await {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            let open = o.w.call("POST", "/api/v1/mailbox-security/open");
+            let right = json!({"address": ANNA, "password": PASSWORD});
+            let opened = open.from(random_ip()).json(right).send().await;
+            let opened = opened.expect_error(409, "CONFLICT");
+            assert!(opened.headers.get("set-cookie").is_none());
+            // Whoever does not know the password learns nothing from it.
+            let open = o.w.call("POST", "/api/v1/mailbox-security/open");
+            let wrong = json!({"address": ANNA, "password": NEW});
+            let wrong = open.from(random_ip()).json(wrong).send().await;
+            wrong.expect_error(401, "INVALID_CREDENTIALS");
+            // Nor does another tab of the owner undo it by mistake.
+            let new = json!({"password": PASSWORD, "new_password": NEW});
+            let changed = page("/password", new).await;
+            changed.expect_error(409, "CONFLICT");
+            let app = json!({"password": PASSWORD, "description": "phone"});
+            let made = page("/app-passwords", app).await;
+            made.expect_error(409, "CONFLICT");
+            // Nor a code for a forgotten password.
+            o.sql(format!(
+                "INSERT INTO mail.mailbox_links (token_hash, mailbox_id, customer_id, purpose, email, expires_at)
+                 VALUES (sha256('reset'), '{}', '{}', 'reset', '{PRIVATE}', now() + interval '1 hour')",
+                o.anna, o.customer
+            ))
+            .await;
+            let set = o.w.post(
+                "/api/v1/mailbox-password/set",
+                json!({"token": "reset", "password": NEW}),
+            );
+            let set = set.from(random_ip()).send().await;
+            set.expect_error(409, "CONFLICT");
+            assert!(step_is(&o, "confirmed").await);
+        };
+        let (confirmed, ()) = tokio::join!(confirmed, others);
+        let state = confirmed.expect(200).data()["state"].clone();
+        assert_eq!(state["pending"], true);
+        assert_eq!(state["app_passwords_allowed"], false);
+        o.w.provision_later().await;
+        assert!(o.account().two_step);
+        assert!(step_is(&o, "").await);
+        // And now with a code.
+        let right = json!({"address": ANNA, "password": PASSWORD, "code": code(&secret, 0)});
+        o.visitor().open(right).await.expect(200);
+    }
+}
+
+async fn step_is(o: &Office, step: &str) -> bool {
+    sqlx::query_scalar(
+        "SELECT coalesce((SELECT step FROM mail.mailbox_security WHERE mailbox_id = $1), '') = $2",
+    )
+    .bind(o.anna)
+    .bind(step)
+    .fetch_one(&o.w.root)
+    .await
+    .unwrap()
+}

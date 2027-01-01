@@ -28,6 +28,7 @@ use crate::{
     invalid,
     limits::Limits,
     manage::{find, not_deleted, of_a_person, target},
+    own_page,
     recovery::{self, Stays, drop_address},
     told::{Post, outsider},
     words::plain,
@@ -781,6 +782,8 @@ impl Mailboxes {
             let stays = Stays::Only(link.email.as_deref());
             removed = drop_address(tx.conn(), owner.id, stays).await?;
         } else {
+            // It would end the set-up that the mail server does not have yet.
+            own_page::refuse_while_written(tx.conn(), owner.id).await?;
             // The administrator may have removed the address, or the owner changed it.
             let email = link.email.as_deref().unwrap_or_default();
             if recovery::usable(tx.conn(), owner.id).await?.as_deref() != Some(email) {
@@ -832,6 +835,9 @@ impl Mailboxes {
             && recovery::could_keep(tx.conn(), owner.id, email).await?
         {
             recovery::put(&mut tx, &post, &owner, email, owner.never_used, client).await?;
+        }
+        if let Some(email) = link.email.as_deref().filter(|_| invited) {
+            recovery::vouch(tx.conn(), owner.id, email).await?;
         }
         tx.commit().await?;
         Ok(())

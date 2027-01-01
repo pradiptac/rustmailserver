@@ -189,7 +189,7 @@ Paths are below `/api/v1`.
 - **`remind`** as an action of `POST /mailboxes/bulk` sends the reminder now, at most once a day for each mailbox.
 - **Audit:** `sign_in_rules.mailboxes_changed`, `mailbox.locked`, `.unlocked`, `.two_step_link`, `.two_step_set`, `.two_step_off`, `.app_password_created`, `.app_password_removed`, `.password_changed_by_owner`, never with a secret.
 
-**The page of owners** has no account and no token: `POST /mailbox-security/open` with `address`, `password` and, with two-step sign-in, `code` or `recovery_code` sets a cookie for 15 minutes. It answers after at least a second, with `INVALID_CREDENTIALS` for whatever is wrong and `MFA_REQUIRED` if only the code is missing. Why each step needs what it needs is in [06](06-authentication.md#security-of-my-mailbox).
+**The page of owners** has no account and no token: `POST /mailbox-security/open` with `address`, `password` and, with two-step sign-in, `code` or `recovery_code` sets a cookie for 15 minutes. It answers after at least a second, with `INVALID_CREDENTIALS` for whatever is wrong and `MFA_REQUIRED` if only the code is missing. `409` with the right password means that two-step sign-in was just set up and the mail server does not have it yet: a few seconds. Why each step needs what it needs is in [06](06-authentication.md#security-of-my-mailbox).
 
 | Endpoint below `/mailbox-security` | Notes |
 |---|---|
@@ -232,7 +232,7 @@ A person who owns a mailbox has no account in the portals. A link or a code is t
 | `/mailbox-password/set` | `204`. `token`, `password`, and `keep_recovery` to keep that address |
 | `/mailbox-password/forgot` | Always `202`. `address`. Sends a code to the private address, if there is one that works. Sets a cookie |
 | `/mailbox-password/code` | `address`, `code`, in the same browser. A `token` for the two above |
-| `/mailbox-recovery/request` | Always `202`. `address`. Sends a link **into** the mailbox |
+| `/mailbox-recovery/request` | Always `202`. `address`. Sends a link **into** the mailbox. While the company asks for two-step sign-in and it is not set up, the email says to do that first, and `open`, `change` and `confirm` answer `409` |
 | `/mailbox-recovery/open` | `token`. `address`, `purpose` (`address`, `confirm`, `undo`), `email_hint` |
 | `/mailbox-recovery/change` | `202`. `token`, `email`. Sends a link to the new address |
 | `/mailbox-recovery/confirm` | `200` with `email_hint` and `usable_from`. The new address counts, after 7 days if somebody used the mailbox before |

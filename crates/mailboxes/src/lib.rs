@@ -56,7 +56,7 @@ pub use lost_passwords::tell_lost_passwords;
 pub use manage::{Changes, MailboxFilter, NewMailbox, PasswordReset, TwoStepFilter};
 pub use own_page::{
     Claim, MadeForOwner, MailboxSecurity, MayUse, OwnPage, Proof, SecurityLink, SentTo, Session,
-    TwoStepSetup,
+    TwoStepSetup, Visitor,
 };
 pub use phone_profile::{
     PhoneActiveSync, PhoneDav, PhoneMail, PhoneMailServer, PhoneProfileLink, PhoneSettings,
