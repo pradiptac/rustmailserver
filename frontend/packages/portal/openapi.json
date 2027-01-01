@@ -5238,6 +5238,22 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OnlyConfirm"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -5794,6 +5810,22 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OnlyConfirm"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "204": {},
           "403": {
@@ -7362,6 +7394,22 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OnlyConfirm"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "204": {},
           "403": {
@@ -11053,6 +11101,22 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OnlyConfirm"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {
@@ -18393,6 +18457,22 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OnlyConfirm"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -22555,7 +22635,7 @@
               "mailboxes_outside": {
                 "type": "integer",
                 "format": "int64",
-                "description": "How many of them were opened from outside the list in these days."
+                "description": "How many of them were opened from outside the list in these days, or were to be opened\nwith the right password."
               },
               "networks": {
                 "type": "array",
@@ -25634,6 +25714,17 @@
           "destinations"
         ],
         "properties": {
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Needed to add one, except with an API key\nor within ten minutes after the last time."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "destinations": {
             "type": "array",
             "items": {
@@ -25658,6 +25749,17 @@
       "ChangeListSettings": {
         "type": "object",
         "properties": {
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Needed if more people or addresses get\nthe mail, except with an API key or within ten minutes after the last time."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "destinations": {
             "type": [
               "array",
@@ -25882,6 +25984,17 @@
           "members"
         ],
         "properties": {
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Needed to add one, except with an API key\nor within ten minutes after the last time."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "members": {
             "type": "array",
             "items": {
@@ -26557,6 +26670,17 @@
             "type": "string",
             "description": "Complete address in an active domain. It has no mailbox of its own."
           },
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last\ntime, nor with an API key."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "destinations": {
             "type": "array",
             "items": {
@@ -26634,6 +26758,17 @@
           "address": {
             "type": "string",
             "description": "Complete address in an active domain. It has no mailbox of its own."
+          },
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last\ntime, nor with an API key."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "destinations": {
             "type": "array",
@@ -28124,7 +28259,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Confirm",
-                "description": "Your own password, see `CONFIRMATION_NEEDED`. Needed with `old_mail`, unless you entered\nit in the last ten minutes. Then an API key cannot do this."
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last\ntime. An API key needs none, but cannot do this with `old_mail`."
               },
               {
                 "type": "null"
@@ -35246,7 +35381,7 @@
           "mailboxes_outside": {
             "type": "integer",
             "format": "int64",
-            "description": "How many of them were opened from outside the list in these days."
+            "description": "How many of them were opened from outside the list in these days, or were to be opened\nwith the right password."
           },
           "networks": {
             "type": "array",
@@ -35713,18 +35848,26 @@
       },
       "OutsideSignIn": {
         "type": "object",
-        "description": "Somebody who signed in from outside the list.",
+        "description": "Somebody who signed in from outside the list, or tried to with the right password.",
         "required": [
           "mailbox",
           "address",
           "way",
           "network",
           "last_address",
-          "last_at"
+          "last_at",
+          "refused"
         ],
         "properties": {
           "address": {
             "type": "string"
+          },
+          "also_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From where in the list the same mailbox was opened, if that was with the other kind of\naddress. Most often both are the same office, which has one for IPv4 and one for IPv6."
           },
           "country": {
             "type": [
@@ -35747,6 +35890,10 @@
           "network": {
             "type": "string",
             "description": "The network around the address: mobile phones change the rest all the time."
+          },
+          "refused": {
+            "type": "boolean",
+            "description": "The last time the networks that are allowed now refused it already."
           },
           "way": {
             "type": "string",
@@ -37680,6 +37827,17 @@
               "type": "string"
             },
             "description": "Names in the domain of the mailbox, complete or without the\npart after @."
+          },
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Needed if an alias goes, except with an API\nkey or within ten minutes after the last time."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -37689,6 +37847,17 @@
           "mailbox"
         ],
         "properties": {
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last\ntime, nor with an API key."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mailbox": {
             "type": "string",
             "format": "uuid",
@@ -38563,6 +38732,17 @@
           "address_for_shared": {
             "type": "string",
             "description": "What the shared mailbox is called from now on, in the same domain."
+          },
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Not needed for ten minutes after the last\ntime, nor with an API key."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
