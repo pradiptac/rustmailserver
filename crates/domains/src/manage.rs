@@ -1,5 +1,5 @@
 use resellermail_audit::{Action, Event};
-use resellermail_core::{Client, DomainId, Page, PageRequest};
+use resellermail_core::{Client, DomainId, Page, PageRequest, Refusal, RefusalKind};
 use resellermail_crypto::OpaqueToken;
 use resellermail_dns::{RecordPurpose, RecordState};
 use resellermail_rbac::{Identity, Permission, ScopedTx, Tenant, TenantKind};
@@ -473,19 +473,29 @@ impl Domains {
             ));
         }
         if state.limits == "unpaid" {
-            return Err(DomainError::Conflict(
+            return Err(Refusal::new(
+                RefusalKind::Unpaid,
                 "The subscription of this customer is not paid. Nothing can be added until it is \
                  paid or a new one is ordered.",
-            ));
+            )
+            .into());
         }
         if state.count >= state.most {
-            return Err(DomainError::Conflict(if state.limits == "none" {
-                "Without a subscription a customer can prepare only a few domains. Order one, or \
-                 delete a domain."
+            let (kind, message) = if state.limits == "none" {
+                (
+                    RefusalKind::NoPlan,
+                    "Without a subscription a customer can prepare only a few domains. Order one, \
+                     or delete a domain.",
+                )
             } else {
-                "The subscription does not include more domains. A larger plan allows more, or \
-                 delete a domain."
-            }));
+                (
+                    RefusalKind::LimitReached,
+                    "The subscription does not include more domains. A larger plan allows more, or \
+                     delete a domain.",
+                )
+            };
+            let numbers = format!("Domains: {}, allowed: {}.", state.count, state.most);
+            return Err(Refusal::new(kind, message).field("domains", numbers).into());
         }
         if state.claims >= MAX_CLAIMS {
             return Err(DomainError::Conflict(

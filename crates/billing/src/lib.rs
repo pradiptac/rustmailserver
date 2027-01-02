@@ -32,6 +32,7 @@ pub mod subscriptions;
 mod summaries;
 pub mod tax;
 pub mod tenants;
+pub mod totals;
 pub mod wallet;
 pub mod wallets;
 pub mod work;

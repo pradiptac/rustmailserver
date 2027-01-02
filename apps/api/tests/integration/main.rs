@@ -57,6 +57,7 @@ mod renewals;
 mod second_domains;
 mod selling;
 mod selling_plans;
+mod selling_storage;
 mod selling_totals;
 mod sending;
 mod servers;

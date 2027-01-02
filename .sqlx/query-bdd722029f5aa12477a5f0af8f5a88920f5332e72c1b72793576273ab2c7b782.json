@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT state AS \"state!\", mailboxes AS \"mailboxes!\",\n                      billing.shared_mailboxes($1) AS \"shared_mailboxes!\",\n                      storage_bytes AS \"storage_bytes!\", forwarders AS \"forwarders!\",\n                      aliases AS \"aliases!\"\n               FROM billing.limits($1)",
+  "query": "SELECT state AS \"state!\", mailboxes AS \"mailboxes!\",\n                      billing.shared_mailboxes($1) AS \"shared_mailboxes!\",\n                      storage_bytes AS \"storage_bytes!\", forwarders AS \"forwarders!\",\n                      aliases AS \"aliases!\", billing.company_storage($1) AS company,\n                      (SELECT coalesce(sum(quota_bytes), 0)::bigint FROM mail.mailboxes\n                       WHERE customer_id = $1 AND status <> 'deleted') AS \"booked!\"\n               FROM billing.limits($1)",
   "describe": {
     "columns": [
       {
@@ -38,6 +38,18 @@
         "name": "aliases!",
         "type_info": "Int8",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "company",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "booked!",
+        "type_info": "Int8",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -51,8 +63,10 @@
       null,
       null,
       null,
+      null,
+      null,
       null
     ]
   },
-  "hash": "3a95c541262003b7128a0797d2099ae3cf379af05cb7b0dfcb80ad0b9cdfbb33"
+  "hash": "bdd722029f5aa12477a5f0af8f5a88920f5332e72c1b72793576273ab2c7b782"
 }

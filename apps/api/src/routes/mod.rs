@@ -40,6 +40,7 @@ mod subscriptions;
 mod summary;
 mod support;
 mod tax_settings;
+mod totals;
 mod usage;
 mod users;
 mod wallets;
@@ -102,6 +103,8 @@ fn tenants() -> OpenApiRouter<AppState> {
         .routes(routes!(resellers::suspend))
         .routes(routes!(resellers::restore))
         .routes(routes!(resellers::close))
+        .routes(routes!(totals::get, totals::set, totals::end))
+        .routes(routes!(totals::shares))
         .routes(routes!(customers::list, customers::create))
         .routes(routes!(customers::get, customers::change))
         .routes(routes!(customers::suspend))
@@ -124,6 +127,7 @@ fn tenants() -> OpenApiRouter<AppState> {
             given_plans::block_reseller,
             given_plans::free_reseller
         ))
+        .routes(routes!(totals::set_share, totals::end_share))
 }
 
 fn mail() -> OpenApiRouter<AppState> {

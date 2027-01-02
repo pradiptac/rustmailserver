@@ -709,6 +709,9 @@ impl Tenants {
         client: &Client,
     ) -> Result<Customer, TenantError> {
         let mut tx = self.begin(actor, Permission::CustomersManage).await?;
+        self.billing
+            .customer_moves(tx.conn(), id.as_uuid(), to)
+            .await?;
         let (before, _) = target(&mut tx, actor, id).await?;
         match to {
             Some(reseller) => {

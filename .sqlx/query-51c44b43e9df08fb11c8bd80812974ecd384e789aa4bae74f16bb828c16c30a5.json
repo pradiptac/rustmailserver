@@ -1,0 +1,78 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.name, g.mailboxes, g.storage_bytes, n.mailboxes AS \"has!\",\n                  n.booked AS \"booked!\"\n           FROM billing.given_plans g JOIN customer.customers c ON c.id = g.customer_id\n           CROSS JOIN LATERAL (\n               SELECT mail.counted_mailboxes(c.id, billing.shared_mailboxes(c.id)) AS mailboxes,\n                      (SELECT coalesce(sum(quota_bytes), 0)::bigint FROM mail.mailboxes\n                       WHERE customer_id = c.id AND status <> 'deleted') AS booked) n\n           WHERE ($1::uuid IS NULL OR c.id = $1)\n             AND (n.mailboxes > g.mailboxes OR n.booked > g.storage_bytes)\n           ORDER BY c.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "mailboxes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.given_plans",
+            "name": "mailboxes"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "storage_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.given_plans",
+            "name": "storage_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "has!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "booked!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "51c44b43e9df08fb11c8bd80812974ecd384e789aa4bae74f16bb828c16c30a5"
+}

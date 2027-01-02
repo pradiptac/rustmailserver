@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.reseller_totals SET plan_id = $2, updated_at = now()\n         WHERE reseller_id = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e405a95121c1e1d2846787436f6d1a703c38dcf318dfec801e3788a1ff475c22"
+}

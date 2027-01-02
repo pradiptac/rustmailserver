@@ -87,6 +87,17 @@ Paths are below `/api/v1`.
 | `POST /customers/{id}/erase` | `202`. Only the platform, only when it is closed and has no domain, mailbox or forwarding address. `name` as shown and `reason`. Cannot be taken back. `erased_at` says when it was done |
 | `POST /customers/{id}/move` | `{"reseller": "<id>"}`, or `null` for the platform. The field must be present, so that a forgotten one moves nothing |
 
+**Totals and shares,** if another portal sells (`BILLING_ELSEWHERE=on`; otherwise `409`). All of them also with an API key. What counts is in [13](13-billing.md#totals-and-shares).
+
+| Endpoint | Notes |
+|---|---|
+| `GET /resellers/{id}/total` | Plan, `mailboxes`, `storage_bytes`, what is `given` away, `blocked`. `404` without one |
+| `PUT /resellers/{id}/total` | `plan`, `mailboxes`, `storage_bytes`. The platform with `plans:assign`; a master for a reseller right below it, without `plan` or with its own |
+| `DELETE /resellers/{id}/total` | `409` while somebody has a part of it. Twice is fine |
+| `GET /resellers/{id}/shares` | Who has which part, and what each uses |
+| `PUT /customers/{id}/share` | `mailboxes`, `storage_bytes`. Needs `customers:manage` |
+| `DELETE /customers/{id}/share` | Nobody can send then; mail is kept and still arrives |
+
 ### Users of a tenant
 
 | Endpoint | Notes |
@@ -494,6 +505,14 @@ Who may call what is in [07](07-authorization.md). Creating tenants is limited t
 
 - **Success:** `{"data": ...}`. Lists add `"page": {"next_cursor": "..."}`.
 - **Error:** `{"error": {"code": "NOT_FOUND", "message": "..."}}`. `code` is stable, `message` is for people. Validation errors add `fields`. `RATE_LIMITED` comes with `Retry-After`.
+- **Limits have codes of their own,** all with `409`, and `fields` names each limit with its numbers: `mailboxes`, `shared_mailboxes`, `mailbox_size`, `storage`, `domains`, `forwarders`, `aliases`.
+
+  | Code | Meaning |
+  |---|---|
+  | `LIMIT_REACHED` | The plan or the total has no room for that |
+  | `DOES_NOT_FIT` | More is in use, or was given away, than the new plan, share or total allows |
+  | `UNPAID` | Nothing can be added or grow until somebody has paid |
+  | `NO_PLAN` | There is no subscription, plan or total yet |
 - **Request ID:** `x-request-id` on every response and log line.
 - **Pagination:** `?limit=50&cursor=...`, at most 200. Cursors, because offsets skip rows while data changes.
 - **Filter:** `?status=active`, from a fixed list per endpoint. Lists are always sorted by age. `reseller` as a filter of domains, mailboxes, aliases, forwarding addresses and subscriptions means this reseller and all below it; for customers, users, payments, invoices and the audit log it means exactly this one.

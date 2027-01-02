@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id AS \"id!\", p.customer AS \"customer!\", p.name AS \"name!\",\n                      p.mailboxes AS \"mailboxes!\", p.storage_bytes AS \"storage_bytes!\",\n                      CASE WHEN p.customer\n                          THEN mail.counted_mailboxes(p.id, billing.shared_mailboxes(p.id))\n                          ELSE (SELECT g.mailboxes FROM billing.given_away(p.id) g) END\n                          AS \"used_mailboxes!\",\n                      CASE WHEN p.customer\n                          THEN (SELECT coalesce(sum(m.quota_bytes), 0)::bigint FROM mail.mailboxes m\n                                WHERE m.customer_id = p.id AND m.status <> 'deleted')\n                          ELSE (SELECT g.storage_bytes FROM billing.given_away(p.id) g) END\n                          AS \"used_storage!\"\n               FROM (SELECT c.id, true AS customer, c.name, g.mailboxes, g.storage_bytes\n                     FROM billing.given_plans g JOIN customer.customers c ON c.id = g.customer_id\n                     WHERE g.reseller_id = $1\n                     UNION ALL\n                     SELECT r.id, false, r.name, t.mailboxes, t.storage_bytes\n                     FROM billing.reseller_totals t JOIN reseller.resellers r ON r.id = t.reseller_id\n                     WHERE r.parent_id = $1) p\n               WHERE $2::uuid IS NULL OR p.id < $2\n               ORDER BY p.id DESC LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "customer!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "mailboxes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "storage_bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "used_mailboxes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "used_storage!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "6f2327ef7a07150d35b0b589278298bbe531926466276f861e5e74d7c9550358"
+}

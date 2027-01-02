@@ -433,7 +433,15 @@ pub trait Billing: Send + Sync {
         conn: &mut PgConnection,
         customer: Uuid,
     ) -> Result<(), TenantError>;
-    /// The customer already belongs to its new reseller.
+    /// Before the customer is locked, in the scope of the caller: takes the locks that come before
+    /// that one. `to` is its new reseller.
+    async fn customer_moves(
+        &self,
+        conn: &mut PgConnection,
+        customer: Uuid,
+        to: Option<Uuid>,
+    ) -> Result<(), TenantError>;
+    /// The customer already belongs to its new reseller. An error keeps it where it was.
     async fn customer_moved(
         &self,
         conn: &mut PgConnection,
