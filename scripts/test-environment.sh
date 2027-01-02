@@ -338,7 +338,7 @@ for service in $(compose config --services | grep -vxE 'migrate|move-worker|post
       "backup-node01 mail-postgres" | "backup-node02 mail-postgres2") wanted=open ;;
       # Its reports, with a role that can do nothing else.
       "backup-platform postgres" | "backup-node0"[12]" postgres" | "backup-files-reports postgres") wanted=open ;;
-      stalwart* | webmail* | proxy* | *-portal* | backup-*) wanted=closed ;;
+      stalwart* | redis* | webmail* | proxy* | *-portal* | backup-*) wanted=closed ;;
       "mailpit "* | mail-dns*) continue ;; # no shell, or only the zone
       "postgres-exporter postgres" | "mail-postgres-exporter mail-postgres" | "mail-postgres2-exporter mail-postgres2") wanted=open ;;
       *-exporter* | prometheus* | alertmanager*) wanted=closed ;;

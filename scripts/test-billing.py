@@ -35,6 +35,7 @@ def ends(subscription, days):
     was announced today was announced yesterday."""
     sql(f"""UPDATE billing.subscriptions
             SET period_start = billing.today() - {days} - 30, period_end = billing.today() - {days},
+                anchor_day = extract(day FROM billing.today() - {days}),
                 notices = ARRAY(SELECT replace(n, billing.today()::text,
                                                (billing.today() - 1)::text)
                                 FROM unnest(notices) n),
