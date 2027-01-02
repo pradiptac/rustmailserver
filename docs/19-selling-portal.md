@@ -171,6 +171,8 @@ curl -sS -X POST "$API/resellers/$ID/first-administrator" -H "Authorization: Bea
 
 `PUT` and `DELETE $API/resellers/$ID/billing-block` as for a customer, but softer: the reseller can give nothing more, and **its customers go on**. They have paid the reseller. To stop one of them, block that customer.
 
+`DELETE $API/resellers/$ID/total` ends the total, but only when nothing of it is given away any more: otherwise `409 CONFLICT`, because its customers would be left without a plan. So first decide what happens to them.
+
 A reseller that sells does it with its own customers. Do not sell to those: in our portal they see "ask your provider", not your address.
 
 ## Messages from us
@@ -281,7 +283,7 @@ Messages can be lost: your server was away for more than three days, or this pla
    - `status` is `suspended` or `closed`: show it in your portal.
 2. `GET /customers/ID/plan` for each that should have one. Is it not what was bought, or `404`? `PUT .../plan`. `from: "reseller"` is a share: leave it alone.
 3. `GET /resellers`, and `GET /resellers/ID/total` for each, in the same way.
-4. In your list, but not here? Make it again, with the same `external_id`.
+4. In your list, but not here? Make it again, with the same `external_id` and its first administrator.
 5. Here, but not in your list? Tell a person. **Never close or block because something is missing in your own list**: perhaps yours is the one that was restored.
 
 With 300 requests in a minute, 10,000 customers take about 35 minutes. Begin at a time of your own, not at midnight.

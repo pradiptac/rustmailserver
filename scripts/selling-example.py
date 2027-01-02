@@ -119,9 +119,12 @@ def sell_reseller(platform, wanted):
 
 
 def compare(platform, bought):
-    """Each night. `bought` is our own list: number -> name, plan, extra_mailboxes, storage_bytes, paid.
-    Puts right what differs there, and says it. Never closes or blocks somebody we do not know."""
+    """Each night. `bought` is our own list: number -> name, plan, extra_mailboxes, storage_bytes, paid
+    and the address of the first administrator. Puts right what differs there, and says it. Never
+    closes or blocks somebody we do not know. One question for each customer, as the limit of
+    requests is counted by the minute."""
     told, there = [], {}
+    includes = {plan["id"]: plan["mailboxes"] for plan in platform.all("/plans")}
     for customer in platform.all("/customers"):
         if customer["external_id"]:
             there[customer["external_id"]] = customer
@@ -132,6 +135,8 @@ def compare(platform, bought):
         if customer is None:
             id = platform.make("customers", number, name=wanted["name"])
             platform.ask("PUT", f"/customers/{id}/plan", body)
+            if wanted.get("administrator"):
+                platform.invite("customers", id, wanted["administrator"])
             told.append(f"{number}: was missing, made again")
             customer = {"id": id, "status": "active", "billing_blocked_at": None}
         elif customer["status"] == "closed":
@@ -145,12 +150,13 @@ def compare(platform, bought):
                 if error.status != 404:
                     raise
                 has = None
+            right = has and (has["plan"]["id"], has["mailboxes"], has["storage_bytes"]) == (
+                body["plan"], includes.get(body["plan"], 0) + body["extra_mailboxes"], body["storage_bytes"])
             # A share of a reseller is not ours to change.
-            if not has or has["from"] == "platform":
+            if not right and not (has and has["from"] == "reseller"):
                 try:
-                    now = platform.ask("PUT", path, body)["data"]
-                    if not has or any(now[name] != has[name] for name in ("plan", "mailboxes", "storage_bytes")):
-                        told.append(f"{number}: had another plan, put right")
+                    platform.ask("PUT", path, body)
+                    told.append(f"{number}: had another plan, put right")
                 except Refused as error:
                     told.append(f"{number}: {error}")
                 # Ending a plan blocks, and the first plan after that opens again.
@@ -232,7 +238,7 @@ def arguments():
     of["sell"].add_argument("--reseller", help="ID, if the customer belongs to one")
     of["sell-reseller"].add_argument("--mailboxes", type=int, required=True)
     of["sell-reseller"].add_argument("--kind", choices=("reseller", "master"), default="reseller")
-    steps.add_parser("compare").add_argument("--list", required=True, help="JSON: number -> name, plan, extra_mailboxes, storage_bytes, paid")
+    steps.add_parser("compare").add_argument("--list", required=True, help="JSON: number -> name, plan, extra_mailboxes, storage_bytes, paid, administrator")
     hook = steps.add_parser("listen")
     hook.add_argument("--port", type=int, default=8090)
     hook.add_argument("--store", default="messages.db")
