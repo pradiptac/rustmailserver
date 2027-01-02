@@ -10,7 +10,7 @@ import { useMe } from "../../components/shell";
 import { DataTable, FilterBar, SearchFilter, SelectFilter } from "../../components/table";
 import { Badge, Card, Loaded, PageHeader, Screen } from "../../components/ui";
 import { api } from "../../lib/api";
-import type { FalseNamesAction, MailRules, MailRulesPart, MailRulesState, SenderKind, SenderRule, SpamStrictness } from "../../lib/api-types";
+import type { FalseNameAction, MailRules, RulePart, RulesState, RuleSenderKind, RuleSender, SpamStrictness } from "../../lib/api-types";
 import { date, number } from "../../lib/format";
 import { useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
@@ -29,14 +29,14 @@ const SPAM: Record<SpamStrictness, readonly [label: string, hint: string]> = {
   normal: ["Normal", "Right for most companies."],
   strict: ["Strict", "Less spam. Look into Junk more often, because good mail lands there too."],
 };
-const ACTIONS: Record<FalseNamesAction, readonly [label: string, hint: string]> = {
+const ACTIONS: Record<FalseNameAction, readonly [label: string, hint: string]> = {
   warn: ["Warn", "The mail arrives as usual, and webmail shows a red warning above it."],
   junk: ["Put it into Junk", "For names that are written exactly so. Names with other letters that look alike get the warning."],
 };
 const KINDS = { blocked: ["error", "Blocked"], allowed: ["success", "Allowed"] } as const;
 
 /** What the mail servers know of it. Nothing of a change holds before all of them have it. */
-export function Applying({ state }: { state: MailRulesState }) {
+export function Applying({ state }: { state: RulesState }) {
   if (state === "active") return null;
   return state === "pending" ? (
     <p role="status" className="flex items-center gap-2 text-sm">
@@ -70,7 +70,7 @@ export function MailRulesOf({ customer }: { customer: string }) {
   const found = useApi("/api/v1/customers/{id}/mail-rules", { path }, ({ state }) => (state === "pending" ? 2000 : state === "waiting" ? 15_000 : null));
   // A new number starts the form again with what the API has now.
   const [round, setRound] = useState(0);
-  const [off, setOff] = useState<MailRulesPart | null>(null);
+  const [off, setOff] = useState<RulePart | null>(null);
   const manage = may(me, "mailboxes:manage") && !me.opened;
   const take = (rules: MailRules) => {
     found.set(rules);
@@ -81,7 +81,7 @@ export function MailRulesOf({ customer }: { customer: string }) {
       {(rules) => {
         const own = manage && rules.may_change;
         const above = manage && !rules.may_change;
-        const switched = (part: MailRulesPart) => above && <Button variant="outline" size="sm" onClick={() => setOff(part)}>Switch off<span className="sr-only">: {PARTS[part][0]}</span></Button>;
+        const switched = (part: RulePart) => above && <Button variant="outline" size="sm" onClick={() => setOff(part)}>Switch off<span className="sr-only">: {PARTS[part][0]}</span></Button>;
         return (
           <div className="space-y-6">
             {/* Whoever saves looks at the button, so it is said there. */}
@@ -106,7 +106,7 @@ export function MailRulesOf({ customer }: { customer: string }) {
   );
 }
 
-const PARTS: Record<MailRulesPart, readonly [name: string, submit: string, done: string, what: string]> = {
+const PARTS: Record<RulePart, readonly [name: string, submit: string, done: string, what: string]> = {
   footer: ["footer", "Switch off the footer", "The footer is off.", "New mail goes out without it. Its text is lost, so the company has to write it again."],
   attachments: ["attachments", "Allow all attachments", "All attachments are allowed.", "Mail with any kind of file arrives and goes out again. The list of the company is lost."],
   names: ["false names", "Stop looking for false names", "Nobody looks for false names any more.", "Strangers who use the name of somebody in the company are not marked any more. The list of names is lost."],
@@ -134,7 +134,7 @@ function Edit({ customer, rules, saved }: { customer: string; rules: MailRules; 
     const body = {
       footer: footer ? { text: words, everywhere: data.has("everywhere") } : null,
       attachments: attachments ? { blocked: endingsIn(endings) } : null,
-      names: names ? { action: text(data, "action") as FalseNamesAction, people: named.people } : null,
+      names: names ? { action: text(data, "action") as FalseNameAction, people: named.people } : null,
       spam: text(data, "spam") as SpamStrictness,
     };
     try {
@@ -255,9 +255,9 @@ function Preview({ words }: { words: string }) {
 }
 
 /** The four rules for people who cannot change them. */
-function Read({ rules, action }: { rules: MailRules; action: (part: MailRulesPart) => ReactNode }) {
+function Read({ rules, action }: { rules: MailRules; action: (part: RulePart) => ReactNode }) {
   const { footer, attachments, names, spam } = rules;
-  const head = (on: boolean, part: MailRulesPart) => <span className="flex flex-wrap items-center gap-2"><OnOff on={on} />{on && action(part)}</span>;
+  const head = (on: boolean, part: RulePart) => <span className="flex flex-wrap items-center gap-2"><OnOff on={on} />{on && action(part)}</span>;
   return (
     <div className="grid items-start gap-5 lg:grid-cols-2">
       <Card title="Footer" action={head(Boolean(footer), "footer")}>
@@ -317,7 +317,7 @@ function Senders({ customer, rules, own, clear, changed }: { customer: string; r
   const filters = useFilters();
   const kind = filters.get("kind");
   const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<SenderRule | null>(null);
+  const [removing, setRemoving] = useState<RuleSender | null>(null);
   const list = useList("/api/v1/customers/{id}/mail-rules/senders", { kind: kind === "blocked" || kind === "allowed" ? kind : undefined, search: filters.get("sender") || undefined }, { path: { id: customer } });
   const reload = () => Promise.all([list.reload(), changed()]);
   return (
@@ -346,7 +346,7 @@ function Senders({ customer, rules, own, clear, changed }: { customer: string; r
       />
       {adding && (
         <FormDialog title="Add a sender" submit="Add the sender" close={() => setAdding(false)} action={async (data) => {
-          const made = await api("post", "/api/v1/customers/{id}/mail-rules/senders", { path: { id: customer }, body: { sender: text(data, "sender").trim(), kind: text(data, "sender-kind") as SenderKind } });
+          const made = await api("post", "/api/v1/customers/{id}/mail-rules/senders", { path: { id: customer }, body: { sender: text(data, "sender").trim(), kind: text(data, "sender-kind") as RuleSenderKind } });
           notify(`${made.sender.replace(/^@/, "")} is ${KINDS[made.kind][1].toLowerCase()} now.`);
           await reload();
         }}>

@@ -20903,7 +20903,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SetMailRules"
+                "$ref": "#/components/schemas/ChangeMailRules"
               }
             }
           },
@@ -21036,7 +21036,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListResponse_SenderRule"
+                  "$ref": "#/components/schemas/ListResponse_RuleSender"
                 }
               }
             }
@@ -21084,7 +21084,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_SenderRule"
+                  "$ref": "#/components/schemas/ApiResponse_RuleSender"
                 }
               }
             }
@@ -21115,7 +21115,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NewSender"
+                "$ref": "#/components/schemas/AddSender"
               }
             }
           },
@@ -21275,7 +21275,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SetMailCopies"
+                "$ref": "#/components/schemas/ChangeCopies"
               }
             }
           },
@@ -42849,7 +42849,7 @@
           "given_up"
         ]
       },
-      "MailRulesState": {
+      "RulesState": {
         "type": "string",
         "enum": [
           "active",
@@ -42885,7 +42885,7 @@
           }
         }
       },
-      "FalseNamesAction": {
+      "FalseNameAction": {
         "type": "string",
         "enum": [
           "warn",
@@ -42910,7 +42910,7 @@
           }
         }
       },
-      "FalseNames": {
+      "ProtectedNames": {
         "type": "object",
         "required": [
           "action",
@@ -42918,7 +42918,7 @@
         ],
         "properties": {
           "action": {
-            "$ref": "#/components/schemas/FalseNamesAction"
+            "$ref": "#/components/schemas/FalseNameAction"
           },
           "people": {
             "type": "array",
@@ -42936,7 +42936,7 @@
           "strict"
         ]
       },
-      "SetMailRules": {
+      "ChangeMailRules": {
         "type": "object",
         "required": [
           "footer",
@@ -42968,7 +42968,7 @@
           "names": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/FalseNames"
+                "$ref": "#/components/schemas/ProtectedNames"
               },
               {
                 "type": "null"
@@ -42980,7 +42980,7 @@
           }
         }
       },
-      "SenderCounts": {
+      "RuleSenders": {
         "type": "object",
         "required": [
           "blocked",
@@ -43032,7 +43032,7 @@
           "names": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/FalseNames"
+                "$ref": "#/components/schemas/ProtectedNames"
               },
               {
                 "type": "null"
@@ -43043,7 +43043,7 @@
             "$ref": "#/components/schemas/SpamStrictness"
           },
           "senders": {
-            "$ref": "#/components/schemas/SenderCounts"
+            "$ref": "#/components/schemas/RuleSenders"
           },
           "inside_only": {
             "type": "integer",
@@ -43057,7 +43057,7 @@
             "type": "boolean"
           },
           "state": {
-            "$ref": "#/components/schemas/MailRulesState"
+            "$ref": "#/components/schemas/RulesState"
           },
           "suggested_attachments": {
             "type": "array",
@@ -43078,7 +43078,7 @@
           }
         }
       },
-      "MailRulesPart": {
+      "RulePart": {
         "type": "string",
         "enum": [
           "footer",
@@ -43096,18 +43096,18 @@
         ],
         "properties": {
           "part": {
-            "$ref": "#/components/schemas/MailRulesPart"
+            "$ref": "#/components/schemas/RulePart"
           }
         }
       },
-      "SenderKind": {
+      "RuleSenderKind": {
         "type": "string",
         "enum": [
           "blocked",
           "allowed"
         ]
       },
-      "SenderRule": {
+      "RuleSender": {
         "type": "object",
         "required": [
           "id",
@@ -43124,7 +43124,7 @@
             "type": "string"
           },
           "kind": {
-            "$ref": "#/components/schemas/SenderKind"
+            "$ref": "#/components/schemas/RuleSenderKind"
           },
           "created_at": {
             "type": "string",
@@ -43132,7 +43132,7 @@
           }
         }
       },
-      "NewSender": {
+      "AddSender": {
         "type": "object",
         "required": [
           "sender",
@@ -43143,11 +43143,11 @@
             "type": "string"
           },
           "kind": {
-            "$ref": "#/components/schemas/SenderKind"
+            "$ref": "#/components/schemas/RuleSenderKind"
           }
         }
       },
-      "CopyTo": {
+      "Supervisor": {
         "type": "object",
         "required": [
           "id",
@@ -43203,7 +43203,7 @@
         ],
         "properties": {
           "state": {
-            "$ref": "#/components/schemas/MailRulesState"
+            "$ref": "#/components/schemas/RulesState"
           },
           "may_change": {
             "type": "boolean"
@@ -43211,7 +43211,7 @@
           "to": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/CopyTo"
+              "$ref": "#/components/schemas/Supervisor"
             }
           },
           "incoming": {
@@ -43233,7 +43233,7 @@
           }
         }
       },
-      "SetMailCopies": {
+      "ChangeCopies": {
         "type": "object",
         "required": [
           "to"
@@ -43278,18 +43278,18 @@
           }
         }
       },
-      "ApiResponse_SenderRule": {
+      "ApiResponse_RuleSender": {
         "type": "object",
         "required": [
           "data"
         ],
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/SenderRule"
+            "$ref": "#/components/schemas/RuleSender"
           }
         }
       },
-      "ListResponse_SenderRule": {
+      "ListResponse_RuleSender": {
         "type": "object",
         "required": [
           "data",
@@ -43299,7 +43299,7 @@
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/SenderRule"
+              "$ref": "#/components/schemas/RuleSender"
             }
           },
           "page": {

@@ -4681,6 +4681,10 @@ export interface components {
             /** Format: uuid */
             mailbox: string;
         };
+        AddSender: {
+            kind: components["schemas"]["RuleSenderKind"];
+            sender: string;
+        };
         AddTaxSettings: {
             address: string;
             gstin?: string | null;
@@ -6296,6 +6300,9 @@ export interface components {
                 storage_bytes: number;
             };
         };
+        ApiResponse_RuleSender: {
+            data: components["schemas"]["RuleSender"];
+        };
         /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_SearchHits: {
             /**
@@ -6327,9 +6334,6 @@ export interface components {
                 events: string[];
                 receiver?: components["schemas"]["Receiver"] | null;
             };
-        };
-        ApiResponse_SenderRule: {
-            data: components["schemas"]["SenderRule"];
         };
         /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_Sending: {
@@ -7046,6 +7050,13 @@ export interface components {
             /** @description Empty text removes it. */
             contact_phone?: string | null;
         };
+        ChangeCopies: {
+            confirm?: components["schemas"]["Confirm"] | null;
+            incoming?: boolean;
+            outgoing?: boolean;
+            staff_told?: boolean;
+            to: string[];
+        };
         ChangeCountryWarnings: {
             confirm?: components["schemas"]["Confirm"] | null;
             warnings: boolean;
@@ -7128,6 +7139,12 @@ export interface components {
             status?: components["schemas"]["MailNodeStatus"] | null;
             /** Format: int64 */
             storage_bytes?: number | null;
+        };
+        ChangeMailRules: {
+            attachments: components["schemas"]["BlockedAttachments"] | null;
+            footer: components["schemas"]["MailFooter"] | null;
+            names: components["schemas"]["ProtectedNames"] | null;
+            spam: components["schemas"]["SpamStrictness"];
         };
         ChangeMembers: {
             confirm?: components["schemas"]["Confirm"] | null;
@@ -7336,13 +7353,6 @@ export interface components {
             address: string;
             incoming: boolean;
             outgoing: boolean;
-        };
-        CopyTo: {
-            address: string;
-            display_name?: string | null;
-            /** Format: uuid */
-            id: string;
-            working: boolean;
         };
         /** @description The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country is shown. */
         CountrySource: {
@@ -7961,12 +7971,8 @@ export interface components {
          * @enum {string}
          */
         ErrorCode: "VALIDATION_FAILED" | "UNAUTHENTICATED" | "NETWORK_NOT_ALLOWED" | "INVALID_CREDENTIALS" | "INVALID_CODE" | "INVALID_LINK" | "MFA_REQUIRED" | "CONFIRMATION_NEEDED" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "CONFLICT" | "ADDRESS_TAKEN" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE" | "INTERNAL" | "LIMIT_REACHED" | "DOES_NOT_FIT" | "UNPAID" | "NO_PLAN" | "BILLING_ELSEWHERE";
-        FalseNames: {
-            action: components["schemas"]["FalseNamesAction"];
-            people: components["schemas"]["ProtectedName"][];
-        };
         /** @enum {string} */
-        FalseNamesAction: "warn" | "junk";
+        FalseNameAction: "warn" | "junk";
         Figure: {
             /** @description Absent: this one could not be read. Empty: nothing was measured. */
             lines?: components["schemas"]["FigureLine"][] | null;
@@ -9368,8 +9374,8 @@ export interface components {
             }[];
             page: components["schemas"]["PageInfo"];
         };
-        ListResponse_SenderRule: {
-            data: components["schemas"]["SenderRule"][];
+        ListResponse_RuleSender: {
+            data: components["schemas"]["RuleSender"][];
             page: components["schemas"]["PageInfo"];
         };
         /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
@@ -10037,8 +10043,8 @@ export interface components {
             may_change: boolean;
             outgoing: boolean;
             since?: string | null;
-            state: components["schemas"]["MailRulesState"];
-            to: components["schemas"]["CopyTo"][];
+            state: components["schemas"]["RulesState"];
+            to: components["schemas"]["Supervisor"][];
         };
         /** @enum {string} */
         MailDirection: "sent" | "received" | "passed_on";
@@ -10792,16 +10798,12 @@ export interface components {
             /** Format: int64 */
             inside_only: number;
             may_change: boolean;
-            names?: components["schemas"]["FalseNames"] | null;
-            senders: components["schemas"]["SenderCounts"];
+            names?: components["schemas"]["ProtectedNames"] | null;
+            senders: components["schemas"]["RuleSenders"];
             spam: components["schemas"]["SpamStrictness"];
-            state: components["schemas"]["MailRulesState"];
+            state: components["schemas"]["RulesState"];
             suggested_attachments: string[];
         };
-        /** @enum {string} */
-        MailRulesPart: "footer" | "attachments" | "names" | "spam" | "senders" | "copies";
-        /** @enum {string} */
-        MailRulesState: "active" | "pending" | "waiting";
         /** @description One entry in the settings of a mail program. */
         MailServer: {
             encryption: components["schemas"]["MailEncryption"];
@@ -11035,10 +11037,6 @@ export interface components {
             email?: string | null;
             /** @description `true`: the answer has the link, once, and you pass it on. */
             link?: boolean;
-        };
-        NewSender: {
-            kind: components["schemas"]["SenderKind"];
-            sender: string;
         };
         NextPeriod: {
             /** Format: int32 */
@@ -11535,6 +11533,10 @@ export interface components {
             allowed: string[];
             name: string;
         };
+        ProtectedNames: {
+            action: components["schemas"]["FalseNameAction"];
+            people: components["schemas"]["ProtectedName"][];
+        };
         /** @description For a page that nobody is signed in to. */
         PublicBrand: components["schemas"]["Look"] & {
             /** @description Whether the host belongs to a brand. If not, this is the platform's look. */
@@ -11772,6 +11774,26 @@ export interface components {
         };
         /** @enum {string} */
         Role: "SUPER_ADMIN" | "SUPPORT_AGENT" | "MASTER_RESELLER" | "RESELLER_ADMIN" | "RESELLER_STAFF" | "CUSTOMER_ADMIN" | "CUSTOMER_STAFF";
+        /** @enum {string} */
+        RulePart: "footer" | "attachments" | "names" | "spam" | "senders" | "copies";
+        RuleSender: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["RuleSenderKind"];
+            sender: string;
+        };
+        /** @enum {string} */
+        RuleSenderKind: "blocked" | "allowed";
+        RuleSenders: {
+            /** Format: int64 */
+            allowed: number;
+            /** Format: int64 */
+            blocked: number;
+        };
+        /** @enum {string} */
+        RulesState: "active" | "pending" | "waiting";
         /**
          * @description At most 5 of each kind: first those that begin with the text, then the
          *     newest. A list is empty as well if you may not read its kind.
@@ -11805,22 +11827,6 @@ export interface components {
             /** @description All kinds of messages that exist. */
             events: string[];
             receiver?: components["schemas"]["Receiver"] | null;
-        };
-        SenderCounts: {
-            /** Format: int64 */
-            allowed: number;
-            /** Format: int64 */
-            blocked: number;
-        };
-        /** @enum {string} */
-        SenderKind: "blocked" | "allowed";
-        SenderRule: {
-            /** Format: date-time */
-            created_at: string;
-            /** Format: uuid */
-            id: string;
-            kind: components["schemas"]["SenderKind"];
-            sender: string;
         };
         /** @description What a mailbox sent. Counted from the reports of the mail server, a few seconds late. */
         Sending: {
@@ -11971,19 +11977,6 @@ export interface components {
             /** @description Needed to pause. Only the platform sees it. */
             reason?: string | null;
             stopped: boolean;
-        };
-        SetMailCopies: {
-            confirm?: components["schemas"]["Confirm"] | null;
-            incoming?: boolean;
-            outgoing?: boolean;
-            staff_told?: boolean;
-            to: string[];
-        };
-        SetMailRules: {
-            attachments: components["schemas"]["BlockedAttachments"] | null;
-            footer: components["schemas"]["MailFooter"] | null;
-            names: components["schemas"]["FalseNames"] | null;
-            spam: components["schemas"]["SpamStrictness"];
         };
         SetMainDomain: {
             /**
@@ -12257,6 +12250,13 @@ export interface components {
             usage?: components["schemas"]["Usage"] | null;
             wallet?: components["schemas"]["WalletSummary"] | null;
         };
+        Supervisor: {
+            address: string;
+            display_name?: string | null;
+            /** Format: uuid */
+            id: string;
+            working: boolean;
+        };
         /** @description What a seller enters. Whatever is empty or missing is not shown. */
         SupportContact: {
             email?: string | null;
@@ -12318,7 +12318,7 @@ export interface components {
         /** @enum {string} */
         SuspensionReason: "billing" | "abuse" | "admin";
         SwitchOff: {
-            part: components["schemas"]["MailRulesPart"];
+            part: components["schemas"]["RulePart"];
         };
         TakeHandoverBack: {
             /**
@@ -12706,6 +12706,7 @@ export type AbuseCaseState = components['schemas']['AbuseCaseState'];
 export type AbuseSeverity = components['schemas']['AbuseSeverity'];
 export type AddDomain = components['schemas']['AddDomain'];
 export type AddressHolder = components['schemas']['AddressHolder'];
+export type AddSender = components['schemas']['AddSender'];
 export type AddTaxSettings = components['schemas']['AddTaxSettings'];
 export type AdjustmentKind = components['schemas']['AdjustmentKind'];
 export type AdjustWallet = components['schemas']['AdjustWallet'];
@@ -12789,10 +12790,10 @@ export type ApiResponseRecoveryLink = components['schemas']['ApiResponse_Recover
 export type ApiResponseRefund = components['schemas']['ApiResponse_Refund'];
 export type ApiResponseReseller = components['schemas']['ApiResponse_Reseller'];
 export type ApiResponseResellerTotal = components['schemas']['ApiResponse_ResellerTotal'];
+export type ApiResponseRuleSender = components['schemas']['ApiResponse_RuleSender'];
 export type ApiResponseSearchHits = components['schemas']['ApiResponse_SearchHits'];
 export type ApiResponseSecurityLink = components['schemas']['ApiResponse_SecurityLink'];
 export type ApiResponseSellingWebhook = components['schemas']['ApiResponse_SellingWebhook'];
-export type ApiResponseSenderRule = components['schemas']['ApiResponse_SenderRule'];
 export type ApiResponseSending = components['schemas']['ApiResponse_Sending'];
 export type ApiResponseSentTo = components['schemas']['ApiResponse_SentTo'];
 export type ApiResponseSharedMailboxMembers = components['schemas']['ApiResponse_SharedMailboxMembers'];
@@ -12845,6 +12846,7 @@ export type CatchAll = components['schemas']['CatchAll'];
 export type Change = components['schemas']['Change'];
 export type ChangeAbuseCase = components['schemas']['ChangeAbuseCase'];
 export type ChangeContact = components['schemas']['ChangeContact'];
+export type ChangeCopies = components['schemas']['ChangeCopies'];
 export type ChangeCountryWarnings = components['schemas']['ChangeCountryWarnings'];
 export type ChangeEmail = components['schemas']['ChangeEmail'];
 export type ChangeForwarder = components['schemas']['ChangeForwarder'];
@@ -12854,6 +12856,7 @@ export type ChangeMailbox = components['schemas']['ChangeMailbox'];
 export type ChangeMailboxUses = components['schemas']['ChangeMailboxUses'];
 export type ChangeMailMove = components['schemas']['ChangeMailMove'];
 export type ChangeMailNode = components['schemas']['ChangeMailNode'];
+export type ChangeMailRules = components['schemas']['ChangeMailRules'];
 export type ChangeMembers = components['schemas']['ChangeMembers'];
 export type ChangeOfManyMailboxes = components['schemas']['ChangeOfManyMailboxes'];
 export type ChangeOldMailbox = components['schemas']['ChangeOldMailbox'];
@@ -12879,7 +12882,6 @@ export type ConfirmTwoStep = components['schemas']['ConfirmTwoStep'];
 export type Connection = components['schemas']['Connection'];
 export type Contents = components['schemas']['Contents'];
 export type CopiedTo = components['schemas']['CopiedTo'];
-export type CopyTo = components['schemas']['CopyTo'];
 export type CountrySource = components['schemas']['CountrySource'];
 export type CountryWarnings = components['schemas']['CountryWarnings'];
 export type CreateApiKey = components['schemas']['CreateApiKey'];
@@ -12919,8 +12921,7 @@ export type EndedOwn = components['schemas']['EndedOwn'];
 export type EraseCustomer = components['schemas']['EraseCustomer'];
 export type ErrorBody = components['schemas']['ErrorBody'];
 export type ErrorCode = components['schemas']['ErrorCode'];
-export type FalseNames = components['schemas']['FalseNames'];
-export type FalseNamesAction = components['schemas']['FalseNamesAction'];
+export type FalseNameAction = components['schemas']['FalseNameAction'];
 export type Figure = components['schemas']['Figure'];
 export type FigureLine = components['schemas']['FigureLine'];
 export type FigureRange = components['schemas']['FigureRange'];
@@ -12980,7 +12981,7 @@ export type ListResponsePaymentRequest = components['schemas']['ListResponse_Pay
 export type ListResponsePlan = components['schemas']['ListResponse_Plan'];
 export type ListResponsePlanPrice = components['schemas']['ListResponse_PlanPrice'];
 export type ListResponseReseller = components['schemas']['ListResponse_Reseller'];
-export type ListResponseSenderRule = components['schemas']['ListResponse_SenderRule'];
+export type ListResponseRuleSender = components['schemas']['ListResponse_RuleSender'];
 export type ListResponseServiceAlert = components['schemas']['ListResponse_ServiceAlert'];
 export type ListResponseShare = components['schemas']['ListResponse_Share'];
 export type ListResponseStatement = components['schemas']['ListResponse_Statement'];
@@ -13062,8 +13063,6 @@ export type MailNodeStatus = components['schemas']['MailNodeStatus'];
 export type MailProtocol = components['schemas']['MailProtocol'];
 export type MailQueue = components['schemas']['MailQueue'];
 export type MailRules = components['schemas']['MailRules'];
-export type MailRulesPart = components['schemas']['MailRulesPart'];
-export type MailRulesState = components['schemas']['MailRulesState'];
 export type MailServer = components['schemas']['MailServer'];
 export type ManyMailboxes = components['schemas']['ManyMailboxes'];
 export type ManyMailboxesAction = components['schemas']['ManyMailboxesAction'];
@@ -13088,7 +13087,6 @@ export type NewMailMove = components['schemas']['NewMailMove'];
 export type NewOwnPassword = components['schemas']['NewOwnPassword'];
 export type NewPassword = components['schemas']['NewPassword'];
 export type NewSecurityLink = components['schemas']['NewSecurityLink'];
-export type NewSender = components['schemas']['NewSender'];
 export type NextPeriod = components['schemas']['NextPeriod'];
 export type Offer = components['schemas']['Offer'];
 export type OldMailbox = components['schemas']['OldMailbox'];
@@ -13142,6 +13140,7 @@ export type PreviewNetworks = components['schemas']['PreviewNetworks'];
 export type PreviewOrder = components['schemas']['PreviewOrder'];
 export type ProofNeeded = components['schemas']['ProofNeeded'];
 export type ProtectedName = components['schemas']['ProtectedName'];
+export type ProtectedNames = components['schemas']['ProtectedNames'];
 export type PublicBrand = components['schemas']['PublicBrand'];
 export type QueuedMessage = components['schemas']['QueuedMessage'];
 export type QueuedRecipient = components['schemas']['QueuedRecipient'];
@@ -13166,13 +13165,15 @@ export type ResellerTotal = components['schemas']['ResellerTotal'];
 export type Resource = components['schemas']['Resource'];
 export type RestoreMailbox = components['schemas']['RestoreMailbox'];
 export type Role = components['schemas']['Role'];
+export type RulePart = components['schemas']['RulePart'];
+export type RuleSender = components['schemas']['RuleSender'];
+export type RuleSenderKind = components['schemas']['RuleSenderKind'];
+export type RuleSenders = components['schemas']['RuleSenders'];
+export type RulesState = components['schemas']['RulesState'];
 export type SearchHits = components['schemas']['SearchHits'];
 export type SecurityLink = components['schemas']['SecurityLink'];
 export type SeenCountry = components['schemas']['SeenCountry'];
 export type SellingWebhook = components['schemas']['SellingWebhook'];
-export type SenderCounts = components['schemas']['SenderCounts'];
-export type SenderKind = components['schemas']['SenderKind'];
-export type SenderRule = components['schemas']['SenderRule'];
 export type Sending = components['schemas']['Sending'];
 export type SendingBlock = components['schemas']['SendingBlock'];
 export type SendingCounts = components['schemas']['SendingCounts'];
@@ -13186,8 +13187,6 @@ export type SetAliases = components['schemas']['SetAliases'];
 export type SetCatchAll = components['schemas']['SetCatchAll'];
 export type SetCreditLimit = components['schemas']['SetCreditLimit'];
 export type SetImportSwitch = components['schemas']['SetImportSwitch'];
-export type SetMailCopies = components['schemas']['SetMailCopies'];
-export type SetMailRules = components['schemas']['SetMailRules'];
 export type SetMainDomain = components['schemas']['SetMainDomain'];
 export type SetPermissions = components['schemas']['SetPermissions'];
 export type SetPortalRules = components['schemas']['SetPortalRules'];
@@ -13214,6 +13213,7 @@ export type SubscriptionPrice = components['schemas']['SubscriptionPrice'];
 export type SubscriptionState = components['schemas']['SubscriptionState'];
 export type SubscriptionStatus = components['schemas']['SubscriptionStatus'];
 export type Summary = components['schemas']['Summary'];
+export type Supervisor = components['schemas']['Supervisor'];
 export type SupportContact = components['schemas']['SupportContact'];
 export type SupportGrant = components['schemas']['SupportGrant'];
 export type SupportName = components['schemas']['SupportName'];
@@ -15273,7 +15273,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SetMailRules"];
+                "application/json": components["schemas"]["ChangeMailRules"];
             };
         };
         responses: {
@@ -15349,7 +15349,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListResponse_SenderRule"];
+                    "application/json": components["schemas"]["ListResponse_RuleSender"];
                 };
             };
             409: {
@@ -15373,7 +15373,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NewSender"];
+                "application/json": components["schemas"]["AddSender"];
             };
         };
         responses: {
@@ -15382,7 +15382,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponse_SenderRule"];
+                    "application/json": components["schemas"]["ApiResponse_RuleSender"];
                 };
             };
             409: {
@@ -21448,7 +21448,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SetMailCopies"];
+                "application/json": components["schemas"]["ChangeCopies"];
             };
         };
         responses: {
