@@ -322,7 +322,14 @@ impl<'a> Webhooks<'a> {
             .await?;
             let host = Url::parse(&url).ok();
             let detail = json!({"host": host.as_ref().and_then(Url::host_str)});
-            record(&mut tx, actor, client, Action::SellingWebhookRemoved, detail).await?;
+            record(
+                &mut tx,
+                actor,
+                client,
+                Action::SellingWebhookRemoved,
+                detail,
+            )
+            .await?;
         }
         tx.commit().await?;
         Ok(())
@@ -336,11 +343,10 @@ impl<'a> Webhooks<'a> {
         client: &Client,
     ) -> Result<NewSecret, WebhookError> {
         let mut tx = self.begin(actor).await?;
-        let row =
-            sqlx::query!("SELECT id FROM infrastructure.webhook_receiver FOR NO KEY UPDATE")
-                .fetch_optional(tx.conn())
-                .await?
-                .ok_or(WebhookError::NotFound)?;
+        let row = sqlx::query!("SELECT id FROM infrastructure.webhook_receiver FOR NO KEY UPDATE")
+            .fetch_optional(tx.conn())
+            .await?
+            .ok_or(WebhookError::NotFound)?;
         let secret = new_secret()?;
         let sealed = self
             .sealer
@@ -508,7 +514,10 @@ mod tests {
         for (text, url) in [
             ("https://shop.example/hooks", "https://shop.example/hooks"),
             (" https://Shop.Example ", "https://shop.example/"),
-            ("https://shop.example:8443/?key=1", "https://shop.example:8443/?key=1"),
+            (
+                "https://shop.example:8443/?key=1",
+                "https://shop.example:8443/?key=1",
+            ),
         ] {
             assert_eq!(valid_url(text).unwrap().as_str(), url);
         }

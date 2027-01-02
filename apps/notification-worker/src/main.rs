@@ -3,8 +3,8 @@
 
 use anyhow::Context;
 use resellermail_auth::AccountEmails;
-use resellermail_notification_worker::work;
 use resellermail_crypto::Sealer;
+use resellermail_notification_worker::work;
 use resellermail_notifications::{
     Mailer,
     webhooks::{self, Sender},

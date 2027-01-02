@@ -82,9 +82,7 @@ pub async fn reseal_webhook(db: &Db, sealer: &Sealer) -> Result<Resealed, QueueE
             return Ok(None);
         };
         result.renewed += 1;
-        sealer
-            .seal(&context(row.id), secret.as_bytes())
-            .map(Some)
+        sealer.seal(&context(row.id), secret.as_bytes()).map(Some)
     };
     let secret = renew(&row.secret)?;
     let former = row.former_secret.as_deref().map(&mut renew);
@@ -104,16 +102,11 @@ pub async fn reseal_webhook(db: &Db, sealer: &Sealer) -> Result<Resealed, QueueE
 }
 
 /// The keys of the secrets that ours do not open.
-pub async fn unopened_webhook(
-    db: &Db,
-    sealer: &Sealer,
-) -> Result<Vec<Option<String>>, QueueError> {
+pub async fn unopened_webhook(db: &Db, sealer: &Sealer) -> Result<Vec<Option<String>>, QueueError> {
     let mut tx = db.begin_system().await?;
-    let row = sqlx::query!(
-        "SELECT id, secret, former_secret FROM infrastructure.webhook_receiver"
-    )
-    .fetch_optional(tx.conn())
-    .await?;
+    let row = sqlx::query!("SELECT id, secret, former_secret FROM infrastructure.webhook_receiver")
+        .fetch_optional(tx.conn())
+        .await?;
     let Some(row) = row else {
         return Ok(Vec::new());
     };

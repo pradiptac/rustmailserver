@@ -24,6 +24,7 @@ python3 scripts/test-users.py     # hand-over and new addresses on a real mail s
 python3 scripts/test-sign-in.py   # two-step sign-in that a company asks for, and its networks, on a real mail server of its own, worker and API killed
 python3 scripts/test-phones.py    # mail, calendar and contacts on phones, ActiveSync and what it must not open, on a mail server of its own
 python3 scripts/test-billing.py   # unpaid, blocked and paid again, with real mail
+python3 scripts/test-selling.py   # another portal that sells: the steps of docs/19 with real mail, lost answers, API and worker killed
 scripts/dev-up.sh --nodes 2  # with a second mail server and a DNS server
 python3 scripts/test-nodes.py # two mail servers: mail between them, passing on, bans
 python3 scripts/test-delivery.py # difficult foreign servers, forged senders, own servers of the test

@@ -213,8 +213,13 @@ impl Auth {
             json!({"api_keys_revoked": keys}),
         )
         .await?;
-        self.notify(tx.conn(), user.id, &user.email, Notice::PasswordChanged { keys })
-            .await?;
+        self.notify(
+            tx.conn(),
+            user.id,
+            &user.email,
+            Notice::PasswordChanged { keys },
+        )
+        .await?;
         tx.commit().await?;
         Ok(keys)
     }

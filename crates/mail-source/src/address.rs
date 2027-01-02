@@ -61,11 +61,7 @@ pub(crate) fn is_public(address: IpAddr) -> bool {
 
 /// Where a name that somebody entered leads. Refuses all if one of them is wrong: a name that
 /// leads to both was made for that. `own`: of our servers, `allowed`: for development only.
-pub fn check(
-    found: &[IpAddr],
-    own: &[IpAddr],
-    allowed: &[IpNet],
-) -> Result<(), AddressProblem> {
+pub fn check(found: &[IpAddr], own: &[IpAddr], allowed: &[IpNet]) -> Result<(), AddressProblem> {
     if found.is_empty() {
         return Err(AddressProblem::Unknown);
     }

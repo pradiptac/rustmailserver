@@ -28,6 +28,7 @@ use crate::{
     charging::books_are_right,
     domains::{active, add, admin_of, id_of, platform, read, world},
     internet::{Account, FakeEngine},
+    selling_webhooks::{Shop, boss, send_all, sender},
     world::{Home, NODE, PASSWORD, Reply, World},
 };
 
@@ -2151,4 +2152,55 @@ async fn a_restore_says_which_rule_closed_a_mailbox_again() {
     assert!(there.locked);
     let ben = w.engine.account("ben@example.com").unwrap();
     assert_eq!(ben.settings.networks, ["203.0.113.0/24"]);
+}
+
+/// The other portal had them already, and what they tell of may be over. It is asked to compare
+/// everything instead.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn messages_of_the_backup_are_not_sent_to_the_selling_portal_again() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    let (shop, sender, boss) = (Shop::open().await, sender(w), boss(w).await);
+    w.call("PUT", "/api/v1/selling-webhook")
+        .json(json!({"url": shop.url()}))
+        .token(&boss)
+        .send()
+        .await
+        .expect(201);
+    let happens = "INSERT INTO audit.audit_logs (id, category, action, resource_type, resource_id)
+                   SELECT uuidv7(), 'admin', 'domain.verified', 'domain', uuidv7()
+                   FROM generate_series(1, 2)";
+    w.sql(happens).await;
+    let backup = PlatformThen::of(w).await;
+    let since = now(w).await;
+    send_all(&sender).await;
+    let first: BTreeSet<String> = shop
+        .take()
+        .iter()
+        .map(|got| got.json()["id"].to_string())
+        .collect();
+    assert_eq!(first.len(), 2);
+
+    backup.comes_back(w).await;
+    platform_was_restored(w).await;
+    let waiting: i64 = lab
+        .one("SELECT count(*) FROM infrastructure.webhook_messages WHERE state = 'waiting'")
+        .await;
+    assert_eq!(waiting, 2, "the backup knows nothing of their arrival");
+    let told = Went::back(w, since).finish(w).await;
+    told.about("2 messages to the selling portal", "not sent again");
+
+    send_all(&sender).await;
+    let later: Vec<Value> = shop.take().iter().map(|got| got.json()).collect();
+    assert!(
+        later
+            .iter()
+            .all(|one| !first.contains(&one["id"].to_string())),
+        "{later:?}"
+    );
+    let asked = later
+        .iter()
+        .filter(|one| one["kind"] == "platform.restored");
+    assert_eq!(asked.count(), 1, "{later:?}");
 }

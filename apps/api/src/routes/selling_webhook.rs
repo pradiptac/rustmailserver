@@ -1,10 +1,7 @@
 //! The address that the selling portal gives us for messages about what happened here. Only for
 //! people: whoever has stolen an API key must not lead the messages elsewhere.
 
-use axum::{
-    extract::State,
-    http::StatusCode,
-};
+use axum::{extract::State, http::StatusCode};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
 use resellermail_auth::Confirm;
 use resellermail_notifications::webhooks::{Delivery, Receiver, SellingWebhook, State as Progress};

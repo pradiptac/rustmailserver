@@ -180,6 +180,7 @@ Alarm `SellingPortalNotTold`. Customers notice nothing: orders, plans and blocks
 | `certificate` | The certificate there has ended or is for another name |
 | `unknown_name` | The name does not exist. Or our resolver is away: then emails stand still too |
 | `private_address`, `own_address` | The name leads into a private network or to one of our servers. Somebody has changed its DNS, or the other portal must get a public address |
+| `restored` | It waited when the backup was made, and was not sent again on purpose. Nothing to do: the other portal was asked to compare everything |
 | `secret` | Our key `EMAILS_ENCRYPTION_KEYS` for it is missing. "New secret", and enter it there |
 
 Afterwards "Send again" for those given up. If there are many, let the other portal [compare all](19-selling-portal.md#each-night) instead. That is enough.

@@ -57,7 +57,7 @@ enum Mood {
 }
 
 #[derive(Clone, Debug)]
-struct Got {
+pub struct Got {
     path: String,
     signature: String,
     headers: BTreeMap<String, String>,
@@ -65,7 +65,7 @@ struct Got {
 }
 
 impl Got {
-    fn json(&self) -> Value {
+    pub fn json(&self) -> Value {
         serde_json::from_str(&self.body).unwrap()
     }
     fn id(&self) -> String {
@@ -92,24 +92,26 @@ impl Got {
     }
 }
 
-struct Shop {
+pub struct Shop {
     port: u16,
     mood: Mutex<Mood>,
     got: Mutex<Vec<Got>>,
 }
 
 impl Shop {
-    async fn open() -> Arc<Self> {
+    pub async fn open() -> Arc<Self> {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let shop = Arc::new(Self {
             port: listener.local_addr().unwrap().port(),
             mood: Mutex::default(),
             got: Mutex::default(),
         });
-        let certificate =
-            include_bytes!("../../../../crates/mail-source/src/internet/tests/certificate/server.crt");
-        let key =
-            include_bytes!("../../../../crates/mail-source/src/internet/tests/certificate/server.key");
+        let certificate = include_bytes!(
+            "../../../../crates/mail-source/src/internet/tests/certificate/server.crt"
+        );
+        let key = include_bytes!(
+            "../../../../crates/mail-source/src/internet/tests/certificate/server.key"
+        );
         let config = ServerConfig::builder_with_provider(Arc::new(default_provider()))
             .with_safe_default_protocol_versions()
             .unwrap()
@@ -130,7 +132,7 @@ impl Shop {
         shop
     }
 
-    fn url(&self) -> String {
+    pub fn url(&self) -> String {
         format!("https://{SHOP}:{}/hooks?key=not-for-logs", self.port)
     }
 
@@ -139,7 +141,7 @@ impl Shop {
     }
 
     /// What came since the last time.
-    fn take(&self) -> Vec<Got> {
+    pub fn take(&self) -> Vec<Got> {
         std::mem::take(&mut self.got.lock().unwrap())
     }
 
@@ -156,7 +158,9 @@ impl Shop {
             };
             headers.insert(name.to_lowercase(), value.to_owned());
         }
-        let length = headers.get("content-length").map_or(0, |n| n.parse().unwrap());
+        let length = headers
+            .get("content-length")
+            .map_or(0, |n| n.parse().unwrap());
         let mut body = vec![0; length];
         stream.read_exact(&mut body).await?;
         assert!(first.starts_with("POST "), "{first}");
@@ -235,12 +239,12 @@ fn sender_with(w: &World, names: &Phonebook, allowed: &[&str], authority: bool) 
     Sender::with_names(db, sealer, portals(), settings, Box::new(names.clone())).unwrap()
 }
 
-fn sender(w: &World) -> Sender {
+pub fn sender(w: &World) -> Sender {
     let here = Phonebook::leads_to(&["127.0.0.1"]);
     sender_with(w, &here, &["127.0.0.0/8"], true)
 }
 
-async fn send_all(sender: &Sender) {
+pub async fn send_all(sender: &Sender) {
     while sender.send_due().await.unwrap() {}
 }
 
@@ -254,7 +258,7 @@ struct Scene {
     secret: String,
 }
 
-async fn boss(w: &World) -> String {
+pub async fn boss(w: &World) -> String {
     let user = w.user(Home::Platform, "SUPER_ADMIN").await;
     w.sign_in(&user).await
 }
@@ -296,7 +300,7 @@ impl Scene {
         self.w
             .sql_with(format!(
                 "INSERT INTO audit.audit_logs (id, category, action, resource_type, resource_id)
-                 SELECT uuidv7(), 'customers', 'domain.verified', 'domain', uuidv7()
+                 SELECT uuidv7(), 'admin', 'domain.verified', 'domain', uuidv7()
                  FROM generate_series(1, {count})"
             ))
             .await;
@@ -344,7 +348,9 @@ async fn only_a_super_administrator_with_the_password_leads_messages_somewhere()
         call.send().await
     };
     // A key of the same person, with everything that a key can have.
-    let key = w.api_key(user.id, &["plans:assign", "customers:manage"]).await;
+    let key = w
+        .api_key(user.id, &["plans:assign", "customers:manage"])
+        .await;
     for (method, path) in [
         ("GET", HOOK),
         ("DELETE", HOOK),
@@ -369,8 +375,15 @@ async fn only_a_super_administrator_with_the_password_leads_messages_somewhere()
     let none = w.get(HOOK).token(&token).send().await.expect(200);
     assert_eq!(none.data()["receiver"], Value::Null);
     assert!(none.data()["events"].as_array().unwrap().len() > 20);
-    for path in ["/api/v1/selling-webhook/test", "/api/v1/selling-webhook/secret"] {
-        w.post(path, json!({})).token(&token).send().await.expect(404);
+    for path in [
+        "/api/v1/selling-webhook/test",
+        "/api/v1/selling-webhook/secret",
+    ] {
+        w.post(path, json!({}))
+            .token(&token)
+            .send()
+            .await
+            .expect(404);
     }
     for url in [
         "http://shop.example/",
@@ -396,7 +409,10 @@ async fn only_a_super_administrator_with_the_password_leads_messages_somewhere()
     assert_eq!(again.data()["secret"], Value::Null);
     let some = json!({"url": "https://shop.example/hooks?key=a1b2", "events": ["customer.closed"]});
     let fewer = put(&token, some).await.expect(200);
-    assert_eq!(fewer.data()["receiver"]["events"], json!(["customer.closed"]));
+    assert_eq!(
+        fewer.data()["receiver"]["events"],
+        json!(["customer.closed"])
+    );
 
     // The same once more changed nothing, so it is in no list.
     let entries: Vec<String> = sqlx::query_scalar(
@@ -437,10 +453,16 @@ async fn what_happens_makes_a_message_and_without_a_receiver_none() {
 
     let s = Scene::of(w).await;
     suspend(&s.w, &s.boss).await;
-    assert_eq!(kinds(&s.w).await, ["customer.suspended", "customer.restored"]);
+    assert_eq!(
+        kinds(&s.w).await,
+        ["customer.suspended", "customer.restored"]
+    );
     let messages = s.sent().await;
     assert_eq!(messages[1]["customer"], json!(customer));
-    assert_eq!(messages[1]["resource"], json!({"kind": "customer", "id": customer}));
+    assert_eq!(
+        messages[1]["resource"],
+        json!({"kind": "customer", "id": customer})
+    );
 
     // Not committed: it did not happen.
     let mut tx = s.w.root.begin().await.unwrap();
@@ -463,7 +485,10 @@ async fn what_happens_makes_a_message_and_without_a_receiver_none() {
     ))
     .await;
     assert_eq!(kinds(&s.w).await, ["mailbox.deleted"]);
-    assert_eq!(s.sent().await[0]["resource"], json!({"kind": "mailbox", "id": mailbox}));
+    assert_eq!(
+        s.sent().await[0]["resource"],
+        json!({"kind": "mailbox", "id": mailbox})
+    );
 
     // Only what was asked for.
     let body = json!({"url": s.shop.url(), "events": ["customer.restored"]});
@@ -485,8 +510,16 @@ async fn shares_and_totals_are_told_only_if_a_reseller_gave_them() {
     for (action, kind, actor) in [
         ("customer.share_given", "customer", Some(platform.id)),
         ("customer.share_changed", "customer", None),
-        ("customer.share_ended", "customer", Some(t.reseller_admin.id)),
-        ("reseller.total_changed", "reseller", Some(t.master_admin.id)),
+        (
+            "customer.share_ended",
+            "customer",
+            Some(t.reseller_admin.id),
+        ),
+        (
+            "reseller.total_changed",
+            "reseller",
+            Some(t.master_admin.id),
+        ),
         ("reseller.total_ended", "reseller", Some(platform.id)),
     ] {
         // In the scope of the reseller, which does not see every user.
@@ -494,7 +527,7 @@ async fn shares_and_totals_are_told_only_if_a_reseller_gave_them() {
         sqlx::query(
             "INSERT INTO audit.audit_logs
                  (id, category, action, actor_user_id, resource_type, resource_id, reseller_id)
-             VALUES (uuidv7(), 'customers', $1, $2, $3, uuidv7(), $4)",
+             VALUES (uuidv7(), 'admin', $1, $2, $3, uuidv7(), $4)",
         )
         .bind(action)
         .bind(actor)
@@ -573,7 +606,10 @@ async fn a_message_arrives_once_signed_and_without_names() {
     assert_eq!(got[0].headers["content-type"], "application/json");
     assert!(!got[0].headers.contains_key("authorization"));
     assert_eq!(sent["state"], "delivered");
-    assert_eq!((&sent["status"], &sent["attempts"]), (&json!(204), &json!(1)));
+    assert_eq!(
+        (&sent["status"], &sent["attempts"]),
+        (&json!(204), &json!(1))
+    );
     assert!(s.receiver().await["last_delivered_at"].is_string());
 }
 
@@ -589,11 +625,7 @@ async fn a_broken_receiver_gets_it_later_with_the_same_id() {
         (Mood::Status(404), "status", json!(404)),
         (Mood::Hangs, "timeout", Value::Null),
         (Mood::Forgets, "unreachable", Value::Null),
-        (
-            Mood::Redirects(s.shop.url()),
-            "redirect",
-            json!(307),
-        ),
+        (Mood::Redirects(s.shop.url()), "redirect", json!(307)),
     ]
     .into_iter()
     .enumerate()
@@ -606,7 +638,10 @@ async fn a_broken_receiver_gets_it_later_with_the_same_id() {
         ids.insert(got[0].id());
         let sent = &s.sent().await[0];
         assert_eq!(sent["state"], "waiting");
-        assert_eq!((&sent["problem"], &sent["status"]), (&json!(problem), &status));
+        assert_eq!(
+            (&sent["problem"], &sent["status"]),
+            (&json!(problem), &status)
+        );
         // 1 min, 2 min, 4 min.
         let pause: i32 = sqlx::query_scalar(
             "SELECT round(extract(epoch FROM next_attempt_at - last_attempt_at) / 60)::int
@@ -626,7 +661,10 @@ async fn a_broken_receiver_gets_it_later_with_the_same_id() {
     ids.insert(s.shop.take()[0].id());
     assert_eq!(ids.len(), 1, "{ids:?}");
     let sent = &s.sent().await[0];
-    assert_eq!((&sent["state"], &sent["problem"]), (&json!("delivered"), &Value::Null));
+    assert_eq!(
+        (&sent["state"], &sent["problem"]),
+        (&json!("delivered"), &Value::Null)
+    );
     assert_eq!(s.receiver().await["last_problem"], Value::Null);
 }
 
@@ -853,12 +891,11 @@ async fn for_a_day_messages_are_signed_with_both_secrets() {
     assert!(got.signatures() == 1 && got.signed_with(&third));
     assert_eq!(s.receiver().await["former_secret_until"], Value::Null);
     forget_old(s.w.auth.db()).await.unwrap();
-    let left: bool = sqlx::query_scalar(
-        "SELECT former_secret IS NOT NULL FROM infrastructure.webhook_receiver",
-    )
-    .fetch_one(&s.w.root)
-    .await
-    .unwrap();
+    let left: bool =
+        sqlx::query_scalar("SELECT former_secret IS NOT NULL FROM infrastructure.webhook_receiver")
+            .fetch_one(&s.w.root)
+            .await
+            .unwrap();
     assert!(!left);
     let got = next().await;
     assert!(got.signed_with(&third));
@@ -871,7 +908,9 @@ async fn what_waits_goes_to_a_changed_address_but_not_to_another_receiver() {
     let sender = sender(&s.w);
     s.happens(2).await;
     let moved = Shop::open().await;
-    s.call("PUT", HOOK, json!({"url": moved.url()})).await.expect(200);
+    s.call("PUT", HOOK, json!({"url": moved.url()}))
+        .await
+        .expect(200);
     send_all(&sender).await;
     assert!(s.shop.take().is_empty());
     assert!(moved.take().iter().all(|got| got.signed_with(&s.secret)));
@@ -887,7 +926,10 @@ async fn what_waits_goes_to_a_changed_address_but_not_to_another_receiver() {
     let sent = s.sent().await;
     assert_eq!(sent.len(), 4);
     for one in &sent[..2] {
-        assert_eq!((&one["state"], &one["problem"]), (&json!("given_up"), &json!("receiver_removed")));
+        assert_eq!(
+            (&one["state"], &one["problem"]),
+            (&json!("given_up"), &json!("receiver_removed"))
+        );
     }
 }
 
@@ -899,10 +941,16 @@ async fn a_test_is_tried_once_and_the_list_has_pages() {
     s.shop.is(Mood::Status(500));
     let test = "/api/v1/selling-webhook/test";
     let reply = s.call("POST", test, Value::Null).await.expect(202);
-    assert_eq!((&reply.data()["kind"], &reply.data()["state"]), (&json!("test"), &json!("waiting")));
+    assert_eq!(
+        (&reply.data()["kind"], &reply.data()["state"]),
+        (&json!("test"), &json!("waiting"))
+    );
     send_all(&sender).await;
     let sent = &s.sent().await[0];
-    assert_eq!((&sent["state"], &sent["status"]), (&json!("given_up"), &json!(500)));
+    assert_eq!(
+        (&sent["state"], &sent["status"]),
+        (&json!("given_up"), &json!(500))
+    );
     assert_eq!(s.receiver().await["given_up"], 0);
     assert_eq!(s.shop.take()[0].kind(), "test");
     for _ in 0..9 {
@@ -959,7 +1007,14 @@ async fn the_secret_gets_the_newest_key_and_works_on() {
     assert_eq!((done.renewed, done.unreadable), (2, 0));
     let done = with(&new).renew_encryption().await.unwrap().webhook;
     assert_eq!((done.renewed, done.unreadable), (0, 0));
-    assert!(with(&only_new).missing_keys().await.unwrap().webhook.is_empty());
+    assert!(
+        with(&only_new)
+            .missing_keys()
+            .await
+            .unwrap()
+            .webhook
+            .is_empty()
+    );
 
     // A worker that has only the old one says so, and the message waits.
     s.happens(1).await;
@@ -1017,7 +1072,8 @@ async fn of_an_erased_customer_only_ids_are_told() {
         .await
         .expect(200);
     let erase = format!("{path}/erase");
-    s.call("POST", &erase, json!({"name": "Quillon Nine"})).await;
+    let wanted = json!({"name": "Quillon Nine", "reason": "The customer asked for it"});
+    s.call("POST", &erase, wanted).await.expect(200);
     s.w.sql_with(format!(
         "UPDATE customer.customers SET erase_requested_at = now() - interval '40 days'
          WHERE id = '{customer}' AND erase_requested_at IS NOT NULL"
@@ -1027,7 +1083,11 @@ async fn of_an_erased_customer_only_ids_are_told() {
     assert_eq!(kinds(&s.w).await, ["customer.closed", "customer.erased"]);
     send_all(&sender(&s.w)).await;
     for got in s.shop.take() {
-        assert!(!got.body.contains("K-77") && !got.body.contains("Quillon"), "{}", got.body);
+        assert!(
+            !got.body.contains("K-77") && !got.body.contains("Quillon"),
+            "{}",
+            got.body
+        );
         assert_eq!(got.json()["customer"], json!(customer));
     }
 }
@@ -1134,7 +1194,7 @@ async fn the_owner_of_a_key_is_warned_thirty_and_seven_days_before_it_ends() {
     let blocked = &t.reseller_staff;
     key(&w, blocked.id, "Blocked", -335, 20).await;
     w.sql_with(format!(
-        "UPDATE identity.users SET status = 'disabled' WHERE id = '{}'",
+        "UPDATE identity.users SET status = 'blocked' WHERE id = '{}'",
         blocked.id
     ))
     .await;
@@ -1167,13 +1227,23 @@ async fn the_owner_of_a_key_is_warned_thirty_and_seven_days_before_it_ends() {
     assert!(warned(&w).await.is_empty());
 
     let token = w.sign_in(owner).await;
-    let reply = w.get("/api/v1/api-keys").token(&token).send().await.expect(200);
+    let reply = w
+        .get("/api/v1/api-keys")
+        .token(&token)
+        .send()
+        .await
+        .expect(200);
     let soon: BTreeMap<&str, bool> = reply
         .data()
         .as_array()
         .unwrap()
         .iter()
-        .map(|key| (key["name"].as_str().unwrap(), key["ends_soon"].as_bool().unwrap()))
+        .map(|key| {
+            (
+                key["name"].as_str().unwrap(),
+                key["ends_soon"].as_bool().unwrap(),
+            )
+        })
         .collect();
     let expected = [
         ("Later", true),
@@ -1218,6 +1288,13 @@ async fn whoever_changes_the_password_learns_how_many_keys_end() {
     let link = crate::world::link_token(&w.deliver().await[0], "reset-password");
     let body = json!({"token": link, "password": PASSWORD});
     let call = w.post("/api/v1/auth/password/reset", body);
-    assert_eq!(call.send().await.expect(200).data(), &json!({"api_keys_ended": 1}));
-    assert!(w.deliver().await[0].text.contains("Your API key was revoked"));
+    assert_eq!(
+        call.send().await.expect(200).data(),
+        &json!({"api_keys_ended": 1})
+    );
+    assert!(
+        w.deliver().await[0]
+            .text
+            .contains("Your API key was revoked")
+    );
 }
