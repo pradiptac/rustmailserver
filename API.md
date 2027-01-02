@@ -2,7 +2,7 @@
 
 <!-- Written by scripts/api-md.py. Do not change it by hand: run scripts/api-types.sh. -->
 
-Version 0.14.0, 272 operations. The API describes itself at `/api/v1/openapi.json`, and this page is made from that. Rules and reasons are in [docs/05](docs/05-api-specification.md), what the product can do is in [FEATURES.md](FEATURES.md).
+Version 0.14.0, 302 operations. The API describes itself at `/api/v1/openapi.json`, and this page is made from that. Rules and reasons are in [docs/05](docs/05-api-specification.md), what the product can do is in [FEATURES.md](FEATURES.md).
 
 ## How it works
 
@@ -17,17 +17,20 @@ Version 0.14.0, 272 operations. The API describes itself at `/api/v1/openapi.jso
 - [Own account](#own-account) (19)
 - [Users](#users) (14)
 - [API keys](#api-keys) (3)
-- [Resellers](#resellers) (9)
-- [Customers](#customers) (21)
+- [Resellers](#resellers) (14)
+- [Customers](#customers) (24)
 - [Domains](#domains) (15)
 - [Mailboxes](#mailboxes) (33)
 - [Owners of mailboxes, without a sign-in](#owners-of-mailboxes-without-a-sign-in) (26)
+- [Rules of a company for its mail](#rules-of-a-company-for-its-mail) (8)
 - [Forwarders](#forwarders) (5)
 - [Lists](#lists) (7)
 - [Old mail from another provider](#old-mail-from-another-provider) (21)
 - [Where is my email, and sign-ins](#where-is-my-email-and-sign-ins) (3)
 - [Usage and limits](#usage-and-limits) (4)
 - [Plans, prices, subscriptions, tax documents](#plans-prices-subscriptions-tax-documents) (24)
+- [Plans, totals and shares from a selling portal](#plans-totals-and-shares-from-a-selling-portal) (7)
+- [Messages to a selling portal](#messages-to-a-selling-portal) (7)
 - [Wallets](#wallets) (7)
 - [Payments](#payments) (6)
 - [Brands](#brands) (11)
@@ -99,11 +102,11 @@ Ask for a password reset email. The answer is always the same.
 
 ### `POST /api/v1/auth/password/reset`
 
-Set a new password with a link from an email. Ends all sessions.
+Set a new password with a link from an email. Ends all sessions and all API keys.
 
 - **Access:** without signing in
 - **Body:** [NewPassword](#newpassword)
-- **Answer:** `204` no content
+- **Answer:** `200` [PasswordReset](#passwordreset)
 - **Refusals:** `422`
 
 ### `POST /api/v1/auth/refresh`
@@ -214,11 +217,12 @@ Send the code by email that the first setup of two-step sign-in needs.
 
 ### `POST /api/v1/me/password`
 
-Change your own password. Ends all sessions and starts a new one here.
+Change your own password. Ends all sessions and starts a new one here. All your API keys end
+too; `api_keys` of `GET /me` says before how many these are.
 
 - **Access:** session
 - **Body:** [ChangePassword](#changepassword)
-- **Answer:** `200` [SignIn](#signin)
+- **Answer:** `200` [PasswordChanged](#passwordchanged)
 - **Refusals:** `401`, `422`
 
 ### `GET /api/v1/me/sessions`
@@ -475,6 +479,7 @@ Resellers in your scope, newest first.
   - `status`: [TenantStatus](#tenantstatus)
   - `parent`: uuid; Only resellers below this master reseller
   - `search`: string; Part of the name, in any case
+  - `external_id`: string; Exactly this number of another portal. Only for the platform
 - **Answer:** `200` list of [Reseller](#reseller)
 - **Refusals:** `403`, `404`
 
@@ -508,9 +513,21 @@ Change name or contact. Absent fields stay as they are.
 
 Close a reseller that has no open customers or resellers. Keeps all data.
 
-- **Access:** session
+With an API key only if another portal sells and bills. Ends its total, which restoring does
+not bring back.
+
+- **Access:** session or API key
 - **Answer:** `200` [Reseller](#reseller)
 - **Refusals:** `403`, `404`, `409`
+
+### `POST /api/v1/resellers/{id}/first-administrator`
+
+Invite the one who will administer a new reseller. As for a customer.
+
+- **Access:** session or API key
+- **Body:** [FirstAdministrator](#firstadministrator)
+- **Answer:** `200` [User](#user); `201` [User](#user)
+- **Refusals:** `403`, `404`, `409`, `422`
 
 ### `POST /api/v1/resellers/{id}/restore`
 
@@ -519,6 +536,18 @@ Undo a suspension or closure.
 - **Access:** session or API key
 - **Answer:** `200` [Reseller](#reseller)
 - **Refusals:** `403`, `404`, `409`
+
+### `GET /api/v1/resellers/{id}/shares`
+
+Who has which part of a reseller's total: its customers and the resellers right below it,
+newest first.
+
+- **Access:** session or API key
+- **Query:**
+  - `limit`: integer
+  - `cursor`: uuid
+- **Answer:** `200` list of [Share](#share)
+- **Refusals:** `403`, `404`
 
 ### `GET /api/v1/resellers/{id}/sign-in-rules/portal`
 
@@ -551,6 +580,36 @@ Stop sign-in for everyone in and below the reseller.
 - **Answer:** `200` [Reseller](#reseller)
 - **Refusals:** `403`, `404`, `409`
 
+### `GET /api/v1/resellers/{id}/total`
+
+What a reseller may divide, and how much of it is given away.
+
+- **Access:** session or API key
+- **Answer:** `200` [ResellerTotal](#resellertotal)
+- **Refusals:** `403`, `404`
+
+### `PUT /api/v1/resellers/{id}/total`
+
+Give a reseller a total to divide, or change it. At once, in both directions.
+
+The platform does it for every reseller (`plans:assign`), a master for a reseller right below
+it and out of its own total. Another plan also goes to all shares. Less than what was given
+away is `DOES_NOT_FIT`, more than the master has left is `LIMIT_REACHED`; `fields` has the
+numbers. Only with `BILLING_ELSEWHERE=on`.
+
+- **Access:** session or API key
+- **Body:** [SetTotal](#settotal)
+- **Answer:** `200` [ResellerTotal](#resellertotal)
+- **Refusals:** `403`, `404`, `409`, `422`
+
+### `DELETE /api/v1/resellers/{id}/total`
+
+Take the total of a reseller away. Only while nobody has a part of it.
+
+- **Access:** session or API key
+- **Answer:** `204` no content
+- **Refusals:** `403`, `404`, `409`
+
 ## Customers
 
 ### `GET /api/v1/customers`
@@ -564,6 +623,7 @@ Customers in your scope, newest first.
   - `status`: [TenantStatus](#tenantstatus)
   - `reseller`: uuid; Only customers directly under this reseller
   - `search`: string; Part of the name, in any case
+  - `external_id`: string; Exactly this number of another portal. Only for the platform
 - **Answer:** `200` list of [Customer](#customer)
 - **Refusals:** `403`, `404`
 
@@ -607,11 +667,12 @@ Change name or contact. Absent fields stay as they are.
 
 ### `POST /api/v1/customers/{id}/close`
 
-Close a customer. Keeps all data, but ends the subscription.
+Close a customer. Keeps all data, but ends the plan or subscription.
 
-Not with an API key, because what was paid is lost.
+With an API key only if another portal sells and bills, because what was paid is lost.
+Restoring does not bring the plan back.
 
-- **Access:** session
+- **Access:** session or API key
 - **Answer:** `200` [Customer](#customer)
 - **Refusals:** `403`, `404`, `409`
 
@@ -627,6 +688,19 @@ must have no domain, mailbox or forwarding address any more. It is done within m
 - **Access:** session
 - **Body:** [EraseCustomer](#erasecustomer)
 - **Answer:** `202` [Customer](#customer)
+- **Refusals:** `403`, `404`, `409`, `422`
+
+### `POST /api/v1/customers/{id}/first-administrator`
+
+Invite the one who will administer a new customer.
+
+Only while nobody administers it yet. The same address again gets a new link and the answer
+is `200`; another address takes the place of an invitation that nobody has accepted. Also for
+API keys that may give plans, which can do nothing else with users.
+
+- **Access:** session or API key
+- **Body:** [FirstAdministrator](#firstadministrator)
+- **Answer:** `200` [User](#user); `201` [User](#user)
 - **Refusals:** `403`, `404`, `409`, `422`
 
 ### `POST /api/v1/customers/{id}/move`
@@ -664,6 +738,29 @@ Undo a suspension or closure.
 
 - **Access:** session or API key
 - **Answer:** `200` [Customer](#customer)
+- **Refusals:** `403`, `404`, `409`
+
+### `PUT /api/v1/customers/{id}/share`
+
+Give a customer a share of its reseller's total, or change it. At once, in both directions.
+
+Its plan is then the one of that total. More than the total has left is `LIMIT_REACHED`, less
+than the customer uses is `DOES_NOT_FIT`; `fields` has the numbers. While the total is not
+paid, a share can only become smaller (`UNPAID`). The first share ends an open subscription
+and a block for not paying, except one that the platform set. Only with
+`BILLING_ELSEWHERE=on`.
+
+- **Access:** session or API key
+- **Body:** [SetShare](#setshare)
+- **Answer:** `200` [GivenPlan](#givenplan)
+- **Refusals:** `403`, `404`, `409`, `422`
+
+### `DELETE /api/v1/customers/{id}/share`
+
+Take the share of a customer away. It cannot send then; its mail is kept and still arrives.
+
+- **Access:** session or API key
+- **Answer:** `204` no content
 - **Refusals:** `403`, `404`, `409`
 
 ### `GET /api/v1/customers/{id}/sign-in-rules/countries`
@@ -977,6 +1074,7 @@ Mailboxes in your scope, newest first.
   - `absence`: boolean; Only those with an automatic reply that has not ended
   - `awaiting_password`: boolean; Only those whose owner has not chosen a password yet
   - `two_step`: [TwoStepFilter](#twostepfilter); Mailboxes of people by two-step sign-in. `missing`: neither set up, nor locked, nor exempt
+  - `inside_only`: boolean; Only those that are for the inside of the company, or only the others
 - **Answer:** `200` list of [Mailbox](#mailbox)
 - **Refusals:** `403`, `404`
 
@@ -1030,6 +1128,7 @@ The last sign-ins are in it only with `mail-log:read`.
   - `absence`: boolean; Only those with an automatic reply that has not ended
   - `awaiting_password`: boolean; Only those whose owner has not chosen a password yet
   - `two_step`: [TwoStepFilter](#twostepfilter); Mailboxes of people by two-step sign-in. `missing`: neither set up, nor locked, nor exempt
+  - `inside_only`: boolean; Only those that are for the inside of the company, or only the others
 - **Answer:** `200` `text/csv`
 - **Refusals:** `403`, `404`, `422`, `429`
 
@@ -1607,6 +1706,91 @@ Turn two-step sign-in of a mailbox off. Not while the company asks for it.
 - **Body:** [OwnerProof](#ownerproof)
 - **Answer:** `200` [MailboxSecurity](#mailboxsecurity)
 - **Refusals:** `401`, `403`, `409`, `429`, `503`
+
+## Rules of a company for its mail
+
+### `GET /api/v1/customers/{id}/mail-rules`
+
+Rules of a company for its mail: footer, files, names, spam filter.
+
+- **Access:** session or API key
+- **Answer:** `200` [MailRules](#mailrules)
+- **Refusals:** `403`, `404`
+
+### `PUT /api/v1/customers/{id}/mail-rules`
+
+Change the mail rules of your company.
+
+The whole document: all four parts are needed. Only the company itself can do this, signed in
+or with its own key. The mail servers have it within seconds; until then `state` is `pending`.
+
+- **Access:** session or API key
+- **Body:** [ChangeMailRules](#changemailrules)
+- **Answer:** `200` [MailRules](#mailrules)
+- **Refusals:** `403`, `404`, `422`
+
+### `POST /api/v1/customers/{id}/mail-rules/off`
+
+Switch off one part of the mail rules of a company.
+
+Also for those above the company; its administrators then get an email.
+
+- **Access:** session or API key
+- **Body:** [SwitchOff](#switchoff)
+- **Answer:** `200` [MailRules](#mailrules)
+- **Refusals:** `403`, `404`, `422`
+
+### `GET /api/v1/customers/{id}/mail-rules/senders`
+
+Blocked and allowed senders of a company, newest first.
+
+- **Access:** session or API key
+- **Query:**
+  - `limit`: integer
+  - `cursor`: uuid
+  - `kind`: [RuleSenderKind](#rulesenderkind)
+  - `search`: string; Part of the address or domain, in any case
+- **Answer:** `200` list of [RuleSender](#rulesender)
+- **Refusals:** `403`, `404`
+
+### `POST /api/v1/customers/{id}/mail-rules/senders`
+
+Block or allow a sender. Only the company itself can.
+
+200 if it is there already.
+
+- **Access:** session or API key
+- **Body:** [AddSender](#addsender)
+- **Answer:** `200` [RuleSender](#rulesender); `201` [RuleSender](#rulesender)
+- **Refusals:** `403`, `404`, `409`, `422`
+
+### `DELETE /api/v1/customers/{id}/mail-rules/senders/{sender}`
+
+Take a sender off the blocked or allowed ones. Only the company itself can.
+
+- **Access:** session or API key
+- **Answer:** `204` no content
+- **Refusals:** `403`, `404`
+
+### `GET /api/v1/mailboxes/{id}/copies`
+
+Who gets copies of the mail of a mailbox.
+
+- **Access:** session or API key
+- **Answer:** `200` [MailCopies](#mailcopies)
+- **Refusals:** `403`, `404`
+
+### `PUT /api/v1/mailboxes/{id}/copies`
+
+Have copies of the mail of a mailbox sent to a supervisor.
+
+Only an administrator of the company itself can, signed in. The owner gets an email when this
+begins, changes and ends, and sees on the own page who gets copies.
+
+- **Access:** session
+- **Body:** [ChangeCopies](#changecopies)
+- **Answer:** `200` [MailCopies](#mailcopies)
+- **Refusals:** `403`, `404`, `409`, `422`
 
 ## Forwarders
 
@@ -2353,6 +2537,158 @@ one day the last one counts. Existing charges and documents stay as they are.
 - **Body:** [AddTaxSettings](#addtaxsettings)
 - **Answer:** `201` [TaxSettings](#taxsettings)
 - **Refusals:** `403`, `422`
+
+## Plans, totals and shares from a selling portal
+
+### `PUT /api/v1/customers/{id}/billing-block`
+
+Block a customer that has not paid elsewhere.
+
+Nobody there can send or add anything, and mail still arrives.
+
+- **Access:** session or API key
+- **Answer:** `200` [Customer](#customer)
+- **Refusals:** `403`, `404`, `409`
+
+### `DELETE /api/v1/customers/{id}/billing-block`
+
+End the block of a customer that has paid.
+
+Never ends a suspension, which has another reason. `NO_PLAN` if it has nothing that could be
+paid: give it a plan, which also ends the block.
+
+- **Access:** session or API key
+- **Answer:** `200` [Customer](#customer)
+- **Refusals:** `403`, `404`, `409`
+
+### `GET /api/v1/customers/{id}/plan`
+
+The plan that a customer was given from elsewhere.
+
+By another portal, or by its reseller out of its total. `404` if there is none; a
+subscription of this platform is not shown here.
+
+- **Access:** session or API key
+- **Answer:** `200` [GivenPlan](#givenplan)
+- **Refusals:** `404`
+
+### `PUT /api/v1/customers/{id}/plan`
+
+Give a customer a plan, or change it.
+
+Only if another portal sells and bills. Works at once, in both directions, and the same again
+changes nothing. The first plan also ends a block for not paying. `DOES_NOT_FIT` if the
+customer uses more than that; `fields` says of what, and nothing was changed.
+
+- **Access:** session or API key
+- **Body:** [PlanToGive](#plantogive)
+- **Answer:** `200` [GivenPlan](#givenplan)
+- **Refusals:** `403`, `404`, `409`, `422`
+
+### `DELETE /api/v1/customers/{id}/plan`
+
+End the plan of a customer.
+
+Nobody there can send then, and all mail stays. Also ends a subscription of this platform.
+Without effect if there is nothing to end.
+
+- **Access:** session or API key
+- **Answer:** `204` no content
+- **Refusals:** `403`, `404`, `409`
+
+### `PUT /api/v1/resellers/{id}/billing-block`
+
+Block the total of a reseller that has not paid elsewhere.
+
+It can give away nothing more then. Its customers go on. `NO_PLAN` if it has no total.
+
+- **Access:** session or API key
+- **Answer:** `200` [Reseller](#reseller)
+- **Refusals:** `403`, `404`, `409`
+
+### `DELETE /api/v1/resellers/{id}/billing-block`
+
+End the block of a reseller that has paid.
+
+- **Access:** session or API key
+- **Answer:** `200` [Reseller](#reseller)
+- **Refusals:** `403`, `404`, `409`
+
+## Messages to a selling portal
+
+### `GET /api/v1/selling-webhook`
+
+Where the selling portal is told what happened here, and how that goes.
+
+`receiver` is `null` as long as nobody has entered an address. Only for super administrators
+who are signed in, as all routes of this address: API keys get `403`.
+
+- **Access:** session
+- **Answer:** `200` [SellingWebhook](#sellingwebhook)
+- **Refusals:** `401`, `403`, `429`
+
+### `PUT /api/v1/selling-webhook`
+
+Enter the address, or change it or the kinds of messages.
+
+`201` the first time, with the secret. Later `200`, and the secret stays; what waits goes to
+the new address.
+
+- **Access:** session
+- **Body:** [SetWebhook](#setwebhook)
+- **Answer:** `200` [WebhookSet](#webhookset); `201` [WebhookSet](#webhookset)
+- **Refusals:** `401`, `403`, `409`, `422`, `429`
+
+### `DELETE /api/v1/selling-webhook`
+
+Remove the address. What waits is not sent any more.
+
+- **Access:** session
+- **Body:** [OnlyConfirm](#onlyconfirm) or null
+- **Answer:** `204` no content
+- **Refusals:** `401`, `403`, `422`, `429`
+
+### `GET /api/v1/selling-webhook/deliveries`
+
+The messages of the last 30 days, newest first.
+
+- **Access:** session
+- **Query:**
+  - `limit`: integer
+  - `cursor`: uuid
+  - `state`: [DeliveryState](#deliverystate)
+- **Answer:** `200` list of [Delivery](#delivery)
+- **Refusals:** `401`, `403`, `422`, `429`
+
+### `POST /api/v1/selling-webhook/deliveries/{id}/again`
+
+Send a message again, whatever became of it. It keeps its ID.
+
+- **Access:** session
+- **Answer:** `202` [Delivery](#delivery)
+- **Refusals:** `401`, `403`, `404`, `429`
+
+### `POST /api/v1/selling-webhook/secret`
+
+Make a new secret.
+
+For 24 hours messages have two signatures, one with each. Once more in that time: the oldest
+ends at once.
+
+- **Access:** session
+- **Body:** [OnlyConfirm](#onlyconfirm) or null
+- **Answer:** `200` [WebhookSecret](#webhooksecret)
+- **Refusals:** `401`, `403`, `404`, `422`, `429`
+
+### `POST /api/v1/selling-webhook/test`
+
+Send a message of the kind `test`. It is tried once.
+
+Read the list of messages until its `state` is not `waiting` any more.
+
+- **Access:** session
+- **Answer:** `202` [Delivery](#delivery)
+- **Refusals:** `401`, `403`, `404`, `429`
 
 ## Wallets
 
@@ -3212,6 +3548,13 @@ Something looks wrong with a mailbox, or with a customer as a whole.
 | `customer` | uuid or null | Your own customer if absent; optional |
 | `name` | string | International names in either form |
 
+### AddSender
+
+| Field | Type | Notes |
+|---|---|---|
+| `kind` | [RuleSenderKind](#rulesenderkind) |  |
+| `sender` | string | A complete address, or a domain with or without `@`. At most 500 of each kind |
+
 ### AddTaxSettings
 
 | Field | Type | Notes |
@@ -3267,11 +3610,21 @@ The mailbox that has the address now.
 | `mailbox` | uuid |  |
 | `mailbox_address` | string |  |
 
+### Amount
+
+Mailboxes and storage.
+
+| Field | Type | Notes |
+|---|---|---|
+| `mailboxes` | integer |  |
+| `storage_bytes` | integer |  |
+
 ### ApiKey
 
 | Field | Type | Notes |
 |---|---|---|
 | `created_at` | date-time |  |
+| `ends_soon` | boolean | It works and ends within 30 days. Its owner got an email |
 | `expires_at` | date-time |  |
 | `id` | uuid |  |
 | `last_used_at` | date-time or null | Accurate to a minute; optional |
@@ -3421,6 +3774,12 @@ The database of the platform or of one mail server, and what could be restored o
 | `platform_only` | boolean | Only the platform can end the block. Only the platform can ask for that; optional |
 | `reason` | string | For the history of the case, 1 to 2000 characters. The customer does not see it |
 
+### BlockedAttachments
+
+| Field | Type | Notes |
+|---|---|---|
+| `blocked` | list of string | Endings such as `exe`, 1 to 100. Nobody in the company gets or sends such files |
+
 ### BlocklistEntry
 
 An answer that is true now, or was until `ended_at`.
@@ -3537,6 +3896,16 @@ The mailbox of the person whose address a shared mailbox got.
 | `contact_email` | string or null | Empty text removes it; optional |
 | `contact_phone` | string or null | Empty text removes it; optional |
 
+### ChangeCopies
+
+| Field | Type | Notes |
+|---|---|---|
+| `confirm` | [Confirm](#confirm) or null | optional |
+| `incoming` | boolean | optional |
+| `outgoing` | boolean | optional |
+| `staff_told` | boolean | You have told the person. We send an email as well, which nobody can switch off; optional |
+| `to` | list of uuid | Up to three active mailboxes of the same company. Empty: nobody gets copies any more |
+
 ### ChangeCountryWarnings
 
 | Field | Type | Notes |
@@ -3595,6 +3964,15 @@ Absent fields stay as they are, `null` empties one.
 | `status` | [MailNodeStatus](#mailnodestatus) or null | optional |
 | `storage_bytes` | integer or null | at least 1; optional |
 
+### ChangeMailRules
+
+| Field | Type | Notes |
+|---|---|---|
+| `attachments` | [BlockedAttachments](#blockedattachments) or null |  |
+| `footer` | [MailFooter](#mailfooter) or null |  |
+| `names` | [ProtectedNames](#protectednames) or null |  |
+| `spam` | [SpamStrictness](#spamstrictness) |  |
+
 ### ChangeMailbox
 
 | Field | Type | Notes |
@@ -3602,6 +3980,7 @@ Absent fields stay as they are, `null` empties one.
 | `allowed` | [ChangeMailboxUses](#changemailboxuses) or null | optional |
 | `confirm` | [Confirm](#confirm) or null | optional |
 | `display_name` | string or null | Empty to remove it; optional |
+| `inside_only` | boolean or null | It writes only to people of the company, and gets mail only from them. 409 while strangers can reach it through a list or a forwarding address; optional |
 | `networks_exempt` | boolean or null | It can be opened from everywhere, whatever networks the company allows; optional |
 | `quota_bytes` | integer or null | Not below what the mailbox already holds; optional |
 | `two_step_exempt` | boolean or null | Its owner does not need two-step sign-in, whatever the company asks for: a scanner, for example, that only knows a password. Off again, the owner has the whole time once more; optional |
@@ -3676,6 +4055,7 @@ Absent fields stay as they are; of a new mailbox, all but `pop3` are on.
 |---|---|---|
 | `contact_email` | string or null | Empty text removes it; optional |
 | `contact_phone` | string or null | Empty text removes it; optional |
+| `external_id` | string or null | Your own number for it, only for the platform. `null` removes it; optional |
 | `name` | string or null | optional |
 
 ### Choice
@@ -3787,6 +4167,16 @@ Who is signed in proves it again.
 | `username` | string | The user name for all of them |
 | `webmail_url` | string | With the brand that the customer sees |
 
+### CopiedTo
+
+For the owner.
+
+| Field | Type | Notes |
+|---|---|---|
+| `address` | string |  |
+| `incoming` | boolean |  |
+| `outgoing` | boolean |  |
+
 ### CountrySource
 
 The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country is shown.
@@ -3831,6 +4221,7 @@ The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country
 |---|---|---|
 | `contact_email` | string or null | optional |
 | `contact_phone` | string or null | optional |
+| `external_id` | string or null | Your own number for it, only for the platform: 1 to 100 letters, digits and signs. A second request with the same one makes no second customer: `409`, and `fields.external_id` is the ID of the first; optional |
 | `name` | string |  |
 | `reseller` | uuid or null | Your own tenant if absent; optional |
 
@@ -3902,6 +4293,7 @@ The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country
 |---|---|---|
 | `contact_email` | string or null | optional |
 | `contact_phone` | string or null | optional |
+| `external_id` | string or null | Your own number for it, only for the platform: 1 to 100 letters, digits and signs. A second request with the same one makes no second reseller: `409`, and `fields.external_id` is the ID of the first; optional |
 | `kind` | [ResellerKind](#resellerkind) |  |
 | `name` | string |  |
 | `parent` | uuid or null | Master reseller above. A master's own users may leave it out; optional |
@@ -3911,6 +4303,7 @@ The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country
 | Field | Type | Notes |
 |---|---|---|
 | `created_at` | date-time |  |
+| `ends_soon` | boolean | It works and ends within 30 days. Its owner got an email |
 | `expires_at` | date-time |  |
 | `id` | uuid |  |
 | `last_used_at` | date-time or null | Accurate to a minute; optional |
@@ -3942,14 +4335,16 @@ The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country
 
 | Field | Type | Notes |
 |---|---|---|
+| `billing_blocked_at` | date-time or null | Since then it is blocked because something is not paid: nobody can use the mailboxes, and mail that arrives is kept. Absent if you may not see bills; optional |
 | `contact_email` | string or null | optional |
 | `contact_phone` | string or null | optional |
 | `created_at` | date-time |  |
 | `erase_requested_at` | date-time or null | Since then nothing about it can be changed, and its personal data is being erased; optional |
 | `erased_at` | date-time or null | Name, contact, users and everything else that is personal is gone. Invoices stay; optional |
+| `external_id` | string or null | Number of another portal. Only the platform sees it; optional |
 | `id` | uuid |  |
 | `name` | string |  |
-| `plan_name` | string or null | Of the subscription that has not ended, as your seller calls it. Absent, like its state, if there is none or you may not see bills; optional |
+| `plan_name` | string or null | Of the plan that another portal gave, or of the subscription that has not ended, as your seller calls it. Absent, like its state, if there is none or you may not see bills; optional |
 | `reseller` | uuid or null | Reseller or master reseller; absent for a direct customer of the platform; optional |
 | `reseller_name` | string or null | optional |
 | `sending_blocked_at` | date-time or null | None of its mailboxes can send and it forwards nothing, because several of its mailboxes look stolen. Only the platform ends it; optional |
@@ -3975,6 +4370,7 @@ The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country
 | `kind` | [TenantKind](#tenantkind) |  |
 | `mailboxes` | [MailboxCounts](#mailboxcounts) or null | optional |
 | `payments_this_month` | [PaymentsReceived](#paymentsreceived) or null | optional |
+| `plan` | [OwnPlan](#ownplan) or null | optional |
 | `resellers` | [ResellerCounts](#resellercounts) or null | optional |
 | `subscription` | [OwnSubscription](#ownsubscription) or null | optional |
 | `subscriptions` | [SubscriptionCounts](#subscriptioncounts) or null | optional |
@@ -3983,6 +4379,28 @@ The licence of the list (CC BY 4.0) asks for this, as a link, wherever a country
 | `mail_moves` | [MailMoveCounts](#mailmovecounts) or null | optional |
 | `mail_names` | [MailNameCounts](#mailnamecounts) or null | optional |
 | `mail_nodes` | [MailNodeCounts](#mailnodecounts) or null | optional |
+
+### Delivery
+
+| Field | Type | Notes |
+|---|---|---|
+| `at` | date-time | When it happened |
+| `attempts` | integer |  |
+| `customer` | uuid or null | optional |
+| `finished_at` | date-time or null | optional |
+| `id` | uuid | The receiver gets this ID as well. It stays when the message is sent again |
+| `kind` | string |  |
+| `last_attempt_at` | date-time or null | optional |
+| `next_attempt_at` | date-time or null | Only while it waits; optional |
+| `problem` | string or null | `status`, `redirect`, `timeout`, `unreachable`, `certificate`, `unknown_name`, `private_address`, `own_address`, `secret`, `receiver_removed` or `restored`; optional |
+| `reseller` | uuid or null | optional |
+| `resource` | [Resource](#resource) |  |
+| `state` | string | `waiting`, `delivered` or `given_up` |
+| `status` | integer or null | Of the last HTTP answer. Its text is not kept; optional |
+
+### DeliveryState
+
+`waiting`, `delivered`, `given_up`
 
 ### DeliveryStatus
 
@@ -4231,7 +4649,11 @@ When something that was ordered begins.
 
 Stable, machine-readable error codes. Clients may match on these.
 
-`VALIDATION_FAILED`, `UNAUTHENTICATED`, `NETWORK_NOT_ALLOWED`, `INVALID_CREDENTIALS`, `INVALID_CODE`, `INVALID_LINK`, `MFA_REQUIRED`, `CONFIRMATION_NEEDED`, `FORBIDDEN`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `CONFLICT`, `ADDRESS_TAKEN`, `RATE_LIMITED`, `SERVICE_UNAVAILABLE`, `INTERNAL`
+`VALIDATION_FAILED`, `UNAUTHENTICATED`, `NETWORK_NOT_ALLOWED`, `INVALID_CREDENTIALS`, `INVALID_CODE`, `INVALID_LINK`, `MFA_REQUIRED`, `CONFIRMATION_NEEDED`, `FORBIDDEN`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `CONFLICT`, `ADDRESS_TAKEN`, `LIMIT_REACHED`, `DOES_NOT_FIT`, `UNPAID`, `NO_PLAN`, `BILLING_ELSEWHERE`, `RATE_LIMITED`, `SERVICE_UNAVAILABLE`, `INTERNAL`
+
+### FalseNameAction
+
+`warn`, `junk`
 
 ### Figure
 
@@ -4268,6 +4690,14 @@ Values for small charts, each with the same times.
 | `range` | [FigureRange](#figurerange) |  |
 | `step_seconds` | integer | Between two values |
 
+### FirstAdministrator
+
+| Field | Type | Notes |
+|---|---|---|
+| `confirm` | [Confirm](#confirm) or null | optional |
+| `display_name` | string or null | What stands before the `@` if absent; optional |
+| `email` | string |  |
+
 ### ForgotPassword
 
 | Field | Type | Notes |
@@ -4303,6 +4733,25 @@ An address without a mailbox. Mail to it goes to all destinations.
 ### ForwarderStatus
 
 `active`, `deleting`
+
+### GivenBy
+
+`platform`, `reseller`
+
+### GivenPlan
+
+The plan that a customer was given.
+
+| Field | Type | Notes |
+|---|---|---|
+| `blocked` | boolean | Not paid: nobody can send, and nothing can be added. Mail still arrives |
+| `from` | [GivenBy](#givenby) |  |
+| `mailboxes` | integer | All of them, not in addition to those of the plan |
+| `plan` | [NamedPlan](#namedplan) |  |
+| `reseller` | uuid or null | Whose total it is a share of; optional |
+| `since` | date-time |  |
+| `storage_bytes` | integer or null | Of the whole company. Absent: only each mailbox has a limit, that of the plan; optional |
+| `use` | [InUse](#inuse) |  |
 
 ### GrantableRole
 
@@ -4419,6 +4868,16 @@ How far an import is.
 | `invited` | boolean | The owner got an email to choose the password |
 | `password` | string or null | Generated, because the row had none. Shown only in this answer; optional |
 
+### InUse
+
+What counts towards the limits.
+
+| Field | Type | Notes |
+|---|---|---|
+| `domains` | integer |  |
+| `mailboxes` | integer | With shared ones beyond those that the plan includes, and deleted ones until they are destroyed |
+| `storage_bytes` | integer | What all mailboxes may hold together, not what is in them |
+
 ### Interval
 
 `month`, `year`
@@ -4477,6 +4936,7 @@ Where the link for the owner goes: exactly one of the two.
 | `handed_over` | [HandedOver](#handedover) or null | optional |
 | `id` | uuid |  |
 | `import` | uuid or null | optional |
+| `inside_only` | boolean | Writes only to people of the company, and gets mail only from them |
 | `invitation` | [MailboxInvitation](#mailboxinvitation) or null | optional |
 | `kind` | [MailboxKind](#mailboxkind) |  |
 | `last_error` | string or null | Why the last step on the mail server failed; it is repeated. Only for the platform; optional |
@@ -4518,6 +4978,14 @@ Where the link for the owner goes: exactly one of the two.
 | `kind` | [BackupKind](#backupkind) |  |
 | `result` | [BackupResult](#backupresult) |  |
 
+### LastProblem
+
+| Field | Type | Notes |
+|---|---|---|
+| `at` | date-time |  |
+| `problem` | string |  |
+| `status` | integer or null | Of the HTTP answer, if there was one; optional |
+
 ### LinkToken
 
 A link from an email or from an administrator.
@@ -4552,6 +5020,7 @@ A link from an email or from an administrator.
 | `handed_over` | [HandedOver](#handedover) or null | optional |
 | `id` | uuid |  |
 | `import` | uuid or null | optional |
+| `inside_only` | boolean | Writes only to people of the company, and gets mail only from them |
 | `invitation` | [MailboxInvitation](#mailboxinvitation) or null | optional |
 | `kind` | [MailboxKind](#mailboxkind) |  |
 | `last_error` | string or null | Why the last step on the mail server failed; it is repeated. Only for the platform; optional |
@@ -4609,6 +5078,17 @@ What a foreign server said.
 
 `here`, `elsewhere`, `split`
 
+### MailCopies
+
+| Field | Type | Notes |
+|---|---|---|
+| `incoming` | boolean |  |
+| `may_change` | boolean | Only an administrator of the company itself may |
+| `outgoing` | boolean |  |
+| `since` | date-time or null | optional |
+| `state` | [RulesState](#rulesstate) |  |
+| `to` | list of [Supervisor](#supervisor) | Empty: nobody gets copies |
+
 ### MailDirection
 
 `sent`, `received`, `passed_on`
@@ -4616,6 +5096,13 @@ What a foreign server said.
 ### MailEncryption
 
 `tls`, `starttls`
+
+### MailFooter
+
+| Field | Type | Notes |
+|---|---|---|
+| `everywhere` | boolean | Also under mail inside the company. Otherwise only under what leaves it; optional |
+| `text` | string | Plain text of 1 to 1,000 characters. Line breaks stay |
 
 ### MailImport
 
@@ -4795,7 +5282,7 @@ One message for one recipient.
 | `mailbox` | uuid or null | Absent for `passed_on`; optional |
 | `next_try` | date-time or null | optional |
 | `other_server` | boolean or null | Whether it went to a server of somebody else. Absent before that is known; optional |
-| `reason` | `other`, `try_later`, `unreachable`, `no_server`, `no_such_address`, `mailbox_full`, `too_large`, `not_wanted`, `insecure`, `folder`, `duplicate`, `sending_stopped` or null | optional |
+| `reason` | `other`, `try_later`, `unreachable`, `no_server`, `no_such_address`, `mailbox_full`, `too_large`, `not_wanted`, `insecure`, `folder`, `duplicate`, `sending_stopped`, `rule_blocked_sender`, `rule_attachment`, `rule_inside_only` or null | optional |
 | `size` | integer or null | optional |
 | `state` | `waiting`, `delayed`, `sorted`, `delivered`, `junk`, `to_list`, `refused`, `expired`, `cancelled`, `unknown` |  |
 | `to` | string | As it was written, also an alias, a list or a forwarding address |
@@ -5112,6 +5599,24 @@ What an administrator uses a mail server for. A removed one is not shown.
 | `messages` | list of [QueuedMessage](#queuedmessage) |  |
 | `total` | integer | Number of all matching messages; at least 0 |
 
+### MailRules
+
+The rules of a company for its mail.
+
+| Field | Type | Notes |
+|---|---|---|
+| `attachments` | [BlockedAttachments](#blockedattachments) or null | optional |
+| `changed_at` | date-time or null | optional |
+| `copied` | integer | Mailboxes whose mail is copied to somebody |
+| `footer` | [MailFooter](#mailfooter) or null | optional |
+| `inside_only` | integer | Mailboxes that write only to the inside, and get mail only from there |
+| `may_change` | boolean | Only the company itself sets rules. Whoever is above it can switch parts off |
+| `names` | [ProtectedNames](#protectednames) or null | optional |
+| `senders` | [RuleSenders](#rulesenders) | How many there are. Everything else about them is at `/mail-rules/senders` |
+| `spam` | [SpamStrictness](#spamstrictness) |  |
+| `state` | [RulesState](#rulesstate) |  |
+| `suggested_attachments` | list of string | Endings that are worth blocking |
+
 ### MailServer
 
 One entry in the settings of a mail program.
@@ -5149,6 +5654,7 @@ One entry in the settings of a mail program.
 | `handed_over` | [HandedOver](#handedover) or null | optional |
 | `id` | uuid |  |
 | `import` | uuid or null | optional |
+| `inside_only` | boolean | Writes only to people of the company, and gets mail only from them |
 | `invitation` | [MailboxInvitation](#mailboxinvitation) or null | optional |
 | `kind` | [MailboxKind](#mailboxkind) |  |
 | `last_error` | string or null | Why the last step on the mail server failed; it is repeated. Only for the platform; optional |
@@ -5264,6 +5770,7 @@ Of a mailbox whose owner is to choose the password.
 | `app_passwords` | list of [AppPassword](#apppassword) |  |
 | `app_passwords_allowed` | boolean | `false`: two-step sign-in has to be set up first |
 | `asked` | boolean | The company asks for two-step sign-in |
+| `copied_to` | list of [CopiedTo](#copiedto) | Who gets copies of what arrives here and is sent, set up by the company. To be shown always, if it is not empty |
 | `display_name` | string or null | optional |
 | `due_at` | date-time or null | optional |
 | `ends_at` | date-time |  |
@@ -5404,6 +5911,8 @@ An address without a mailbox. Mail to it goes to all members.
 
 | Field | Type | Notes |
 |---|---|---|
+| `api_keys` | integer | How many of your API keys work. They all end when your password changes |
+| `billing_elsewhere` | boolean | Another portal sells and bills: there are no orders, prices, wallets or renewals here |
 | `direct` | boolean or null | Whether the tenant buys from the platform and not from a reseller. Absent for the platform; optional |
 | `display_name` | string |  |
 | `email` | string |  |
@@ -5412,6 +5921,7 @@ An address without a mailbox. Mail to it goes to all members.
 | `mfa_required` | boolean | Whether the role, a personal permission or the company requires two-step sign-in |
 | `permissions` | list of [Permission](#permission) |  |
 | `role` | [Role](#role) |  |
+| `selling_portal_url` | string or null | Where you buy then, if the operator said so. Absent for whoever buys from a reseller; optional |
 | `stage` | [SignInStage](#signinstage) |  |
 | `tenant` | [TenantRef](#tenantref) |  |
 | `tenant_name` | string or null | Absent for the platform; optional |
@@ -5497,6 +6007,13 @@ For somebody who is signed in.
 |---|---|---|
 | `email` | string | At another provider: none of a domain on this platform |
 | `token` | string | From the link that came into the mailbox |
+
+### NamedPlan
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | uuid |  |
+| `name` | string |  |
 
 ### NetworksPreview
 
@@ -5685,6 +6202,17 @@ Somebody who signed in from outside the list, or tried to with the right passwor
 | `refused` | boolean | The last time the networks that are allowed now refused it already |
 | `way` | `webmail`, `imap`, `pop3`, `sending`, `other` |  |
 
+### OwnPlan
+
+A plan without a price or an end here: another portal sold it, or the reseller gave it out of
+its total.
+
+| Field | Type | Notes |
+|---|---|---|
+| `blocked` | boolean | Not paid: nobody can send, and nothing can be added. Mail still arrives |
+| `from` | string | `platform` or `reseller` |
+| `plan_name` | string |  |
+
 ### OwnSessions
 
 | Field | Type | Notes |
@@ -5754,6 +6282,15 @@ Name, address and tax number of a seller or a buyer.
 | `code` | string |  |
 | `password` | password |  |
 
+### PasswordChanged
+
+| Field | Type | Notes |
+|---|---|---|
+| `access_token` | string | Send as `Authorization: Bearer ...`. Keep it in memory only |
+| `expires_in` | integer | Seconds; at least 0 |
+| `stage` | [SignInStage](#signinstage) |  |
+| `api_keys_ended` | integer | Programs that used them need new ones; at least 0 |
+
 ### PasswordHelp
 
 | Field | Type | Notes |
@@ -5772,6 +6309,12 @@ What the page behind a link shows.
 | `purpose` | string | `invite` or `reset` |
 | `sent_to_hint` | string or null | The address that got the invitation, if it can help with a forgotten password later; optional |
 | `webmail_url` | string |  |
+
+### PasswordReset
+
+| Field | Type | Notes |
+|---|---|---|
+| `api_keys_ended` | integer | Programs that used them need new ones; at least 0 |
 
 ### Payment
 
@@ -5838,7 +6381,7 @@ meant for. Refunds are not taken off.
 
 ### Permission
 
-`users:read`, `users:manage`, `users:support`, `audit:read`, `resellers:read`, `resellers:manage`, `customers:read`, `customers:manage`, `domains:read`, `domains:manage`, `mailboxes:read`, `mailboxes:manage`, `mail-nodes:read`, `mail-nodes:manage`, `mail-queue:manage`, `monitoring:read`, `billing:read`, `billing:manage`, `plans:manage`, `wallets:manage`, `api-keys:manage`, `branding:manage`, `abuse:read`, `abuse:manage`, `support:access`, `backups:read`, `mail-log:read`
+`users:read`, `users:manage`, `users:support`, `audit:read`, `resellers:read`, `resellers:manage`, `customers:read`, `customers:manage`, `domains:read`, `domains:manage`, `mailboxes:read`, `mailboxes:manage`, `mail-nodes:read`, `mail-nodes:manage`, `mail-queue:manage`, `monitoring:read`, `billing:read`, `billing:manage`, `plans:manage`, `wallets:manage`, `api-keys:manage`, `branding:manage`, `abuse:read`, `abuse:manage`, `support:access`, `backups:read`, `mail-log:read`, `plans:assign`
 
 ### Phone
 
@@ -5965,6 +6508,14 @@ What you ask from your buyers, without tax.
 
 `active`, `retired`
 
+### PlanToGive
+
+| Field | Type | Notes |
+|---|---|---|
+| `extra_mailboxes` | integer | Beyond those of the plan, 0 to 10000. None if absent; optional |
+| `plan` | uuid |  |
+| `storage_bytes` | integer or null | What all mailboxes may hold together. Absent: only each mailbox has a limit, that of the plan; optional |
+
 ### PortalRules
 
 | Field | Type | Notes |
@@ -5996,6 +6547,20 @@ What you ask from your buyers, without tax.
 What the owner has to show besides the password before two-step sign-in is set up.
 
 `none`, `code`, `private`, `mailbox`, `administrator`
+
+### ProtectedName
+
+| Field | Type | Notes |
+|---|---|---|
+| `allowed` | list of string | 1 to 5 complete addresses that may use it, also private ones |
+| `name` | string | Of a person, at least two words |
+
+### ProtectedNames
+
+| Field | Type | Notes |
+|---|---|---|
+| `action` | [FalseNameAction](#falsenameaction) |  |
+| `people` | list of [ProtectedName](#protectedname) | 1 to 20 |
 
 ### PublicBrand
 
@@ -6048,6 +6613,19 @@ direct customer the whole price, and the platform what it gets.
 | `sgst_minor` | integer |  |
 | `tax_rate_bp` | integer |  |
 | `too_much` | string or null | Why this is not possible as long as the customer uses so much; optional |
+
+### Receiver
+
+| Field | Type | Notes |
+|---|---|---|
+| `created_at` | date-time |  |
+| `events` | list of string |  |
+| `former_secret_until` | date-time or null | Until then messages are signed with the former secret as well; optional |
+| `given_up` | integer | Nobody took them for three days. Of the last 30 days |
+| `last_delivered_at` | date-time or null | optional |
+| `last_problem` | [LastProblem](#lastproblem) or null | optional |
+| `url` | string |  |
+| `waiting` | integer |  |
 
 ### RecommendedRecord
 
@@ -6136,10 +6714,12 @@ What the page behind a link of an address shows.
 | Field | Type | Notes |
 |---|---|---|
 | `balance_minor` | integer or null | What is in its wallet. Absent if you may not see bills, or if it is not directly below you; optional |
+| `billing_blocked_at` | date-time or null | Since then it can give away nothing more of its total, because something is not paid. Its customers go on. Absent if you may not see bills; optional |
 | `contact_email` | string or null | optional |
 | `contact_phone` | string or null | optional |
 | `created_at` | date-time |  |
 | `customers` | integer | Customers directly under it that are not closed |
+| `external_id` | string or null | Number of another portal. Only the platform sees it; optional |
 | `id` | uuid |  |
 | `kind` | [ResellerKind](#resellerkind) |  |
 | `name` | string |  |
@@ -6160,6 +6740,26 @@ What the page behind a link of an address shows.
 
 `master`, `reseller`
 
+### ResellerTotal
+
+What a reseller may divide.
+
+| Field | Type | Notes |
+|---|---|---|
+| `blocked` | boolean | Not paid: nothing more can be given away. What was given goes on |
+| `given` | [Amount](#amount) | What its customers and the resellers right below it got, whether they use it or not |
+| `mailboxes` | integer |  |
+| `plan` | [NamedPlan](#namedplan) | Of every share: the largest mailbox, domains, aliases and so on |
+| `since` | date-time |  |
+| `storage_bytes` | integer |  |
+
+### Resource
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | uuid |  |
+| `kind` | string |  |
+
 ### RestoreMailbox
 
 | Field | Type | Notes |
@@ -6169,6 +6769,36 @@ What the page behind a link of an address shows.
 ### Role
 
 `SUPER_ADMIN`, `SUPPORT_AGENT`, `MASTER_RESELLER`, `RESELLER_ADMIN`, `RESELLER_STAFF`, `CUSTOMER_ADMIN`, `CUSTOMER_STAFF`
+
+### RulePart
+
+A part that can be switched off.
+
+`footer`, `attachments`, `names`, `spam`, `senders`, `copies`
+
+### RuleSender
+
+| Field | Type | Notes |
+|---|---|---|
+| `created_at` | date-time |  |
+| `id` | uuid |  |
+| `kind` | [RuleSenderKind](#rulesenderkind) |  |
+| `sender` | string | An address, or `@` and a domain. Its subdomains are not meant |
+
+### RuleSenderKind
+
+`blocked`, `allowed`
+
+### RuleSenders
+
+| Field | Type | Notes |
+|---|---|---|
+| `allowed` | integer |  |
+| `blocked` | integer |  |
+
+### RulesState
+
+`active`, `pending`, `waiting`
 
 ### SearchHits
 
@@ -6199,6 +6829,13 @@ What the page behind a link shows before the password is asked for.
 | `country` | string | Two letters |
 | `first_at` | date-time |  |
 | `last_at` | date-time | Up to an hour late |
+
+### SellingWebhook
+
+| Field | Type | Notes |
+|---|---|---|
+| `events` | list of string | All kinds of messages that exist |
+| `receiver` | [Receiver](#receiver) or null | optional |
 
 ### Sending
 
@@ -6357,6 +6994,46 @@ What a mailbox did in an hour.
 | `confirm` | [Confirm](#confirm) or null | optional |
 | `role` | [Role](#role) |  |
 
+### SetShare
+
+| Field | Type | Notes |
+|---|---|---|
+| `mailboxes` | integer | All of them, not in addition to those of the plan |
+| `storage_bytes` | integer | Of all mailboxes together |
+
+### SetTotal
+
+| Field | Type | Notes |
+|---|---|---|
+| `mailboxes` | integer | For all customers and resellers below together |
+| `plan` | uuid or null | Says what else each customer gets: the largest mailbox, domains, aliases and so on. Only a master can leave it out; then it is the plan of its own total; optional |
+| `storage_bytes` | integer |  |
+
+### SetWebhook
+
+| Field | Type | Notes |
+|---|---|---|
+| `confirm` | [Confirm](#confirm) or null | optional |
+| `events` | list of string or null | Absent: all kinds, see `events` of the answer of `GET`; optional |
+| `url` | string | With https and a name, no numbers. It must lead to a public address |
+
+### Share
+
+A part of a total.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | uuid | Of the customer or reseller |
+| `kind` | [ShareKind](#sharekind) |  |
+| `mailboxes` | integer |  |
+| `name` | string |  |
+| `storage_bytes` | integer |  |
+| `use` | [Amount](#amount) | The least that it can have: what counts towards the limits of a customer, or what a reseller has given away itself |
+
+### ShareKind
+
+`customer`, `reseller`
+
 ### SharedMailboxMembers
 
 | Field | Type | Notes |
@@ -6379,6 +7056,10 @@ What a mailbox did in an hour.
 ### SignInStage
 
 `mfa_pending`, `mfa_setup`, `active`
+
+### SpamStrictness
+
+`gentle`, `normal`, `strict`
 
 ### StartImport
 
@@ -6438,6 +7119,8 @@ What a mailbox did in an hour.
 
 ### SubscriptionCounts
 
+Plans that were given by another portal or by a reseller count as well, as active or blocked.
+
 | Field | Type | Notes |
 |---|---|---|
 | `active` | integer |  |
@@ -6471,13 +7154,24 @@ A price without tax.
 
 ### SubscriptionState
 
-Of a subscription that has not ended.
+Of a subscription that has not ended. A plan from another portal is active or blocked.
 
 `pending`, `active`, `grace`, `blocked`
 
 ### SubscriptionStatus
 
 `pending`, `active`, `grace`, `blocked`, `ended`
+
+### Supervisor
+
+Who gets the copies.
+
+| Field | Type | Notes |
+|---|---|---|
+| `address` | string |  |
+| `display_name` | string or null | optional |
+| `id` | uuid |  |
+| `working` | boolean | `false`: that mailbox is suspended or deleted, so it gets no copies just now |
 
 ### SupportContact
 
@@ -6537,6 +7231,12 @@ Whom somebody can ask.
 ### SuspensionReason
 
 `billing`, `abuse`, `admin`
+
+### SwitchOff
+
+| Field | Type | Notes |
+|---|---|---|
+| `part` | [RulePart](#rulepart) |  |
 
 ### TakeHandoverBack
 
@@ -6680,6 +7380,7 @@ What a customer has and may have.
 | `shared_mailboxes_included` | integer | Each further one counts as a mailbox |
 | `storage_allotted_bytes` | integer | Sum of what the mailboxes may use |
 | `storage_checked_at` | date-time or null | Oldest check among the mailboxes: the used storage is at least as new; optional |
+| `storage_included_bytes` | integer or null | The most that they may have together. Absent: only each mailbox has a limit; optional |
 | `storage_used_bytes` | integer |  |
 
 ### UsagePoint
@@ -6766,6 +7467,20 @@ Part of an advance that an invoice uses up.
 | `balance_minor` | integer |  |
 | `credit_limit_minor` | integer |  |
 | `currency` | string |  |
+
+### WebhookSecret
+
+| Field | Type | Notes |
+|---|---|---|
+| `former_secret_until` | date-time | Until then messages have a signature with the former secret as well |
+| `secret` | string | Shown only now |
+
+### WebhookSet
+
+| Field | Type | Notes |
+|---|---|---|
+| `receiver` | [Receiver](#receiver) |  |
+| `secret` | string or null | Only the first time, and never again. The other portal checks with it that a message is from us; optional |
 
 ### WhichMailbox
 

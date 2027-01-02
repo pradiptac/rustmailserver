@@ -582,8 +582,17 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        /**
+         * Block a customer that has not paid elsewhere.
+         * @description Nobody there can send or add anything, and mail still arrives.
+         */
         put: operations["put_customers_id_billing_block"];
         post?: never;
+        /**
+         * End the block of a customer that has paid.
+         * @description Never ends a suspension, which has another reason. `NO_PLAN` if it has nothing that could be
+         *     paid: give it a plan, which also ends the block.
+         */
         delete: operations["delete_customers_id_billing_block"];
         options?: never;
         head?: never;
@@ -663,7 +672,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Rules of a company for its mail: footer, files, names, spam filter. */
         get: operations["get_customers_id_mail_rules"];
+        /**
+         * Change the mail rules of your company.
+         * @description The whole document: all four parts are needed. Only the company itself can do this, signed in
+         *     or with its own key. The mail servers have it within seconds; until then `state` is `pending`.
+         */
         put: operations["put_customers_id_mail_rules"];
         post?: never;
         delete?: never;
@@ -681,6 +696,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Switch off one part of the mail rules of a company.
+         * @description Also for those above the company; its administrators then get an email.
+         */
         post: operations["post_customers_id_mail_rules_off"];
         delete?: never;
         options?: never;
@@ -695,8 +714,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Blocked and allowed senders of a company, newest first. */
         get: operations["get_customers_id_mail_rules_senders"];
         put?: never;
+        /**
+         * Block or allow a sender. Only the company itself can.
+         * @description 200 if it is there already.
+         */
         post: operations["post_customers_id_mail_rules_senders"];
         delete?: never;
         options?: never;
@@ -714,6 +738,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
+        /** Take a sender off the blocked or allowed ones. Only the company itself can. */
         delete: operations["delete_customers_id_mail_rules_senders_sender"];
         options?: never;
         head?: never;
@@ -768,9 +793,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * The plan that a customer was given from elsewhere.
+         * @description By another portal, or by its reseller out of its total. `404` if there is none; a
+         *     subscription of this platform is not shown here.
+         */
         get: operations["get_customers_id_plan"];
+        /**
+         * Give a customer a plan, or change it.
+         * @description Only if another portal sells and bills. Works at once, in both directions, and the same again
+         *     changes nothing. The first plan also ends a block for not paying. `DOES_NOT_FIT` if the
+         *     customer uses more than that; `fields` says of what, and nothing was changed.
+         */
         put: operations["put_customers_id_plan"];
         post?: never;
+        /**
+         * End the plan of a customer.
+         * @description Nobody there can send then, and all mail stays. Also ends a subscription of this platform.
+         *     Without effect if there is nothing to end.
+         */
         delete: operations["delete_customers_id_plan"];
         options?: never;
         head?: never;
@@ -2513,7 +2554,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Who gets copies of the mail of a mailbox. */
         get: operations["get_mailboxes_id_copies"];
+        /**
+         * Have copies of the mail of a mailbox sent to a supervisor.
+         * @description Only an administrator of the company itself can, signed in. The owner gets an email when this
+         *     begins, changes and ends, and sees on the own page who gets copies.
+         */
         put: operations["put_mailboxes_id_copies"];
         post?: never;
         delete?: never;
@@ -3529,8 +3576,13 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        /**
+         * Block the total of a reseller that has not paid elsewhere.
+         * @description It can give away nothing more then. Its customers go on. `NO_PLAN` if it has no total.
+         */
         put: operations["put_resellers_id_billing_block"];
         post?: never;
+        /** End the block of a reseller that has paid. */
         delete: operations["delete_resellers_id_billing_block"];
         options?: never;
         head?: never;
@@ -4683,6 +4735,7 @@ export interface components {
         };
         AddSender: {
             kind: components["schemas"]["RuleSenderKind"];
+            /** @description A complete address, or a domain with or without `@`. At most 500 of each kind. */
             sender: string;
         };
         AddTaxSettings: {
@@ -5261,6 +5314,7 @@ export interface components {
                 id: string;
                 /** Format: uuid */
                 import?: string | null;
+                /** @description Writes only to people of the company, and gets mail only from them. */
                 inside_only: boolean;
                 invitation?: components["schemas"]["MailboxInvitation"] | null;
                 kind: components["schemas"]["MailboxKind"];
@@ -5361,6 +5415,10 @@ export interface components {
                 app_passwords_allowed: boolean;
                 /** @description The company asks for two-step sign-in. */
                 asked: boolean;
+                /**
+                 * @description Who gets copies of what arrives here and is sent, set up by the company. To be shown
+                 *     always, if it is not empty.
+                 */
                 copied_to: components["schemas"]["CopiedTo"][];
                 display_name?: string | null;
                 /** Format: date-time */
@@ -5437,8 +5495,19 @@ export interface components {
                 sign_ins: components["schemas"]["MailboxSignIn"][];
             };
         };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_MailCopies: {
-            data: components["schemas"]["MailCopies"];
+            data: {
+                incoming: boolean;
+                /** @description Only an administrator of the company itself may. */
+                may_change: boolean;
+                outgoing: boolean;
+                /** Format: date-time */
+                since?: string | null;
+                state: components["schemas"]["RulesState"];
+                /** @description Empty: nobody gets copies. */
+                to: components["schemas"]["Supervisor"][];
+            };
         };
         /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_MailImport: {
@@ -5729,8 +5798,34 @@ export interface components {
                 total: number;
             };
         };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_MailRules: {
-            data: components["schemas"]["MailRules"];
+            /** @description The rules of a company for its mail. */
+            data: {
+                attachments?: components["schemas"]["BlockedAttachments"] | null;
+                /** Format: date-time */
+                changed_at?: string | null;
+                /**
+                 * Format: int64
+                 * @description Mailboxes whose mail is copied to somebody.
+                 */
+                copied: number;
+                footer?: components["schemas"]["MailFooter"] | null;
+                /**
+                 * Format: int64
+                 * @description Mailboxes that write only to the inside, and get mail only from there.
+                 */
+                inside_only: number;
+                /** @description Only the company itself sets rules. Whoever is above it can switch parts off. */
+                may_change: boolean;
+                names?: components["schemas"]["ProtectedNames"] | null;
+                /** @description How many there are. Everything else about them is at `/mail-rules/senders`. */
+                senders: components["schemas"]["RuleSenders"];
+                spam: components["schemas"]["SpamStrictness"];
+                state: components["schemas"]["RulesState"];
+                /** @description Endings that are worth blocking. */
+                suggested_attachments: string[];
+            };
         };
         /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_ManyMailboxesDone: {
@@ -6300,8 +6395,17 @@ export interface components {
                 storage_bytes: number;
             };
         };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_RuleSender: {
-            data: components["schemas"]["RuleSender"];
+            data: {
+                /** Format: date-time */
+                created_at: string;
+                /** Format: uuid */
+                id: string;
+                kind: components["schemas"]["RuleSenderKind"];
+                /** @description An address, or `@` and a domain. Its subdomains are not meant. */
+                sender: string;
+            };
         };
         /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_SearchHits: {
@@ -6924,6 +7028,7 @@ export interface components {
             reason: string;
         };
         BlockedAttachments: {
+            /** @description Endings such as `exe`, 1 to 100. Nobody in the company gets or sends such files. */
             blocked: string[];
         };
         /** @description An answer that is true now, or was until `ended_at`. */
@@ -7054,7 +7159,9 @@ export interface components {
             confirm?: components["schemas"]["Confirm"] | null;
             incoming?: boolean;
             outgoing?: boolean;
+            /** @description You have told the person. We send an email as well, which nobody can switch off. */
             staff_told?: boolean;
+            /** @description Up to three active mailboxes of the same company. Empty: nobody gets copies any more. */
             to: string[];
         };
         ChangeCountryWarnings: {
@@ -7090,6 +7197,10 @@ export interface components {
             confirm?: components["schemas"]["Confirm"] | null;
             /** @description Empty to remove it. */
             display_name?: string | null;
+            /**
+             * @description It writes only to people of the company, and gets mail only from them. 409 while
+             *     strangers can reach it through a list or a forwarding address.
+             */
             inside_only?: boolean | null;
             /** @description It can be opened from everywhere, whatever networks the company allows. */
             networks_exempt?: boolean | null;
@@ -7349,6 +7460,7 @@ export interface components {
              */
             storage_bytes: number;
         };
+        /** @description For the owner. */
         CopiedTo: {
             address: string;
             incoming: boolean;
@@ -7646,6 +7758,8 @@ export interface components {
              */
             status?: number | null;
         };
+        /** @enum {string} */
+        DeliveryState: "waiting" | "delivered" | "given_up";
         /** @enum {string} */
         DeliveryStatus: "waiting" | "delayed" | "delivered" | "failed";
         /** @enum {string} */
@@ -7970,7 +8084,7 @@ export interface components {
          * @description Stable, machine-readable error codes. Clients may match on these.
          * @enum {string}
          */
-        ErrorCode: "VALIDATION_FAILED" | "UNAUTHENTICATED" | "NETWORK_NOT_ALLOWED" | "INVALID_CREDENTIALS" | "INVALID_CODE" | "INVALID_LINK" | "MFA_REQUIRED" | "CONFIRMATION_NEEDED" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "CONFLICT" | "ADDRESS_TAKEN" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE" | "INTERNAL" | "LIMIT_REACHED" | "DOES_NOT_FIT" | "UNPAID" | "NO_PLAN" | "BILLING_ELSEWHERE";
+        ErrorCode: "VALIDATION_FAILED" | "UNAUTHENTICATED" | "NETWORK_NOT_ALLOWED" | "INVALID_CREDENTIALS" | "INVALID_CODE" | "INVALID_LINK" | "MFA_REQUIRED" | "CONFIRMATION_NEEDED" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "CONFLICT" | "ADDRESS_TAKEN" | "LIMIT_REACHED" | "DOES_NOT_FIT" | "UNPAID" | "NO_PLAN" | "BILLING_ELSEWHERE" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE" | "INTERNAL";
         /** @enum {string} */
         FalseNameAction: "warn" | "junk";
         Figure: {
@@ -8888,6 +9002,7 @@ export interface components {
                 id: string;
                 /** Format: uuid */
                 import?: string | null;
+                /** @description Writes only to people of the company, and gets mail only from them. */
                 inside_only: boolean;
                 invitation?: components["schemas"]["MailboxInvitation"] | null;
                 kind: components["schemas"]["MailboxKind"];
@@ -9374,8 +9489,17 @@ export interface components {
             }[];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
         ListResponse_RuleSender: {
-            data: components["schemas"]["RuleSender"][];
+            data: {
+                /** Format: date-time */
+                created_at: string;
+                /** Format: uuid */
+                id: string;
+                kind: components["schemas"]["RuleSenderKind"];
+                /** @description An address, or `@` and a domain. Its subdomains are not meant. */
+                sender: string;
+            }[];
             page: components["schemas"]["PageInfo"];
         };
         /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
@@ -9769,6 +9893,7 @@ export interface components {
             id: string;
             /** Format: uuid */
             import?: string | null;
+            /** @description Writes only to people of the company, and gets mail only from them. */
             inside_only: boolean;
             invitation?: components["schemas"]["MailboxInvitation"] | null;
             kind: components["schemas"]["MailboxKind"];
@@ -9926,6 +10051,10 @@ export interface components {
             app_passwords_allowed: boolean;
             /** @description The company asks for two-step sign-in. */
             asked: boolean;
+            /**
+             * @description Who gets copies of what arrives here and is sent, set up by the company. To be shown
+             *     always, if it is not empty.
+             */
             copied_to: components["schemas"]["CopiedTo"][];
             display_name?: string | null;
             /** Format: date-time */
@@ -10040,10 +10169,13 @@ export interface components {
         };
         MailCopies: {
             incoming: boolean;
+            /** @description Only an administrator of the company itself may. */
             may_change: boolean;
             outgoing: boolean;
+            /** Format: date-time */
             since?: string | null;
             state: components["schemas"]["RulesState"];
+            /** @description Empty: nobody gets copies. */
             to: components["schemas"]["Supervisor"][];
         };
         /** @enum {string} */
@@ -10051,7 +10183,9 @@ export interface components {
         /** @enum {string} */
         MailEncryption: "tls" | "starttls";
         MailFooter: {
+            /** @description Also under mail inside the company. Otherwise only under what leaves it. */
             everywhere?: boolean;
+            /** @description Plain text of 1 to 1,000 characters. Line breaks stay. */
             text: string;
         };
         MailImport: {
@@ -10347,7 +10481,7 @@ export interface components {
             next_try?: string | null;
             /** @description Whether it went to a server of somebody else. Absent before that is known. */
             other_server?: boolean | null;
-            reason?: ("other" | "try_later" | "unreachable" | "no_server" | "no_such_address" | "mailbox_full" | "too_large" | "not_wanted" | "insecure" | "folder" | "duplicate" | "sending_stopped") | null;
+            reason?: ("other" | "try_later" | "unreachable" | "no_server" | "no_such_address" | "mailbox_full" | "too_large" | "not_wanted" | "insecure" | "folder" | "duplicate" | "sending_stopped" | "rule_blocked_sender" | "rule_attachment" | "rule_inside_only") | null;
             /** Format: int64 */
             size?: number | null;
             /** @enum {string} */
@@ -10789,19 +10923,30 @@ export interface components {
              */
             total: number;
         };
+        /** @description The rules of a company for its mail. */
         MailRules: {
             attachments?: components["schemas"]["BlockedAttachments"] | null;
+            /** Format: date-time */
             changed_at?: string | null;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Mailboxes whose mail is copied to somebody.
+             */
             copied: number;
             footer?: components["schemas"]["MailFooter"] | null;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Mailboxes that write only to the inside, and get mail only from there.
+             */
             inside_only: number;
+            /** @description Only the company itself sets rules. Whoever is above it can switch parts off. */
             may_change: boolean;
             names?: components["schemas"]["ProtectedNames"] | null;
+            /** @description How many there are. Everything else about them is at `/mail-rules/senders`. */
             senders: components["schemas"]["RuleSenders"];
             spam: components["schemas"]["SpamStrictness"];
             state: components["schemas"]["RulesState"];
+            /** @description Endings that are worth blocking. */
             suggested_attachments: string[];
         };
         /** @description One entry in the settings of a mail program. */
@@ -11487,11 +11632,18 @@ export interface components {
         /** @enum {string} */
         PlanStatus: "active" | "retired";
         PlanToGive: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Beyond those of the plan, 0 to 10000. None if absent.
+             */
             extra_mailboxes?: number;
             /** Format: uuid */
             plan: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description What all mailboxes may hold together. Absent: only each mailbox has a limit, that of the
+             *     plan.
+             */
             storage_bytes?: number | null;
         };
         PortalRules: {
@@ -11530,11 +11682,14 @@ export interface components {
          */
         ProofNeeded: "none" | "code" | "private" | "mailbox" | "administrator";
         ProtectedName: {
+            /** @description 1 to 5 complete addresses that may use it, also private ones. */
             allowed: string[];
+            /** @description Of a person, at least two words. */
             name: string;
         };
         ProtectedNames: {
             action: components["schemas"]["FalseNameAction"];
+            /** @description 1 to 20. */
             people: components["schemas"]["ProtectedName"][];
         };
         /** @description For a page that nobody is signed in to. */
@@ -11774,7 +11929,10 @@ export interface components {
         };
         /** @enum {string} */
         Role: "SUPER_ADMIN" | "SUPPORT_AGENT" | "MASTER_RESELLER" | "RESELLER_ADMIN" | "RESELLER_STAFF" | "CUSTOMER_ADMIN" | "CUSTOMER_STAFF";
-        /** @enum {string} */
+        /**
+         * @description A part that can be switched off.
+         * @enum {string}
+         */
         RulePart: "footer" | "attachments" | "names" | "spam" | "senders" | "copies";
         RuleSender: {
             /** Format: date-time */
@@ -11782,6 +11940,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["RuleSenderKind"];
+            /** @description An address, or `@` and a domain. Its subdomains are not meant. */
             sender: string;
         };
         /** @enum {string} */
@@ -12110,8 +12269,6 @@ export interface components {
         StartImport: {
             mailboxes?: components["schemas"]["MailImportStartWith"];
         };
-        /** @enum {string} */
-        State: "waiting" | "delivered" | "given_up";
         Statement: {
             /** Format: int64 */
             cgst_minor: number;
@@ -12250,11 +12407,13 @@ export interface components {
             usage?: components["schemas"]["Usage"] | null;
             wallet?: components["schemas"]["WalletSummary"] | null;
         };
+        /** @description Who gets the copies. */
         Supervisor: {
             address: string;
             display_name?: string | null;
             /** Format: uuid */
             id: string;
+            /** @description `false`: that mailbox is suspended or deleted, so it gets no copies just now. */
             working: boolean;
         };
         /** @description What a seller enters. Whatever is empty or missing is not shown. */
@@ -12900,6 +13059,7 @@ export type Customer = components['schemas']['Customer'];
 export type CustomerCounts = components['schemas']['CustomerCounts'];
 export type Dashboard = components['schemas']['Dashboard'];
 export type Delivery = components['schemas']['Delivery'];
+export type DeliveryState = components['schemas']['DeliveryState'];
 export type DeliveryStatus = components['schemas']['DeliveryStatus'];
 export type Direction = components['schemas']['Direction'];
 export type DmarcDay = components['schemas']['DmarcDay'];
@@ -13203,7 +13363,6 @@ export type SignIn = components['schemas']['SignIn'];
 export type SignInStage = components['schemas']['SignInStage'];
 export type SpamStrictness = components['schemas']['SpamStrictness'];
 export type StartImport = components['schemas']['StartImport'];
-export type State = components['schemas']['State'];
 export type Statement = components['schemas']['Statement'];
 export type Subdomain = components['schemas']['Subdomain'];
 export type Subscription = components['schemas']['Subscription'];
@@ -15027,6 +15186,22 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponse_Customer"];
                 };
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -15054,6 +15229,22 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_Customer"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             409: {
@@ -15252,7 +15443,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponse_MailRules"];
                 };
             };
-            409: {
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15285,7 +15484,23 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponse_MailRules"];
                 };
             };
-            409: {
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15318,7 +15533,23 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponse_MailRules"];
                 };
             };
-            409: {
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15331,10 +15562,11 @@ export interface operations {
     get_customers_id_mail_rules_senders: {
         parameters: {
             query?: {
-                cursor?: string | null;
-                kind?: string | null;
-                limit?: number | null;
-                search?: string | null;
+                cursor?: string;
+                kind?: components["schemas"]["RuleSenderKind"];
+                limit?: number;
+                /** @description Part of the address or domain, in any case. */
+                search?: string;
             };
             header?: never;
             path: {
@@ -15352,7 +15584,15 @@ export interface operations {
                     "application/json": components["schemas"]["ListResponse_RuleSender"];
                 };
             };
-            409: {
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15377,6 +15617,14 @@ export interface operations {
             };
         };
         responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RuleSender"];
+                };
+            };
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -15385,7 +15633,31 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponse_RuleSender"];
                 };
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15401,6 +15673,7 @@ export interface operations {
             header?: never;
             path: {
                 id: string;
+                /** @description Its `id` */
                 sender: string;
             };
             cookie?: never;
@@ -15413,7 +15686,15 @@ export interface operations {
                 };
                 content?: never;
             };
-            409: {
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15569,7 +15850,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponse_GivenPlan"];
                 };
             };
-            409: {
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15602,7 +15883,31 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponse_GivenPlan"];
                 };
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15628,6 +15933,22 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
             };
             409: {
                 headers: {
@@ -20769,7 +21090,8 @@ export interface operations {
                 customer?: string;
                 domain?: string;
                 import?: string;
-                inside_only?: boolean | null;
+                /** @description Only those that are for the inside of the company, or only the others. */
+                inside_only?: boolean;
                 kind?: components["schemas"]["MailboxKind"];
                 limit?: number;
                 /** @description Only those that use 80 percent of their storage or more. */
@@ -21427,7 +21749,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponse_MailCopies"];
                 };
             };
-            409: {
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -21460,7 +21790,31 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponse_MailCopies"];
                 };
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -22439,6 +22793,8 @@ export interface operations {
                 customer?: string;
                 domain?: string;
                 import?: string;
+                /** @description Only those that are for the inside of the company, or only the others. */
+                inside_only?: boolean;
                 kind?: "person" | "shared";
                 /** @description Only those that use 80 percent of their storage or more. */
                 nearly_full?: boolean;
@@ -24223,6 +24579,22 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponse_Reseller"];
                 };
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -24250,6 +24622,22 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_Reseller"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             409: {
@@ -25027,7 +25415,7 @@ export interface operations {
             query?: {
                 cursor?: string;
                 limit?: number;
-                state?: components["schemas"]["State"];
+                state?: components["schemas"]["DeliveryState"];
             };
             header?: never;
             path?: never;
