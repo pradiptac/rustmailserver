@@ -1359,6 +1359,39 @@ async fn a_plan_that_shrinks_while_mailboxes_are_made_always_fits() {
     }
 }
 
+/// As above, but with the moment held open: a mailbox that is not committed yet counts.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_smaller_plan_waits_for_a_mailbox_that_is_being_made() {
+    let (w, key) = elsewhere().await;
+    let customer = w.customer(None).await;
+    let plan = plan(&w).await;
+    let domain = fill(&w, customer, 5).await;
+    let more = json!({"plan": plan, "extra_mailboxes": 1});
+    give(&w, &key, customer, more).await.expect(200);
+    let mut making = w.root.begin().await.unwrap();
+    sqlx::query("SELECT id FROM customer.customers WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(customer)
+        .execute(&mut *making)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes)
+         VALUES (gen_random_uuid(), $1, $2, 'late', 1)",
+    )
+    .bind(customer)
+    .bind(domain)
+    .execute(&mut *making)
+    .await
+    .unwrap();
+    let (reply, ()) = tokio::join!(give(&w, &key, customer, json!({"plan": plan})), async {
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        making.commit().await.unwrap();
+    });
+    reply.expect_error(409, "DOES_NOT_FIT");
+    assert_eq!(limits(&w, customer).await.1, 6);
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn everything_about_one_customer_at_once_never_blocks_each_other() {
