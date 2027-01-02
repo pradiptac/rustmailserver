@@ -8,14 +8,14 @@ does the steps of docs/19-selling-portal.md, answers get lost, and our programs 
 
 Uses the images PLATFORM_IMAGE (resellermail/platform:dev) and, with BINARIES=<folder>, newer
 programs from there. Containers of its own, named after SELLING_PREFIX (selling-), in a network
-with addresses for documentation. The other portal runs on this machine, outside of them."""
+of their own, SELLING_NET (10.219.7). The other portal runs on this machine, outside of them."""
 
-import base64, hashlib, hmac, http.client, http.server, imaplib, json, os, re, secrets, shutil, smtplib, socket, sqlite3, ssl
+import base64, hashlib, hmac, http.client, http.server, imaplib, ipaddress, json, os, re, secrets, shutil, smtplib, socket, sqlite3, ssl
 import struct, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request, uuid
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 os.chdir(ROOT)
-P, NET = os.environ.get("SELLING_PREFIX", "selling-"), os.environ.get("SELLING_NET", "192.0.2")
+P, NET = os.environ.get("SELLING_PREFIX", "selling-"), os.environ.get("SELLING_NET", "10.219.7")
 IMAGE, BINARIES = os.environ.get("PLATFORM_IMAGE", "resellermail/platform:dev"), os.environ.get("BINARIES")
 API, WORKER, NOTIFIER, BILLING = (f"resellermail-{name}" for name in ("api", "provisioning-worker", "notification-worker", "billing-worker"))
 PLACES = {"mail": 11, "pg": 31, "redis": 32, "mailpit": 33, API: 40, WORKER: 41, NOTIFIER: 42, BILLING: 43, "dns": 53}
@@ -168,8 +168,18 @@ def certificates():
     done.returncode and sys.exit(done.stderr)
 
 
+def free():
+    """Docker takes a network that this machine is in itself, and then nothing here reaches the internet."""
+    ours = ipaddress.ip_network(f"{NET}.0/24")
+    for line in subprocess.run(["ip", "-4", "route"], check=True, capture_output=True, text=True).stdout.splitlines():
+        place = line.split()[0]
+        if place != "default" and ipaddress.ip_network(place, strict=False).overlaps(ours):
+            sys.exit(f"{ours} is in use here ({line.strip()}). Choose another one with SELLING_NET.")
+
+
 def up():
     down()
+    free()
     docker("network", "create", "--subnet", f"{NET}.0/24", f"{P}net")
     os.chmod(folder, 0o755)
     certificates()
@@ -276,16 +286,25 @@ class Person:
 
 
 def accepts(email):
-    """The first administrator opens the link from the email and chooses a password."""
+    """The first administrator opens the link from the email and chooses a password. After a
+    request that was repeated there are two, and only the newest counts."""
+    page = f"http://{NET}.33:8025/api/v1/"
+
     def look():
-        page = f"http://{NET}.33:8025/api/v1/search?query=" + urllib.parse.quote(f'to:"{email}"')
-        with DIRECT.open(page) as reply:
-            return json.load(reply)["messages"]
-    found = until(f"the invitation of {email}", look, 60)
-    with DIRECT.open(f"http://{NET}.33:8025/api/v1/message/{found[0]['ID']}") as reply:
-        text = json.load(reply)["Text"]
-    link = re.search(r"#token=([A-Za-z0-9_-]+)", text)[1]
-    api("POST", "/auth/invitation/accept", {"token": link, "password": PASSWORD})
+        with DIRECT.open(page + "search?query=" + urllib.parse.quote(f'to:"{email}"')) as reply:
+            newest = json.load(reply)["messages"][:1]
+        if not newest:
+            return False
+        with DIRECT.open(page + f"message/{newest[0]['ID']}") as reply:
+            link = re.search(r"#token=([A-Za-z0-9_-]+)", json.load(reply)["Text"])[1]
+        try:
+            api("POST", "/auth/invitation/accept", {"token": link, "password": PASSWORD})
+            return True
+        except Refused as error:
+            if error.code != "INVALID_LINK":
+                raise
+            return False
+    until(f"{email} accepts the invitation", look, 60) or sys.exit(1)
     return Person(email).sign_in()
 
 
@@ -470,6 +489,7 @@ class Shop:
         done = subprocess.run(["python3", "scripts/selling-example.py", *args], env=self.env, capture_output=True, text=True, timeout=300)
         if bool(done.returncode) != fails:
             check(f"{' '.join(args)[:80]} {'is refused' if fails else 'works'}", done.stdout + done.stderr, "")
+            sys.exit(1)  # nothing after this would say anything
         return (done.stderr if fails else done.stdout).strip()
 
     def listen(self, secret):
@@ -607,16 +627,17 @@ def messages():
     check("the mailbox is named by its ID alone", [one["resource"] for one in shop.messages("mailbox.created")], [{"kind": "mailbox", "id": box}])
 
     print("      our worker is killed after the message has arrived and before it is noted")
+    other, last = companies["other"]["id"], "SELECT state, attempts FROM infrastructure.webhook_messages ORDER BY id DESC LIMIT 1"
     front.victim, came = NOTIFIER, front.came
-    admin.ask("DELETE", f"/mailboxes/{box}", {})
-    sql(f"UPDATE mail.mailboxes SET purge_at = now(), next_run_at = now() WHERE id = '{box}'")
-    until("the worker is dead", lambda: docker("inspect", "-f", "{{.State.Running}}", short(NOTIFIER)) == "false", 120)
-    hear("mailbox.deleted")
-    check("nothing is noted", sql("SELECT state, attempts FROM infrastructure.webhook_messages WHERE kind = 'mailbox.deleted'"), "waiting|1")
+    admin.ask("POST", f"/customers/{other}/suspend", {"reason": "admin"})
+    until("the worker is dead", lambda: docker("inspect", "-f", "{{.State.Running}}", short(NOTIFIER)) == "false")
+    hear("customer.suspended", 2)
+    check("nothing is noted", sql(last), "waiting|1")
     again(NOTIFIER)
     # It could still be on its way, so the next one waits two minutes.
-    until("it goes out again", lambda: sql("SELECT state, attempts FROM infrastructure.webhook_messages WHERE kind = 'mailbox.deleted'") == "delivered|2", 150)
-    check("came twice, and the example has it once", (front.came - came, len(shop.messages("mailbox.deleted"))), (2, 1))
+    until("it goes out again", lambda: sql(last) == "delivered|2", 150)
+    check("came twice, and the example has it once", (front.came - came, len([one for one in shop.messages("customer.suspended") if one["customer"] == other])), (2, 1))
+    admin.ask("POST", f"/customers/{other}/restore", {})
 
     new = admin.ask("POST", "/selling-webhook/secret", {})["secret"]
     hidden.append(new)
@@ -711,7 +732,7 @@ def main():
                                                    "aliases": 5, "api_access": False})["id"]
     # Exactly what docs/19 says.
     made = admin.ask("POST", "/api-keys", {
-        "name": "Shop", "permissions": ["plans:assign", "customers:read", "customers:manage", "resellers:read", "resellers:manage"],
+        "name": "Shop", "permissions": ["plans:assign", "billing:read", "customers:read", "customers:manage", "resellers:read", "resellers:manage"],
         "networks": [f"{HOST}/32"], "password": PASSWORD, "code": new_code(admin.secret),
         "expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 300 * 86400))})
     shop = Shop(made["key"])

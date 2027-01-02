@@ -23,7 +23,7 @@ Another portal, yours, takes the orders and the money. This platform does the ma
 1. **Turn it on.** In `.env` of the platform: `BILLING_ELSEWHERE=on` and `SELLING_PORTAL_URL=https://shop.example`, then `scripts/deploy.sh apply`. From then on nobody can order or pay here. Our portals lead customers to your address instead.
 2. **Make the plans** in the administrator's portal. What a plan includes never changes. For another offer make another plan, and retire the old one: who has it keeps it. Write the ID of each plan into your system.
 3. **Make an API key** in your account there, as a super administrator with two-step sign-in. Use an account only for this, because the key does what its person may do, and **ends when that person changes the password**.
-   - Permissions: `plans:assign`, `customers:read`, `customers:manage`, `resellers:read`, `resellers:manage`. For the [comparison each night](#each-night) also `usage:read`, `domains:read`, `mailboxes:read` if you want to show these.
+   - Permissions: `plans:assign`, `billing:read` (to read the list of plans), `customers:read`, `customers:manage`, `resellers:read`, `resellers:manage`. For the [comparison each night](#each-night) also `usage:read`, `domains:read`, `mailboxes:read` if you want to show these.
    - Networks: the address of your server. Without them no key can have `plans:assign`.
    - It ends after a year at most. [Before it ends](#a-new-key) its person gets an email.
 4. **Enter the address for messages**, see [below](#messages-from-us). Keep the secret that is shown: it is shown once.
@@ -59,7 +59,7 @@ You do not know then whether we have done it. **Send the same request again.** E
 | `PUT` | The second time changes nothing |
 | `DELETE` | The second time says the same: it is gone |
 | `POST /customers`, `POST /resellers` | With `external_id`: the second time `409`, and `fields.external_id` is **our ID** of the one that is there |
-| `POST .../first-administrator` | With the same address: the person gets a new link |
+| `POST .../first-administrator` | With the same address: the person gets a second email, and only the link in the newest one works |
 
 Put each request into a list in your own database before you send it, and take it out when the answer is there. Wait longer after each failure: 1, 2, 4 minutes, then every 15. Repeat after no answer, `429`, and every `5xx`. Never repeat another `4xx` without a change: a person has to look at it.
 
@@ -205,7 +205,7 @@ It has IDs only, never a name or an address. `reseller` takes the place of `cust
 | `customer.sending_blocked`, `customer.sending_allowed` | It cannot send, because mailboxes look stolen | Show it |
 | `abuse_case.opened`, `abuse_case.closed` | A mailbox or customer looks abused | Show it, or nothing |
 | `domain.verified`, `domain.deleted`, `domain.claim_expired` | Proven; deleted; never proven and so removed | The customer is ready, or not yet |
-| `mailbox.created`, `mailbox.deleted` | The `resource` is the mailbox | If you ask money for each |
+| `mailbox.created`, `mailbox.deleted` | The `resource` is the mailbox. Deleted means gone for good: 30 days after somebody deleted it, unless they wanted it at once, and a quarter of an hour more. Until then it can come back | If you ask money for each |
 | `reseller.suspended`, `reseller.restored`, `reseller.closed` | As for customers | As for customers |
 | `customer.share_given`, `customer.share_changed`, `customer.share_ended`, `reseller.total_given`, `reseller.total_changed`, `reseller.total_ended` | A reseller has given something to somebody below it. What you or the platform did is not told | Only to show it |
 | `platform.restored` | The platform came back from a backup. What you did in the last minutes or hours before may be lost | **Run the [comparison](#each-night) at once** |

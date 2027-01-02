@@ -75,10 +75,10 @@ class Platform:
             sys.exit(f"Nobody has the number {number} there.")
         return found[0]["id"]
 
-    def make(self, kind, number, **body):
+    def make(self, which, number, **body):
         """Our ID. Somebody who is there already, perhaps from a request whose answer got lost, is taken."""
         try:
-            return self.ask("POST", f"/{kind}", {"external_id": number, **body})["data"]["id"]
+            return self.ask("POST", f"/{which}", {"external_id": number, **body})["data"]["id"]
         except Refused as error:
             if error.code == "CONFLICT" and "external_id" in error.fields:
                 return error.fields["external_id"]
