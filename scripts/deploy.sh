@@ -905,16 +905,23 @@ knows_sign_in_rules() { # version
   local settings; settings="$(sed -n 's/^mail_setup=//p' "releases/$1/scripts/lib.sh")"
   ((${settings:-0} >= 22))
 }
+# Rules of a company for its mail came with these.
+knows_mail_rules() { # version
+  local settings; settings="$(sed -n 's/^mail_setup=//p' "releases/$1/scripts/lib.sh")"
+  ((${settings:-0} >= 23))
+}
 # What the version before does to them, as tried with 0.11.0: scripts/test-way-back.sh. Says
 # nothing if there are none, or if the upgrade never came to the database.
 unknown_to() { # version
   local what count found
-  ! knows_sign_in_rules "$1" || return 0
+  ! knows_mail_rules "$1" || return 0
   found="$(sql "SELECT to_regprocedure('infrastructure.unknown_before()') IS NOT NULL")" || return 1
   [[ "$found" == t ]] || return 0
   found="$(sql "SELECT what, how_many FROM infrastructure.unknown_before()")" || return 1
-  local newest='companies and resellers with rules|two-step sign-in|companies whose phones|mailboxes whose last change'
-  if knows_absences "$1"; then
+  local newest='companies and resellers with rules|two-step sign-in|companies whose phones|mailboxes whose last change|rules for their mail'
+  if knows_sign_in_rules "$1"; then
+    found="$(grep -F 'rules for their mail' <<<"$found" || true)"
+  elif knows_absences "$1"; then
     found="$(grep -E "$newest" <<<"$found" || true)"
   elif knows_groups "$1"; then
     found="$(grep -E "^automatic replies\||$newest" <<<"$found" || true)"
@@ -930,6 +937,7 @@ unknown_to() { # version
       "automatic replies") what+=". Those that are on answer until their last day, but none begins, and filters of their owners that rest for them do not come back" ;;
       "companies and resellers with rules for signing in") what+=". Nobody enforces them until the next upgrade, except the networks and locks that the mail server has already" ;;
       "mailboxes whose last change is not on the mail server yet, perhaps the end of such a rule") what+=". Wait some minutes and begin again: what the mail server still has of a rule stays there, and nobody but the next upgrade takes it away" ;;
+      "companies with rules for their mail") what+=". The mail server applies what it has, until somebody runs scripts/deploy.sh mail there: then only filters of people that are for the inside stay closed. Nobody can see or change the rules, and a mailbox that gets a new address, moves or comes back is not meant any more" ;;
       "companies whose phones synchronize by ActiveSync") what+=". These phones get nothing until the next upgrade" ;;
       "mailboxes that wait for the password of their owner") what+=". Their links do not work until the next upgrade, and may have expired by then. An administrator can set a password" ;;
     esac

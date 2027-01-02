@@ -54,7 +54,7 @@ reload_monitoring() {
 # Raise the number when stalwart_bootstrap.py sets something new: the next start or upgrade
 # gives every mail server all settings again.
 # shellcheck disable=SC2034 # for dev-up.sh and deploy.sh
-mail_setup=22
+mail_setup=23
 # What STALWART_SETUP says when a mail server has all of them: the number, and a sum of the lines
 # in .env that it gets only with them (scripts/add-node.sh). So a change of one of these gives it
 # all settings again.

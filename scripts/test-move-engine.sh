@@ -38,7 +38,7 @@ up() {
   docker run -d --name "${P}postgres" --network "${P}net" --network-alias postgres \
     --memory 2g --shm-size 256m -e POSTGRES_PASSWORD="$database" postgres:18 >/dev/null
   docker run -d --name "${P}mailpit" --network "${P}net" --network-alias outside \
-    --memory 200m -p "127.0.0.1:${PORTS}25:8025" axllent/mailpit:v1.35.1 >/dev/null
+    --memory 500m -p "127.0.0.1:${PORTS}25:8025" axllent/mailpit:v1.35.1 >/dev/null
   until docker exec "${P}postgres" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do sleep 1; done
   local number=1 name
   for name in source target; do

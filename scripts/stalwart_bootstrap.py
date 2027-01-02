@@ -9,13 +9,15 @@ dns         development only: asks the DNS server with the given address, and
 limits      limits how many recipients a sender reaches, and how much forwarded mail
             leaves for one domain: STALWART_FORWARDED_PER_HOUR (1000)
 sending     refuses a sender in a message that is not the mailbox itself or one of its
-            aliases, answers mail to closed mailboxes with an error at once, ends every
+            aliases, applies the rules of each company, answers mail to closed mailboxes with an error at once, ends every
             connection that hands in mail after 10 minutes, and opens port 587 beside 465
 own-domain  gives the signing keys of the platform's own domain names that no other
             server uses. With an address, mail for postmaster@ and abuse@ there,
             and for "postmaster" without a domain, goes to it
 session-limit  prints after how many seconds the server ends a connection that hands in
             mail, or "unknown". Needs only the provisioning key, in STALWART_KEY
+rules       prints the number of the rules for what people send, and "ok", or what is missing of
+            them. Needs only the provisioning key, in STALWART_KEY
 busy-times  prints whether people see when others are busy, "on" or "off". Needs only the
             provisioning key, in STALWART_KEY
 own-keys    prints the DNS records of these keys, as NAME=VALUE. Needs only the
@@ -108,7 +110,25 @@ HOUR = 60 * 60 * 1000
 # `everyone`       lists of which every mailbox is a member. No rule asks for it, so it is not in
 #                  KEPT: it tells a platform that was restored what it had forgotten.
 # `doors`          for each name of a list, the hidden name under which the server has it
-KEPT = ("elsewhere", "quiet-domains", "lists", "doors")
+#
+# Rules of a company for its mail. All have one value for each domain of a company, so that a
+# thousand companies are a thousand entries: a change loads all of them again.
+# `company`    all domains of the company, "|a.test|a2.test|". A domain that is not here has no
+#              rules, and nothing below is asked.
+# `footers`    text under what leaves the company; "html|domain" -> the same as HTML, escaped;
+#              "all|domain" -> "1" if it also goes under mail inside the company
+# `kinds`      endings of files that nobody gets or sends, "|exe|js|"
+# `blocked`    senders, "|person@bad.example|@worse.example|"
+# `allowed`    the same; an address wins against a blocked domain, if it is proven
+# `names`      one line for each name: "ann director|ann@a.test|ann@home.example|"
+# `junk-names` "|ann director=ann@a.test|ann director=ann@home.example|", lower case, only for a
+#              company that wants false names in the junk folder
+# `inside`     mailboxes that are only for mail inside the company: the number of each (what
+#              account_id says) and each of its addresses, "|17|ann@a.test|"
+# `copies`     who gets copies of the mail of whom, by number: "|in17=boss@a.test,chief@a.test|out17=boss@a.test|"
+# `spam`       "strict" or "gentle"
+KEPT = ("elsewhere", "quiet-domains", "lists", "doors", "company", "footers", "kinds", "blocked",
+        "allowed", "names", "junk-names", "inside", "copies", "spam")
 # The hidden names begin with this, also in crates/mail-engine/src/stalwart.rs.
 HIDDEN = "resellermail-list-"
 # For the route of a message. An error message about something that was sent from here
@@ -404,9 +424,8 @@ def limits():
 # crates/mail-engine/src/engine.rs. In the rules themselves, so that an older version of this
 # script, run again after a way back, takes it away with them. Raise it when a rule changes
 # in a way that something depends on.
-RULES = 3
+RULES = 4
 NUMBERED = f"# ResellerMail rules {RULES}\n"
-
 
 # Runs for mail of people who are signed in, also from the webmail. `Resent-From` and
 # `Resent-Sender` belong to mail that somebody passes on. Mail programs show
@@ -437,11 +456,24 @@ if eval "{name}_count > 0" {{
 """
 
 
-SENDER_RULE = f"""{NUMBERED}require ["variables", "envelope", "reject", "vnd.stalwart.expressions"];
-reject "451 4.3.0 The sender could not be checked. Please try again in a few minutes.";
-let "login" "to_lowercase(env.authenticated_as)";
+NEEDS = ('require ["variables", "envelope", "reject", "copy", "mime", "foreverypart", "replace",'
+         ' "extracttext", "vnd.stalwart.expressions", "vnd.stalwart.while"];\n')
+
+# A script that ends with an error lets the message pass, as it came. Only a refusal from
+# before counts then, and that one cannot be taken back for a message that the script changed
+# (crates/smtp/src/scripts/event_loop.rs). So where a footer may be added, the script gives the
+# message this sender first and the right one at the end. A quota of the queue with room for
+# nothing refuses what still has it: "452 4.3.1", so the mail program tries again.
+UNCHECKED = "unchecked@sender.invalid"
+QUOTA = "ResellerMail: a sender that was not checked"
+QUOTA_VALUE = {"enable": True, "key": {}, "match": {"match": {}, "else": f"sender == '{UNCHECKED}'"},
+               "size": 1}
+LATER = 'reject "451 4.3.0 The sender could not be checked. Please try again in a few minutes.";'
+
+# The same questions as in number 3. Only what follows from the answers is written down in
+# "ok" first, because more rules come after it.
+CHECK = f"""let "login" "to_lowercase(env.authenticated_as)";
 let "me" "account_id(login)";
-let "sent_as" "to_lowercase(envelope.from)";
 let "through" "account_id(sent_as)";
 let "addr" "to_lowercase(header.from.addr)";
 let "from" "account_id(addr)";
@@ -449,18 +481,367 @@ let "wild" "account_id('{NOBODY}' + email_part(addr, 'domain'))";
 let "known" "is_number(me) && me >= 0 && is_number(from) && is_number(wild) && is_number(through)";
 let "right" "count(header.from[*].addr[*]) == 1 && (addr == sent_as || addr == login || (from == me && wild != me))";
 {named_too("sender", "sender")}{named_too("again", "resent-from")}{named_too("others", "resent-sender")}"""
-SENDER_RULE += """if eval "known" {
-    if eval "key_exists('quiet-domains', email_part(addr, 'domain')) || key_exists('quiet-domains', email_part(sent_as, 'domain'))" {
+CHECK += """let "ok" "0";
+if eval "known" {
+    if eval "key_exists('quiet-domains', email_part(addr, 'domain')) || key_exists('quiet-domains', sent_at)" {
         reject "550 5.7.1 Mail from this domain cannot be sent yet. First its DNS records have to be set, as the customer portal shows them.";
+        stop;
     } elsif eval "right && from >= 0 && has_permission(from, 'emailSend') && has_permission(through, 'emailSend')" {
-        keep;
+        let "ok" "1";
     } elsif eval "sender_count == 0 && count(header.from[*].addr[*]) == 1 && count(envelope.to) == 1 && account_id(envelope.to) == me && header.from.addr == 'calendar-notification@' + email_part(env.authenticated_as, 'domain')" {
-        keep;
+        let "ok" "1";
     } else {
         reject "550 5.7.1 The sender must be the address of your mailbox or one of its aliases. Please correct it in your mail program.";
+        stop;
+    }
+}
+if eval "ok != 1" {
+    """ + LATER + """
+    stop;
+}
+"""
+
+
+# Parts that both directions share. "at" is the list of domains that get the message, "own"
+# the domains of the sender's company, "who" the domain of somebody signed in.
+LIST_OF = """let "at" "dedup(email_part(envelope.to, 'domain'))";
+let "at_count" "count(at)";
+let "to_count" "count(envelope.to)";
+"""
+# The members of a list and of a forwarding address are here already, not its own name.
+INSIDE_TO = """let "i" "0";
+while "i < at_count" {
+    let "d" "at[i]";
+    let "i" "i + 1";
+    let "walled" "key_get('inside', d)";
+    if eval "!is_empty(walled)" {
+        let "j" "0";
+        while "j < to_count" {
+            let "r" "envelope.to[j]";
+            let "j" "j + 1";
+            if eval "email_part(r, 'domain') == d" {
+                let "number" "account_id(r)";
+                if eval "!is_number(number)" {
+                    reject "451 4.3.0 The recipients could not be checked. Please try again in a few minutes.";
+                    stop;
+                }
+                if eval "contains(walled, '|' + number + '|') && (is_empty(who) || !contains(key_get('company', d), '|' + who + '|'))" {
+                    reject "550 5.7.1 Somebody among the recipients gets mail only from people of the own organisation.";
+                    stop;
+                }
+            }
+        }
     }
 }
 """
+# An allowed address wins against a blocked domain, if it is proven.
+BLOCKED = """let "addr_at" "email_part(addr, 'domain')";
+let "i" "0";
+while "i < at_count && !is_empty(addr)" {
+    let "no" "key_get('blocked', at[i])";
+    if eval "contains(no, '|' + addr + '|') || (contains(no, '|@' + addr_at + '|') && !(proven && contains(key_get('allowed', at[i]), '|' + addr + '|')))" {
+        reject "550 5.7.1 The organisation of the recipient does not accept mail from you.";
+        stop;
+    }
+    let "i" "i + 1";
+}
+"""
+KINDS = """let "i" "0";
+while "i < at_count" {
+    let "kinds" "kinds + key_get('kinds', at[i])";
+    let "i" "i + 1";
+}
+if eval "!is_empty(kinds)" {
+    let "parts" "0";
+    foreverypart {
+        let "parts" "parts + 1";
+        if eval "parts > 500" {
+            reject "550 5.7.1 This message has too many parts.";
+            stop;
+        }
+        let "file" "to_lowercase(attachment_name())";
+        let "n" "0";
+        # Windows leaves dots and spaces at the end of a name away.
+        while "n < 50 && (ends_with(file, '.') || ends_with(file, ' '))" {
+            let "file" "trim(file)";
+            if eval "ends_with(file, '.')" {
+                let "file" "strip_suffix(file, '.')";
+            }
+            let "n" "n + 1";
+        }
+        if eval "contains(file, '.') && contains(kinds, '|' + rsplit(file, '.')[0] + '|')" {
+            reject "550 5.7.1 Files of this kind are not accepted here: ${file}";
+            stop;
+        }
+    }
+}
+"""
+# Only adds a header, outside of the message, so the signature of the sender stays valid.
+# Words in any order, so "Director, Ann" is the same name as "Ann Director".
+# The empty word is there on both sides, so two spaces make no difference.
+WORDS = "sort(dedup(split(unicode_skeleton(to_lowercase({})), ' ') + ''), true)"
+NAMES = """let "called" "header.from.name";
+let "turned" "split_once(called, ',')";
+if eval "count(turned) == 2" {
+    let "called" "turned[1] + ' ' + turned[0]";
+}
+let "called" \"""" + WORDS.format("called") + """\";
+let "i" "0";
+while "i < at_count && !is_empty(header.from.name)" {
+    let "lines" "split(key_get('names', at[i]), '\\n')";
+    let "line_count" "count(lines)";
+    let "i" "i + 1";
+    let "j" "0";
+    while "j < line_count" {
+        let "line" "lines[j]";
+        let "j" "j + 1";
+        if eval "!is_empty(line) && """ + WORDS.format("split(line, '|')[0]") + """ == called && !contains(line, '|' + to_lowercase(header.from.addr) + '|')" {
+            let "x" "add_header('X-Resellermail-Warning', 'name')";
+            let "i" "at_count";
+            let "j" "line_count";
+        }
+    }
+}
+"""
+# The last of all: a copy leaves also if the script refuses afterwards.
+COPIES = """let "i" "0";
+while "i < at_count" {
+    let "d" "at[i]";
+    let "i" "i + 1";
+    let "watched" "key_get('copies', d)";
+    if eval "!is_empty(watched)" {
+        let "j" "0";
+        while "j < to_count" {
+            let "r" "envelope.to[j]";
+            let "j" "j + 1";
+            if eval "email_part(r, 'domain') == d" {
+                let "found" "split_once(watched, '|in' + account_id(r) + '=')";
+                if eval "count(found) == 2" {
+                    let "copies" "copies + ',' + split(found[1], '|')[0]";
+                }
+            }
+        }
+    }
+}
+if eval "!is_empty(copies)" {
+    let "them" "dedup(split(copies, ','))";
+    let "them_count" "count(them)";
+    let "i" "0";
+    while "i < them_count && i <= 20" {
+        let "boss" "them[i]";
+        let "boss_number" "account_id(boss)";
+        let "i" "i + 1";
+        let "has" "0";
+        let "j" "0";
+        while "j < to_count && has == 0" {
+            if eval "envelope.to[j] == boss || (is_number(boss_number) && boss_number >= 0 && account_id(envelope.to[j]) == boss_number)" {
+                let "has" "1";
+            }
+            let "j" "j + 1";
+        }
+        if eval "!is_empty(boss) && has == 0" {
+            redirect :copy :notify "NEVER" "${boss}";
+        }
+    }
+}
+"""
+
+# Never on something signed or encrypted, at any depth. A text of more than 2 MB
+# stays as it is: the memory for a script is 32 MB, and nobody can change that.
+FOOTER = """let "leaves" "key_exists('footers', 'all|' + sent_at)";
+let "i" "0";
+while "i < at_count" {
+    if eval "!contains(own, '|' + at[i] + '|')" {
+        let "leaves" "1";
+    }
+    let "i" "i + 1";
+}
+let "sealed" "0";
+if eval "!is_empty(foot) && leaves" {
+    let "parts" "0";
+    foreverypart {
+        let "parts" "parts + 1";
+        if anyof(header :mime :contains "Content-Type" ["multipart/signed", "encrypted", "pkcs7"], eval "parts > 500") {
+            let "sealed" "1";
+            break;
+        }
+    }
+    let "plain_done" "0";
+    let "html_done" "0";
+    foreverypart {
+        if eval "sealed == 0 && !is_attachment() && is_body() && mime_part_len() < 2000000" {
+            if allof(header :mime :contains "Content-Type" "text/html", eval "html_done == 0") {
+                let "text" "part.text";
+                let "html_done" "1";
+                let "ends" "rsplit_once(text, '</body>')";
+                let "html" "key_get('footers', 'html|' + sent_at)";
+                if eval "count(ends) == 2" {
+                    let "text" "ends[0] + '<hr><div>' + html + '</div></body>' + ends[1]";
+                } else {
+                    let "text" "text + '<hr><div>' + html + '</div>'";
+                }
+                replace :mime "Content-Type: text/html; charset=utf-8\\r\\n\\r\\n${text}\\r\\n";
+            } elsif allof(not header :mime :contains "Content-Type" ["text/html", "text/calendar"], eval "plain_done == 0") {
+                extracttext "text";
+                let "plain_done" "1";
+                let "flowed" "''";
+                if header :mime :contains "Content-Type" "format=flowed" {
+                    let "flowed" "'; format=flowed'";
+                }
+                if eval "!contains(text, '-----BEGIN PGP')" {
+                    replace :mime "Content-Type: text/plain; charset=utf-8${flowed}\\r\\n\\r\\n${text}\\r\\n-- \\r\\n${foot}\\r\\n";
+                }
+            }
+        }
+    }
+}
+"""
+
+SENDER_RULE = (
+    NUMBERED + NEEDS
+    + f"""let "sent_as" "to_lowercase(envelope.from)";
+let "sent_at" "email_part(sent_as, 'domain')";
+let "foot" "key_get('footers', sent_at)";
+if eval "is_empty(foot)" {{
+    {LATER}
+}} else {{
+    set "envelope.from" "{UNCHECKED}";
+}}
+"""
+    + CHECK + LIST_OF
+    + """let "own" "key_get('company', sent_at)";
+let "ruled" "!is_empty(own)";
+let "i" "0";
+while "i < at_count && !ruled" {
+    let "ruled" "key_exists('company', at[i])";
+    let "i" "i + 1";
+}
+if eval "ruled" {
+    let "who" "email_part(login, 'domain')";
+    let "i" "0";
+    let "walled" "contains(key_get('inside', who), '|' + me + '|') || contains(key_get('inside', sent_at), '|' + through + '|')";
+    let "home" "key_get('company', who)";
+    while "i < at_count && walled" {
+        if eval "!contains(home, '|' + at[i] + '|')" {
+            reject "550 5.7.1 You can write only to people of your organisation.";
+            stop;
+        }
+        let "i" "i + 1";
+    }
+    let "proven" "1";
+    """ + BLOCKED + INSIDE_TO + """let "kinds" "key_get('kinds', sent_at)";
+    """ + KINDS + """if eval "is_empty(own)" {
+        """ + NAMES + """}
+    """ + FOOTER + """let "copies" "''";
+    let "found" "split_once(key_get('copies', who), '|out' + me + '=')";
+    if eval "count(found) == 2" {
+        let "copies" "split(found[1], '|')[0]";
+    }
+    let "found" "split_once(key_get('copies', sent_at), '|out' + through + '=')";
+    if eval "count(found) == 2" {
+        let "copies" "copies + ',' + split(found[1], '|')[0]";
+    }
+    """ + COPIES + """}
+if eval "!is_empty(foot)" {
+    set "envelope.from" "${sent_as}";
+}
+keep;
+"""
+)
+
+# Mail without a sign-in. What a colleague sends through another one of our servers counts as
+# such, unless that server says that it came from a stranger (JUDGED).
+INCOMING_RULE = (
+    NUMBERED + NEEDS + LIST_OF
+    + """let "ruled" "0";
+let "i" "0";
+while "i < at_count && !ruled" {
+    let "ruled" "key_exists('company', at[i])";
+    let "i" "i + 1";
+}
+if eval "ruled" {
+    reject "451 4.3.0 This message could not be checked. Please try again later.";
+    let "who" "''";
+    if eval "key_exists('nodes', env.remote_ip) && env.helo_domain != 'passed-on.invalid'" {
+        let "who" "email_part(to_lowercase(envelope.from), 'domain')";
+    }
+    let "addr" "to_lowercase(header.from.addr)";
+    let "proven" "env.dmarc.result == 'pass' || (env.spf.result == 'pass' && email_part(to_lowercase(envelope.from), 'domain') == email_part(addr, 'domain'))";
+    """ + BLOCKED + INSIDE_TO + """let "kinds" "''";
+    """ + KINDS + NAMES + """let "copies" "''";
+    """ + COPIES + """}
+keep;
+"""
+)
+
+# What is new for one recipient. Before the questions of number 3, whose last step changes the
+# recipient. "allowed" is asked again at the end of the message, where DMARC is known.
+MORE = """let "to_at" "email_part(to, 'domain')";
+let "sent_as" "to_lowercase(envelope.from)";
+let "sent_at" "email_part(sent_as, 'domain')";
+let "login" "to_lowercase(env.authenticated_as)";
+if eval "key_exists('company', to_at) || (!is_empty(login) && (key_exists('company', sent_at) || key_exists('company', email_part(login, 'domain'))))" {
+    let "who" "email_part(login, 'domain')";
+    if eval "is_empty(login) && key_exists('nodes', env.remote_ip) && env.helo_domain != 'passed-on.invalid'" {
+        let "who" "sent_at";
+    }
+    let "no" "key_get('blocked', to_at)";
+    if eval "!is_empty(no) && !is_empty(sent_as) && (contains(no, '|' + sent_as + '|') || (contains(no, '|@' + sent_at + '|') && !contains(key_get('allowed', to_at), '|' + sent_as + '|')))" {
+        reject "550 5.7.1 The organisation of the recipient does not accept mail from you.";
+        stop;
+    }
+    if eval "contains(key_get('inside', to_at), '|' + account + '|') && (is_empty(who) || !contains(key_get('company', to_at), '|' + who + '|'))" {
+        reject "550 5.7.1 This mailbox gets mail only from people of its organisation.";
+        stop;
+    }
+    if eval "!is_empty(login)" {
+        let "walled" "contains(key_get('inside', who), '|' + account_id(login) + '|') || contains(key_get('inside', sent_at), '|' + account_id(sent_as) + '|')";
+        if eval "walled && !contains(key_get('company', who), '|' + to_at + '|')" {
+            reject "550 5.7.1 You can write only to people of your organisation.";
+            stop;
+        }
+    }
+}
+"""
+
+# Two domains in one message from outside, and one of them has rules: the sending server is asked
+# to bring the rest in a second message (RFC 5321, 4.5.3.1.10). So no rule touches another company.
+SPLIT_RULE = NUMBERED + """require ["reject"];
+reject "452 4.5.3 Too many recipients: one organisation at a time, please.";
+"""
+SPLIT = (
+    "is_empty(authenticated_as) && count(dedup(email_part(recipients, 'domain'))) > 1"
+    " && (key_exists('company', rcpt_domain) || key_exists('company', email_part(recipients[0], 'domain')))"
+    " && !contains(key_get('company', rcpt_domain), '|' + email_part(recipients[0], 'domain') + '|')"
+)
+
+# First of all routes: what leaves a mailbox that is for the inside only without the rules above,
+# from a filter of its owner or as an absence message.
+WALLED = (
+    "source != 'authenticated' && contains(key_get('inside', sender_domain), '|' + sender + '|')"
+    " && !contains(key_get('company', sender_domain), '|' + rcpt_domain + '|')"
+)
+
+# False names into the junk folder: a rule of the spam filter, because a script cannot choose the
+# folder. It compares exactly (capitals aside), and knows no letters that only look alike.
+_LIST = "key_get('junk-names', email_part(env_to[0], 'domain'))"
+_NAME = "'|' + to_lowercase(from.name) + '='"
+FALSE_NAME = (
+    f"!is_empty(from.name) && contains({_LIST}, {_NAME})"
+    f" && !contains({_LIST}, {_NAME} + to_lowercase(from) + '|')"
+)
+
+# How strict the spam filter is for a company, in points: five make a message junk.
+STRICTNESS = (("RM_STRICT", "strict", 2.0), ("RM_GENTLE", "gentle", -2.0))
+# Never into the junk folder, unless it is a false name. Only if the sender is proven: everybody
+# can write an address that a company trusts.
+_ALLOWED = "key_get('allowed', email_part(env_to[0], 'domain'))"
+ALLOWED = (
+    f"(contains({_ALLOWED}, '|' + to_lowercase(from) + '|') || contains({_ALLOWED}, '|@' + from.domain + '|'))"
+    " && ($DMARC_POLICY_ALLOW || ($SPF_ALLOW && env_from.domain == from.domain))"
+)
+
+
 # Without this the server accepts mail to a closed mailbox and returns it later, to an
 # address that is often forged. If the lookup of the account fails, that happens again.
 # "name+x@" of a list would get past its limit, and nobody needs it.
@@ -482,7 +863,7 @@ let "base" "split(email_part(to, 'local'), '+')[0] + '@' + email_part(to, 'domai
 let "writers" "key_get('lists', base)";
 let "door" "key_get('doors', base)";
 let "account" "account_id(to)";
-let "passed_on" "key_exists('moved', email_part(to, 'domain')) && !is_local_domain(email_part(to, 'domain'))";
+{MORE}let "passed_on" "key_exists('moved', email_part(to, 'domain')) && !is_local_domain(email_part(to, 'domain'))";
 if eval "starts_with(to, '{HIDDEN}')" {{
     reject "550 5.1.1 Mailbox does not exist.";
 }} elsif eval "is_empty(writers) && account >= 0 && !has_permission(account, 'emailReceive')" {{
@@ -519,37 +900,103 @@ UNKNOWN = (
 )
 
 
-def sending():
+# Each supervisor of the sender and of each recipient gets a copy: more than the three that the
+# server allows. And four times as many steps for a script as by default.
+SCRIPT_LIMITS = {"maxRedirects": 20, "maxOutMessages": 25, "maxCpuCycles": 4 * 1048576}
+
+
+def walled_first(rules):
+    """In front of all other routes, also of the one for a domain that has moved."""
+    rules = [rule for rule in rules if rule["if"] != WALLED]
+    return [{"if": WALLED, "then": "'resellermail-inside'"}, *rules]
+
+
+def provide_dead_end():
+    # A name that never exists (RFC 6761), so the message fails at once and for good. Not
+    # 'local': that one would deliver to another company on this server.
+    route = {
+        "description": "ResellerMail: what may not leave a mailbox for the inside only",
+        "host": "refused.invalid",
+        "port": 25,
+        "implicitTls": False,
+        "allowInvalidCerts": False,
+    }
+    provide("MtaRoute", "resellermail-inside", route, **{"@type": "Relay"})
+
+
+def spam_rule(tag, kind, condition, score):
+    """Updates of Stalwart's rules leave rules with other names alone."""
+    found = {"match": {"0": {"if": condition, "then": f"'{tag}'"}}, "else": "false"}
+    provide("SpamRule", tag, {"enable": True, "priority": 2000, "condition": found}, **{"@type": kind})
+    provide("SpamTag", tag, {"score": score}, by="tag", **{"@type": "Score"})
+
+
+def sending(step=lambda name: None):
+    """In this order the sender is checked at every moment, also if it stops half way. `step` is
+    for scripts/test-rules.py, which looks after each one."""
     # An entry that nobody asks for: a rule that names a list without any entry fails.
     for name in KEPT:
         keep_entry(name, "-", "-")
-    # The one for the sender last: until then the control plane sees no new number.
-    for name, description, contents in (
+    step("lists")
+    # Before the rule that counts on it. Nothing ever removes it: without it, a script that ends
+    # with an error would let a message pass that gets a footer.
+    provide("MtaQueueQuota", QUOTA, QUOTA_VALUE, by="description")
+    call("x:SieveSystemInterpreter/set", {"update": {"singleton": SCRIPT_LIMITS}})
+    spam_rule("RM_FALSE_NAME", "Any", FALSE_NAME, 200.0)
+    spam_rule("RM_ALLOWED", "Any", ALLOWED, -100.0)
+    for tag, word, points in STRICTNESS:
+        spam_rule(tag, "Any", f"key_get('spam', email_part(env_to[0], 'domain')) == '{word}'", points)
+    step("quota, limits, spam rules")
+    scripts = [
+        ("resellermail-split", "ResellerMail: one organisation at a time", SPLIT_RULE),
+        ("resellermail-incoming", "ResellerMail: rules of a company for what comes in", INCOMING_RULE),
         ("resellermail-unknown", "ResellerMail: names without a mailbox", UNKNOWN_RULE),
         ("resellermail-recipient", "ResellerMail: closed mailboxes, lists", RECIPIENT_RULE),
-        ("resellermail-sender", "ResellerMail: whose name may be used", SENDER_RULE),
-    ):
+    ]
+    # The one for the sender last: until then the control plane sees no new number.
+    last = ("resellermail-sender", "ResellerMail: whose name may be used", SENDER_RULE)
+    if last[0] not in {script["name"] for script in all_of("SieveSystemScript")}:
+        # A new server: a stage must never name a script that is not there.
+        scripts.append(last)
+
+    def write(name, description, contents):
         script = {"description": description, "isActive": True, "contents": contents}
         provide("SieveSystemScript", name, script)
+        step(name)
+
+    for script in scripts:
+        write(*script)
     signed_in = "!is_empty(authenticated_as)"
     # Big providers refuse mail without a date or number, and some printers send it.
     missing = {"match": {"0": {"if": f"local_port == 25 || {signed_in}", "then": "true"}}, "else": "false"}
     data = {
         "script": {
             "match": {"0": {"if": signed_in, "then": "'resellermail-sender'"}},
-            "else": "false",
+            "else": "'resellermail-incoming'",
         },
         "addDateHeader": missing,
         "addMessageIdHeader": missing,
     }
     call("x:MtaStageData/set", {"update": {"singleton": data}})
+    step("stage: data")
     recipient = {
         "script": {
-            "match": {"0": {"if": UNKNOWN, "then": "'resellermail-unknown'"}},
+            "match": {
+                "0": {"if": SPLIT, "then": "'resellermail-split'"},
+                "1": {"if": UNKNOWN, "then": "'resellermail-unknown'"},
+            },
             "else": "'resellermail-recipient'",
         }
     }
     call("x:MtaStageRcpt/set", {"update": {"singleton": recipient}})
+    step("stage: recipient")
+    provide_dead_end()
+    strategy = call("x:MtaOutboundStrategy/get", {"ids": ["singleton"]})["list"][0]["route"]
+    routes_now = {str(i): rule for i, rule in enumerate(walled_first(strategy["match"].values()))}
+    change = {"route": {"match": routes_now, "else": strategy["else"]}}
+    call("x:MtaOutboundStrategy/set", {"update": {"singleton": change}})
+    step("route")
+    write(*last)
     # Stalwart's own value, for ports 25, 465 and 587 alike. Written here because something
     # depends on it: who gets a mail is decided when its transfer ends, so an address goes to
     # somebody else only when all transfers from before have ended (mail.name_rest in the
@@ -586,6 +1033,27 @@ def print_session_limit():
     units = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400}
     known = all(parts)
     print(round(max(int(part[1]) * units[part[2]] for part in parts)) if known else "unknown")
+
+
+def print_rules():
+    """"4 ok", or the number and what is missing. Without the quota, a script that breaks would
+    let a message pass that nobody checked (see UNCHECKED)."""
+    scripts = {script["name"]: script for script in all_of("SieveSystemScript")}
+    sender = scripts.get("resellermail-sender") or {}
+    number = re.match(r"# ResellerMail rules (\d+)\n", sender.get("contents") or "")
+    quotas = [quota for quota in all_of("MtaQueueQuota") if quota["description"] == QUOTA]
+    stage = call("x:MtaStageData/get", {"ids": ["singleton"]})["list"][0]["script"]
+    first = next(iter(stage["match"].values()), {})
+    wrong = [
+        what
+        for what, right in (
+            ("sender", sender.get("isActive") and sender["contents"].strip() == SENDER_RULE.strip()),
+            ("stage", first == {"if": "!is_empty(authenticated_as)", "then": "'resellermail-sender'"}),
+            ("quota", any(all(quota.get(key) == value for key, value in QUOTA_VALUE.items()) for quota in quotas)),
+        )
+        if not right
+    ]
+    print(number[1] if number else "0", *(wrong or ["ok"]))
 
 
 def print_busy_times():
@@ -901,6 +1369,8 @@ def peers(*others):
         if part == "route":
             stays = f"is_local_domain(rcpt_domain) && !({SENT_ELSEWHERE})"
             rules = [{**rule, "if": stays} if rule["then"] == "'local'" else rule for rule in rules]
+            provide_dead_end()
+            rules = walled_first(rules)
         match = {str(i): rule for i, rule in enumerate(rules)}
         change[part] = {"match": match, "else": strategy[part]["else"]}
     call("x:MtaOutboundStrategy/set", {"update": {"singleton": change}})
@@ -944,8 +1414,7 @@ def peers(*others):
     # sender would land in junk. The first server has judged the mail already, but not
     # what its own customers send: they could write "ham" themselves. So "ham" counts
     # only under the name for judged mail. A stranger who writes it gains nothing,
-    # because "spam" weighs more. Updates of Stalwart's rules leave rules with other
-    # names alone.
+    # because "spam" weighs more.
     for tag, verdict, score in (("RM_NODE_SPAM", "spam", 200.0), ("RM_NODE_HAM", "ham", -100.0)):
         found = (
             f"name_lower == 'x-spam-score' && starts_with(value_lower, '{verdict},')"
@@ -953,13 +1422,7 @@ def peers(*others):
         )
         if verdict == "ham":
             found += f" && helo_domain == '{JUDGED}'"
-        rule = {
-            "enable": True,
-            "priority": 2000,
-            "condition": {"match": {"0": {"if": found, "then": f"'{tag}'"}}, "else": "false"},
-        }
-        provide("SpamRule", tag, rule, **{"@type": "Header"})
-        provide("SpamTag", tag, {"score": score}, by="tag", **{"@type": "Score"})
+        spam_rule(tag, "Header", found, score)
     # The default is 100. A move adds a flag to each message, and every server can
     # become its target.
     call("x:Email/set", {"update": {"singleton": {"maxFlagsPerEmail": 101}}})
@@ -1153,13 +1616,15 @@ def provisioning():
         # the mail of moved domains to another server of ours, but to no other address.
         **permissions(("MemoryLookupKeyValue",), ("Get", "Query", "Create", "Update", "Destroy")),
         "actionReloadLookupStores": True,
-        # Whether the server has the rules that something needs.
-        "sysSieveSystemScriptGet": True,
+        # Whether it passes mail on for a domain that has moved.
         "sysMtaOutboundStrategyGet": True,
         # After how long it ends a connection: doctor.sh asks.
         "sysMtaInboundSessionGet": True,
-        # For scripts/doctor.sh.
+        # For scripts/doctor.sh, the scripts also for the workers: whether the server has the
+        # rules that something needs.
         "sysCalendarGet": True,
+        **permissions(("SieveSystemScript", "MtaQueueQuota"), ("Get", "Query")),
+        "sysMtaStageDataGet": True,
     }
 
 
@@ -1357,6 +1822,7 @@ if __name__ == "__main__":
         "own-domain": (own_domain, None),
         "session-limit": (print_session_limit, 0),
         "busy-times": (print_busy_times, 0),
+        "rules": (print_rules, 0),
         "own-keys": (print_own_keys, 0),
         "events": (events, 1),
         "mail-log": (mail_log, 1),

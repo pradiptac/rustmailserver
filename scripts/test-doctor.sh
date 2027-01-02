@@ -234,7 +234,7 @@ world() {
   mkdir -p "$W/site"
   cp -a "$HERE/scripts" "$W/site/"
   # The mail server is asked for its keys here.
-  printf '%s\n' 'import os, sys' 'name = {"session-limit": "limit", "busy-times": "busy"}.get(sys.argv[1], "keys")' \
+  printf '%s\n' 'import os, sys' 'name = {"session-limit": "limit", "busy-times": "busy", "rules": "rules"}.get(sys.argv[1], "keys")' \
     'print(open(os.environ["W"] + "/site/" + name).read(), end="")' >"$W/site/scripts/stalwart_bootstrap.py"
   cd "$W/site"
   echo "node01 http://$AT:8081 mail.good.test $AT" >.mail-nodes
@@ -253,6 +253,7 @@ EOF
   printf 'postgres\napi\nprometheus\nalertmanager\n' | tee services >running
   echo 600 >limit
   echo off >busy
+  echo '4 ok' >rules
   echo list >countries
   # A job at the start that has done its work.
   echo job >>services
@@ -354,6 +355,9 @@ broken "no mail server" names "no mail server in .mail-nodes" rm .mail-nodes
 broken "Exchange is on" mail "Exchange is open at node01: /ews/exchange.asmx answers HTTP 401" faults exchange
 broken "one part of Exchange is open" mail "Exchange is open at node01: /mapi/emsmdb answers HTTP 401" faults mapi
 broken "ActiveSync at the wrong port" mail "Exchange is open at node01: /Microsoft-Server-ActiveSync answers HTTP 401" faults active-sync
+broken "the rule for the sender is from before" mail "node01 that stops forged senders is not as it has to be (rules 3, wrong: sender quota)" replace rules '.*' '3 sender quota'
+broken "nobody asks the rule for the sender" mail "stops forged senders is not as it has to be (rules 4, wrong: stage)" replace rules '.*' '4 stage'
+broken "nobody knows about the rule for the sender" mail "LOOK node01 does not say whether people can send only as themselves" rm rules
 broken "others see when people are busy" mail "node01 everybody with a mailbox can ask" replace busy '.*' on
 broken "nobody knows who sees busy times" mail "LOOK node01 does not say whether people see" rm busy
 broken "nobody knows about Exchange" mail "LOOK so nobody knows whether the addresses of Exchange are closed" faults closed-8081

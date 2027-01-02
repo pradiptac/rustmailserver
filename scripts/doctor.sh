@@ -447,6 +447,23 @@ check_busy_times() {
     esac
   done < <(cat .mail-nodes 2>/dev/null)
 }
+# Without the rule for the sender, everybody here could write in the name of everybody else.
+check_sender_rule() {
+  local name url prefix now
+  while read -r name url _; do
+    [[ -n "$name" && "$name" != \#* ]] || continue
+    prefix="$([[ "$name" == node01 ]] && echo STALWART || echo "STALWART_${name^^}")"
+    now="$(STALWART_URL="$url" STALWART_KEY="$(setting "${prefix}_API_KEY")" STALWART_NODE="$name" \
+      STALWART_PLATFORM_DOMAIN="$(setting STALWART_PLATFORM_DOMAIN)" python3 "$self/stalwart_bootstrap.py" rules 2>/dev/null)" || now=''
+    if [[ "$now" =~ ^[0-9]+\ ok$ ]]; then
+      ok "$name lets people send only as themselves (rules ${now% ok})"
+    elif [[ "$now" =~ ^([0-9]+)((\ (sender|stage|quota))+)$ ]]; then
+      WRONG "The rule at $name that stops forged senders is not as it has to be (rules ${BASH_REMATCH[1]}, wrong:${BASH_REMATCH[2]}). Set it again with $set_up."
+    else
+      LOOK "$name does not say whether people can send only as themselves. If the key is from an older version, set new keys with $set_up."
+    fi
+  done < <(cat .mail-nodes 2>/dev/null)
+}
 # An address that is given away rests for 15 minutes. That is only enough while no connection
 # from before can hand in mail for longer than that.
 check_session_limit() {
@@ -473,6 +490,7 @@ check_mail() {
     for address in ${at//,/ }; do mail_server "$address" "$public"; done
   done
   check_exchange
+  check_sender_rule
   check_busy_times
   check_session_limit
   # Many hosts block it until somebody asks them.
