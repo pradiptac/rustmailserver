@@ -1845,6 +1845,10 @@ async fn mail_rules_are_on_the_new_server_before_it_gets_mail() {
     lab.until(&worker, "finished").await;
     lab.provision().await;
     assert_eq!(inside(TARGET), number(TARGET));
+    // What is left on the old server belongs to nobody there. The comparison of each day finds it.
+    let engines = lab.servers.engines.iter();
+    let engines = engines.map(|(node, engine)| (node.as_str(), engine));
+    assert!(lab.w.rule_worker_on(engines).compare(SOURCE).await.unwrap());
     assert_eq!(inside(SOURCE), None);
 }
 

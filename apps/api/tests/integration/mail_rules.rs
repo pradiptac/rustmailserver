@@ -335,13 +335,9 @@ async fn nobody_else_sets_rules_and_those_above_can_end_them() {
         .execute(&c.w.root)
         .await
         .unwrap();
-    let above =
-        c.w.user(Home::Master(reseller), "MASTER_RESELLER_ADMIN")
-            .await;
+    let above = c.w.user(Home::Master(reseller), "MASTER_RESELLER").await;
     let above = c.w.sign_in(&above).await;
-    let other =
-        c.w.user(Home::Master(stranger), "MASTER_RESELLER_ADMIN")
-            .await;
+    let other = c.w.user(Home::Master(stranger), "MASTER_RESELLER").await;
     let other = c.w.sign_in(&other).await;
     let neighbour = c.w.customer(Some(reseller)).await;
     let neighbour_admin = c.w.user(Home::Customer(neighbour), "CUSTOMER_ADMIN").await;
@@ -505,7 +501,7 @@ async fn a_mailbox_for_the_inside_is_known_by_all_its_addresses() {
     // Closed for a while, and deleted: it stays in the list, and leaves it with the mailbox.
     c.call("DELETE", &c.mailbox("carla"), Value::Null)
         .await
-        .expect(200);
+        .expect(202);
     c.w.provision().await;
     c.write().await;
     assert!(c.list("inside").is_some(), "it can still come back");
@@ -524,7 +520,7 @@ async fn a_mailbox_for_the_inside_is_known_by_all_its_addresses() {
 async fn strangers_do_not_reach_the_inside_through_a_list() {
     let c = company().await;
     let (anna, carla) = (c.id("anna"), c.id("carla"));
-    let list = json!({"address": "all@example.com", "members": [anna, carla], "everyone": true});
+    let list = json!({"address": "all@example.com", "everyone": true});
     let list = c.call("POST", "/lists", list).await.expect(202);
     let list = format!("/lists/{}", id_of(list.data()));
     let sales = forward(&c.w, &c.token, "sales@example.com", &["carla@example.com"]).await;
@@ -639,21 +635,21 @@ async fn a_supervisor_who_leaves_gets_nothing_and_stops_no_mail() {
     let suspend = format!("{}/suspend", c.mailbox("ben"));
     c.call("POST", &suspend, json!({"reason": "admin"}))
         .await
-        .expect(200);
+        .expect(202);
     c.write().await;
     assert_eq!(c.list("copies"), None);
     let path = format!("{}/copies", c.mailbox("anna"));
     let shown = c.call("GET", &path, Value::Null).await.expect(200);
     assert_eq!(shown.data()["to"][0]["working"], false);
     let restore = format!("{}/restore", c.mailbox("ben"));
-    c.call("POST", &restore, Value::Null).await.expect(200);
+    c.call("POST", &restore, Value::Null).await.expect(202);
     c.w.provision().await;
     c.write().await;
     assert!(c.list("copies").is_some());
 
     // For good: also the rule is gone, and nobody new with that address gets anything.
     let gone = format!("{}?permanent=true", c.mailbox("ben"));
-    c.call("DELETE", &gone, Value::Null).await.expect(200);
+    c.call("DELETE", &gone, Value::Null).await.expect(202);
     c.write().await;
     assert_eq!(c.list("copies"), None);
     c.w.provision_and_rest().await;
