@@ -33,6 +33,7 @@ export function ManageBilling({ me, small }: { me: Viewer; small?: boolean }) {
 /** In place of a page that only whoever sells needs. */
 export function BillingMoved({ label, me }: { label: string; me: Viewer }) {
   const platform = me.tenant.kind === "platform";
+  const here = `Here you see your ${me.tenant.kind === "customer" ? "plan and how much of it is used" : "total and what is left of it"}.`;
   return (
     <>
       <PageHeader title={label} />
@@ -42,8 +43,8 @@ export function BillingMoved({ label, me }: { label: string; me: Viewer }) {
           {platform
             ? "Your other portal sells and bills: orders, prices, payments and renewals are there. Here you give plans to customers and totals to resellers."
             : me.selling_portal_url
-              ? "You order, pay and renew in the portal where you buy. Here you see your plan and how much of it is used."
-              : "Your provider tells you how to order and pay. Here you see your plan and how much of it is used."}
+              ? `You order, pay and renew in the portal where you buy. ${here}`
+              : `Your provider tells you how to order and pay. ${here}`}
         </p>
         <p>Mail goes on as before.</p>
       </Alert>
