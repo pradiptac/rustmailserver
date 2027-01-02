@@ -909,7 +909,10 @@ def app_passwords():
 
     made = ask("POST", "/mailbox-security/app-passwords", new("Phone", active_sync=True), cookie=page_of(late))
     rule(one, "mailboxes", two_step_days=3, networks=[])
-    sql(f"UPDATE mail.mailboxes SET two_step_due_at = now() - interval '1 minute', next_run_at = now() WHERE id = '{make_id(late)}'")
+    # As if the days had passed and the reminders had left: no trigger takes it for a new rule.
+    sql(f"""SET session_replication_role = replica;
+        UPDATE mail.mailboxes SET two_step_due_at = now() - interval '1 minute', two_step_told = 1,
+        two_step_told_at = now() - interval '25 hours', next_run_at = now() WHERE id = '{make_id(late)}'""")
     until("whose time is over, is locked", lambda: Phone(late).status() == 401)
     does_everything(late, made["password"])
     rule(one, "mailboxes", two_step_days=None, networks=[])
