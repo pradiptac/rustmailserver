@@ -736,7 +736,7 @@ if __name__ == "__main__":
         token = administrator()
         make_people()
         chosen = os.environ.get("ONLY", "").split(",")
-        for part in (ways_of_a_message, forged_and_unknown, lists, shared_and_second_names, refused_by_rules, visitors, protection, away, restart, cancelled, bans, private):
+        for part in (ways_of_a_message, forged_and_unknown, lists, shared_and_second_names, visitors, protection, away, restart, refused_by_rules, cancelled, bans, private):
             if chosen == [""] or part.__name__ in chosen:
                 part()
     finally:
