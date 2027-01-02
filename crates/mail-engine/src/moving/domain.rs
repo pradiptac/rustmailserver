@@ -88,6 +88,9 @@ async fn all_moved(client: &JmapClient) -> Result<Vec<Lookup>, MailError> {
     Ok(all)
 }
 
+/// The route of mail from a mailbox for the inside that would leave the company.
+const WALL: &str = "'resellermail-inside'";
+
 /// Whether the server of `client` can pass domains on to the server `target`.
 async fn check_way(client: &JmapClient, target: &str) -> Result<(), MailError> {
     #[derive(Deserialize)]
@@ -116,8 +119,11 @@ async fn check_way(client: &JmapClient, target: &str) -> Result<(), MailError> {
             let text = value["if"].as_str().unwrap_or_default();
             text.contains(&format!("key_exists('{MOVED}'"))
         };
-        // The first rule that applies counts.
-        if !mentions(&rule[property]["match"]["0"]) {
+        // The first rule that applies counts. Only the one for mailboxes that write to nobody
+        // outside may stand before it (`walled_first` in scripts/stalwart_bootstrap.py).
+        let rules = &rule[property]["match"];
+        let first = usize::from(rules["0"]["then"] == WALL);
+        if !mentions(&rules[first.to_string()]) {
             return Err(conflict("the source has no rules for moved domains"));
         }
     }
