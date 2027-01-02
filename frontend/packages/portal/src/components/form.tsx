@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { CANCELLED, codeOf } from "../lib/failure";
+import { planRefusal } from "../lib/refusals";
 import { ApiFailure, errorText } from "../lib/session";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -177,7 +178,7 @@ export function useSubmit(action: (data: FormData) => Promise<unknown>) {
     pending,
     fields,
     // A message next to its field needs no second one above the form.
-    message: homeless ?? (error && Object.keys(given).length === 0 ? errorText(error) : null),
+    message: [planRefusal(error), homeless].filter(Boolean).join(" ") || (error && Object.keys(given).length === 0 ? errorText(error) : null),
   };
 }
 

@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 import type { Me, SignIn, SupportGrant } from "./api-types";
 import { confirmed } from "./confirm";
 import { ApiFailure, codeOf } from "./failure";
+import { planRefusal } from "./refusals";
 import { closeCustomer, forgetSupport, grantFor, subscribe, type Opened } from "./support";
 
 export type { Me, SignIn };
@@ -272,4 +273,4 @@ export async function signOut() {
 }
 
 export const errorText = (error: unknown) =>
-  error instanceof ApiFailure ? error.message : "Something went wrong. Try again.";
+  planRefusal(error) ?? (error instanceof ApiFailure ? error.message : "Something went wrong. Try again.");
