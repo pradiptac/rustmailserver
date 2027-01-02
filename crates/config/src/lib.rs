@@ -1305,6 +1305,12 @@ mod tests {
             vars.push(("RM__SELLING__PORTAL_URL", url));
             load(&vars).map(|settings| settings.selling)
         };
+        // As Compose passes them on.
+        for (word, on) in [("on", true), ("off", false)] {
+            let mut vars = BASE.to_vec();
+            vars.push(("RM__SELLING__ELSEWHERE", word));
+            assert_eq!(load(&vars).unwrap().selling.elsewhere, on);
+        }
         let one = selling("production", "https://shop.example/plans").unwrap();
         assert!(one.elsewhere);
         assert!(selling("production", "").unwrap().elsewhere);

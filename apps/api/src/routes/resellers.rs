@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::{
     app::AppState,
     error::Result,
-    extract::{Body, Caller, ClientInfo, Id, Params, SignedIn, page_request},
+    extract::{Body, Caller, ClientInfo, Id, Params, page_request, present},
     limits,
 };
 
@@ -25,6 +25,8 @@ pub struct ListParams {
     parent: Option<Uuid>,
     /// Part of the name, in any case.
     search: Option<String>,
+    /// Exactly this number of another portal. Only for the platform.
+    external_id: Option<String>,
 }
 
 /// Resellers in your scope, newest first.
@@ -47,6 +49,7 @@ pub async fn list(
         status: params.status,
         parent: params.parent,
         search: params.search.filter(|text| !text.is_empty()),
+        external_id: params.external_id,
     };
     let page = state.tenants.resellers(&actor, &filter, page).await?;
     Ok(ListResponse {
@@ -65,6 +68,10 @@ pub struct CreateReseller {
     name: String,
     contact_email: Option<String>,
     contact_phone: Option<String>,
+    /// Your own number for it, only for the platform: 1 to 100 letters, digits and signs. A
+    /// second request with the same one makes no second reseller: `409`, and
+    /// `fields.external_id` is the ID of the first.
+    external_id: Option<String>,
 }
 
 /// Create a reseller.
@@ -87,6 +94,7 @@ pub async fn create(
         name: body.name,
         contact_email: body.contact_email,
         contact_phone: body.contact_phone,
+        external_id: body.external_id,
     };
     let data = state.tenants.create_reseller(&actor, new, &client).await?;
     Ok((StatusCode::CREATED, ApiResponse { data }))
@@ -113,6 +121,10 @@ pub struct ChangeTenant {
     contact_email: Option<String>,
     /// Empty text removes it.
     contact_phone: Option<String>,
+    /// Your own number for it, only for the platform. `null` removes it.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    external_id: Option<Option<String>>,
 }
 
 impl From<ChangeTenant> for Changes {
@@ -121,6 +133,7 @@ impl From<ChangeTenant> for Changes {
             name: body.name,
             contact_email: body.contact_email,
             contact_phone: body.contact_phone,
+            external_id: body.external_id,
         }
     }
 }
@@ -187,13 +200,16 @@ pub async fn restore(
 }
 
 /// Close a reseller that has no open customers or resellers. Keeps all data.
+///
+/// With an API key only if another portal sells and bills. Ends its total, which restoring does
+/// not bring back.
 #[utoipa::path(post, path = "/api/v1/resellers/{id}/close", tag = "resellers",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Reseller>), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 409, body = ApiError)))]
 pub async fn close(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
 ) -> Result<ApiResponse<Reseller>> {

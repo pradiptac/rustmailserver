@@ -91,7 +91,8 @@ pub struct SignedIn(pub Identity);
 
 /// A user who is completely signed in, or an API key that acts for one. The
 /// handler must check a permission. Never for the caller's own account,
-/// passwords, users, API keys or money.
+/// passwords, users, API keys or money. Two exceptions need `plans:assign`: who administers a new
+/// tenant first, and which plan another portal has sold.
 pub struct Caller(pub Identity);
 
 /// Whoever the request is from, by access token or API key.

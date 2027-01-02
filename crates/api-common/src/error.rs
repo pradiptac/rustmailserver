@@ -121,6 +121,24 @@ impl ApiError {
         error
     }
 
+    /// For another reason than an invalid request, with what each field has to do with it.
+    pub fn with_fields<F, M>(
+        code: ErrorCode,
+        message: impl Into<String>,
+        fields: impl IntoIterator<Item = (F, M)>,
+    ) -> Self
+    where
+        F: Into<Cow<'static, str>>,
+        M: Into<String>,
+    {
+        let mut error = Self::new(code, message);
+        error.error.fields = fields
+            .into_iter()
+            .map(|(field, text)| (field.into(), text.into()))
+            .collect();
+        error
+    }
+
     pub fn rate_limited(retry_after: u64) -> Self {
         let mut error = Self::new(
             ErrorCode::RateLimited,

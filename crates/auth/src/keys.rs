@@ -133,6 +133,23 @@ fn valid_permissions(
     Ok(permissions)
 }
 
+/// Whoever has such a key can give plans and block customers, so it works only from the servers
+/// of the portal that sells.
+fn few_addresses(networks: &[IpNetwork]) -> Result<(), AuthError> {
+    let narrow = |network: &IpNetwork| match network {
+        IpNetwork::V4(network) => network.prefix() >= 24,
+        IpNetwork::V6(network) => network.prefix() >= 64,
+    };
+    if networks.is_empty() || !networks.iter().all(narrow) {
+        return Err(invalid(
+            "networks",
+            "A key that gives plans needs the addresses of the servers that use it. A network may \
+             be at most /24 wide, or /64 for IPv6.",
+        ));
+    }
+    Ok(())
+}
+
 /// In one form, each once. A field `networks` is what an error names.
 pub fn valid_networks(networks: &[String]) -> Result<Vec<IpNetwork>, AuthError> {
     if networks.len() > MAX_NETWORKS {
@@ -243,6 +260,9 @@ impl Auth {
         let name = valid_name(&new.name)?;
         let permissions = valid_permissions(identity, &new.permissions)?;
         let networks = valid_networks(&new.networks)?;
+        if new.permissions.contains(&Permission::PlansAssign) {
+            few_addresses(&networks)?;
+        }
         valid_expiry(new.expires_at)?;
         let verified = self
             .confirm_user(identity, Some(&new.password), new.code.as_deref(), client)
@@ -407,7 +427,7 @@ impl Auth {
 
 #[cfg(test)]
 mod tests {
-    use super::{network, valid_expiry};
+    use super::{few_addresses, network, valid_expiry};
     use time::{Duration, OffsetDateTime};
 
     #[test]
@@ -432,6 +452,19 @@ mod tests {
         ] {
             assert!(network(text).is_none(), "{text}");
         }
+    }
+
+    #[test]
+    fn a_key_that_gives_plans_works_from_few_addresses() {
+        let few = |texts: &[&str]| {
+            let networks: Vec<_> = texts.iter().map(|text| network(text).unwrap()).collect();
+            few_addresses(&networks).is_ok()
+        };
+        assert!(few(&["192.0.2.7", "198.51.100.0/24", "2001:db8::/64"]));
+        assert!(!few(&[]));
+        assert!(!few(&["192.0.2.7", "198.51.100.0/23"]));
+        assert!(!few(&["2001:db8::/63"]));
+        assert!(!few(&["0.0.0.0/0"]));
     }
 
     #[test]

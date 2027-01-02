@@ -66,6 +66,9 @@ pub enum BillingError {
     /// Its seller does not offer this to the buyer. The same care applies.
     #[error("not for sale")]
     NoPrice(Buyer),
+    /// Another portal sells, so nothing is ordered, priced or paid here.
+    #[error("another portal sells and bills")]
+    Elsewhere,
     /// The PDF file of a document.
     #[error("the file is not written yet")]
     NotWritten,
@@ -103,6 +106,8 @@ impl From<TenantError> for BillingError {
             TenantError::Invalid { field, message } => Self::Invalid { field, message },
             TenantError::Rbac(error) => Self::Rbac(error),
             TenantError::Database(error) => Self::Database(error),
+            // Only creating or changing a tenant ends like this.
+            TenantError::ExternalIdTaken(_) => Self::Data("external ID of a tenant"),
             TenantError::Data(what) => Self::Data(what),
         }
     }
@@ -119,6 +124,21 @@ pub(crate) const NOT_FOR_SALE: BillingError = BillingError::Invalid {
 pub struct Billing {
     auth: Arc<Auth>,
     online: bool,
+    elsewhere: bool,
+}
+
+/// What another portal does must not change under our own billing, or the other way round.
+pub(crate) const ONLY_ELSEWHERE: BillingError = BillingError::Conflict(
+    "This is only possible with BILLING_ELSEWHERE=on: until then this platform bills itself.",
+);
+
+/// Asked after the permission, so whoever may not do it anyway hears only that.
+pub(crate) fn sold_here(elsewhere: bool) -> Result<(), BillingError> {
+    if elsewhere {
+        Err(BillingError::Elsewhere)
+    } else {
+        Ok(())
+    }
 }
 
 /// Said before somebody is asked for money that could not arrive.
@@ -130,6 +150,7 @@ impl Billing {
         Self {
             auth,
             online: false,
+            elsewhere: false,
         }
     }
 
@@ -138,6 +159,29 @@ impl Billing {
     pub const fn with_online_payment(mut self) -> Self {
         self.online = true;
         self
+    }
+
+    /// Another portal sells and bills: nothing can be ordered here, and plans can be given.
+    #[must_use]
+    pub const fn sold_elsewhere(mut self) -> Self {
+        self.elsewhere = true;
+        self
+    }
+
+    /// For what would order, price or cancel something. See [`sold_here`].
+    async fn begin_sale(
+        &self,
+        actor: &Identity,
+        needs: Permission,
+    ) -> Result<ScopedTx, BillingError> {
+        let tx = self.begin(actor, needs).await?;
+        sold_here(self.elsewhere)?;
+        Ok(tx)
+    }
+
+    /// For what only another portal decides. Asked after the tenant was found.
+    pub(crate) fn require_elsewhere(&self) -> Result<(), BillingError> {
+        self.elsewhere.then_some(()).ok_or(ONLY_ELSEWHERE)
     }
 
     fn require_online(&self) -> Result<(), BillingError> {

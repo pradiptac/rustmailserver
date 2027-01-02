@@ -62,7 +62,11 @@ async fn main() -> anyhow::Result<()> {
             }
         };
         let watch = Watch::new(Db::new(pool.clone()), sealer()?, settings.portals()?);
-        let worker = Worker::new(Db::new(pool), Emails::new(sealer()?, settings.portals()?));
+        let mut worker = Worker::new(Db::new(pool), Emails::new(sealer()?, settings.portals()?));
+        if settings.selling.elsewhere {
+            tracing::info!("selling.elsewhere: another portal bills, so nothing is renewed here");
+            worker = worker.sold_elsewhere();
+        }
         let check = Box::new(BooksCheck(worker.clone()));
         let jobs = async move {
             tokio::select! {

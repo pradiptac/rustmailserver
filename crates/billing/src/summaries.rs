@@ -65,6 +65,24 @@ pub(crate) async fn note(
     Ok(())
 }
 
+/// Another portal bills now, so what still waits would be wrong: nothing is renewed or blocked.
+pub(crate) async fn forget_waiting(db: &Db) -> Result<bool, BillingError> {
+    let mut tx = db.begin_system().await?;
+    let gone = sqlx::query!("DELETE FROM billing.summary_entries WHERE sent_at IS NULL")
+        .execute(tx.conn())
+        .await?
+        .rows_affected();
+    // Nobody tries these again, so the alarm about them would never end.
+    sqlx::query!("UPDATE billing.subscriptions SET failures = 0 WHERE failures > 0")
+        .execute(tx.conn())
+        .await?;
+    tx.commit().await?;
+    if gone > 0 {
+        tracing::info!(count = gone, "not told, because another portal bills now");
+    }
+    Ok(false)
+}
+
 struct Entry {
     id: Uuid,
     customer: String,

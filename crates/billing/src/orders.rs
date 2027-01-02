@@ -883,6 +883,16 @@ async fn target(
 const ENDED: BillingError =
     BillingError::Conflict("This subscription has ended. Order a new one instead.");
 
+/// Needs the lock of the customer.
+async fn has_given_plan(conn: &mut PgConnection, customer: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM billing.given_plans WHERE customer_id = $1) AS "has!""#,
+        customer
+    )
+    .fetch_one(conn)
+    .await
+}
+
 impl Billing {
     pub async fn subscriptions(
         &self,
@@ -929,7 +939,7 @@ impl Billing {
         customer: Option<Uuid>,
         wanted: &Wanted,
     ) -> Result<(Caller, SystemTx), BillingError> {
-        let tx = self.begin(actor, Permission::BillingManage).await?;
+        let tx = self.begin_sale(actor, Permission::BillingManage).await?;
         valid(wanted)?;
         let customer = customer
             .or(actor.tenant.customer_id())
@@ -937,7 +947,14 @@ impl Billing {
                 field: "customer",
                 message: "Say which customer the subscription is for.",
             })?;
-        Caller::new(actor, tx, customer).await
+        let (caller, mut tx) = Caller::new(actor, tx, customer).await?;
+        // Only while the switch is off again. It would pay for what does not count.
+        if has_given_plan(tx.conn(), caller.customer).await? {
+            return Err(BillingError::Conflict(
+                "This customer has a plan from another portal. It has to end first.",
+            ));
+        }
+        Ok((caller, tx))
     }
 
     /// The exact amount of an order. Changes nothing.
@@ -1049,7 +1066,7 @@ impl Billing {
         id: Uuid,
         wanted: &Wanted,
     ) -> Result<Quote, BillingError> {
-        let tx = self.begin(actor, Permission::BillingManage).await?;
+        let tx = self.begin_sale(actor, Permission::BillingManage).await?;
         valid(wanted)?;
         let (caller, mut tx, open) = target(actor, tx, id).await?;
         let open = open.ok_or(ENDED)?;
@@ -1069,7 +1086,7 @@ impl Billing {
         key: &str,
         client: &Client,
     ) -> Result<Subscription, BillingError> {
-        let tx = self.begin(actor, Permission::BillingManage).await?;
+        let tx = self.begin_sale(actor, Permission::BillingManage).await?;
         valid_key(key)?;
         valid(wanted)?;
         let (caller, mut tx, open) = target(actor, tx, id).await?;
@@ -1153,7 +1170,7 @@ impl Billing {
         id: Uuid,
         client: &Client,
     ) -> Result<Subscription, BillingError> {
-        let tx = self.begin(actor, Permission::BillingManage).await?;
+        let tx = self.begin_sale(actor, Permission::BillingManage).await?;
         let (caller, mut tx, open) = target(actor, tx, id).await?;
         let open = open.ok_or(ENDED)?;
         if open.cancelled {
@@ -1181,7 +1198,7 @@ impl Billing {
         id: Uuid,
         client: &Client,
     ) -> Result<Subscription, BillingError> {
-        let tx = self.begin(actor, Permission::BillingManage).await?;
+        let tx = self.begin_sale(actor, Permission::BillingManage).await?;
         let (caller, mut tx, open) = target(actor, tx, id).await?;
         let open = open.ok_or(ENDED)?;
         if !open.cancelled {

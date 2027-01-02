@@ -190,6 +190,7 @@ case "$*" in
   "compose ps -aq --status exited") cat "$W/site/ended" ;;
   *BACKUP*|*backup_servers*) cat "$W/site/backups" ;;
   *backup_jobs*files*) cat "$W/site/files" ;;
+  *given_plans*) cat "$W/site/given" ;;
   *promtool*) cat "$W/site/firing" ;;
   "inspect "*RestartPolicy*) cat "$W/site/ended" ;;
   "inspect "*) cat "$W/site/containers" ;;
@@ -262,6 +263,7 @@ EOF
   printf '/x-api-1|registry.test/platform:1.0.0@sha256:aa|healthy|0|1000|127.0.0.1:8000 \n/x-stalwart-1|resellermail/stalwart:1.3.2-agpl||0|1000|0.0.0.0:25 [::]:465 \n' >containers
   printf 'platform 3 20 1\nnode01 0 190 0\n' >backups
   echo 1 >files
+  echo 0 >given
   : >firing
   echo 'type filter hook input priority filter; policy drop;' >nft
   echo yes >clock
@@ -435,6 +437,8 @@ broken "never a test restore" backups "restored a backup of node01 as a test yet
 broken "database without backup" backups "Nobody saves the database node01" replace backups node01 node07
 broken "settings not saved" backups "settings and certificates were not saved" replace files 1 0
 
+broken "plans of another portal that is switched off" selling "3 customers and resellers have a plan or total from another portal" replace given 0 3
+broken "database that says nothing about plans" selling "LOOK does not say whether customers have plans" replace given 0 ''
 broken "no monitoring" alarms "monitoring does not run" replace running prometheus ''
 broken "alarms to nobody" alarms "Alarms go nowhere" replace .env '^ALERT_EMAIL.*' ''
 broken "no watchdog" alarms "whole server is down" replace .env '^ALERT_WATCHDOG.*' ''

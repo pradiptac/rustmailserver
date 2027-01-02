@@ -32,6 +32,7 @@ Both `resellers` and `customers` have:
 | `suspension_reason` | `billing`, `abuse` or `admin`; only while suspended |
 | `status_rank` | Authority of whoever suspended or closed the tenant; empty while active |
 | `contact_email`, `contact_phone` | Optional |
+| `external_id` | Number of another portal that sells, unique. Two requests at the same moment with one number make one tenant |
 | `updated_at` | Last change |
 
 ### Locks

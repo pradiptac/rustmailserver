@@ -123,6 +123,11 @@ impl From<TenantError> for Failure {
     fn from(error: TenantError) -> Self {
         match error {
             TenantError::Moving(message) => Self(ApiError::new(ErrorCode::Conflict, message)),
+            TenantError::ExternalIdTaken(owner) => Self(ApiError::with_fields(
+                ErrorCode::Conflict,
+                "This external ID is in use already. `fields` says by which customer or reseller.",
+                [("external_id", owner.to_string())],
+            )),
             other => UserError::from(other).into(),
         }
     }
@@ -256,6 +261,10 @@ impl From<BillingError> for Failure {
             BillingError::NoPrice(_) => ApiError::new(
                 ErrorCode::Conflict,
                 "This plan is not for sale here at the moment.",
+            ),
+            BillingError::Elsewhere => ApiError::new(
+                ErrorCode::BillingElsewhere,
+                "Another portal sells and bills for this platform, so this is not done here.",
             ),
             BillingError::NotWritten => ApiError {
                 retry_after: Some(FILE_SECONDS),

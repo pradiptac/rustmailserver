@@ -1,13 +1,14 @@
 use resellermail_audit::Action;
 use resellermail_core::{Client, Page, PageRequest, ResellerId};
-use resellermail_rbac::{Identity, Permission, ScopedTx, Tenant};
+use resellermail_rbac::{Identity, Permission, ScopedTx, Tenant, TenantKind};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::{
     Changes, Current, Entry, SuspensionReason, TenantError, TenantStatus, Tenants, active_parent,
-    open_parent, page_of, resolve_reseller, valid_name,
+    free_external_id, is_taken, may_use_external_ids, open_parent, page_of, resolve_reseller,
+    valid_name,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -21,6 +22,8 @@ pub enum ResellerKind {
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct Reseller {
     pub id: Uuid,
+    /// Number of another portal. Only the platform sees it.
+    pub external_id: Option<String>,
     pub kind: ResellerKind,
     /// Master reseller above. Absent if there is none in your scope.
     pub parent: Option<Uuid>,
@@ -33,6 +36,10 @@ pub struct Reseller {
     /// What is in its wallet. Absent if you may not see bills, or if it is not
     /// directly below you.
     pub balance_minor: Option<i64>,
+    /// Since then it can give away nothing more of its total, because something is not paid. Its
+    /// customers go on. Absent if you may not see bills.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub billing_blocked_at: Option<time::OffsetDateTime>,
     pub status: TenantStatus,
     pub suspension_reason: Option<SuspensionReason>,
     #[serde(with = "time::serde::rfc3339")]
@@ -46,6 +53,8 @@ struct Row {
     parent_name: Option<String>,
     customers: i64,
     balance_minor: Option<i64>,
+    billing_blocked_at: Option<time::OffsetDateTime>,
+    external_id: Option<String>,
     name: String,
     contact_email: Option<String>,
     contact_phone: Option<String>,
@@ -59,6 +68,8 @@ impl TryFrom<Row> for Reseller {
     fn try_from(row: Row) -> Result<Self, TenantError> {
         Ok(Self {
             id: row.id,
+            external_id: row.external_id,
+            billing_blocked_at: row.billing_blocked_at,
             kind: match row.kind.as_str() {
                 "master" => ResellerKind::Master,
                 "reseller" => ResellerKind::Reseller,
@@ -90,6 +101,8 @@ pub struct NewReseller {
     pub name: String,
     pub contact_email: Option<String>,
     pub contact_phone: Option<String>,
+    /// Number of another portal. Only the platform gives one.
+    pub external_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -98,6 +111,8 @@ pub struct ResellerFilter {
     pub parent: Option<Uuid>,
     /// Part of the name.
     pub search: Option<String>,
+    /// Exactly this number of another portal. Only for the platform.
+    pub external_id: Option<String>,
 }
 
 /// Newest first. `id` narrows the result to one reseller.
@@ -121,6 +136,9 @@ async fn select(
                (SELECT w.balance_minor FROM reseller.reseller_wallets w
                 WHERE w.reseller_id = r.id AND $9 AND ($1 OR $2 IN (r.id, r.parent_id)))
                    AS balance_minor,
+               (SELECT t.blocked_at FROM billing.reseller_totals t
+                WHERE t.reseller_id = r.id AND $10) AS billing_blocked_at,
+               CASE WHEN $1 THEN r.external_id END AS external_id,
                r.name, r.contact_email, r.contact_phone, r.status, r.suspension_reason, r.created_at
         FROM reseller.resellers r
         WHERE ($1 OR r.id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
@@ -130,6 +148,7 @@ async fn select(
           AND ($5::uuid IS NULL OR r.parent_id = $5)
           AND ($6::text IS NULL OR strpos(lower(r.name), lower($6)) > 0)
           AND ($7::uuid IS NULL OR r.id < $7)
+          AND ($11::text IS NULL OR r.external_id = $11)
         ORDER BY r.id DESC LIMIT $8
         "#,
         scope.all,
@@ -141,6 +160,8 @@ async fn select(
         page.before,
         page.limit + 1,
         actor.has(Permission::BillingRead),
+        actor.has(Permission::BillingRead) || actor.has(Permission::PlansAssign),
+        filter.external_id.as_deref(),
     )
     .fetch_all(tx.conn())
     .await
@@ -200,6 +221,9 @@ impl Tenants {
         if let Some(parent) = filter.parent {
             resolve_reseller(&mut tx, parent).await?;
         }
+        if filter.external_id.is_some() {
+            may_use_external_ids(actor)?;
+        }
         let rows = select(&mut tx, actor, None, filter, page).await?;
         tx.commit().await?;
         page_of(Page::from_rows(rows, page.limit, |row| row.id))
@@ -216,6 +240,18 @@ impl Tenants {
         Ok(reseller)
     }
 
+    /// For who gives plans, and may know nothing else about resellers.
+    pub async fn reseller_with_total(
+        &self,
+        actor: &Identity,
+        id: ResellerId,
+    ) -> Result<Reseller, TenantError> {
+        let mut tx = self.begin(actor, Permission::PlansAssign).await?;
+        let reseller = find(&mut tx, actor, id.as_uuid()).await?;
+        tx.commit().await?;
+        Ok(reseller)
+    }
+
     pub async fn create_reseller(
         &self,
         actor: &Identity,
@@ -223,6 +259,8 @@ impl Tenants {
         client: &Client,
     ) -> Result<Reseller, TenantError> {
         let mut tx = self.begin(actor, Permission::ResellersManage).await?;
+        let external_id =
+            free_external_id(&mut tx, actor, TenantKind::Reseller, new.external_id).await?;
         let platform = actor.tenant == Tenant::Platform;
         let parent = match (new.kind, new.parent.or(actor.tenant.reseller_id())) {
             (ResellerKind::Master, _) if !platform => {
@@ -252,6 +290,7 @@ impl Tenants {
             name: None,
             contact_email: new.contact_email,
             contact_phone: new.contact_phone,
+            external_id: None,
         }
         .validate()?;
         let id = ResellerId::new();
@@ -260,7 +299,28 @@ impl Tenants {
             ResellerKind::Reseller => ("reseller", Tenant::Reseller(id)),
         };
         let id = id.as_uuid();
-        insert(&mut tx, id, kind, parent, &name, &contact).await?;
+        let added = sqlx::query!(
+            "INSERT INTO reseller.resellers
+                 (id, kind, parent_id, name, contact_email, contact_phone, external_id)
+             VALUES ($1, $2, $3, $4, nullif($5, ''), nullif($6, ''), $7)",
+            id,
+            kind,
+            parent,
+            name,
+            contact.contact_email,
+            contact.contact_phone,
+            external_id
+        )
+        .execute(tx.conn())
+        .await;
+        if let Err(error) = added {
+            if !is_taken(&error) {
+                return Err(error.into());
+            }
+            drop(tx);
+            let (of, id) = (TenantKind::Reseller, external_id.as_deref());
+            return Err(self.owner_of_external_id(actor, of, id).await?);
+        }
         let entry = Entry {
             actor,
             resource: ("reseller", id),
@@ -284,22 +344,37 @@ impl Tenants {
     ) -> Result<Reseller, TenantError> {
         let mut tx = self.begin(actor, Permission::ResellersManage).await?;
         let (before, _, tenant) = target(&mut tx, actor, id).await?;
+        if changes.external_id.is_some() {
+            may_use_external_ids(actor)?;
+        }
         let changes = changes.validate()?;
+        let external_id = changes.external_id.as_ref().and_then(Option::as_deref);
         let id = id.as_uuid();
-        sqlx::query!(
+        let changed = sqlx::query!(
             "UPDATE reseller.resellers SET
                  name = coalesce($2, name),
                  contact_email = nullif(coalesce($3, contact_email), ''),
                  contact_phone = nullif(coalesce($4, contact_phone), ''),
+                 external_id = CASE WHEN $5 THEN $6 ELSE external_id END,
                  updated_at = now()
              WHERE id = $1",
             id,
             changes.name,
             changes.contact_email,
-            changes.contact_phone
+            changes.contact_phone,
+            changes.external_id.is_some(),
+            external_id
         )
         .execute(tx.conn())
-        .await?;
+        .await;
+        if let Err(error) = changed {
+            if !is_taken(&error) {
+                return Err(error.into());
+            }
+            drop(tx);
+            let of = TenantKind::Reseller;
+            return Err(self.owner_of_external_id(actor, of, external_id).await?);
+        }
         let after = find(&mut tx, actor, id).await?;
         let entry = Entry {
             actor,
@@ -307,12 +382,16 @@ impl Tenants {
             tenant,
             client,
         };
-        let detail = json!({
+        let mut detail = json!({
             "from": {"name": before.name, "contact_email": before.contact_email,
                      "contact_phone": before.contact_phone},
             "to": {"name": after.name, "contact_email": after.contact_email,
                    "contact_phone": after.contact_phone},
         });
+        // Without the number: others read this entry as well.
+        if before.external_id != after.external_id {
+            detail["external_id_changed"] = json!(true);
+        }
         entry
             .record(&mut tx, Action::ResellerChanged, detail)
             .await?;
@@ -385,6 +464,7 @@ impl Tenants {
     ) -> Result<Reseller, TenantError> {
         let mut tx = self.begin(actor, Permission::ResellersManage).await?;
         let (reseller, current, tenant) = target(&mut tx, actor, id).await?;
+        self.may_close(actor)?;
         current.may_change(actor)?;
         // Whoever puts something below this reseller locks its row, so nothing
         // can be added between this check and the end of the transaction.
@@ -421,29 +501,6 @@ impl Tenants {
         tx.commit().await?;
         Ok(reseller)
     }
-}
-
-async fn insert(
-    tx: &mut ScopedTx,
-    id: Uuid,
-    kind: &str,
-    parent: Option<Uuid>,
-    name: &str,
-    contact: &Changes,
-) -> Result<(), sqlx::Error> {
-    sqlx::query!(
-        "INSERT INTO reseller.resellers (id, kind, parent_id, name, contact_email, contact_phone)
-         VALUES ($1, $2, $3, $4, nullif($5, ''), nullif($6, ''))",
-        id,
-        kind,
-        parent,
-        name,
-        contact.contact_email,
-        contact.contact_phone
-    )
-    .execute(tx.conn())
-    .await?;
-    Ok(())
 }
 
 /// Stores the status with its audit entry. Closing keeps the reason of a

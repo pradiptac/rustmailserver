@@ -144,6 +144,10 @@ actions! {
     ListMembersChanged = "list.members_changed", "admin", "Changed the members of a list";
     ListDeletionRequested = "list.deletion_requested", "admin", "Deleted a list";
     ListDeleted = "list.deleted", "admin", "List removed";
+    CustomerBillingBlocked = "customer.billing_blocked", "admin", "Blocked a customer that has not paid";
+    CustomerBillingFreed = "customer.billing_freed", "admin", "Ended the block of a customer that has paid";
+    ResellerBillingBlocked = "reseller.billing_blocked", "admin", "Blocked a reseller that has not paid";
+    ResellerBillingFreed = "reseller.billing_freed", "admin", "Ended the block of a reseller that has paid";
     PlanCreated = "plan.created", "admin", "Created a plan";
     PlanChanged = "plan.changed", "admin", "Changed a plan";
     PriceSet = "price.set", "admin", "Set a price";

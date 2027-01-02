@@ -366,6 +366,9 @@ services:
       # Seals what sets up two-step sign-in of a mailbox, until the mail server has it.
       RM__MAILBOXES__ENCRYPTION_KEYS: ${MAILBOXES_ENCRYPTION_KEYS:-}
       RM__PHONES__ACTIVE_SYNC: ${ACTIVE_SYNC:-off}
+      # Another portal sells and bills, and says with an API key who has which plan.
+      RM__SELLING__ELSEWHERE: ${BILLING_ELSEWHERE:-off}
+      RM__SELLING__PORTAL_URL: ${SELLING_PORTAL_URL:-}
     networks: [data, cache, mail-admin, edge, way-out, monitoring]
     depends_on:
       <<: *data-ready
@@ -400,6 +403,8 @@ services:
       # Moves money, so no other process gets it.
       RM__RAZORPAY__KEY_ID: ${RAZORPAY_KEY_ID:-}
       RM__RAZORPAY__KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      # Then it renews, warns and blocks nobody.
+      RM__SELLING__ELSEWHERE: ${BILLING_ELSEWHERE:-off}
   # Carries domains to another mail server. Start it for a move, it ends by itself:
   # docker compose --profile moves up move-worker
   move-worker:

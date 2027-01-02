@@ -18,7 +18,7 @@ use axum::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use resellermail_api::{AppState, Limits, router};
 use resellermail_auth::{Auth, code_for_tests};
-use resellermail_config::{AuthSettings, EmailSettings, PortalSettings, Portals};
+use resellermail_config::{AuthSettings, EmailSettings, PortalSettings, Portals, SellingSettings};
 use resellermail_countries::Countries;
 use resellermail_crypto::{OpaqueToken, Sealer};
 use resellermail_dns::{Cloudflare, DnsSettings, Resolver};
@@ -50,6 +50,8 @@ use crate::{
 };
 
 pub const PASSWORD: &str = "orbit-lantern-violet-42";
+/// Another portal that sells.
+pub const SHOP: &str = "https://shop.test/plans";
 /// For customers without a brand.
 pub const PORTAL: &str = "https://portal.test";
 pub const ADMIN_PORTAL: &str = "https://admin.test";
@@ -624,6 +626,19 @@ impl World {
     pub fn without_mailbox_key(&mut self) {
         let mut state = self.state.clone();
         state.own_page = state.own_page.with(std::collections::BTreeMap::new(), None);
+        self.router = router(state, Arc::default());
+    }
+
+    /// As `BILLING_ELSEWHERE=on`, or off again.
+    pub fn sell_elsewhere(&mut self, elsewhere: bool) {
+        let state = if elsewhere {
+            self.state.clone().with_selling(&SellingSettings {
+                elsewhere,
+                portal_url: Some(SHOP.to_owned()),
+            })
+        } else {
+            self.state.clone()
+        };
         self.router = router(state, Arc::default());
     }
 

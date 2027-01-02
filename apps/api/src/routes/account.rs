@@ -1,6 +1,7 @@
 use axum::{Json, extract::State, http::StatusCode, response::IntoResponse};
 use resellermail_api_common::{ApiError, ApiResponse, PageInfo};
 use resellermail_auth::{LoginRecord, SessionInfo, Tokens};
+use resellermail_config::SellingSettings;
 use resellermail_core::SessionId;
 use resellermail_countries::CountrySource;
 use resellermail_rbac::{Identity, Permission, Role, Stage};
@@ -40,11 +41,20 @@ pub struct Me {
     #[serde(with = "time::serde::rfc3339::option")]
     two_step_required_from: Option<OffsetDateTime>,
     stage: SignInStage,
+    /// Another portal sells and bills: there are no orders, prices, wallets or renewals here.
+    billing_elsewhere: bool,
+    /// Where you buy then, if the operator said so. Absent for whoever buys from a reseller.
+    selling_portal_url: Option<String>,
 }
 
-impl From<Identity> for Me {
-    fn from(identity: Identity) -> Self {
+impl Me {
+    fn of(identity: Identity, selling: &SellingSettings) -> Self {
         Self {
+            billing_elsewhere: selling.elsewhere,
+            // Customers of a reseller must not learn of the shop of the platform.
+            selling_portal_url: selling.portal_url.clone().filter(|url| {
+                selling.elsewhere && !url.is_empty() && identity.direct != Some(false)
+            }),
             id: identity.user_id.as_uuid(),
             mfa_required: identity.mfa_required(),
             two_step_required_from: identity
@@ -72,9 +82,12 @@ impl From<Identity> for Me {
 #[utoipa::path(get, path = "/api/v1/me", tag = "account", security(("access_token" = [])),
     responses((status = 200, body = ApiResponse<Me>), (status = 401, body = ApiError),
               (status = 403, body = ApiError)))]
-pub async fn me(AnySession(identity): AnySession) -> ApiResponse<Me> {
+pub async fn me(
+    State(state): State<AppState>,
+    AnySession(identity): AnySession,
+) -> ApiResponse<Me> {
     ApiResponse {
-        data: identity.into(),
+        data: Me::of(identity, &state.selling),
     }
 }
 
@@ -102,7 +115,7 @@ pub async fn rename(
         .rename_own(&identity, &body.display_name, &client)
         .await?;
     Ok(ApiResponse {
-        data: identity.into(),
+        data: Me::of(identity, &state.selling),
     })
 }
 

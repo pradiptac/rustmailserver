@@ -74,6 +74,26 @@ stateDiagram-v2
 
 **A wrong clock:** for three days after the clock jumped by more than a day, nothing of this happens because of the time. What somebody pays counts at once. See [15](15-monitoring-and-recovery.md#a-wrong-clock).
 
+## When another portal sells
+
+With [`BILLING_ELSEWHERE=on`](10-docker-deployment.md#another-portal-that-sells) this platform asks nobody for money. Another portal says with an API key who has which plan; the calls are in [05](05-api-specification.md#plans-from-another-portal).
+
+| Situation | Rule |
+|---|---|
+| A plan is given | It counts at once, has no price and no end, and goes before a subscription. An open subscription of ours ends without a block and without owed days |
+| First plan of a blocked customer | The block for not paying ends. So does `billing_exempt` |
+| Another plan, more or fewer mailboxes | At once, in both directions, but never less than what is in use (`DOES_NOT_FIT`). It does not end a block |
+| Not paid | The other portal sets the billing block, and takes it away. It is the same block as above: mail still arrives, nobody can send |
+| The plan ends | The customer is blocked as unpaid. Its mail stays |
+| The customer is suspended for abuse | It can get a plan, and stays suspended |
+| Closed | The plan ends. Restoring does not bring it back |
+| Subscriptions from before | Go on without an end until a plan is given. The worker leaves them alone, also those that were unpaid already |
+| An order from before is paid late | It is completed, as it was sold. If the customer has a plan by then, its order has ended and the money is paid back |
+
+Refused with `BILLING_ELSEWHERE`: orders and their previews, changes, prices, top-ups, credit limits, and entries in wallets. An entry that brings a balance closer to zero is possible, because a reseller with money in its wallet cannot be closed. Refunds, credit notes, invoices, payments that arrive and the comparison of the books go on. Notes that wait for an email about unpaid customers are thrown away.
+
+Turned off again, given plans stay and nobody can change them; such a customer cannot order here. Subscriptions whose period is over are due at once: who cannot pay is warned first, and blocked from the next day on.
+
 ## Wallet
 
 - Only the database function `reseller.post_wallet_entry` changes a balance: it locks the wallet, checks the credit limit, writes the ledger and updates the balance. The application has no right to write either table.

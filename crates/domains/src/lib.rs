@@ -69,6 +69,8 @@ impl From<TenantError> for DomainError {
             TenantError::Invalid { field, message } => Self::Invalid { field, message },
             TenantError::Rbac(error) => Self::Rbac(error),
             TenantError::Database(error) => Self::Database(error),
+            // Only creating or changing a tenant ends like this.
+            TenantError::ExternalIdTaken(_) => Self::Data("external ID of a tenant"),
             TenantError::Data(what) => Self::Data(what),
         }
     }

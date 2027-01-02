@@ -179,6 +179,24 @@ With `RM__ENVIRONMENT=production`, a process refuses to start with:
 | PostgreSQL | `postgres://...?sslmode=verify-full` | Public ones, or the file in `&sslrootcert=/ca.crt` |
 | Redis | `rediss://...` | Those of the system, or the file in `SSL_CERT_FILE` |
 
+### Another portal that sells
+
+For an operator whose customers order and pay in another portal. This platform then only hosts mail; the other portal says with an [API key](05-api-specification.md#plans-from-another-portal) who has which plan.
+
+| Setting in `.env` | Meaning |
+|---|---|
+| `BILLING_ELSEWHERE` | `on` or `off`, `off` if absent |
+| `SELLING_PORTAL_URL` | Optional: where customers buy, such as `https://shop.example.com`. Our portals show it as a link, but never to customers of a reseller |
+
+`scripts/deploy.sh apply` puts it into effect. With `on`:
+
+- Orders, prices, payment requests, top-ups and changes of wallets are refused for everybody with `BILLING_ELSEWHERE`. Old invoices, statements and payments stay readable. What is left in a wallet can still be paid back.
+- The billing worker renews, warns and blocks nobody. It goes on with what was sold before: payments that arrive late, refunds, invoices, and the comparison of the books.
+- **The switch itself blocks nobody.** Subscriptions of before go on without an end, until the other portal gives the customer a plan. That ends the subscription without a block.
+- API keys with the permission `plans:assign` can give plans. They need the addresses of the servers that use them. Such a key can also close customers and resellers.
+
+Turning it on is meant to be for good. If you turn it `off` again, plans that were given still hold, but nobody can change or end them, and those customers cannot order here. `scripts/doctor.sh selling` warns about it. Subscriptions whose period ended in the meantime are then due at once: who does not pay is warned that day and blocked from the next day on, see [13](13-billing.md#when-another-portal-sells).
+
 ### How long the mail log is kept
 
 | Setting in `.env` | Meaning |

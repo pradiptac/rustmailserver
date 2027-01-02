@@ -19,7 +19,7 @@ use crate::{
     charge::Buyer,
     documents,
     period::today,
-    renew, tax,
+    renew, sold_here, tax,
     wallet::{self, EntryKind, Posted},
 };
 
@@ -203,11 +203,22 @@ async fn lock(conn: &mut PgConnection, reseller: Uuid) -> Result<(), sqlx::Error
 #[derive(Clone)]
 pub struct Wallets {
     auth: Arc<Auth>,
+    elsewhere: bool,
 }
 
 impl Wallets {
     pub const fn new(auth: Arc<Auth>) -> Self {
-        Self { auth }
+        Self {
+            auth,
+            elsewhere: false,
+        }
+    }
+
+    /// Another portal bills: what is left in a wallet can be paid back, and no more comes in.
+    #[must_use]
+    pub const fn sold_elsewhere(mut self) -> Self {
+        self.elsewhere = true;
+        self
     }
 
     async fn begin(&self, actor: &Identity, needs: Permission) -> Result<ScopedTx, BillingError> {
@@ -378,6 +389,17 @@ impl Wallets {
                 && known.reverses == wanted.reverses;
             return if same { Ok(known) } else { Err(KEY_USED) };
         }
+        if self.elsewhere {
+            // Without this a wallet that was not empty could never be closed.
+            let balance = find(tx.conn(), reseller).await?.balance_minor;
+            let settles = match wanted.direction {
+                Direction::Credit => wanted.amount <= balance.saturating_neg(),
+                Direction::Debit => wanted.amount <= balance,
+            };
+            if !settles {
+                return Err(BillingError::Elsewhere);
+            }
+        }
         if let Some(payment) = wanted.reverses {
             reversible(tx.conn(), reseller, payment, wanted.amount).await?;
         }
@@ -452,6 +474,7 @@ impl Wallets {
     ) -> Result<Wallet, BillingError> {
         let reseller = reseller.as_uuid();
         let (mut tx, tenant) = self.begin_as_keeper(actor, reseller).await?;
+        sold_here(self.elsewhere)?;
         if !(0..=MAX_AMOUNT).contains(&limit) {
             return Err(invalid(
                 "credit_limit_minor",
@@ -494,6 +517,7 @@ impl Wallets {
         let reseller = reseller.as_uuid();
         let mut tx = self.begin(actor, Permission::BillingManage).await?;
         let owner = owner(&mut tx, reseller).await?;
+        sold_here(self.elsewhere)?;
         if owner.parent.is_some() {
             return Err(BillingError::Forbidden(
                 "This wallet cannot be topped up online. The master reseller above it enters \

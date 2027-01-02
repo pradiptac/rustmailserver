@@ -143,6 +143,7 @@ impl Tenants {
             name: None,
             contact_email,
             contact_phone,
+            external_id: None,
         }
         .validate()?;
         let mut tx = self.auth.db().begin(actor.scope()).await?;

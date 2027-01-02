@@ -205,7 +205,7 @@ impl Shop {
     }
 
     /// A customer directly under the platform, with an address in another state.
-    async fn direct(&self) -> (Uuid, User, String) {
+    pub async fn direct(&self) -> (Uuid, User, String) {
         let id = self.w.customer(None).await;
         self.w
             .sql("UPDATE customer.customers SET billing_exempt = false")
@@ -232,7 +232,7 @@ impl Shop {
 
 /// The running period began `ago` days before today and has `left` days left.
 /// A negative number: it is over since then.
-async fn period(w: &World, id: Uuid, ago: i32, left: i32) {
+pub async fn period(w: &World, id: Uuid, ago: i32, left: i32) {
     sqlx::query(
         "UPDATE billing.subscriptions
          SET period_start = billing.today() - $2, period_end = billing.today() + $3,

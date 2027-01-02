@@ -14,6 +14,7 @@ mod credit_notes;
 mod customers;
 mod domains;
 mod files;
+mod first_administrator;
 mod forwarders;
 mod imports;
 mod invoices;
@@ -107,6 +108,8 @@ fn tenants() -> OpenApiRouter<AppState> {
         .routes(routes!(customers::close))
         .routes(routes!(customers::erase))
         .routes(routes!(customers::move_to))
+        .routes(routes!(first_administrator::of_customer))
+        .routes(routes!(first_administrator::of_reseller))
 }
 
 fn mail() -> OpenApiRouter<AppState> {

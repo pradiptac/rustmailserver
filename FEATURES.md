@@ -209,6 +209,14 @@ Three more kinds of people:
 - Cancelling ends the subscription with the paid period, without a refund.
 - Details: [13 Plans and prices](docs/13-billing.md#plans-and-prices), [Subscriptions](docs/13-billing.md#subscriptions).
 
+### Another portal that sells
+
+- The platform can leave selling to another portal (`BILLING_ELSEWHERE=on`). Then it takes no orders, sets no prices, warns and blocks nobody, and customers see where to buy instead.
+- With one API key that portal creates customers and resellers under its own numbers, gives, changes and ends their plans, says who has not paid, invites the first administrator, and closes who leaves. Every call can be repeated if an answer gets lost.
+- A plan can limit the storage of the whole company. It never becomes smaller than what is in use, and ending it deletes no mail.
+- The key works only from the servers that were named for it.
+- Details: [13 When another portal sells](docs/13-billing.md#when-another-portal-sells), [05 Plans from another portal](docs/05-api-specification.md#plans-from-another-portal).
+
 ## Wallets, payments and GST invoices
 
 - Each reseller has a prepaid wallet with a statement and, if wanted, a credit limit. Whoever is right above it keeps the wallet.

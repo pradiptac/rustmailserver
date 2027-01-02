@@ -79,7 +79,7 @@ Paths are below `/api/v1`.
 | `GET`, `PATCH /resellers/{id}` | `PATCH` changes name and contact; an absent field stays, empty text removes a contact. A reseller does not see the ID of its parent |
 | `POST /resellers/{id}/suspend` | `{"reason": "billing"}`, `abuse` or `admin` |
 | `POST /resellers/{id}/restore` | Also reopens a closed one |
-| `POST /resellers/{id}/close` | `409` while it has open customers or resellers |
+| `POST /resellers/{id}/close` | `409` while it has open customers or resellers. With an API key only if [another portal sells](#plans-from-another-portal), also for customers |
 | `GET /customers` | Filters `status`, `reseller` (directly under it), `search` |
 | `GET /customers/export` | The list of customers as [a file](#files), with domains, mailboxes and storage |
 | `POST /customers` | `reseller` is the caller's own tenant if absent |
@@ -363,6 +363,23 @@ What happens and why is in [13](13-billing.md).
 - **Errors about levels above you** say only that your provider cannot deliver at the moment.
 - **Webhook:** `403` for a wrong signature, `404` while online payment is not set up. Everything signed is answered with `2xx` at once, because processing comes later.
 
+### Plans from another portal
+
+For a portal that sells and bills in place of this platform, see [13](13-billing.md#when-another-portal-sells). With `BILLING_ELSEWHERE=off` the calls that write answer `409`. Needs `plans:assign`, which only super administrators and their keys have; a key with it needs `networks`, each at most /24 or /64 wide.
+
+| Endpoint | Notes |
+|---|---|
+| `PUT /customers/{id}/plan` | `plan`, `extra_mailboxes`, `storage_bytes` (of the whole company; absent: no such limit). The same again changes nothing. `409 DOES_NOT_FIT` says in `fields` what is too much |
+| `GET /customers/{id}/plan` | `customers:read`. Also the share that a reseller gave. `404` if there is none |
+| `DELETE /customers/{id}/plan` | `204`, also if there is none. Ends a subscription of ours as well. All mail stays |
+| `PUT`, `DELETE /customers/{id}/billing-block` | Not paid, and paid again. `409 NO_PLAN` if nothing is there that could be paid |
+| `PUT`, `DELETE /resellers/{id}/billing-block` | Its total gives away nothing more. Its customers go on |
+| `POST /customers/{id}/first-administrator`, `/resellers/{id}/first-administrator` | `email`, `display_name`. Also with `off`. Only while nobody administers the tenant. The same address again: a new link and `200`. Another one takes the place of an open invitation. People confirm it with their password |
+
+**A new customer, and an answer that got lost:** send `external_id`, your own number, with `POST /customers` or `/resellers`. If it exists, the answer is `409` and `fields.external_id` is the ID of the customer that has it. So the same request can be sent until one of both comes. Then `PUT` the plan and invite the administrator; both can be repeated as well. `?external_id=` finds it later. Only the platform sees and uses these numbers.
+
+`GET /me` says with `billing_elsewhere` whether another portal sells, and with `selling_portal_url` where. The address is absent for whoever buys from a reseller.
+
 ### Brands and support
 
 `{id}` is a reseller, or `platform`. All changes are limited to 60 an hour per user. No endpoint accepts API keys.
@@ -385,7 +402,7 @@ What happens and why is in [13](13-billing.md).
 
 | Endpoint | Notes |
 |---|---|
-| `POST /api-keys` | `name`, `permissions`, `expires_at` (at most a year), your `password`, `networks` if wanted. The key `rm_live_...` appears only in this answer |
+| `POST /api-keys` | `name`, `permissions`, `expires_at` (at most a year), your `password`, `networks` if wanted (needed for `plans:assign`). The key `rm_live_...` appears only in this answer |
 | `GET /api-keys` | Your own, or with `user` those of somebody you manage |
 | `DELETE /api-keys/{id}` | Works from the next request on |
 

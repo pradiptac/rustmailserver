@@ -56,6 +56,7 @@ mod redis_away;
 mod renewals;
 mod second_domains;
 mod selling;
+mod selling_plans;
 mod sending;
 mod servers;
 mod sign_in;

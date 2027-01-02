@@ -203,7 +203,9 @@ It shows who writes to whom, so `mail-log:read` is a permission of its own. No A
 - **A customer** orders for itself only if it is directly under the platform.
 - **After the check in the caller's scope,** an order goes on in the scope `system` in the same transaction, because it charges levels the caller must not see. What comes back is filtered again: own amounts only.
 - **Audit entries of a customer have no amounts,** because they move with it to another reseller.
-- **The billing block** is lifted by payment only, and payment lifts nothing else, see [13](13-billing.md#subscriptions).
+- **The billing block** is lifted by payment only, and payment lifts nothing else, see [13](13-billing.md#subscriptions). If another portal sells, only `plans:assign` sets and lifts it.
+- **`plans:assign`** gives plans, says who has not paid and invites the first administrator of a tenant that nobody administers yet. It opens nothing else about users. Its changes are made in the scope `system`, after the customer was found in the scope of the caller.
+- **Numbers of another portal** (`external_id`) are for the platform only: others get `null`, and `403` if they send one. Otherwise they could find out which exist.
 
 ## Brands
 

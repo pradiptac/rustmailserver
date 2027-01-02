@@ -248,6 +248,22 @@ fn routes() -> BTreeMap<&'static str, Access> {
             On(Customer, "customers:manage", json!({"reseller": "{home}"})),
         ),
         (
+            "POST /api/v1/customers/{id}/first-administrator",
+            On(
+                Customer,
+                "plans:assign",
+                json!({"email": "{new}@example.com"}),
+            ),
+        ),
+        (
+            "POST /api/v1/resellers/{id}/first-administrator",
+            On(
+                Reseller,
+                "plans:assign",
+                json!({"email": "{new}@example.com"}),
+            ),
+        ),
+        (
             "GET /api/v1/customers/{id}/sign-in-rules/portal",
             On(Customer, "users:read", none.clone()),
         ),
@@ -1381,6 +1397,11 @@ const FOR_API_KEYS: &[&str] = &[
     "PATCH /api/v1/customers/{id}",
     "POST /api/v1/customers/{id}/suspend",
     "POST /api/v1/customers/{id}/restore",
+    // Refused for an ID that exists, unless another portal sells: selling_plans.rs
+    "POST /api/v1/customers/{id}/close",
+    "POST /api/v1/resellers/{id}/close",
+    "POST /api/v1/customers/{id}/first-administrator",
+    "POST /api/v1/resellers/{id}/first-administrator",
     "GET /api/v1/resellers",
     "POST /api/v1/resellers",
     "GET /api/v1/resellers/{id}",
