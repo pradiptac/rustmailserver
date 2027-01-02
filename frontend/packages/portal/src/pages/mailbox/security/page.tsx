@@ -150,7 +150,7 @@ function Main({ state, go, changed, expired, leave }: Part & { leave: (note?: Re
     await ownerCall("POST", "/close");
     leave("You are signed out.");
   });
-  const { two_step: on, asked, locked, recovering, due_at: due, recovery_codes_left: left } = state;
+  const { two_step: on, asked, locked, recovering, due_at: due, recovery_codes_left: left, copied_to: copies } = state;
   const count = state.app_passwords.length;
   const only = locked || recovering;
   return (
@@ -180,6 +180,17 @@ function Main({ state, go, changed, expired, leave }: Part & { leave: (note?: Re
         <Alert tone="info">
           <p className="font-medium">Two-step sign-in is off.</p>
           <p>Your password alone opens the mailbox. With two-step sign-in a thief would need your phone as well.</p>
+        </Alert>
+      )}
+      {copies.length > 0 && (
+        <Alert tone="info">
+          <p className="font-medium">Copies of your mail go to somebody else in your company.</p>
+          <ul className="space-y-1">
+            {copies.map(({ address, incoming, outgoing }) => (
+              <li key={address}><span className="font-medium break-all">{address}</span> gets {incoming && outgoing ? "all mail that arrives and that you send" : incoming ? "all mail that arrives" : "all mail that you send"}.</li>
+            ))}
+          </ul>
+          <p>An administrator of your company has set this. Ask there if you want to know why.</p>
         </Alert>
       )}
       {!on || recovering ? <Button size="lg" className="w-full" onClick={() => go("two-step")}>{recovering ? "Set up another phone" : "Set up two-step sign-in"}</Button> : null}
