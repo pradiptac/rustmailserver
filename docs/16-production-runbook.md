@@ -102,6 +102,7 @@ A direct customer who cannot pay online has to become the customer of a reseller
 | | Both people try the offline key | [15](15-monitoring-and-recovery.md#the-key-that-must-not-be-on-the-machine) |
 | **Once a year** | [Replace the secrets](10-docker-deployment.md#replacing-secrets) | At once if somebody leaves who could read `.env` |
 | | A new secret for the [app at Microsoft](10-docker-deployment.md#the-app-at-microsoft) | Before the old one ends; Microsoft shows the day. Then `scripts/deploy.sh apply`. If you forget it, imports from Microsoft 365 stand still, and the alarm `ImportStandsStill` says so |
+| | A new API key for the [selling portal](19-selling-portal.md#a-new-key), if there is one | Its owner gets an email 30 and 7 days before the old one ends. Without a key that portal can change nothing here, and everybody keeps what they have |
 | | Domains, storage and tokens: when do they end? | At their providers. A domain that expires takes everything with it |
 
 **Before planned work** write to your resellers and direct customers yourself. The platform sends nothing. Their addresses are on their pages, as "Contact email".
@@ -167,6 +168,21 @@ Look in this order; the first that fits is mostly it.
 2. **The page of the import.** Each mailbox with a problem says what is wrong and what helps. Much of it passes by itself: a daily limit of the old provider ends the next day, too many failed sign-ins after an hour. A wrong password needs the customer.
 3. **"Now change the MX record"** is not a fault. Everything old is here, and the import waits for the domain.
 4. **Alarm `ImportStandsStill`** names one of three reasons: `microsoft` is the app or its secret, see [10](10-docker-deployment.md#the-app-at-microsoft). `mail_server`: ours does not answer, look at it first. `idle`: the worker runs and does nothing, so read its log.
+
+### The selling portal gets no messages
+
+Alarm `SellingPortalNotTold`. Customers notice nothing: orders, plans and blocks come from the other portal to us, and that is another way. Administrator's portal, **Selling portal**: each message shows its problem.
+
+| Problem | Do |
+|---|---|
+| `status` with a number, `timeout`, `unreachable` | The other side is broken or slow. Tell those who run it. When it works, all that waits leaves by itself |
+| `redirect` | The address has moved. Enter the new one |
+| `certificate` | The certificate there has ended or is for another name |
+| `unknown_name` | The name does not exist. Or our resolver is away: then emails stand still too |
+| `private_address`, `own_address` | The name leads into a private network or to one of our servers. Somebody has changed its DNS, or the other portal must get a public address |
+| `secret` | Our key `EMAILS_ENCRYPTION_KEYS` for it is missing. "New secret", and enter it there |
+
+Afterwards "Send again" for those given up. If there are many, let the other portal [compare all](19-selling-portal.md#each-night) instead. That is enough.
 
 ### A provider blocks us or complains
 

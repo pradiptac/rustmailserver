@@ -180,6 +180,14 @@ Invitations, links for a new password and notices are tried for at least 24 hour
 - **A given-up email cannot be sent again:** its content is erased on purpose, because it can sign somebody in. Invite the person again, or let them ask for a new link.
 - **Twice:** if the worker is killed in the second in which the provider takes an email, it comes twice. Both have the same `Message-ID`, so many mail programs show one.
 
+### Messages to the selling portal
+
+Only if [another portal sells](19-selling-portal.md). The alarm `SellingPortalNotTold` comes when messages wait for more than an hour, half an hour long, or were given up after three days. What to do is in the [runbook](16-production-runbook.md#the-selling-portal-gets-no-messages).
+
+- **Twice:** if the worker is killed between sending and noting, a message goes out again after two minutes, with the same ID.
+- **With a wrong clock** none is given up.
+- **After a restore** of the platform database, what waited in the backup is not sent: most of it was sent already. Instead `platform.restored` asks the other portal to compare everything. `after-restore` says so, and that address and secret are those of the backup.
+
 ### Events that are lost
 
 The mail server tells the monitoring worker what is sent and who signs in. What it could not tell yet waits in its memory: for an hour at most, and at most 65,536 events. **If the mail server stops before the worker has them, they are gone,** and nobody can find them out later: it keeps no figures for each mailbox. A stolen mailbox is then noticed later. Its limits hold all the same, because the mail server itself watches them.

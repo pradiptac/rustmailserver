@@ -186,7 +186,7 @@ We tell your server what happened here and not through you: a customer was block
 ```http
 POST /hooks/mail HTTP/1.1
 Content-Type: application/json
-ResellerMail-Signature: t=1767348000,v1=6300b0e1839d76741502eba7a7c01bcddd07c7c1b171a51f8ba36e4505c198b
+ResellerMail-Signature: t=1767348000,v1=26300b0e1839d76741502eba7a7c01bcddd07c7c1b171a51f8ba36e4505c198b
 
 {"id": "0198c5c1-...", "kind": "customer.suspended", "at": "2027-01-02T10:00:00Z",
  "customer": "0198c5b0-...", "external_id": "K-1001",
@@ -268,7 +268,7 @@ To try your program: with the secret `whsec_example`, the time `1767348000` and 
 {"id":"0198c5a2-0000-7000-8000-000000000001","kind":"customer.suspended"}
 ```
 
-the signature is `6300b0e1839d76741502eba7a7c01bcddd07c7c1b171a51f8ba36e4505c198b`. (Leave out step 5 for this.)
+the signature is `26300b0e1839d76741502eba7a7c01bcddd07c7c1b171a51f8ba36e4505c198b`. (Leave out step 5 for this.)
 
 **A new secret:** "New secret" in the portal. For 24 hours each message has two `v1`, one with each secret, so nothing is lost while you enter the new one. If the old one was stolen, press it twice: then the stolen one ends at once, and messages are refused on your side until you have entered the newest.
 

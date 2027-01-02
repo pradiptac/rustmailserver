@@ -315,7 +315,9 @@ Three more kinds of people:
 ## API for programs
 
 - With an API key, programs can create and change resellers, customers, domains and mailboxes, and read subscriptions, wallets, invoices and imports.
-- A key has chosen permissions and never more than its owner. It ends after a year at most and can be limited to networks. At most 20 for each person.
+- A key has chosen permissions and never more than its owner. It ends after a year at most and can be limited to networks. At most 20 for each person. Its owner gets an email 30 and 7 days before it ends, and sees before a change of the password how many keys end with it.
+- **Another portal that sells is told what happens here:** customers blocked or closed, domains proven, mailboxes created or deleted, what resellers give away. Signed messages by HTTPS with IDs only. They are repeated for three days, and can be sent again by hand.
+- [19 Connecting a portal that sells](docs/19-selling-portal.md) describes every step, with an example program.
 - Keys can never manage users, move or close customers and resellers, move money, search the mail log or see the mail queue.
 - Details: [06 API keys](docs/06-authentication.md#api-keys), all routes in [API.md](API.md).
 

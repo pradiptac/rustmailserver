@@ -420,6 +420,9 @@ def everything():
     # --- Keys of emails: new one in front, everywhere at once; encrypt again; old one away.
     stop("worker")
     queue_email()
+    # Seals the secret of the messages to a selling portal too.
+    receiver = {"url": "https://shop.keys.example/hooks", "confirm": {"password": PASSWORD, "code": code(shared)}}
+    call("PUT", "/selling-webhook", receiver, 201)
     former = secret["emails"]
     secret["emails"] = f"{key('e2')},{former}"
     start("api")
@@ -429,6 +432,11 @@ def everything():
     start("worker")
     until("the email that waited", lambda: reset_emails() > sent)
     ok("key of emails: replaced while an email waited, which then arrived")
+    # There is no such server. But whoever gets so far has opened the secret.
+    call("POST", "/selling-webhook/test", status=202)
+    sent_to = lambda: sql("SELECT problem FROM infrastructure.webhook_messages WHERE state = 'given_up'")
+    expect("the message to the selling portal", until("the message", sent_to), "unknown_name")
+    ok("key of emails: messages to the selling portal are signed on with their secret")
 
     # --- Keys of two-step sign-in.
     former = secret["two_step"]

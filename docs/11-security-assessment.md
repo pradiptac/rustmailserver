@@ -364,6 +364,23 @@ What limits the risk: the key works only from our network, and only the provisio
 
 **What stays:** the mail server does not say which app password a phone uses, so removing a phone from the list is not enough to keep it out. A phone that has mail keeps it.
 
+## Phase 15: messages to the selling portal
+
+One address outside is told what happens here. A super administrator enters it.
+
+| Threat | What is done |
+|---|---|
+| The address leads into our networks, at once or later | `https` with a name only, no number. The name is looked up **at each delivery**, and all its addresses are checked: public, and none of our own servers. The connection uses exactly these addresses and no second lookup, no connection stays open, and no redirect is followed. The list of what is not public is that of [old mailboxes](#review-of-phase-12-old-mailboxes) |
+| Somebody reads answers from inside through it | The answer is not read. Only its number is kept and shown |
+| A stolen session or API key leads the messages elsewhere | The own password once more, and never with a key |
+| Somebody invents messages for the other portal, or repeats one | Each is signed with HMAC-SHA256 together with its time. The secret is 256 random bits, shown once, and sealed here with the keys of emails |
+| The secret leaks | A new one; the old one counts for a day, or not at all if changed twice. It is in no log, no audit entry and no error |
+| The address holds a key of the other portal | The audit log and the logs have only its host, or nothing |
+| Messages tell of people | They hold a kind and IDs. Nothing has to be erased in them, and the number of the other portal is added only when one is sent |
+| The other side is slow or broken | A loop of its own, 10 seconds for each, at most 8 at a time: no email waits for it. After three days given up, with an alarm |
+
+**What stays:** the certificate of the other side is checked, but not who owns the name. Whoever takes over that name gets the messages, and can do nothing with them here.
+
 ## How long records are kept
 
 The usage worker deletes old records every hour, a few thousand at a time. The application role cannot delete audit entries, sign-ins, reasons of support or cases itself. It can only call a function that belongs to the owner of the database and has the time written in it (`0034_old_records.sql`).
@@ -384,6 +401,8 @@ With a wrong clock everything would look old. So nothing goes because of its age
 | Links and codes for owners of mailboxes | Private address, network that asked | 7 days after they ended |
 | Private address of a mailbox | An email address | Until it is removed or the mailbox is destroyed. The one before: 8 days after a change |
 | API keys | Name, networks | 1 year after they ended |
+| Messages to the selling portal | IDs only | 30 days after they arrived or were given up |
+| Former secret of these messages | | A day after the change |
 | Visits of support | Who, which customer, why | 3 years |
 | Cases of abuse with their notes | Signs and notes | 3 years after they were closed |
 | Figures of sending, networks of sign-ins | Per mailbox and hour | 30 days |

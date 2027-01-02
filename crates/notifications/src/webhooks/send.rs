@@ -534,7 +534,7 @@ mod tests {
         let body = br#"{"id":"0198c5a2-0000-7000-8000-000000000001","kind":"customer.suspended"}"#;
         assert_eq!(
             signature(&["whsec_example".into()], 1_767_348_000, body),
-            "t=1767348000,v1=6300b0e1839d76741502eba7a7c01bcddd07c7c1b171a51f8ba36e4505c198b"
+            "t=1767348000,v1=26300b0e1839d76741502eba7a7c01bcddd07c7c1b171a51f8ba36e4505c198b"
         );
     }
 

@@ -29,6 +29,7 @@ The generated contract is served at `/api/v1/openapi.json`, and `resellermail-ap
 | `/api/v1/brands/...`, `/brand`, `/subdomains`, `/me/brand` | Look and address of the portals |
 | `/api/v1/me/support`, `/me/support-contact` | Whom to ask for help |
 | `/api/v1/api-keys` | Access for programs |
+| `/api/v1/selling-webhook/...` | Where the portal that sells is told what happened here |
 | `POST /api/v1/webhooks/razorpay` | Notifications of the payment provider |
 | `GET /api/v1/audit-logs` | Search by category, action, actor, resource, tenant and time |
 | `GET /api/v1/audit-logs/export` | The same as [a file](#files) |
@@ -386,10 +387,26 @@ What happens and why is in [13](13-billing.md).
 | Endpoint | Notes |
 |---|---|
 | `POST /api-keys` | `name`, `permissions`, `expires_at` (at most a year), your `password`, `networks` if wanted. The key `rm_live_...` appears only in this answer |
-| `GET /api-keys` | Your own, or with `user` those of somebody you manage |
+| `GET /api-keys` | Your own, or with `user` those of somebody you manage. `ends_soon`: it works and ends within 30 days |
 | `DELETE /api-keys/{id}` | Works from the next request on |
 
 Send it as `Authorization: Bearer rm_live_...`. Endpoints that accept keys say so in the contract. See [06](06-authentication.md#api-keys).
+
+`GET /me` has `api_keys`: how many of your keys end if you change your password. `POST /me/password` and `POST /auth/password/reset` answer with `api_keys_ended`.
+
+### Messages to the selling portal
+
+For super administrators who are signed in; API keys get `403`. What the other portal receives and how it checks it: [19](19-selling-portal.md#messages-from-us).
+
+| Endpoint | Notes |
+|---|---|
+| `GET /selling-webhook` | The address and how it goes, or `receiver: null`; all kinds in `events` |
+| `PUT /selling-webhook` | `url`, `events` if not all, `confirm`. `201` the first time with the `secret`, later `200` |
+| `DELETE /selling-webhook` | `confirm`. What waits is not sent |
+| `POST /selling-webhook/secret` | `confirm`. A new secret; for 24 hours both count |
+| `POST /selling-webhook/test` | A message of the kind `test`, tried once |
+| `GET /selling-webhook/deliveries` | Newest first, with `state` if wanted |
+| `POST /selling-webhook/deliveries/{id}/again` | With the same ID |
 
 ### Old mail from other providers
 

@@ -103,7 +103,8 @@ All links and codes of the owner end with a hand-over, and none is made while it
 - It expires after a year at most, and can be limited to networks. Those of [the company](#rules-of-a-company) count as well. At most 20 usable keys per person.
 - People of resellers can always use keys, those of customers while a plan with API access is paid.
 - Creating one needs a complete session, with the second factor where it is mandatory, and once more password and code. The owner gets an email, so that a key made by somebody else is noticed.
-- Blocking a person or resetting their second factor revokes all their keys for good.
+- Blocking a person, resetting their second factor, and every change of their password revoke all their keys for good. Before a change `GET /me` says how many, and afterwards the answer and an email do.
+- **30 and 7 days before a key ends** its owner gets an email (`crates/auth/src/keys_ending.rs`), each once. Not for a key that was made for less time than that, and not while the clock may be wrong.
 - The audit log names the key that was used.
 
 ## Keys
@@ -113,7 +114,7 @@ All links and codes of the owner end with a hand-over, and none is made while it
 | `RM__AUTH__SIGNING_KEY` | Signs access tokens. Ed25519 private key, PKCS#8 in base64 | API |
 | `RM__AUTH__PREVIOUS_PUBLIC_KEYS` | Public halves of former signing keys whose tokens still count. No secret | API |
 | `RM__AUTH__ENCRYPTION_KEYS` | For the secrets of two-step sign-in. `id:base64`, comma-separated. The first encrypts, all decrypt | API |
-| `RM__EMAILS__ENCRYPTION_KEYS` | For emails to users that wait to be sent; they hold links that sign a person in. The same form | API, and the notification, billing, monitoring and move workers |
+| `RM__EMAILS__ENCRYPTION_KEYS` | For emails to users that wait to be sent; they hold links that sign a person in. And for the secret that signs [messages to the selling portal](19-selling-portal.md). The same form | API, and the notification, billing, monitoring and move workers |
 
 - **Until version 0.9 there was one key for both,** and every worker that sends emails could read the secrets of two-step sign-in. Now the two settings must have no key and no name of a key in common, and a worker refuses to start with the settings of `auth`.
 - **Upgrade from 0.9:** set `RM__EMAILS__ENCRYPTION_KEYS` to a new key (`scripts/dev-up.sh` does it). Leave `RM__AUTH__ENCRYPTION_KEYS` as it is. An email that waits with the old key is left alone by the notification worker. The API has both keys, gives it the new one within a minute, and it is sent.
