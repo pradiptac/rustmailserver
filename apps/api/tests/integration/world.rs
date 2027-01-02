@@ -675,6 +675,21 @@ impl World {
             .with_phones(true)
     }
 
+    /// Rules of companies for their mail.
+    pub fn rule_worker(&self) -> resellermail_mailboxes::RuleWorker {
+        self.rule_worker_on([(NODE, &self.engine)])
+    }
+
+    pub fn rule_worker_on<'a>(
+        &self,
+        engines: impl IntoIterator<Item = (&'a str, &'a Arc<FakeEngine>)>,
+    ) -> resellermail_mailboxes::RuleWorker {
+        let engines = engines
+            .into_iter()
+            .map(|(node, engine)| (node.to_owned(), Arc::clone(engine) as Arc<dyn MailEngine>));
+        resellermail_mailboxes::RuleWorker::new(self.auth.db().clone(), engines.collect())
+    }
+
     pub fn absence_worker(&self) -> resellermail_mailboxes::AbsenceWorker {
         let replies = Arc::clone(&self.replies) as Arc<dyn resellermail_mail_engine::Absences>;
         self.absence_worker_with(Some(replies))

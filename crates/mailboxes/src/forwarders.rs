@@ -19,6 +19,7 @@ use crate::{
     invalid,
     limits::Limits,
     manage::{KEY_USED, valid_key},
+    rules::inside::check_way,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -450,6 +451,7 @@ impl Mailboxes {
         if !reserve(&mut tx, place, Owner::Forwarder(id), name).await? {
             return Err(taken(&mut tx, place, "address", name, Some(id)).await?);
         }
+        check_way(&mut tx, place.customer, id).await?;
         let forwarder = find(&mut tx, id).await?;
         let detail = json!({"address": forwarder.address, "destinations": destinations});
         let entry = Entry {
@@ -514,6 +516,7 @@ impl Mailboxes {
         )
         .execute(tx.conn())
         .await?;
+        check_way(&mut tx, place.customer, id).await?;
         let detail = json!({
             "address": before.address,
             "from": before.destinations,

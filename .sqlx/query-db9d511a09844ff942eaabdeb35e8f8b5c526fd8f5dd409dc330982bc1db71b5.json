@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.rules SET changed_at = now(), next_run_at = now(), failures = 0\n         WHERE customer_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "db9d511a09844ff942eaabdeb35e8f8b5c526fd8f5dd409dc330982bc1db71b5"
+}

@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH gone AS (\n               DELETE FROM mail.rule_copies\n               WHERE customer_id = $1 AND ($2::uuid IS NULL OR $2 IN (mailbox_id, to_mailbox_id))\n               RETURNING mailbox_id, to_mailbox_id)\n           SELECT m.id AS \"mailbox!\", m.local_part || '@' || d.name AS \"address!\",\n                  array_agg(g.to_mailbox_id) AS \"supervisors!\"\n           FROM gone g JOIN mail.mailboxes m ON m.id = g.mailbox_id\n           JOIN mail.domains d ON d.id = m.domain_id GROUP BY m.id, d.name ORDER BY m.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "mailbox!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "supervisors!",
+        "type_info": "UuidArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "1deeb366dcf617eb91d538cc990ed63d3404f76f5af3a75c2f60a93a25cab0b4"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mail.rule_copies WHERE mailbox_id = $1 AND to_mailbox_id <> ALL ($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "af4d3f8ef17160ca53a565375ca50fa15224b1ec25d426d7a6b8db2e18af38ee"
+}

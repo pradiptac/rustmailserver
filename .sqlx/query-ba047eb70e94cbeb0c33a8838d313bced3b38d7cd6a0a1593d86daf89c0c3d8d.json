@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.rule_copies AS c (mailbox_id, to_mailbox_id, customer_id, incoming, outgoing)\n             SELECT $1, one, $2, $4, $5 FROM unnest($3::uuid[]) one\n             ON CONFLICT (mailbox_id, to_mailbox_id) DO UPDATE SET incoming = $4, outgoing = $5\n                 WHERE (c.incoming, c.outgoing) <> ($4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ba047eb70e94cbeb0c33a8838d313bced3b38d7cd6a0a1593d86daf89c0c3d8d"
+}

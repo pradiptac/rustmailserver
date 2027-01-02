@@ -174,9 +174,29 @@ async fn policies_alone_separate_mail() {
         .execute(&w.root)
         .await
         .unwrap();
+        for sql in [
+            "INSERT INTO mail.rules (customer_id, footer) VALUES ($1, 'x')",
+            "INSERT INTO mail.rule_senders (id, customer_id, sender, kind)
+             VALUES (gen_random_uuid(), $1, '@other.test', 'blocked')",
+            "INSERT INTO mail.rule_names VALUES ($1, 1, 'Anna Rao', '{a@other.test}')",
+            "INSERT INTO mail.rule_copies (mailbox_id, to_mailbox_id, customer_id, incoming, outgoing)
+             SELECT p.id, s.id, $1, true, true FROM mail.mailboxes p
+             JOIN mail.mailboxes s USING (domain_id)
+             WHERE p.customer_id = $1 AND p.kind = 'person' AND s.kind = 'shared'",
+            // One line for each of them, see the triggers in 0064.
+            "DELETE FROM mail.rules_due WHERE customer_id = $1 AND id <>
+                 (SELECT max(id) FROM mail.rules_due WHERE customer_id = $1)",
+        ] {
+            sqlx::query(sql).bind(customer).execute(&w.root).await.unwrap();
+        }
         domains.push(domain);
     }
     let tables = [
+        ("mail.rules", 1),
+        ("mail.rule_senders", 1),
+        ("mail.rule_names", 1),
+        ("mail.rule_copies", 1),
+        ("mail.rules_due", 1),
         ("mail.domains", 1),
         ("mail.mailboxes", 2),
         ("mail.mail_forwarders", 2),

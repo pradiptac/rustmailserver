@@ -18,6 +18,7 @@ use crate::{
     invalid,
     limits::Limits,
     manage::{KEY_USED, valid_key},
+    rules::inside::check_way,
     shared::{Member, MemberRow, recipients},
 };
 
@@ -457,6 +458,7 @@ impl Mailboxes {
             return Err(taken(&mut tx, place, "address", name, Some(id)).await?);
         }
         add_members(&mut tx, place, id, &new.members).await?;
+        check_way(&mut tx, place.customer, id).await?;
         let list = find(&mut tx, id).await?;
         let detail = json!({
             "address": list.address,
@@ -520,6 +522,7 @@ impl Mailboxes {
         if !after.everyone && after.members == 0 && after.destinations.is_empty() {
             return Err(NOBODY);
         }
+        check_way(&mut tx, place.customer, id).await?;
         touch(&mut tx, id).await?;
         let of = |list: &List| {
             json!({"everyone": list.everyone, "internal_only": list.internal_only,
@@ -590,6 +593,7 @@ impl Mailboxes {
             return Err(NOBODY);
         }
         if let Some(change) = replace_members(&mut tx, place, id, members, &wanted).await? {
+            check_way(&mut tx, place.customer, id).await?;
             touch(&mut tx, id).await?;
             let detail = json!({"address": list.address, "added": change.added,
                                 "removed": change.removed});

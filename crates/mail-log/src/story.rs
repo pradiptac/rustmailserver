@@ -25,6 +25,7 @@ use uuid::Uuid;
 use crate::{
     event::Event,
     fate::{self, Fate, Reason, State, Why},
+    refusal::Refusal,
 };
 
 /// The junk folder has this number in every mailbox, and the inbox the other one.
@@ -583,10 +584,54 @@ impl<'a> Story<'a> {
         );
     }
 
+    /// It was never in the queue. The sender finds it in his log, and the recipient if it was a
+    /// rule of his own company.
+    fn refused(&mut self, event: &Event, number: u64, refusal: &Refusal) {
+        let known = self.known;
+        let to = known.public(refusal.to.clone());
+        let mut fate = Fate::new(event.at, State::Refused).because(refusal.reason);
+        if let Some(why) = &mut fate.why {
+            why.code = Some(550);
+        }
+        let row = |holder: Uuid, customer, direction, list| Row {
+            customer,
+            holder,
+            direction,
+            sender: refusal.from.clone(),
+            recipient: to.clone(),
+            list,
+            automatic: false,
+            size: None,
+            fate: fate.clone(),
+        };
+        let from = refusal.from.as_deref().filter(|_| refusal.signed_in);
+        if let Some(from) = from.and_then(|from| known.mailbox(from)) {
+            self.put(number, row(from.id, from.customer, Direction::Sent, None));
+        }
+        if !refusal.by_recipient {
+            return;
+        }
+        if let Some(list) = known.list(&to) {
+            let row = row(
+                list.id,
+                list.customer,
+                Direction::PassedOn,
+                Some(to.clone()),
+            );
+            self.put(number, row);
+        } else if let Some(mailbox) = known.mailbox(&to) {
+            let row = row(mailbox.id, mailbox.customer, Direction::Received, None);
+            self.put(number, row);
+        }
+    }
+
     fn outcome(&mut self, event: &Event) {
         let Some(queue_id) = event.data.queue_id() else {
             return;
         };
+        if let Some(refusal) = &event.refusal {
+            return self.refused(event, queue_id, refusal);
+        }
         let known = self.known;
         let account = || event.data.account_id.and_then(|id| known.accounts.get(&id));
         let inside = match event.kind.as_str() {

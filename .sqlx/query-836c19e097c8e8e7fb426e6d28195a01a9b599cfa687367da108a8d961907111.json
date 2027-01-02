@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH named AS (\n               SELECT m.id, m.engine_id, m.domain_id FROM mail.mailboxes m\n               WHERE m.customer_id = $1 AND m.status <> 'deleted'\n                 AND (m.inside_only OR EXISTS (SELECT 1 FROM mail.rule_copies c WHERE c.mailbox_id = m.id)))\n           SELECT n.name AS \"node!\", m.id AS \"mailbox!\", m.engine_id AS \"account!\"\n           FROM named m JOIN mail.domains d ON d.id = m.domain_id\n           JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id WHERE m.engine_id IS NOT NULL\n           UNION ALL\n           SELECT n.name, m.id, i.target_engine_id\n           FROM named m JOIN infrastructure.mail_move_items i ON i.item_id = m.id AND i.kind = 'mailbox'\n           JOIN infrastructure.mail_moves v ON v.id = i.move_id AND v.status IN ('copying', 'closing', 'redirecting')\n           JOIN infrastructure.mail_nodes n ON n.id = v.target_node_id WHERE i.target_engine_id IS NOT NULL\n           UNION ALL\n           SELECT n.name, m.id, i.source_engine_id\n           FROM named m JOIN infrastructure.mail_move_items i ON i.item_id = m.id AND i.kind = 'mailbox'\n           JOIN infrastructure.mail_moves v ON v.id = i.move_id AND v.status = 'opened'\n           JOIN infrastructure.mail_nodes n ON n.id = v.source_node_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "node!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "mailbox!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "account!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "836c19e097c8e8e7fb426e6d28195a01a9b599cfa687367da108a8d961907111"
+}

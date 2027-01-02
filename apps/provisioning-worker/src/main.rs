@@ -9,9 +9,9 @@ use resellermail_crypto::Sealer;
 use resellermail_dns::{Cloudflare, DnsSettings, Resolver};
 use resellermail_domains::{Names, Pace, Worker};
 use resellermail_mail_engine::{Absences, MailEngine, StalwartAbsences, StalwartEngine};
-use resellermail_mailboxes::AbsenceWorker;
+use resellermail_mailboxes::{AbsenceWorker, RuleWorker};
 use resellermail_provisioning_worker::{
-    Workers, after_restore::Command, work, work_on_contacts, work_on_names,
+    Workers, after_restore::Command, work, work_on_contacts, work_on_names, work_on_rules,
 };
 use resellermail_rbac::Db;
 use resellermail_runtime::Parts;
@@ -53,10 +53,12 @@ async fn main() -> anyhow::Result<()> {
             );
         }
         let mut nodes = Vec::new();
+        let mut engines: BTreeMap<String, Arc<dyn MailEngine>> = BTreeMap::new();
         for (name, mail) in settings.mail_nodes()? {
             let ca = resellermail_runtime::mail_ca(mail)?;
             let engine = StalwartEngine::new(&mail.base_url, mail.api_key.clone(), ca.as_deref())?;
             let engine = Arc::new(engine);
+            engines.insert(name.to_owned(), engine.clone());
             let replies = match settings.absence_nodes.get(name) {
                 Some(node) => {
                     let key = node.api_key.clone();
@@ -87,6 +89,7 @@ async fn main() -> anyhow::Result<()> {
                 mailboxes,
             });
         }
+        let rules = RuleWorker::new(db.clone(), engines);
         let own = &settings.mail_names;
         let cloudflare = match own.cloudflare_token.clone() {
             Some(token) => Some((Cloudflare::new(&settings.dns.cloudflare_url)?, token)),
@@ -99,6 +102,7 @@ async fn main() -> anyhow::Result<()> {
                 ended = work(nodes, IDLE) => ended,
                 () = work_on_names(&names, IDLE) => Ok(()),
                 () = work_on_contacts(&db) => Ok(()),
+                () = work_on_rules(&rules, IDLE) => Ok(()),
             }
         }))
     })

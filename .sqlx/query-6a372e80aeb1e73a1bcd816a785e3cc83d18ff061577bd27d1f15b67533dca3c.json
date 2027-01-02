@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.id AS \"id!\", m.awaiting_password AS \"awaiting_password!\", m.invited_to,\n                  m.invitation_expires_at,\n                  m.invitation_expires_at <= now() AS \"expired?\",\n                  r.email AS \"email?\", r.usable_from AS \"usable_from?\"\n           FROM mail.mailboxes m LEFT JOIN mail.mailbox_recovery r ON r.mailbox_id = m.id\n           WHERE m.id = ANY ($1)\n             AND (m.awaiting_password OR m.invitation_expires_at IS NOT NULL OR r.email IS NOT NULL)",
+  "query": "SELECT m.id AS \"id!\", m.awaiting_password AS \"awaiting_password!\", m.invited_to,\n                  m.invitation_expires_at,\n                  m.invitation_expires_at <= now() AS \"expired?\", m.inside_only AS \"inside_only!\",\n                  r.email AS \"email?\", r.usable_from AS \"usable_from?\"\n           FROM mail.mailboxes m LEFT JOIN mail.mailbox_recovery r ON r.mailbox_id = m.id\n           WHERE m.id = ANY ($1)\n             AND (m.awaiting_password OR m.invitation_expires_at IS NOT NULL OR r.email IS NOT NULL\n                  OR m.inside_only)",
   "describe": {
     "columns": [
       {
@@ -55,6 +55,17 @@
       },
       {
         "ordinal": 5,
+        "name": "inside_only!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "inside_only"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
         "name": "email?",
         "type_info": "Text",
         "origin": {
@@ -65,7 +76,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "usable_from?",
         "type_info": "Timestamptz",
         "origin": {
@@ -87,9 +98,10 @@
       true,
       true,
       null,
+      true,
       false,
       false
     ]
   },
-  "hash": "cd468d5c23f05032f133d31eae89e7c4ec68113a3f76872877342d14f5c7f405"
+  "hash": "6a372e80aeb1e73a1bcd816a785e3cc83d18ff061577bd27d1f15b67533dca3c"
 }

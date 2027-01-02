@@ -290,6 +290,13 @@ async fn a_closed_customer_is_erased_everywhere() {
          SELECT id, customer_id FROM mail.mailboxes WHERE customer_id = $1 LIMIT 1",
         "INSERT INTO mail.mailbox_security (mailbox_id, customer_id)
          SELECT id, customer_id FROM mail.mailboxes WHERE customer_id = $1 LIMIT 1",
+        "INSERT INTO mail.rules (customer_id, footer) VALUES ($1, 'Quillon Traders')",
+        "INSERT INTO mail.rule_senders (id, customer_id, sender, kind)
+         VALUES (gen_random_uuid(), $1, 'private@quillon.example', 'blocked')",
+        "INSERT INTO mail.rule_names VALUES ($1, 1, 'Quillon', '{private@quillon.example}')",
+        "INSERT INTO mail.rule_copies (mailbox_id, to_mailbox_id, customer_id, incoming, outgoing)
+         SELECT a.id, b.id, $1, true, true FROM mail.mailboxes a JOIN mail.mailboxes b ON b.id > a.id
+         WHERE a.customer_id = $1 AND b.customer_id = $1 LIMIT 1",
         "INSERT INTO identity.outgoing_emails (id, kind, customer_id, status, finished_at)
          VALUES (gen_random_uuid(), 'message', $1, 'done', now())",
         OUTSIDE,
@@ -321,6 +328,7 @@ async fn a_closed_customer_is_erased_everywhere() {
     everything.retain(|(table, row)| {
         (table.starts_with("imports.")
             || table.starts_with("trace.")
+            || table.starts_with("mail.rule")
             || [
                 "mail.mailbox_links",
                 "mail.mailbox_phones",

@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mail.rule_senders WHERE customer_id = $1 AND id = $2 RETURNING sender, kind",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sender",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.rule_senders",
+            "name": "sender"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.rule_senders",
+            "name": "kind"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "d72e2fc133c2ef25b431fcfc7463330d37c9dcc9c1870a347b9758dbd2dcac6a"
+}

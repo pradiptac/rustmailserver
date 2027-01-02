@@ -1,0 +1,51 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT count(*) FROM mail.rule_senders WHERE customer_id = $1 AND kind = 'blocked') AS \"blocked!\",\n                  (SELECT count(*) FROM mail.rule_senders WHERE customer_id = $1 AND kind = 'allowed') AS \"allowed!\",\n                  (SELECT count(*) FROM mail.mailboxes WHERE customer_id = $1 AND inside_only\n                       AND status <> 'deleted') AS \"inside!\",\n                  (SELECT count(DISTINCT mailbox_id) FROM mail.rule_copies WHERE customer_id = $1) AS \"copied!\",\n                  EXISTS (SELECT 1 FROM mail.rules_due WHERE customer_id = $1) AS \"due!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "blocked!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "allowed!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "inside!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "copied!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "due!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "18a9477df44548bc2c20101353f23628d92a1c4dfadce5e97448cd0d53bbfd17"
+}

@@ -198,7 +198,7 @@ delivery.message-rejected delivery.mail-from-rejected delivery.ehlo-rejected
 delivery.greeting-failed delivery.connect-error delivery.mx-lookup-failed
 delivery.ip-lookup-failed delivery.start-tls-error
 message-ingest.ham message-ingest.spam message-ingest.duplicate limit.quota
-smtp.rcpt-to smtp.mailbox-does-not-exist sieve.send-message
+smtp.rcpt-to smtp.mailbox-does-not-exist sieve.send-message sieve.action-reject
 telemetry.metrics-collected telemetry.webhook-error server.startup
 """.split()
 # Failures of one address, or for one mailbox, before the address is banned, and
@@ -502,6 +502,9 @@ if eval "ok != 1" {
 """
 
 
+# A refusal by a rule names both sides at its end. It is all that the mail log gets to know of the
+# message (crates/mail-log/src/refusal.rs), and both sides know it already.
+#
 # Parts that both directions share. "at" is the list of domains that get the message, "own"
 # the domains of the sender's company, "who" the domain of somebody signed in.
 LIST_OF = """let "at" "dedup(email_part(envelope.to, 'domain'))";
@@ -526,7 +529,7 @@ while "i < at_count" {
                     stop;
                 }
                 if eval "contains(walled, '|' + number + '|') && (is_empty(who) || !contains(key_get('company', d), '|' + who + '|'))" {
-                    reject "550 5.7.1 Somebody among the recipients gets mail only from people of the own organisation.";
+                    reject "550 5.7.1 Somebody among the recipients gets mail only from people of the own organisation. (${by}> to <${r}>)";
                     stop;
                 }
             }
@@ -540,7 +543,7 @@ let "i" "0";
 while "i < at_count && !is_empty(addr)" {
     let "no" "key_get('blocked', at[i])";
     if eval "contains(no, '|' + addr + '|') || (contains(no, '|@' + addr_at + '|') && !(proven && contains(key_get('allowed', at[i]), '|' + addr + '|')))" {
-        reject "550 5.7.1 The organisation of the recipient does not accept mail from you.";
+        reject "550 5.7.1 The organisation of the recipient does not accept mail from you. (${by}> to <${envelope.to[0]}>)";
         stop;
     }
     let "i" "i + 1";
@@ -570,7 +573,8 @@ if eval "!is_empty(kinds)" {
             let "n" "n + 1";
         }
         if eval "contains(file, '.') && contains(kinds, '|' + rsplit(file, '.')[0] + '|')" {
-            reject "550 5.7.1 Files of this kind are not accepted here: ${file}";
+            let "file" "substring(file, 0, 100)";
+            reject "550 5.7.1 Files of this kind are not accepted here: ${file} (${by}> to <${envelope.to[0]}>)";
             stop;
         }
     }
@@ -717,13 +721,14 @@ while "i < at_count && !ruled" {
     let "i" "i + 1";
 }
 if eval "ruled" {
+    let "by" "'sent by <' + login";
     let "who" "email_part(login, 'domain')";
     let "i" "0";
     let "walled" "contains(key_get('inside', who), '|' + me + '|') || contains(key_get('inside', sent_at), '|' + through + '|')";
     let "home" "key_get('company', who)";
     while "i < at_count && walled" {
         if eval "!contains(home, '|' + at[i] + '|')" {
-            reject "550 5.7.1 You can write only to people of your organisation.";
+            reject "550 5.7.1 You can write only to people of your organisation. (${by}> to <${envelope.to[0]}>)";
             stop;
         }
         let "i" "i + 1";
@@ -761,6 +766,7 @@ while "i < at_count && !ruled" {
 }
 if eval "ruled" {
     reject "451 4.3.0 This message could not be checked. Please try again later.";
+    let "by" "'from <' + to_lowercase(envelope.from)";
     let "who" "''";
     if eval "key_exists('nodes', env.remote_ip) && env.helo_domain != 'passed-on.invalid'" {
         let "who" "email_part(to_lowercase(envelope.from), 'domain')";
@@ -781,23 +787,27 @@ let "sent_as" "to_lowercase(envelope.from)";
 let "sent_at" "email_part(sent_as, 'domain')";
 let "login" "to_lowercase(env.authenticated_as)";
 if eval "key_exists('company', to_at) || (!is_empty(login) && (key_exists('company', sent_at) || key_exists('company', email_part(login, 'domain'))))" {
+    let "by" "'sent by <' + login";
+    if eval "is_empty(login)" {
+        let "by" "'from <' + sent_as";
+    }
     let "who" "email_part(login, 'domain')";
     if eval "is_empty(login) && key_exists('nodes', env.remote_ip) && env.helo_domain != 'passed-on.invalid'" {
         let "who" "sent_at";
     }
     let "no" "key_get('blocked', to_at)";
     if eval "!is_empty(no) && !is_empty(sent_as) && (contains(no, '|' + sent_as + '|') || (contains(no, '|@' + sent_at + '|') && !contains(key_get('allowed', to_at), '|' + sent_as + '|')))" {
-        reject "550 5.7.1 The organisation of the recipient does not accept mail from you.";
+        reject "550 5.7.1 The organisation of the recipient does not accept mail from you. (${by}> to <${to}>)";
         stop;
     }
     if eval "contains(key_get('inside', to_at), '|' + account + '|') && (is_empty(who) || !contains(key_get('company', to_at), '|' + who + '|'))" {
-        reject "550 5.7.1 This mailbox gets mail only from people of its organisation.";
+        reject "550 5.7.1 This mailbox gets mail only from people of its organisation. (${by}> to <${to}>)";
         stop;
     }
     if eval "!is_empty(login)" {
         let "walled" "contains(key_get('inside', who), '|' + account_id(login) + '|') || contains(key_get('inside', sent_at), '|' + account_id(sent_as) + '|')";
         if eval "walled && !contains(key_get('company', who), '|' + to_at + '|')" {
-            reject "550 5.7.1 You can write only to people of your organisation.";
+            reject "550 5.7.1 You can write only to people of your organisation. (${by}> to <${to}>)";
             stop;
         }
     }

@@ -689,6 +689,11 @@ impl Worker {
             }
             Followed::Waits(why) => return Err(StepError::Why(why)),
         }
+        // The mailboxes at the new server have other numbers, so its rules are others as well.
+        // If that never works, the move ends with its last day, and nobody was closed.
+        if change::rules_missing(tx.conn(), claimed.id, None).await? {
+            return Ok(Next::In(SOON));
+        }
         let moves = change::together(tx.conn(), claimed.id).await?;
         let found = sqlx::query!(
             r#"SELECT d.id, d.status = 'active' AS "active!", m.target_engine_id IS NOT NULL AS "prepared!"
@@ -746,6 +751,13 @@ impl Worker {
         mover: &Arc<dyn Mover>,
     ) -> Result<Next, StepError> {
         if claimed.redirected_at.is_none() {
+            // Somebody may have changed a rule since. But the domain is closed, so not for long.
+            let mut tx = self.begin(claimed).await?;
+            let wait = change::rules_missing(tx.conn(), claimed.id, Some(120.0)).await?;
+            tx.commit().await?;
+            if wait {
+                return Ok(Next::In(SOON));
+            }
             // Before any mail comes: what goes to unknown names, and what it must refuse.
             within(mover.prepare_rules()).await?;
             // Nobody can sign in, because all mailboxes are closed.

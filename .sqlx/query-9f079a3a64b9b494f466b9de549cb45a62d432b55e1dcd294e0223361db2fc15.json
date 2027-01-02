@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.rules SET footer = $2, footer_everywhere = $3, blocked_files = $4,\n             names_action = $5, spam = $6\n         WHERE customer_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bool",
+        "TextArray",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9f079a3a64b9b494f466b9de549cb45a62d432b55e1dcd294e0223361db2fc15"
+}

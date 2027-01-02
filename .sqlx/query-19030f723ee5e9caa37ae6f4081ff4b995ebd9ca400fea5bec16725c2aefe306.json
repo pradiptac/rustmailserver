@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.local_part || '@' || d.name AS \"list!\", m.local_part || '@' || md.name AS \"mailbox!\"\n           FROM mail.mailboxes m JOIN mail.domains md ON md.id = m.domain_id\n           JOIN mail.mail_forwarders f ON f.customer_id = m.customer_id AND f.status = 'active'\n               -- postmaster@ goes to somebody else by itself, see `mail.wrong_contacts`.\n               AND NOT f.internal_only AND NOT f.automatic\n           JOIN mail.domains d ON d.id = f.domain_id\n           WHERE m.customer_id = $1 AND m.status <> 'deleted'\n             AND ($2::uuid IS NULL AND m.inside_only OR m.id = $2)\n             AND ($3::uuid IS NULL OR f.id = $3)\n             AND (f.kind = 'list' AND f.domain_id = m.domain_id AND (f.everyone AND m.kind = 'person'\n                      OR NOT f.everyone AND EXISTS (SELECT 1 FROM mail.list_members l\n                                                    WHERE l.forwarder_id = f.id AND l.mailbox_id = m.id))\n                  -- Every name of a mailbox also exists in the second domains.\n                  OR EXISTS (\n                      SELECT 1 FROM unnest(f.destinations) destination, mail.addresses a, mail.domains ad\n                      WHERE a.mailbox_id = m.id AND (ad.id = a.domain_id OR ad.main_domain_id = a.domain_id)\n                        AND ad.status <> 'deleted'\n                        AND regexp_replace(destination, '\\+[^@]*@', '@') = a.local_part || '@' || ad.name))\n           ORDER BY 1, 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "list!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "mailbox!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "19030f723ee5e9caa37ae6f4081ff4b995ebd9ca400fea5bec16725c2aefe306"
+}

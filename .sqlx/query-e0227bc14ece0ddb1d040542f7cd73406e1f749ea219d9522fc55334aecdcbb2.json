@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.local_part || '@' || d.name AS \"address!\", c.incoming, c.outgoing\n           FROM mail.rule_copies c JOIN mail.mailboxes m ON m.id = c.to_mailbox_id\n           JOIN mail.domains d ON d.id = m.domain_id WHERE c.mailbox_id = $1 ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "incoming",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.rule_copies",
+            "name": "incoming"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "outgoing",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.rule_copies",
+            "name": "outgoing"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "e0227bc14ece0ddb1d040542f7cd73406e1f749ea219d9522fc55334aecdcbb2"
+}

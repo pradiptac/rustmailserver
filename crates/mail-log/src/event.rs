@@ -6,6 +6,8 @@ use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 use serde_json::Value;
 use time::OffsetDateTime;
 
+use crate::refusal::{self, Refusal};
+
 #[derive(Deserialize)]
 struct Batch {
     /// As plain values, so that one event with a surprise does not cost the others.
@@ -20,6 +22,7 @@ pub fn read(body: &[u8]) -> Option<Vec<Event>> {
             .events
             .into_iter()
             .filter_map(|event| serde_json::from_value(event).ok())
+            .map(Event::with_refusal)
             .collect(),
     )
 }
@@ -32,6 +35,25 @@ pub struct Event {
     pub at: OffsetDateTime,
     #[serde(default)]
     pub data: Data,
+    /// By a rule of a company.
+    #[serde(skip)]
+    pub refusal: Option<Refusal>,
+}
+
+impl Event {
+    /// What the script wrote about a refusal, in the fields where other reports have it.
+    fn with_refusal(mut self) -> Self {
+        if self.kind == refusal::KIND {
+            let found = self.data.details.as_deref().and_then(refusal::of);
+            if let Some(found) = found {
+                self.data.queue_id = Some(found.number(self.at));
+                self.data.from.clone_from(&found.from);
+                self.data.to = Some(Recipients::One(found.to.clone()));
+                self.refusal = Some(found);
+            }
+        }
+        self
+    }
 }
 
 /// Fields of other events can have the same name and another type.

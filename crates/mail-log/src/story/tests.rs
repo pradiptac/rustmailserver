@@ -597,3 +597,72 @@ fn a_list_is_shown_by_the_name_that_people_know() {
     assert!(changed > 0);
     assert_eq!(differences(&told(&batches), &plain), []);
 }
+
+#[test]
+fn a_refusal_by_a_rule_stands_in_the_log_of_those_it_concerns() {
+    use Direction::{PassedOn, Received, Sent};
+    let refused = |text: &str| {
+        let text = format!("550 5.7.1 {text}");
+        let event = json!({"type": "sieve.action-reject", "createdAt": "2026-12-25T10:30:12Z",
+            "data": {"script": "resellermail", "spanId": 7, "details": text}});
+        let body = json!({"events": [event]}).to_string();
+        // The same batch twice, as after an answer that was lost.
+        let batch = event::read(body.as_bytes()).unwrap();
+        let rows = told(&[batch.clone(), batch]);
+        rows.into_values()
+            .map(|row| {
+                let reason = row.fate.why.as_ref().unwrap().reason.as_str();
+                let customer = row.customer;
+                let (direction, sender, recipient, state) = show(&row);
+                assert_eq!(state, State::Refused);
+                (
+                    direction,
+                    sender.to_owned(),
+                    recipient.to_owned(),
+                    customer,
+                    reason,
+                )
+            })
+            .collect::<HashSet<_>>()
+    };
+    let row = |direction, sender: &str, to: &str, customer, reason: Reason| {
+        (
+            direction,
+            sender.to_owned(),
+            to.to_owned(),
+            customer,
+            reason.as_str(),
+        )
+    };
+    let (eve, anna, carla) = ("eve@bad.example", "anna@one.test", "carla@two.test");
+    let blocked = "The organisation of the recipient does not accept mail from you.";
+    let why = Reason::RuleBlockedSender;
+    assert_eq!(
+        refused(&format!("{blocked} (from <{eve}> to <{anna}>)")),
+        HashSet::from([row(Received, eve, anna, ONE, why)])
+    );
+    // A forged sender of ours is no proof.
+    assert_eq!(
+        refused(&format!("{blocked} (from <{carla}> to <{anna}>)")),
+        HashSet::from([row(Received, carla, anna, ONE, why)])
+    );
+    assert_eq!(
+        refused(&format!("{blocked} (sent by <{carla}> to <{anna}>)")),
+        HashSet::from([
+            row(Received, carla, anna, ONE, why),
+            row(Sent, carla, anna, TWO, why)
+        ])
+    );
+    // Nobody hears the hidden name of a list.
+    assert_eq!(
+        refused(&format!("{blocked} (from <{eve}> to <{HIDDEN}>)")),
+        HashSet::from([row(PassedOn, eve, "team@one.test", ONE, why)])
+    );
+    // The other company has nothing to do with the rules of the sender.
+    let files = "Files of this kind are not accepted here: x.exe";
+    assert_eq!(
+        refused(&format!("{files} (sent by <{anna}> to <{carla}>)")),
+        HashSet::from([row(Sent, anna, carla, ONE, Reason::RuleAttachment)])
+    );
+    assert!(refused("Something else.").is_empty());
+}

@@ -26,6 +26,7 @@ use crate::{
         take_address_back,
     },
     recovery::owner_addresses,
+    rules::tell_ended,
     shared::{add_members, people},
     told::{Post, outsider},
 };
@@ -311,6 +312,10 @@ impl Mailboxes {
         takes_over(&mut tx, shared.as_uuid(), Some(before.id)).await?;
         // Nobody writes to the person here any more. It also stays off after taking this back.
         self.absence_ends(&mut tx, actor, &before, client).await?;
+        // Copies were for this person or of this person, not for whoever reads the address now.
+        let copies = self
+            .end_copies_of(&mut tx, actor, client, before.customer, before.id)
+            .await?;
         if let Some(who) = outsider(actor) {
             let text = format!(
                 "{} was closed and handed over to colleagues by {who}.\n\n\
@@ -361,6 +366,8 @@ impl Mailboxes {
             }
         );
         let subject = format!("Your mailbox {address} was handed over");
+        let post = Post::of(tx.conn(), self.auth.emails(), before.customer).await?;
+        tell_ended(tx.conn(), &post, &copies, before.id).await?;
         // The own address is not among them, because it is given away.
         let outside = owner_addresses(tx.conn(), before.id, address).await?;
         self.tell_person(&mut tx, &before, &outside, &subject, &text)

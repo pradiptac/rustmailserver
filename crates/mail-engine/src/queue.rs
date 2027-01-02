@@ -32,6 +32,16 @@ pub fn id_text(mut number: u64) -> String {
     }
 }
 
+/// The other way round. `None` for a text that the server would not write.
+pub fn number_of(text: &str) -> Option<u64> {
+    let mut number: u64 = 0;
+    for letter in text.bytes() {
+        let digit = DIGITS.iter().position(|digit| *digit == letter)?;
+        number = number.checked_mul(32)? | u64::try_from(digit).ok()?;
+    }
+    (!text.is_empty()).then_some(number)
+}
+
 /// Identifier assigned by the mail server to a message waiting for delivery.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct QueuedMessageId(pub(crate) String);
@@ -57,12 +67,7 @@ impl QueuedMessageId {
 
     /// As in the events. `None` for a text that the server would not write.
     pub fn number(&self) -> Option<u64> {
-        let mut number: u64 = 0;
-        for letter in self.0.bytes() {
-            let digit = DIGITS.iter().position(|digit| *digit == letter)?;
-            number = number.checked_mul(32)? | u64::try_from(digit).ok()?;
-        }
-        Some(number)
+        number_of(&self.0)
     }
 }
 

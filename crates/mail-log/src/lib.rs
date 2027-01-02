@@ -11,6 +11,7 @@ mod fate;
 mod intake;
 mod people;
 mod read;
+mod refusal;
 mod refused;
 mod seen;
 mod story;

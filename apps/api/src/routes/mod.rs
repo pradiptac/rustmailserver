@@ -22,6 +22,7 @@ mod mail_log;
 mod mail_moves;
 mod mail_names;
 mod mail_nodes;
+mod mail_rules;
 mod mailbox_links;
 mod mailbox_security;
 mod mailboxes;
@@ -229,6 +230,7 @@ fn others() -> OpenApiRouter<AppState> {
         .merge(abuse::router())
         .merge(files::router())
         .merge(mail_log::router())
+        .merge(mail_rules::router())
         .merge(webhooks::router())
         .merge(brands::router())
         .merge(portal_rules::router())

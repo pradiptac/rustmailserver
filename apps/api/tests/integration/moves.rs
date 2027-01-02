@@ -467,6 +467,15 @@ impl Lab {
         for (node, engine) in &self.servers.engines {
             self.w.provision_on(node, engine).await;
         }
+        self.write_rules().await;
+    }
+
+    /// Mail rules of companies, on both servers.
+    async fn write_rules(&self) {
+        let engines = self.servers.engines.iter();
+        let engines = engines.map(|(node, engine)| (node.as_str(), engine));
+        let worker = self.w.rule_worker_on(engines);
+        while worker.run_once().await.unwrap() {}
     }
 
     /// Holds at every moment.
@@ -1785,6 +1794,58 @@ async fn whatever_is_changed_on_the_way_is_so_on_the_new_server() {
         lab.until(&worker, "finished").await;
         lab.all_is_on(TARGET).await;
     }
+}
+
+/// The accounts have other numbers on the new server. A mailbox for the inside that is left out
+/// there would be open for everybody.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn mail_rules_are_on_the_new_server_before_it_gets_mail() {
+    let lab = Lab::new().await;
+    for sql in [
+        "INSERT INTO mail.rules (customer_id, footer) SELECT id, 'Acme' FROM customer.customers",
+        "UPDATE mail.mailboxes SET inside_only = true WHERE local_part = 'ben'",
+    ] {
+        lab.w.sql(sql).await;
+    }
+    lab.plan().await;
+    let worker = lab.w.move_worker(&lab.servers, PATIENT);
+    lab.until(&worker, "copying").await;
+    let inside = |node: &str| {
+        let all = lab.servers.engine(node).company_rules.lock().unwrap();
+        let key = ("inside".to_owned(), "example.com".to_owned());
+        all.get("example.com")?.get(&key).cloned()
+    };
+    let number = |node: &str| {
+        let id = lab.servers.engine(node).account(BEN).unwrap().id;
+        let number = resellermail_mail_engine::number_of(&id).unwrap();
+        Some(format!("|{number}|ben@example.com|"))
+    };
+    // A rule that is not written yet keeps the domain open.
+    for _ in 0..6 {
+        lab.w
+            .sql("INSERT INTO mail.rules_due (customer_id) SELECT customer_id FROM mail.rules")
+            .await;
+        lab.now().await;
+        lab.step(&worker, None).await;
+    }
+    assert_eq!(lab.status().await, "copying");
+    lab.write_rules().await;
+    assert_eq!(inside(SOURCE), number(SOURCE));
+    assert_eq!(inside(TARGET), number(TARGET), "before it is closed");
+    lab.until(&worker, "opened").await;
+    assert_ne!(number(SOURCE), number(TARGET));
+    assert_eq!(inside(TARGET), number(TARGET));
+    lab.provision().await;
+    assert!(inside(SOURCE).is_some(), "it still passes mail on");
+    lab.name_leads_to("192.0.2.2").await;
+    lab.w
+        .sql("UPDATE infrastructure.mail_moves SET clean_at = now() WHERE clean_at IS NOT NULL")
+        .await;
+    lab.until(&worker, "finished").await;
+    lab.provision().await;
+    assert_eq!(inside(TARGET), number(TARGET));
+    assert_eq!(inside(SOURCE), None);
 }
 
 /// Two-step sign-in was asked for in time, and nobody set it up. The password of such a mailbox

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM mail.rule_copies\n                              WHERE to_mailbox_id = $1 AND customer_id = $2 AND incoming) AS \"so!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "so!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "76ce625f3167e92353b4e7cfc968b1f893732976ebb6a76b90df7f0356ad74bd"
+}

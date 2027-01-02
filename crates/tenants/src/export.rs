@@ -21,7 +21,7 @@ pub enum ExportError {
 
 /// Each names its columns, so that a new secret does not get in by itself. `$1` is the
 /// customer. Not here: hashes and secrets, and what the platform notes about abuse for itself.
-const PARTS: [(&str, &str); 44] = [
+const PARTS: [(&str, &str); 48] = [
     (
         "customer",
         "SELECT id, name, contact_email, contact_phone, status, suspension_reason,
@@ -97,13 +97,32 @@ const PARTS: [(&str, &str); 44] = [
         "mailboxes",
         "SELECT m.id, m.kind, m.domain_id, m.local_part, m.display_name, m.status, m.suspension_reason,
                 m.quota_bytes, m.used_bytes, m.allow_imap, m.allow_pop3, m.allow_manage_sieve,
-                m.allow_dav, m.allow_active_sync, m.two_step_due_at, m.two_step_exempt, m.two_step_locked, m.networks_exempt,
+                m.allow_dav, m.allow_active_sync, m.two_step_due_at, m.two_step_exempt, m.two_step_locked, m.networks_exempt, m.inside_only,
                 m.allow_sending, m.two_step, m.sending_blocked_at, m.password_changed_at,
                 m.awaiting_password, m.invited_to, m.invitation_expires_at,
                 m.created_at, m.deleted_at,
                 ARRAY(SELECT a.local_part FROM mail.addresses a
                       WHERE a.mailbox_id = m.id AND a.alias ORDER BY 1) AS aliases
          FROM mail.mailboxes m WHERE m.customer_id = $1 ORDER BY m.id",
+    ),
+    (
+        "mail_rules",
+        "SELECT footer, footer_everywhere, blocked_files, names_action, spam, changed_at
+         FROM mail.rules WHERE customer_id = $1",
+    ),
+    (
+        "blocked_and_allowed_senders",
+        "SELECT sender, kind, created_at FROM mail.rule_senders
+         WHERE customer_id = $1 ORDER BY kind, sender",
+    ),
+    (
+        "protected_names",
+        "SELECT name, allowed FROM mail.rule_names WHERE customer_id = $1 ORDER BY position",
+    ),
+    (
+        "copies_for_supervisors",
+        "SELECT mailbox_id, to_mailbox_id, incoming, outgoing, created_at FROM mail.rule_copies
+         WHERE customer_id = $1 ORDER BY mailbox_id, to_mailbox_id",
     ),
     (
         "automatic_replies",

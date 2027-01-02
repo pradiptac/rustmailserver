@@ -31,6 +31,7 @@ mod password_told;
 mod phone_profile;
 mod phones;
 mod recovery;
+mod rules;
 mod shared;
 mod sign_in_rules;
 mod sign_in_warnings;
@@ -63,6 +64,11 @@ pub use phone_profile::{
 };
 pub use phones::{Phone, PhoneRules, PhoneServer, Phones, look_at_phones_again};
 pub use recovery::{RecoveryLink, address_requested, code_requested, tell_recovered_passwords};
+pub use rules::{
+    Attachments, ChangeRules, CopiedTo, Copies, Footer, MailRules, NewCopies, NewSender,
+    OnFalseName, ProtectedName, ProtectedNames, RulePart, RuleSender, RuleSenders, RuleWorker,
+    RulesState, SenderFilter, SenderKind, SpamStrictness, Supervisor,
+};
 pub use shared::{Member, Members, Membership, Memberships};
 pub use sign_in_rules::{
     MailboxSignInRules, remind_owners_of_two_step, tell_administrators_of_two_step,
@@ -117,6 +123,9 @@ pub enum MailboxError {
     /// Closed for the move to another mail server.
     #[error("{0}")]
     Moving(String),
+    /// Something else has to go first, and the text names it.
+    #[error("{0}")]
+    InTheWay(String),
     #[error("{message}")]
     Invalid {
         field: &'static str,
@@ -518,6 +527,8 @@ pub struct Mailbox {
     pub two_step_locked: bool,
     /// Can be opened from everywhere, whatever networks the company allows.
     pub networks_exempt: bool,
+    /// Writes only to people of the company, and gets mail only from them.
+    pub inside_only: bool,
     /// Mail for the whole domain is stopped.
     pub domain_suspended: bool,
     /// The domain is closed for up to an hour while it is moved to another server.

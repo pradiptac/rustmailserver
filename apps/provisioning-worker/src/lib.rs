@@ -2,11 +2,15 @@
 
 pub mod after_restore;
 
-use std::{convert::Infallible, sync::LazyLock, time::Duration};
+use std::{
+    convert::Infallible,
+    sync::{LazyLock, Mutex, PoisonError},
+    time::{Duration, Instant},
+};
 
 use anyhow::Context;
 use resellermail_domains::Names;
-use resellermail_mailboxes::{AbsenceWorker, Lane};
+use resellermail_mailboxes::{AbsenceWorker, Lane, RuleWorker};
 use resellermail_metrics::Gauges;
 use resellermail_rbac::Db;
 use resellermail_runtime::repeat;
@@ -81,6 +85,50 @@ pub async fn work_on_contacts(db: &Db) {
         resellermail_mailboxes::provide_contacts(db)
     })
     .await
+}
+
+/// Companies whose mail rules are written at the same time. One with a mail server that hangs
+/// must not hold up the others.
+const COMPANIES: usize = 3;
+/// A mail server or a database that came back from a backup has old rules.
+const COMPARE_RULES: Duration = Duration::from_secs(24 * 3600);
+
+/// Mail rules of companies. Never ends.
+pub async fn work_on_rules(rules: &RuleWorker, idle: Duration) {
+    let mut loops: JoinSet<()> = JoinSet::new();
+    for _ in 0..COMPANIES {
+        let rules = rules.clone();
+        loops.spawn(repeat("mail_rules", idle, move || {
+            let rules = rules.clone();
+            async move { rules.run_once().await }
+        }));
+    }
+    for node in rules.nodes() {
+        let rules = rules.clone();
+        // Once after each start, and then every day.
+        let last: Mutex<Option<Instant>> = Mutex::new(None);
+        let last: &'static Mutex<_> = Box::leak(Box::new(last));
+        loops.spawn(repeat("mail_rules_compare", idle * 30, move || {
+            let (rules, node) = (rules.clone(), node.clone());
+            async move {
+                let before = *last.lock().unwrap_or_else(PoisonError::into_inner);
+                let fresh = before.is_some_and(|before| before.elapsed() < COMPARE_RULES);
+                let done = if fresh {
+                    Ok(false)
+                } else {
+                    rules.compare(&node).await
+                };
+                done.map(|done| {
+                    if done {
+                        *last.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+                    }
+                    false
+                })
+            }
+        }));
+    }
+    // They never end, except by a panic.
+    while loops.join_next().await.is_some() {}
 }
 
 fn start(loops: &mut JoinSet<()>, node: &Workers, idle: Duration) {
