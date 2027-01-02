@@ -130,12 +130,12 @@ class Conversation(socketserver.StreamRequestHandler):
 
 def prepare():
     """Mailboxes, and ways to the foreign servers."""
-    global call, provide
+    global all_of, call, provide
     with open(STATE) as file:
         os.environ.update(line.strip().split("=", 1) for line in file)
     os.environ["STALWART_RECOVERY_PASSWORD"] = os.environ["MOVE_ADMIN_PASSWORD"]
     sys.path.insert(0, "scripts")
-    from stalwart_bootstrap import call, provide
+    from stalwart_bootstrap import all_of, call, provide
 
     for url in (os.environ["MOVE_TARGET_URL"], os.environ["MOVE_SOURCE_URL"]):
         os.environ["STALWART_URL"] = url
@@ -381,7 +381,7 @@ def senders():
 
 def listed(kind, **entries):
     """Entries of a list that the control plane keeps; None takes one away."""
-    known = call("x:MemoryLookupKeyValue/get", {"ids": None})["list"]
+    known = all_of("MemoryLookupKeyValue", namespace=kind)
     for key, value in entries.items():
         old = [entry["id"] for entry in known if (entry["namespace"], entry["key"]) == (kind, key)]
         if old:
@@ -969,6 +969,57 @@ def own_domain():
     check("with different names", names[0] & names[1], set())
 
 
+def many_entries():
+    """Everything that was set up is set up once more, as at every upgrade, on a server with more
+    entries than it shows at once (500), and with ours behind them."""
+    print("\nA server with many entries")
+    os.environ["STALWART_URL"] = os.environ["MOVE_TARGET_URL"]
+    here = {**os.environ, "STALWART_NODE": "target", "STALWART_PLATFORM_DOMAIN": "target.test",
+            "STALWART_PEER_CERTIFICATES": "any"}
+    asked = lambda kind, **match: call(f"x:{kind}/query", {"filter": match, "limit": 500})["ids"]
+    again = lambda *command: subprocess.run([sys.executable, "scripts/stalwart_bootstrap.py", *command],
+                                            env=here, capture_output=True, text=True)
+    entry = lambda namespace, key, value: {"namespace": namespace, "key": key, "value": value, "isGlobPattern": False}
+    platform = call("x:Domain/query", {"filter": {"name": "target.test"}})["ids"][0]
+    contacts = lambda: [one for part in (0, 500) for one in call("x:MailingList/get", {"ids": call(
+        "x:MailingList/query", {"position": part, "limit": 500})["ids"]})["list"]
+        if (one["name"], one["domainId"]) == ("postmaster", platform)]
+    fillers = (
+        ("MemoryLookupKeyValue", lambda i: entry("filler", f"k{i}", "1")),
+        ("MailingList", lambda i: {"name": f"filler{i}", "domainId": domain(f"many{RUN}.example"), "recipients": {"x@outside.test": True}}),
+        ("BlockedIp", lambda i: {"address": f"198.18.{i // 250}.{i % 250 + 1}", "reason": "portScanning"}),
+    )
+    made = {}
+    try:
+        for kind, filler in fillers:
+            made[kind] = [one["id"] for start in range(0, 510, 255) for one in call(f"x:{kind}/set", {
+                "create": {f"n{i}": filler(i) for i in range(start, start + 255)}})["created"].values()]
+        # New ones get higher IDs, so these are behind the 500 now.
+        entries = lambda namespace, key: [one["id"] for one in call("x:MemoryLookupKeyValue/get", {
+            "ids": asked("MemoryLookupKeyValue", namespace=namespace)})["list"] if one["key"] == key]
+        for namespace, key, value in (("doors", "-", "-"), ("nodes", SOURCE, "1")):
+            call("x:MemoryLookupKeyValue/set", {"destroy": entries(namespace, key)})
+            call("x:MemoryLookupKeyValue/set", {"create": {"new": entry(namespace, key, value)}})
+        call("x:MailingList/set", {"destroy": [one["id"] for one in contacts()]})
+        call("x:MailingList/set", {"create": {"new": {
+            "name": "postmaster", "domainId": platform, "recipients": {"somebody@outside.test": True}}}})
+        for command in (("sending",), ("peers", f"source={SOURCE}={SOURCE}"), ("own-domain", "operator@outside.test"),
+                        ("bans", f"{NET}.0/24")):
+            done = again(*command)
+            check(f"{command[0]} works", (done.returncode, done.stderr[:200]), (0, ""))
+        check("no list has its first entry twice", len(entries("doors", "-")), 1)
+        check("mail for postmaster goes to the new person", [list(one["recipients"]) for one in contacts()],
+              [["operator@outside.test"]])
+        check("no ban without an end is left", asked("BlockedIp"), [])
+    finally:
+        for kind, ids in made.items():
+            left = call(f"x:{kind}/query", {"limit": 1000})["ids"]
+            left += call(f"x:{kind}/query", {"limit": 1000, "position": len(left)})["ids"] if len(left) == 500 else []
+            ids = [one for one in ids if one in left]
+            for start in range(0, len(ids), 255):
+                call(f"x:{kind}/set", {"destroy": ids[start:start + 255]})
+
+
 def foreign_servers():
     print("\nForeign servers")
     senders = {}
@@ -1100,6 +1151,7 @@ if __name__ == "__main__":
         between_servers()
         reminder(owner)
         reminder(wild_owner)
+        many_entries()
     finally:
         if ours:
             subprocess.run(["scripts/test-move-engine.sh", "down"], check=True)

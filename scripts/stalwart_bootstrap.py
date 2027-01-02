@@ -279,9 +279,43 @@ def init():
     print("bootstrapped")
 
 
+def every(kind, **wanted):
+    """The IDs of all objects, or of those with these properties. The pages overlap, so that
+    none is missed when others go at the same moment."""
+    ids = {}
+    while True:
+        question = {"filter": wanted, "position": max(0, len(ids) - 50), "limit": 500}
+        page = call(f"x:{kind}/query", question)["ids"]
+        if not page or ids.keys() >= set(page):
+            return list(ids)
+        ids.update(dict.fromkeys(page))
+
+
+def all_of(kind, **wanted):
+    """The objects themselves. Never ask for all with `"ids": None`: the server shows the first
+    500 then, and does not say that there are more."""
+    ids, found = every(kind, **wanted), []
+    for start in range(0, len(ids), 500):
+        found += call(f"x:{kind}/get", {"ids": ids[start : start + 500]})["list"]
+    return found
+
+
+def destroy(kind, ids):
+    """The server takes 500 changes at a time."""
+    for start in range(0, len(ids), 500):
+        call(f"x:{kind}/set", {"destroy": ids[start : start + 500]})
+
+
+def keep_entry(namespace, key, value):
+    """An entry of a list, if it is not there yet."""
+    if key not in {entry["key"] for entry in all_of("MemoryLookupKeyValue", namespace=namespace)}:
+        new = {"namespace": namespace, "key": key, "value": value, "isGlobPattern": False}
+        call("x:MemoryLookupKeyValue/set", {"create": {"new": new}})
+
+
 def provide(kind, name, value, by="name", **only_new):
     """Creates the object that `by` finds under this name, or changes it."""
-    known = call(f"x:{kind}/get", {"ids": None})["list"]
+    known = all_of(kind)
     found = [entry["id"] for entry in known if entry[by] == name]
     if found:
         call(f"x:{kind}/set", {"update": {found[0]: value}})
@@ -341,7 +375,7 @@ def dns(address):
 
 
 def limits():
-    known = call("x:MtaInboundThrottle/get", {"ids": None})["list"]
+    known = all_of("MtaInboundThrottle")
     ids = {entry["description"]: entry["id"] for entry in known}
     for description, keys, condition, count, period in LIMITS:
         limit = {
@@ -487,10 +521,8 @@ UNKNOWN = (
 
 def sending():
     # An entry that nobody asks for: a rule that names a list without any entry fails.
-    known = call("x:MemoryLookupKeyValue/get", {"ids": None})["list"]
-    for name in set(KEPT) - {entry["namespace"] for entry in known}:
-        new = {"namespace": name, "key": "-", "value": "-", "isGlobPattern": False}
-        call("x:MemoryLookupKeyValue/set", {"create": {"new": new}})
+    for name in KEPT:
+        keep_entry(name, "-", "-")
     # The one for the sender last: until then the control plane sees no new number.
     for name, description, contents in (
         ("resellermail-unknown", "ResellerMail: names without a mailbox", UNKNOWN_RULE),
@@ -575,8 +607,7 @@ def own_domain(address=""):
     template = f"{NODE}-{{algorithm}}-{{date-%Y%m%d}}"
     domain = call("x:Domain/query", {"filter": {"name": DOMAIN}})["ids"][0]
     if any(not name.startswith(f"{NODE}-") for name in own_keys()) or not own_keys():
-        keys = call("x:DkimSignature/get", {"ids": None})["list"]
-        old = [key["id"] for key in keys if key["domainId"] == domain]
+        old = every("DkimSignature", domainId=domain)
         manual, automatic = {"@type": "Manual"}, {"@type": "Automatic", "selectorTemplate": template}
         call("x:Domain/set", {"update": {domain: {"dkimManagement": manual}}})
         if old:
@@ -605,7 +636,7 @@ def provide_contacts(domain, address):
         "recipients": {address: True},
         "aliases": {"0": {"name": "abuse", "domainId": domain}},
     }
-    known = call("x:MailingList/get", {"ids": None})["list"]
+    known = all_of("MailingList")
     found = [entry["id"] for entry in known if (entry["name"], entry["domainId"]) == ("postmaster", domain)]
     if found:
         call("x:MailingList/set", {"update": {found[0]: contacts}})
@@ -646,7 +677,7 @@ def report(command, hook_name, kinds, url, level="debug"):
         "discardAfter": HOUR,
     }
     # Also those from before the monitoring worker had another address.
-    known = call("x:WebHook/get", {"ids": None})["list"]
+    known = all_of("WebHook")
     stale = [entry["id"] for entry in known if entry["url"].endswith(path)]
     call("x:WebHook/set", {"create": {"new": hook}, "destroy": stale})
 
@@ -772,10 +803,9 @@ def reports(address=""):
 
 def never_ban(reason, addresses):
     """These, and none from before that had the same reason."""
-    known = call("x:AllowedIp/get", {"ids": None})["list"]
+    known = all_of("AllowedIp")
     ours = {entry["address"]: entry["id"] for entry in known if entry["reason"] == reason}
-    if stale := [ours[address] for address in ours if address not in addresses]:
-        call("x:AllowedIp/set", {"destroy": stale})
+    destroy("AllowedIp", [ours[address] for address in ours if address not in addresses])
     for address in set(addresses) - set(ours):
         new = {"address": address, "reason": reason}
         call("x:AllowedIp/set", {"create": {"new": new}})
@@ -788,7 +818,7 @@ def bans(*trusted):
     call("x:Http/set", {"update": {"singleton": source}})
     # Our own processes do not come through the proxy. Without this, the server
     # writes a warning for every request of theirs.
-    for tracer in call("x:Tracer/get", {"ids": None})["list"]:
+    for tracer in all_of("Tracer"):
         quiet = {
             "events": {"http.x-forwarded-missing": True},
             "eventsPolicy": "exclude",
@@ -805,11 +835,10 @@ def bans(*trusted):
     # From before bans had an end. Those that a person made stay.
     endless = [
         entry["id"]
-        for entry in call("x:BlockedIp/get", {"ids": None})["list"]
+        for entry in all_of("BlockedIp")
         if not entry.get("expiresAt") and entry["reason"] != "manual"
     ]
-    if endless:
-        call("x:BlockedIp/set", {"destroy": endless})
+    destroy("BlockedIp", endless)
     print(f"bans end; never banned: {' '.join(trusted)}")
 
 
@@ -839,7 +868,7 @@ def peers(*others):
         }
         provide("MtaRoute", name, route, **{"@type": "Relay"})
     names = [name for name, _, _ in others]
-    known = call("x:MtaRoute/get", {"ids": None})["list"]
+    known = all_of("MtaRoute")
     gone = [
         entry["id"]
         for entry in known
@@ -898,13 +927,10 @@ def peers(*others):
     ]
     never_ban(PEER, addresses)
     # Stalwart's own rule, by its name: five connections per second.
-    known = call("x:MemoryLookupKeyValue/get", {"ids": None})["list"]
-    ours = {entry["key"]: entry["id"] for entry in known if entry["namespace"] == "nodes"}
-    if stale := [ours[key] for key in ours if key not in addresses]:
-        call("x:MemoryLookupKeyValue/set", {"destroy": stale})
-    for address in set(addresses) - set(ours):
-        new = {"namespace": "nodes", "key": address, "value": "1", "isGlobPattern": False}
-        call("x:MemoryLookupKeyValue/set", {"create": {"new": new}})
+    known = all_of("MemoryLookupKeyValue", namespace="nodes")
+    destroy("MemoryLookupKeyValue", [entry["id"] for entry in known if entry["key"] not in addresses])
+    for address in addresses:
+        keep_entry("nodes", address, "1")
     provide(
         "MtaInboundThrottle",
         "Sender IP throttle",
@@ -945,7 +971,7 @@ def certificate(chain, key):
         public = file.read()
     with open(key) as file:
         private = file.read()
-    known = [entry["id"] for entry in call("x:Certificate/get", {"ids": None})["list"]]
+    known = [entry["id"] for entry in all_of("Certificate")]
     new = {
         "certificate": {"@type": "Text", "value": public},
         "privateKey": {"@type": "Text", "secret": private},
@@ -978,7 +1004,7 @@ def own_certificate(zone, token_file, host, *more):
     provide("DnsServer", description, access, by="description", **{"@type": "Cloudflare"})
     found = {}
     for kind in ("AcmeProvider", "DnsServer"):
-        known = call(f"x:{kind}/get", {"ids": None})["list"]
+        known = all_of(kind)
         found[kind] = next(entry["id"] for entry in known if entry["description"] == description)
     # A domain of its own, so that nothing else depends on it. Nobody has an address there.
     names = {host: True, **dict.fromkeys(more, True)}
@@ -1012,12 +1038,12 @@ def own_certificate(zone, token_file, host, *more):
             print("the server has its certificate and renews it itself")
             return
         # Tasks that wait for their next attempt say why the last one did not work.
-        for task in call("x:Task/get", {"ids": None})["list"]:
+        for task in all_of("Task"):
             if task["@type"] == "AcmeRenewal" and task["status"]["@type"] == "Failed":
                 sys.exit(f"The certificate cannot be had: {json.dumps(task['status'])}")
         time.sleep(2)
     waiting = [
-        task["status"] for task in call("x:Task/get", {"ids": None})["list"] if task["@type"] == "AcmeRenewal"
+        task["status"] for task in all_of("Task") if task["@type"] == "AcmeRenewal"
     ]
     sys.exit(f"There is no certificate after five minutes: {json.dumps(waiting)}")
 
@@ -1027,7 +1053,7 @@ def covered(names):
     of its time. More than the 14 days of the alarm CertificateEnds: who follows it wants a
     new one, and by then the server should have renewed it long ago."""
     now = datetime.datetime.now(datetime.timezone.utc)
-    for entry in call("x:Certificate/get", {"ids": None})["list"]:
+    for entry in all_of("Certificate"):
         begin, end = (
             datetime.datetime.fromisoformat(entry[when].replace("Z", "+00:00"))
             for when in ("notValidBefore", "notValidAfter")
@@ -1112,7 +1138,7 @@ def provisioning():
     # Stalwart lets a caller manage only accounts whose permissions it holds
     # itself. The provisioning key therefore gets the User role plus the objects
     # we manage, which also means it cannot create or change administrators.
-    roles = call("x:Role/get", {"ids": None})["list"]
+    roles = all_of("Role")
     user = next(r for r in roles if r["description"] == "User")["enabledPermissions"]
     return {
         **user,
@@ -1284,14 +1310,6 @@ def create_absence_keys(*addresses):
     rights = dict.fromkeys(ABSENCE_KEY, True)
     keys = {"API_KEY": ("ResellerMail automatic replies", rights)}
     replace_keys(account, keys, f"RM__ABSENCE_NODES__{NODE.upper()}__", addresses)
-
-
-def every(kind):
-    """The IDs of all objects."""
-    ids = []
-    while page := call(f"x:{kind}/query", {"position": len(ids), "limit": 500})["ids"]:
-        ids += page
-    return ids
 
 
 def new_imap_numbers():
