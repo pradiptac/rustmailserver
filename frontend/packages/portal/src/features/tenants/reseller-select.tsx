@@ -1,6 +1,6 @@
 "use client";
 
-import { Picker } from "../../components/picker";
+import { Picker, type Choice } from "../../components/picker";
 import { api } from "../../lib/api";
 import { KINDS } from "./labels";
 
@@ -12,6 +12,7 @@ export function ResellerSelect({ name, label = "Reseller", mastersOnly, ...props
   error?: string;
   required?: boolean;
   mastersOnly?: boolean;
+  onChoose?: (choice: Choice | null) => void;
 }) {
   return (
     <Picker

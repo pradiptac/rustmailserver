@@ -1,7 +1,6 @@
-import type { Permission } from "../../lib/api-types";
+import type { Me, Permission } from "../../lib/api-types";
 
-/** What a permission lets somebody do. */
-export const PERMISSIONS: Record<Permission, string> = {
+const PERMISSIONS: Record<Permission, string> = {
   "users:read": "See staff",
   "users:manage": "Invite, change and block users of customers",
   "users:support": "Help users who cannot sign in: reset two-step sign-in, end sessions",
@@ -24,9 +23,22 @@ export const PERMISSIONS: Record<Permission, string> = {
   "billing:manage": "Order and change subscriptions",
   "plans:manage": "Set prices",
   "wallets:manage": "Enter payments and set credit limits",
+  "plans:assign": "Give plans and totals, for a portal of your own that sells. Also say who has not paid, and invite the first administrator",
   "api-keys:manage": "Create and revoke API keys",
   "branding:manage": "Change name, colour, logo and address of the brand",
   "abuse:read": "See cases of abuse",
   "abuse:manage": "Handle cases of abuse, block and release mailboxes",
   "support:access": "Look at one customer for an hour after giving a reason",
 };
+
+/** If another portal sells, these are about less. */
+const SOLD_ELSEWHERE: Partial<Record<Permission, string>> = {
+  "billing:read": "See plans, and invoices and payments from before",
+  "billing:manage": "Change billing addresses",
+  "plans:manage": "Create, change and retire plans",
+  "wallets:manage": "Settle wallets from before",
+};
+
+/** What a permission lets somebody do. */
+export const permissionText = (permission: Permission, me: Me) =>
+  (me.billing_elsewhere && SOLD_ELSEWHERE[permission]) || PERMISSIONS[permission];

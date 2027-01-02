@@ -100,6 +100,7 @@ function Customers() {
 }
 
 function Open({ customer, close }: { customer: SupportName; close: () => void }) {
+  const elsewhere = useMe().billing_elsewhere;
   const { opened } = useSupport();
   const enter = useEnter();
   return (
@@ -112,7 +113,7 @@ function Open({ customer, close }: { customer: SupportName; close: () => void })
       {(fields) => (
         <>
           <p>
-            For an hour you see domains, mailboxes, staff, bills and the audit log of this customer. You can also look up who wrote to whom,
+            For an hour you see domains, mailboxes, staff, {elsewhere ? "the plan" : "bills"} and the audit log of this customer. You can also look up who wrote to whom,
             and who signed in to a mailbox, when and from where. Each such look is recorded in its audit log.
           </p>
           <p>

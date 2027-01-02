@@ -8,7 +8,7 @@ import { optional, Select, text } from "../../components/form";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
 import { DataTable, FilterBar, SearchFilter, SelectFilter } from "../../components/table";
-import { Screen } from "../../components/ui";
+import { Badge, Screen } from "../../components/ui";
 import { api } from "../../lib/api";
 import type { ResellerKind } from "../../lib/api-types";
 import { money, number } from "../../lib/format";
@@ -19,7 +19,7 @@ import { useFilters } from "../../lib/use-filters";
 import { Button } from "../../ui/button";
 import { KINDS, known, options, TENANT_STATUS } from "./labels";
 import { ResellerSelect } from "./reseller-select";
-import { ContactFields } from "./tenant-dialogs";
+import { ContactFields, named } from "./tenant-dialogs";
 import { TenantState } from "./tenant-status";
 
 /** `parent`: a master above it, already known. */
@@ -32,16 +32,17 @@ function CreateReseller({ parent, close, done }: { parent?: string; close: () =>
   const [kind, setKind] = useState<ResellerKind>("reseller");
   return (
     <FormDialog title="New reseller" submit="Create reseller" close={close} action={async (data) => {
-      const created = await api("post", "/api/v1/resellers", {
+      const created = await named("reseller", api("post", "/api/v1/resellers", {
         body: {
           kind,
           name: text(data, "name"),
           contact_email: optional(data, "contact_email"),
           contact_phone: optional(data, "contact_phone"),
           parent: parent ?? optional(data, "parent"),
+          external_id: optional(data, "external_id"),
         },
-      });
-      notify(`${created.name} was created. Invite its first administrator next.`);
+      }));
+      notify(`${created.name} was created. ${me.billing_elsewhere ? "Give it a total and invite its first administrator next." : "Invite its first administrator next."}`);
       if (links.reseller) router.push(links.reseller(created.id));
       else await done();
     }}>
@@ -91,20 +92,20 @@ export function ResellerList({ parent, section }: { parent?: string; section?: b
       <DataTable
         list={list}
         label="Resellers"
-        empty="No resellers found. A reseller sells mail to its own customers, at its own prices and under its own brand."
+        empty={`No resellers found. A reseller sells mail to its own customers, ${me.billing_elsewhere ? "" : "at its own prices and "}under its own brand.`}
         columns={[
-          { header: "Reseller", cell: (row) => <LinkTo to="reseller" id={row.id}>{row.name}</LinkTo> },
+          { header: "Reseller", cell: (row) => <><LinkTo to="reseller" id={row.id}>{row.name}</LinkTo>{row.external_id && <span className="block text-sm font-normal text-muted-foreground">{row.external_id}</span>}</> },
           me.tenant.kind === "platform" && !parent && {
             header: "Level",
             cell: (row) => (row.parent_name ? `Below ${row.parent_name}` : KINDS[row.kind]),
           },
           { header: "Customers", right: true, cell: (row) => number(row.customers) },
-          may(me, "billing:read") && {
+          may(me, "billing:read") && !me.billing_elsewhere && {
             header: "Wallet",
             right: true,
             cell: (row) => (row.balance_minor == null ? "–" : money(row.balance_minor)),
           },
-          { header: "Status", cell: (row) => <TenantState of={row} /> },
+          { header: "Status", cell: (row) => <span className="inline-flex flex-wrap gap-2"><TenantState of={row} />{row.billing_blocked_at && <Badge tone="error">Total not paid</Badge>}</span> },
         ]}
       />
       {creating && <CreateReseller parent={parent} close={() => setCreating(false)} done={list.reload} />}
