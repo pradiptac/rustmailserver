@@ -69,7 +69,9 @@ resellermail-monitoring-worker.workspace = true
 resellermail-move-worker.workspace = true
 resellermail-notification-worker.workspace = true
 resellermail-provisioning-worker.workspace = true
+rustls.workspace = true
 sqlx.workspace = true
+tokio-rustls.workspace = true
 tower.workspace = true
 tracing-subscriber.workspace = true
 

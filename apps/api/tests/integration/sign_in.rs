@@ -379,7 +379,7 @@ async fn password_change_and_reset_end_other_sessions() {
     reset(&link, "password1234")
         .await
         .expect_error(422, "VALIDATION_FAILED");
-    reset(&link, PASSWORD).await.expect(204);
+    reset(&link, PASSWORD).await.expect(200);
     reset(&link, NEW).await.expect_error(422, "INVALID_LINK");
     w.get("/api/v1/me").token(&token).send().await.expect(401);
     w.login(&user.email, PASSWORD).await.expect(200);

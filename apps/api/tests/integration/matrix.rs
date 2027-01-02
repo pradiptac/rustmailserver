@@ -816,6 +816,17 @@ fn routes() -> BTreeMap<&'static str, Access> {
             "GET /api/v1/invoices/{id}/pdf",
             On(Document, "billing:read", none.clone()),
         ),
+        // Of the platform alone. There are no messages of a customer or reseller to keep apart.
+        ("GET /api/v1/selling-webhook", Permission),
+        ("PUT /api/v1/selling-webhook", Permission),
+        ("DELETE /api/v1/selling-webhook", Permission),
+        ("POST /api/v1/selling-webhook/secret", Permission),
+        ("POST /api/v1/selling-webhook/test", Permission),
+        ("GET /api/v1/selling-webhook/deliveries", Permission),
+        (
+            "POST /api/v1/selling-webhook/deliveries/{id}/again",
+            Permission,
+        ),
         ("GET /api/v1/api-keys", Permission),
         ("POST /api/v1/api-keys", Permission),
         (

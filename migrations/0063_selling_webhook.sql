@@ -66,15 +66,22 @@ LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 REVOKE EXECUTE ON FUNCTION infrastructure.webhook_note FROM PUBLIC;
 
--- In the transaction of what happened, so that neither is there without the other. The scope
--- is that of the system for this function alone: a reseller's own actions ask who did it.
+-- In the transaction of what happened, so that neither is there without the other.
 CREATE FUNCTION infrastructure.webhook_from_audit() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET app.scope = 'system' AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    scope text;
+    ours boolean;
 BEGIN
-    -- The portal that sells knows what it did itself.
+    -- The portal that sells knows what it did itself, and only people of a reseller do the rest.
+    -- The scope is that of the system for this one question: a customer sees no such person.
     IF NEW.action LIKE 'customer.share%' OR NEW.action LIKE 'reseller.total%' THEN
-        IF NOT EXISTS (SELECT 1 FROM identity.users
-                       WHERE id = NEW.actor_user_id AND tenant_kind IN ('master', 'reseller')) THEN
+        scope := current_setting('app.scope', true);
+        PERFORM set_config('app.scope', 'system', true);
+        ours := NOT EXISTS (SELECT 1 FROM identity.users
+                            WHERE id = NEW.actor_user_id AND tenant_kind IN ('master', 'reseller'));
+        PERFORM set_config('app.scope', coalesce(scope, ''), true);
+        IF ours THEN
             RETURN NULL;
         END IF;
     END IF;

@@ -565,6 +565,34 @@ tests:
             exp_annotations:
               summary: "Old mail does not come over from other providers (microsoft: 1 mailboxes)."
               action: "Microsoft refuses the app of the platform. Often its secret has ended: make a new one there, put it into MICROSOFT_CLIENT_SECRET, then run scripts/deploy.sh apply."
+  - name: selling portal
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_selling_messages{state="waiting"}', values: "9x400" }
+      # Late for a moment, and then for long.
+      - { series: 'resellermail_selling_messages{state="late"}', values: "0x40 2x40 0x40 3x280" }
+      - { series: 'resellermail_selling_messages{state="given_up"}', values: "0x360 1x40" }
+    alert_rule_test:
+      - { eval_time: 20m, alertname: SellingPortalNotTold, exp_alerts: [] }
+      - { eval_time: 50m, alertname: SellingPortalNotTold, exp_alerts: [] }
+      - eval_time: 75m
+        alertname: SellingPortalNotTold
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: database recovery, state: late }
+            exp_annotations:
+              summary: "The selling portal does not take our messages about what happens here (late: 3)."
+              action: "Open Selling portal in the administrator's portal. It names the problem of each message. When the other side works again, those that wait leave by themselves, and those given up need Send again. docs/16, \"The selling portal gets no messages\"."
+      - eval_time: 95m
+        alertname: SellingPortalNotTold
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: database recovery, state: late }
+            exp_annotations:
+              summary: "The selling portal does not take our messages about what happens here (late: 3)."
+              action: "Open Selling portal in the administrator's portal. It names the problem of each message. When the other side works again, those that wait leave by themselves, and those given up need Send again. docs/16, \"The selling portal gets no messages\"."
+          - exp_labels: { severity: important, hidden_by: database recovery, state: given_up }
+            exp_annotations:
+              summary: "The selling portal does not take our messages about what happens here (given_up: 1)."
+              action: "Open Selling portal in the administrator's portal. It names the problem of each message. When the other side works again, those that wait leave by themselves, and those given up need Send again. docs/16, \"The selling portal gets no messages\"."
   - name: automatic replies
     interval: 15s
     input_series:

@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::auth::{Code, SignIn, SignInStage, refresh_cookie, signed_in};
+use super::auth::{Code, SignIn, SignInStage, refresh_cookie};
 use crate::{
     app::AppState,
     error::Result,

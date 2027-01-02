@@ -19,6 +19,7 @@ pub use mail_log::MailLogSettings;
 pub use mailboxes::MailboxSettings;
 pub use portals::{Place, PortalSettings, Portals};
 
+use ipnet::IpNet;
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 
@@ -1346,6 +1347,27 @@ mod tests {
         ] {
             assert!(selling("production", wrong).is_err(), "{wrong}");
         }
+    }
+
+    /// A person enters the address for messages. In production nothing may lead them inside.
+    #[test]
+    fn inner_networks_for_messages_are_for_development() {
+        for (name, value) in [
+            ("RM__SELLING__ALLOWED_NETWORKS", "10.0.0.0/8, 127.0.0.0/8"),
+            ("RM__SELLING__EXTRA_CA_PATH", "/run/ca.crt"),
+        ] {
+            let with = |base: &[(&'static str, &'static str)]| {
+                let mut vars = base.to_vec();
+                vars.push((name, value));
+                load(&vars)
+            };
+            assert!(with(PRODUCTION).is_err(), "{name}");
+            let networks = with(BASE).unwrap().selling.allowed_networks().unwrap();
+            assert!(networks.is_empty() || networks.len() == 2);
+        }
+        let mut vars = BASE.to_vec();
+        vars.push(("RM__SELLING__ALLOWED_NETWORKS", "everything"));
+        assert!(load(&vars).is_err());
     }
 
     #[test]

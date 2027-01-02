@@ -635,6 +635,8 @@ const LEFT_ALONE: &[(&str, &str)] = &[
     ("identity.attempt_delays", "blocked_until updated_at"),
     // Records of what happened. They are never changed, and only shown or kept too long.
     ("abuse.dmarc_days", "day"),
+    ("infrastructure.webhook_receiver", "created_at"),
+    ("infrastructure.webhook_messages", "at"),
     ("audit.audit_logs", "created_at"),
     ("billing.charges", "created_at"),
     ("billing.disputes", "created_at updated_at"),
@@ -797,6 +799,18 @@ async fn somebody_has_thought_about_every_time_in_the_database() {
 /// Everything that is destroyed because of its age, without a mail server: what makes one old
 /// row, and how many of them are left.
 const OLD: &[(&str, &str)] = &[
+    (
+        "INSERT INTO infrastructure.webhook_messages
+             (receiver_id, kind, at, resource_kind, resource_id, state, finished_at)
+         VALUES (uuidv7(), 'x', now(), 'x', uuidv7(), 'delivered', now() - interval '31 days')",
+        "infrastructure.webhook_messages",
+    ),
+    (
+        "INSERT INTO infrastructure.webhook_receiver
+             (id, url, events, secret, former_secret, former_until)
+         VALUES (uuidv7(), 'x', '{x}', 'x', 'x', now() - interval '1 day')",
+        "infrastructure.webhook_receiver WHERE former_secret IS NOT NULL",
+    ),
     (
         "INSERT INTO audit.audit_logs (id, category, action, resource_type, resource_id, created_at)
          VALUES (uuidv7(), 'admin', 'x', 'x', uuidv7(), now() - interval '4 years')",

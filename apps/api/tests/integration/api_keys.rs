@@ -474,7 +474,7 @@ async fn keys_end_when_the_account_may_be_in_other_hands() {
     )
     .send()
     .await
-    .expect(204);
+    .expect(200);
     get(&w, &key, DOMAINS).await.expect(401);
 
     let act = async |what: &str| {

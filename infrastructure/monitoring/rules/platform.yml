@@ -223,6 +223,16 @@ groups:
           summary: "The email provider refuses every email of the platform ({{ $value }} wait)."
           action: Read its answer in the log of the container notification-worker, then sign in at the provider. The emails wait for a day and leave by themselves.
 
+      # A short pause of the other side is no alarm, nothing is lost by it. Given up after three
+      # days: then it knows nothing of a customer who was blocked or a mailbox that was deleted.
+      - alert: SellingPortalNotTold
+        expr: min_over_time(resellermail_selling_messages{state="late"}[30m]) > 0 or resellermail_selling_messages{state="given_up"} > 0
+        for: 1m
+        labels: { severity: important, hidden_by: database recovery }
+        annotations:
+          summary: "The selling portal does not take our messages about what happens here ({{ $labels.state }}: {{ $value }})."
+          action: "Open Selling portal in the administrator's portal. It names the problem of each message. When the other side works again, those that wait leave by themselves, and those given up need Send again. docs/16, \"The selling portal gets no messages\"."
+
       - alert: MoveStuck
         expr: resellermail_moves_stuck > 0
         labels: { severity: urgent }

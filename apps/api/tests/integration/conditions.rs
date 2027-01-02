@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::{razorpay::Fault, world::World};
 
 /// The metrics belong to the process, so only one test may look at one part.
-fn shows(line: &str) -> bool {
+pub fn shows(line: &str) -> bool {
     resellermail_metrics::text().lines().any(|l| l == line)
 }
 

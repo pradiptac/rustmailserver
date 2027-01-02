@@ -530,15 +530,23 @@ mod tests {
 
     /// The example of docs/19, so that whoever writes a receiver can compare.
     #[test]
-    fn signs_time_and_body_with_every_secret() {
+    fn signs_as_the_documentation_says() {
+        let body = br#"{"id":"0198c5a2-0000-7000-8000-000000000001","kind":"customer.suspended"}"#;
+        assert_eq!(
+            signature(&["whsec_example".into()], 1_767_348_000, body),
+            "t=1767348000,v1=6300b0e1839d76741502eba7a7c01bcddd07c7c1b171a51f8ba36e4505c198b"
+        );
+    }
+
+    #[test]
+    fn signs_with_every_secret() {
         let secrets = ["whsec_new", "whsec_old"].map(SecretString::from);
-        let text = signature(&secrets, 1_767_348_000, b"{\"id\":\"1\"}");
+        let text = signature(&secrets, 1_767_348_000, b"{}");
         let parts: Vec<&str> = text.split(',').collect();
-        assert_eq!(parts[0], "t=1767348000");
-        assert_eq!(parts.len(), 3);
+        assert_eq!((parts[0], parts.len()), ("t=1767348000", 3));
         for (secret, part) in secrets.iter().zip(&parts[1..]) {
             let tag = part.strip_prefix("v1=").unwrap();
-            assert!(is_hmac_sha256(secret, b"1767348000.{\"id\":\"1\"}", tag));
+            assert!(is_hmac_sha256(secret, b"1767348000.{}", tag));
         }
     }
 }
