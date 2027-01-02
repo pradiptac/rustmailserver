@@ -281,7 +281,7 @@ It also needs the addresses of the portals above.
 
 Off by default. The protocol belongs to Microsoft: **ask a lawyer before you switch it on.** Mail, calendar and contacts work on phones without it, and the page of the owner makes a profile for iPhones.
 
-1. Write `ACTIVE_SYNC=on` into `.env`, then `scripts/deploy.sh apply`. It gives the mail server its settings again, with new keys and a restart of less than a minute. A second mail server needs `scripts/add-node.sh` once more, as after an upgrade. In development: `scripts/dev-up.sh`.
+1. Write `ACTIVE_SYNC=on` into `.env`, then `scripts/deploy.sh apply`. It [gives the mail server its settings again](#settings-of-the-mail-server-in-env). A second mail server needs `scripts/add-node.sh` once more, as after an upgrade. In development: `scripts/dev-up.sh`.
 2. `scripts/doctor.sh` has to say that the addresses of Exchange are closed.
 3. Each company switches it on for itself, under the rules for signing in. Each mailbox has a switch of its own, which is on.
 
@@ -438,6 +438,10 @@ scripts/doctor.sh                                            # on the server
 If it stops or is cut off, start the same command again. What is done stays done. Answers are in `.env`; to change one, change it there, or remove the line and it asks again.
 
 **A server that cannot reach the registry:** on another machine, `scripts/release.sh save VERSION FOLDER` writes `images-VERSION.tar.gz`. Bring it with the archive and `SHA256SUMS` in one folder, and add `--from FOLDER` to `install` or `upgrade`.
+
+#### Settings of the mail server in `.env`
+
+The mail server keeps these itself. After a change, `scripts/deploy.sh apply` gives it all its settings again, with new keys and a restart of less than a minute: `MAIL_FORWARDED_PER_HOUR` (most messages an hour that are passed on to one outside domain, 1,000 if it is not set), `MAIL_REPORTS_TO`, `MAIL_POSTMASTER_TO` and `ACTIVE_SYNC`. A second mail server needs `scripts/add-node.sh` once more.
 
 ### Every day
 

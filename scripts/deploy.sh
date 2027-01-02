@@ -1042,9 +1042,9 @@ apply() {
   local works=yes
   lock
   may_change
-  # ACTIVE_SYNC was changed. The mail server closes the other addresses of Exchange before it
-  # lets phones in.
-  if [[ "$(setting STALWART_SETUP)" =~ ^[0-9]+(-phones)?$ && "$(setting STALWART_SETUP)" != "$(mail_setup_wanted)" ]]; then
+  # Something was changed that the mail server gets only together with its other settings, see
+  # lib.sh. With ACTIVE_SYNC it closes the other addresses of Exchange before it lets phones in.
+  if [[ "$(setting STALWART_SETUP)" =~ ^[0-9]+(-phones)?(-[0-9]+)?$ && "$(setting STALWART_SETUP)" != "$(mail_setup_wanted)" ]]; then
     step "New settings for the mail server"
     with_administrator set_up_mail_server
   fi

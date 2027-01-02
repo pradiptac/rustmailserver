@@ -378,9 +378,11 @@ if part "a new password of the mail server"; then
   ok "$what: the database and the mail server have it before the start"
 fi
 
+# The mail server has what .env says. `apply` compares with that.
+wanted() { (cd "$W/site" && . scripts/lib.sh && mail_setup_wanted); }
+given() { set_to STALWART_SETUP "$(wanted)"; }
 if part "phones with ActiveSync, on and off"; then
-  setup="$(sed -n 's/^mail_setup=//p' scripts/lib.sh)"
-  set_to STALWART_SETUP "$setup"
+  given
   # Instead of a mail server: what it is told.
   printf '#!/bin/bash\n. scripts/lib.sh\necho "phones $(setting ACTIVE_SYNC off)" >> "$W/world/told"\n' > "$W/site/scripts/add-node.sh"
   echo > "$W/site/scripts/stalwart_bootstrap.py"
@@ -390,14 +392,34 @@ if part "phones with ActiveSync, on and off"; then
   set_to ACTIVE_SYNC on
   run scripts/deploy.sh apply || fail "$what: apply does not work with it on"
   told "phones on"
-  grep -qx "STALWART_SETUP=$setup-phones" "$W/site/.env" || fail "$what: the settings are not noted"
+  grep -qx "STALWART_SETUP=$(wanted)" "$W/site/.env" || fail "$what: the settings are not noted"
   run scripts/deploy.sh apply || fail "$what: apply does not work a second time"
   told "phones on"
   set_to ACTIVE_SYNC off
   run scripts/deploy.sh apply || fail "$what: apply does not work with it off"
   told $'phones on\nphones off'
-  grep -qx "STALWART_SETUP=$setup" "$W/site/.env" || fail "$what: the settings are not noted after it is off"
+  grep -qx "STALWART_SETUP=$(wanted)" "$W/site/.env" || fail "$what: the settings are not noted after it is off"
   ok "$what: the mail server is told with every change, and only then"
+fi
+
+if part "a limit and two addresses that only the mail server uses"; then
+  given
+  printf '#!/bin/bash\n. scripts/lib.sh\necho "$(setting MAIL_FORWARDED_PER_HOUR) $(setting MAIL_REPORTS_TO) $(setting MAIL_POSTMASTER_TO)" >> "$W/world/told"\n' > "$W/site/scripts/add-node.sh"
+  echo > "$W/site/scripts/stalwart_bootstrap.py"
+  rm -f "$W/world/told"
+  run scripts/deploy.sh apply || fail "$what: apply does not work"
+  [[ ! -e "$W/world/told" ]] || fail "$what: the mail server is set up again although nothing changed"
+  times=0
+  for change in MAIL_FORWARDED_PER_HOUR=50 MAIL_REPORTS_TO=complaints@post.example.com MAIL_POSTMASTER_TO=somebody@elsewhere.example; do
+    set_to "${change%%=*}" "${change#*=}"
+    for again in first second; do
+      run scripts/deploy.sh apply || fail "$what: apply does not work after ${change%%=*}"
+      [[ "$again" == second ]] || ((times += 1))
+      [[ "$(wc -l < "$W/world/told" 2>/dev/null || echo 0)" == "$times" ]] || fail "$what: ${change%%=*} did not reach the mail server once ($again time)"
+    done
+    tail -1 "$W/world/told" | grep -qF -- "${change#*=}" || fail "$what: it was told something else: $(tail -1 "$W/world/told")"
+  done
+  ok "$what: each change reaches it with apply, and only a change"
 fi
 
 if part "a new key of the storage"; then
@@ -422,7 +444,7 @@ versions() { # settings of the mail server that the version before has
   done
   cp "$W/site/releases/1.0.0/docs/read.md" "$W/site/docs/"
   sed -i "s/^mail_setup=.*/mail_setup=$1/" "$W/site/releases/0.11.0/scripts/lib.sh"
-  set_to STALWART_SETUP "$(sed -n 's/^mail_setup=//p' "$W/site/scripts/lib.sh")"
+  given
   printf '%s\n' postgres mail-postgres redis resolver stalwart api provisioning-worker billing-worker \
     monitoring-worker usage-worker notification-worker admin-portal reseller-portal customer-portal \
     webmail-gateway webmail proxy > "$W/world/services"

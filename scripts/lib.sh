@@ -55,10 +55,16 @@ reload_monitoring() {
 # gives every mail server all settings again.
 # shellcheck disable=SC2034 # for dev-up.sh and deploy.sh
 mail_setup=22
-# What STALWART_SETUP says when a mail server has all of them. Whether phones may use ActiveSync
-# is a setting of the mail server too, so a change of ACTIVE_SYNC gives it all settings again.
+# What STALWART_SETUP says when a mail server has all of them: the number, and a sum of the lines
+# in .env that it gets only with them (scripts/add-node.sh). So a change of one of these gives it
+# all settings again.
 mail_setup_wanted() {
-  if [[ "$(setting ACTIVE_SYNC off)" == on ]]; then echo "$mail_setup-phones"; else echo "$mail_setup"; fi
+  local name sum
+  sum="$(for name in MAIL_FORWARDED_PER_HOUR MAIL_REPORTS_TO MAIL_POSTMASTER_TO; do
+    echo "$name=$(setting "$name")"
+  done | cksum)"
+  [[ "$(setting ACTIVE_SYNC off)" != on ]] || sum="phones-$sum"
+  echo "$mail_setup-${sum%% *}"
 }
 # Percent of a disk. The alarm (infrastructure/monitoring/rules/servers.yml), doctor.sh and
 # `deploy.sh status` say the same about it.

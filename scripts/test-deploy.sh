@@ -447,7 +447,7 @@ part_upgrade() {
   local holder version moment key
   is_version 0.90.0 "before"
   key="$(server sed -n 's/^STALWART_API_KEY=//p' .env)"
-  [[ "$(server sed -n 's/^STALWART_SETUP=//p' .env)" == "$(sed -n 's/^mail_setup=//p' "$folder/server/opt/scripts/lib.sh")" ]] || fail "The mail server does not have the settings of this version"
+  [[ "$(server sed -n 's/^STALWART_SETUP=//p' .env)" == "$(sed -n 's/^mail_setup=//p' "$folder/server/opt/scripts/lib.sh")"-* ]] || fail "The mail server does not have the settings of this version"
   check note
   ! deploy upgrade 0.90.0 >"$folder/log/upgrade" 2>&1 || fail "An upgrade to the same version"
   # One at a time.
@@ -478,7 +478,7 @@ part_upgrade() {
   server grep -qx '# 0.90.1' FEATURES.md || fail "FEATURES.md is that of the version before"
   all_well
   check same
-  [[ "$(server sed -n 's/^STALWART_SETUP=//p' .env)" == 91 ]] || fail "The mail server did not get the settings of the new version"
+  [[ "$(server sed -n 's/^STALWART_SETUP=//p' .env)" == 91-* ]] || fail "The mail server did not get the settings of the new version"
   [[ "$(server sed -n 's/^STALWART_API_KEY=//p' .env)" != "$key" ]] || fail "The mail server was not set up again"
   check mail
   # With the message that this has brought.

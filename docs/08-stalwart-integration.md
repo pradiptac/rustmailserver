@@ -189,7 +189,7 @@ Shown by the live test:
 Known limits:
 
 - Forwarded mail uses the reputation of our IP address, and a forwarding address does not rewrite the sender: this mail server cannot do it. A rule of the owner does (seen on a running server).
-- **Limit:** 1,000 forwarded messages an hour to one outside domain (`MAIL_FORWARDED_PER_HOUR`), shared by all customers of the mail server. What is above it waits in the queue for up to three days. It does not count what a member writes to its own list. Besides, there are at most five destinations per address and 20 addresses per domain, and no forwarding from one of a customer's addresses to another.
+- **Limit:** 1,000 forwarded messages an hour to one outside domain (`MAIL_FORWARDED_PER_HOUR` in `.env`, then `scripts/deploy.sh apply`), shared by all customers of the mail server. What is above it waits in the queue for up to three days. It does not count what a member writes to its own list. Besides, there are at most five destinations per address and 20 addresses per domain, and no forwarding from one of a customer's addresses to another.
 - Loops through other servers end only when a server counts too many hops.
 - `x:MailingList/query` cannot filter by domain. Forwarding addresses that only the mail server knows are therefore not found by the daily comparison.
 

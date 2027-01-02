@@ -36,6 +36,7 @@ Stricter sign-in, phones and a new look.
 **Repaired**
 
 - Brands without a logo showed that of the webmail's maker. Now they show their name.
+- **Operators:** a changed `MAIL_FORWARDED_PER_HOUR`, `MAIL_REPORTS_TO` or `MAIL_POSTMASTER_TO` in `.env` never reached the mail server, although `apply` said that the settings are in use. Now `apply` gives it all its settings again.
 - Reports name gaps of the mail log only from the time when the mailbox existed.
 - Whoever invites somebody has to choose the role. Before, the most powerful one was chosen already.
 - **With about 5,000 mailboxes and more, the mail log stopped taking in what happened,** since 0.13: one look at who had an address before was made again for each mailbox of the platform, and ran into the time limit. The watch for stolen mailboxes asked in a similar way. Now each name is looked up once.
