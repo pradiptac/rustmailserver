@@ -1094,15 +1094,16 @@ async fn paying_never_ends_what_abuse_began_and_closed_ones_get_nothing() {
     )
     .await
     .expect_error(404, "NOT_FOUND");
-    send(
-        &w,
-        &key,
-        "POST",
-        &format!("/customers/{customer}/restore"),
-        Value::Null,
-    )
-    .await
-    .expect(200);
+    // Ending the suspension that way is for people, who do it here.
+    let restore = format!("/customers/{customer}/restore");
+    send(&w, &key, "POST", &restore, Value::Null)
+        .await
+        .expect_error(403, "FORBIDDEN");
+    let boss = w.user(Home::Platform, "SUPER_ADMIN").await;
+    let boss = w.sign_in(&boss).await;
+    send(&w, &boss, "POST", &restore, Value::Null)
+        .await
+        .expect(200);
     assert_ne!(state(&w, customer).await, "paid");
 }
 
