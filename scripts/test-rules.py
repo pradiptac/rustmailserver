@@ -18,6 +18,8 @@ import smtplib, socket, struct, subprocess, sys, threading, time, urllib.request
 os.environ.setdefault("MOVE_PREFIX", "rules-")
 os.environ.setdefault("MOVE_SUBNET", "10.219.0")
 os.environ.setdefault("MOVE_PORTS", "290")
+# The scripts of the server name it, and `steps` writes them from here, to the source.
+os.environ["STALWART_PLATFORM_DOMAIN"] = "source.test"
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
@@ -837,10 +839,17 @@ def servers(names):
     check("its number did not change", kid_number, acme.number("kid"))
 
 
+def taken(port):
+    with socket.socket() as one:
+        return one.connect_ex(("127.0.0.1", port)) == 0
+
+
 def webmail():
     print("\nThe notice about a false name in the webmail")
     acme = Company()
-    ann, name, port = acme.ann, f"{os.environ['MOVE_PREFIX']}webmail", int(os.environ["MOVE_PORTS"] + "60")
+    ann, name = acme.ann, f"{os.environ['MOVE_PREFIX']}webmail"
+    # Below those that Linux gives to outgoing connections.
+    port = next(port for port in range(28100, 32000, 2) if not (taken(port) or taken(port + 1)))
     stranger(ann, "Please pay", "Carla Chief <carla.chief@evil.test>", body="Text of Please pay\r\n", envelope="a@evil.test")
     stranger(ann, "Your order", "Shop <news@shop.test>", body="Text of Your order\r\n")
     for subject in ("Please pay", "Your order"):
@@ -913,7 +922,6 @@ def begin():
         environment = {**os.environ, "STALWART_NODE": node, "STALWART_PLATFORM_DOMAIN": f"{node}.test"}
         subprocess.run([sys.executable, f"{HERE}/stalwart_bootstrap.py", "sending"], check=True, env=environment, stdout=subprocess.DEVNULL)
         act()
-    os.environ["STALWART_PLATFORM_DOMAIN"] = "source.test"
 
 
 def with_phones():
