@@ -367,10 +367,38 @@ pub struct SellingSettings {
     pub elsewhere: bool,
     /// Where customers and resellers buy. Shown as a link in our portals.
     pub portal_url: Option<String>,
+    /// Networks that messages to the selling portal may go to although they are not public,
+    /// separated by commas. Only for development and tests, and only the notification worker.
+    pub allowed_networks: String,
+    /// A further authority for its certificate. Only for development and tests.
+    pub extra_ca_path: Option<PathBuf>,
 }
 
 impl SellingSettings {
+    pub fn allowed_networks(&self) -> Result<Vec<IpNet>, ConfigError> {
+        self.allowed_networks
+            .split(',')
+            .map(str::trim)
+            .filter(|network| !network.is_empty())
+            .map(|network| {
+                network.parse().map_err(|_| {
+                    ConfigError::Invalid(
+                        "selling.allowed_networks must be networks such as 10.0.0.0/8",
+                    )
+                })
+            })
+            .collect()
+    }
+
     fn validate(&self, production: bool) -> Result<(), ConfigError> {
+        let any = !self.allowed_networks()?.is_empty() || self.extra_ca_path.is_some();
+        // A person enters that address: this would lead messages into our networks.
+        if production && any {
+            return Err(ConfigError::Invalid(
+                "selling.allowed_networks and selling.extra_ca_path are for development and must \
+                 not be set in production",
+            ));
+        }
         let Some(url) = self.portal_url.as_deref().filter(|url| !url.is_empty()) else {
             return Ok(());
         };

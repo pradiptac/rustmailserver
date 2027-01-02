@@ -25,6 +25,7 @@ use resellermail_mail_log::MailLog;
 use resellermail_mail_moves::Moves;
 use resellermail_mailboxes::{Mailboxes, OwnPage, PhoneServer};
 use resellermail_monitoring::Monitoring;
+use resellermail_notifications::webhooks::Webhooks;
 use resellermail_nodes::Nodes;
 use resellermail_payments::{Payments, WebhookSecrets};
 use resellermail_recovery::Backups;
@@ -80,6 +81,10 @@ fn mail_log(auth: &Auth, days: u16) -> MailLog {
 }
 
 impl AppState {
+    pub fn webhooks(&self) -> Webhooks<'_> {
+        Webhooks::new(self.auth.db(), self.auth.email_sealer())
+    }
+
     /// `platform_hosts`: names the platform uses, besides those of the portals.
     pub fn new<'a>(
         auth: Auth,

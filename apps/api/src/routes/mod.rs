@@ -34,6 +34,7 @@ mod portal_rules;
 mod prices;
 mod resellers;
 mod sign_in_countries;
+mod selling_webhook;
 mod subscriptions;
 mod summary;
 mod support;
@@ -232,6 +233,7 @@ fn others() -> OpenApiRouter<AppState> {
         .merge(webhooks::router())
         .merge(brands::router())
         .merge(portal_rules::router())
+        .merge(selling_webhook::router())
         .merge(imports::router())
         .routes(routes!(plans::list, plans::create))
         .routes(routes!(plans::get, plans::change))

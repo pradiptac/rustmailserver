@@ -26,9 +26,11 @@ enum Old {
     Payers,
     Recoveries,
     Absences,
+    WebhookMessages,
+    WebhookSecrets,
 }
 
-const ALL: [Old; 15] = [
+const ALL: [Old; 17] = [
     Old::Entries,
     Old::SignIns,
     Old::Emails,
@@ -44,6 +46,8 @@ const ALL: [Old; 15] = [
     Old::Payers,
     Old::Recoveries,
     Old::Absences,
+    Old::WebhookMessages,
+    Old::WebhookSecrets,
 ];
 
 /// Does the next piece of erasing a closed customer. `false`: nobody waits.
@@ -243,6 +247,35 @@ async fn forget(db: &Db, old: Old) -> Result<i64, sqlx::Error> {
                        RETURNING 1)
                    SELECT count(*) AS "n!" FROM gone"#,
                 i64::from(AT_ONCE)
+            )
+            .fetch_one(conn)
+            .await?
+        }
+        // What the selling portal was told. They hold only IDs.
+        Old::WebhookMessages => {
+            sqlx::query_scalar!(
+                r#"WITH gone AS (
+                       DELETE FROM infrastructure.webhook_messages WHERE id = ANY (ARRAY(
+                           SELECT id FROM infrastructure.webhook_messages
+                           WHERE finished_at < now() - interval '30 days'
+                             AND (SELECT infrastructure.time_is_sure())
+                           ORDER BY finished_at LIMIT $1))
+                       RETURNING 1)
+                   SELECT count(*) AS "n!" FROM gone"#,
+                i64::from(AT_ONCE)
+            )
+            .fetch_one(conn)
+            .await?
+        }
+        // It does not count since its time was over.
+        Old::WebhookSecrets => {
+            sqlx::query_scalar!(
+                r#"WITH gone AS (
+                       UPDATE infrastructure.webhook_receiver
+                       SET former_secret = NULL, former_until = NULL
+                       WHERE former_until < now() AND (SELECT infrastructure.time_is_sure())
+                       RETURNING 1)
+                   SELECT count(*) AS "n!" FROM gone"#
             )
             .fetch_one(conn)
             .await?

@@ -24,7 +24,7 @@ use async_trait::async_trait;
 use secrecy::SecretString;
 use time::OffsetDateTime;
 
-pub use address::host_name;
+pub use address::{check, host_name};
 pub use error::{AddressProblem, Limit, SignInProblem, SourceError};
 pub use internet::{Internet, Settings};
 

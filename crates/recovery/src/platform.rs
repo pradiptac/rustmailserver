@@ -299,5 +299,49 @@ async fn emails(step: &mut Step, since: OffsetDateTime) -> Result<(), RecoveryEr
         )
         .await?;
     }
+    selling_portal(step, since).await
+}
+
+/// The other portal has most of what waited in the backup: sent again it would tell of something
+/// that may be over. The entry that the restore is finished makes a message of its own, and that
+/// one asks it to compare everything.
+async fn selling_portal(step: &mut Step, since: OffsetDateTime) -> Result<(), RecoveryError> {
+    let dropped = sqlx::query!(
+        "UPDATE infrastructure.webhook_messages
+         SET state = 'given_up', finished_at = now(), problem = 'restored'
+         WHERE state = 'waiting' AND at <= $1",
+        since
+    )
+    .execute(step.conn())
+    .await?
+    .rows_affected();
+    if dropped > 0 {
+        step.changed(
+            "selling_portal_not_told",
+            ("platform", Uuid::nil()),
+            "all",
+            format!(
+                "{dropped} messages to the selling portal waited to be sent. Most probably were, \
+                 so they are not sent again."
+            ),
+        )
+        .await?;
+    }
+    let receiver = sqlx::query_scalar!("SELECT id FROM infrastructure.webhook_receiver")
+        .fetch_optional(step.conn())
+        .await?;
+    step.check(if receiver.is_some() {
+        format!(
+            "The address of the selling portal for messages, and their secret, are as they were at \
+             {since}. If one was changed since, change it again. Then let the selling portal \
+             compare its customers, plans and totals with ours (docs/19-selling-portal.md)."
+        )
+    } else {
+        format!(
+            "If another portal sells: let it compare its customers, plans and totals with ours \
+             (docs/19-selling-portal.md). If its address for messages was entered after {since}, \
+             enter it again."
+        )
+    });
     Ok(())
 }

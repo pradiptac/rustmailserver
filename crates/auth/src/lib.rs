@@ -11,6 +11,7 @@ mod delay;
 mod emails;
 mod jwt;
 mod keys;
+mod keys_ending;
 mod links;
 mod login;
 mod mfa;
@@ -36,6 +37,7 @@ pub use emails::{Notice, moment};
 pub use keys::{
     API_KEY_PREFIX, ApiKey, NewApiKey, revoke_all as revoke_all_api_keys, valid_networks,
 };
+pub use keys_ending::warn_of_ending_keys;
 pub use login::{LoginResult, Tokens};
 pub use mfa::{MfaSetup, code_for_tests, remove as remove_mfa};
 pub use renewal::{MissingKey, MissingKeys, Renewed};

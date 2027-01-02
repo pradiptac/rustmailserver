@@ -4,7 +4,10 @@ use std::collections::BTreeMap;
 
 use resellermail_core::UserId;
 use resellermail_crypto::key_id;
-use resellermail_notifications::{Resealed, reseal, unopened_emails};
+use resellermail_notifications::{
+    Resealed, reseal, unopened_emails,
+    webhooks::{reseal_webhook, unopened_webhook},
+};
 use uuid::Uuid;
 
 use crate::{Auth, AuthError, mfa};
@@ -14,6 +17,8 @@ use crate::{Auth, AuthError, mfa};
 pub struct Renewed {
     pub two_step: Resealed,
     pub emails: Resealed,
+    /// Of the messages to the selling portal, with the keys of emails.
+    pub webhook: Resealed,
 }
 
 /// A key without which something in the database cannot be opened.
@@ -30,6 +35,8 @@ pub struct MissingKey {
 pub struct MissingKeys {
     pub two_step: BTreeMap<MissingKey, u64>,
     pub emails: BTreeMap<MissingKey, u64>,
+    /// Of these too, `EMAILS_ENCRYPTION_KEYS` has the keys.
+    pub webhook: BTreeMap<MissingKey, u64>,
 }
 
 impl Auth {
@@ -72,6 +79,15 @@ impl Auth {
             };
             *missing.emails.entry(key).or_default() += 1;
         }
+        for id in unopened_webhook(&self.db, self.email_sealer()).await? {
+            let key = MissingKey {
+                wrong: id
+                    .as_deref()
+                    .is_some_and(|id| self.email_sealer().has_key(id)),
+                id,
+            };
+            *missing.webhook.entry(key).or_default() += 1;
+        }
         Ok(missing)
     }
 
@@ -83,6 +99,7 @@ impl Auth {
             two_step: self.renew_two_step().await?,
             // Until version 0.9 the keys of two-step sign-in sealed emails as well.
             emails: reseal(&self.db, self.email_sealer(), &self.sealer).await?,
+            webhook: reseal_webhook(&self.db, self.email_sealer()).await?,
         })
     }
 

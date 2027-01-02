@@ -159,6 +159,9 @@ pub const SUBDOMAIN: Limit = limit("subdomain", 60, 600);
 /// Notifications of the payment provider, per address. Each is signed, and
 /// refusing them for long would make the provider stop.
 pub const WEBHOOK: Limit = limit("webhook", 1200, 60);
+/// Test messages to the selling portal, and sending one again, per user.
+pub const WEBHOOK_TEST: Limit = limit("webhook-test", 10, 600);
+pub const WEBHOOK_AGAIN: Limit = limit("webhook-again", 600, 3600);
 /// Paying back, per user.
 pub const REFUND: Limit = limit("refund", 60, 3600);
 /// Requests with one API key.

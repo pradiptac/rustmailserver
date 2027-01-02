@@ -283,7 +283,7 @@ impl Auth {
         current: &SecretString,
         new: &SecretString,
         client: &Client,
-    ) -> Result<Tokens, AuthError> {
+    ) -> Result<(Tokens, u64), AuthError> {
         if identity.stage != Stage::Active {
             return Err(AuthError::NotAllowed("Finish signing in first."));
         }
@@ -314,9 +314,9 @@ impl Auth {
             json!({"api_keys_revoked": keys}),
         )
         .await?;
-        self.notify(tx.conn(), user.id, &user.email, Notice::PasswordChanged)
+        self.notify(tx.conn(), user.id, &user.email, Notice::PasswordChanged { keys })
             .await?;
         tx.commit().await?;
-        Ok(tokens)
+        Ok((tokens, keys))
     }
 }

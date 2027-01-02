@@ -1,5 +1,7 @@
 //! Encryption of small secrets at rest, random tokens and token hashes.
 
+use std::fmt::Write as _;
+
 use aws_lc_rs::{
     aead::{AES_256_GCM, Aad, Nonce, RandomizedNonceKey},
     constant_time, digest, hmac, rand,
@@ -140,6 +142,18 @@ pub fn is_hmac_sha256_base64(key: &SecretString, message: &[u8], signature: &str
         .is_ok_and(|tag| hmac::verify(&key, message, &tag).is_ok())
 }
 
+/// The HMAC-SHA256 of `message` in hexadecimal, for somebody else to check.
+pub fn hmac_sha256(key: &SecretString, message: &[u8]) -> String {
+    let key = hmac::Key::new(hmac::HMAC_SHA256, key.expose_secret().as_bytes());
+    hmac::sign(&key, message)
+        .as_ref()
+        .iter()
+        .fold(String::with_capacity(64), |mut text, byte| {
+            let _ = write!(text, "{byte:02x}");
+            text
+        })
+}
+
 /// Whether somebody named the right secret. The time it takes says nothing about the
 /// secret, not even its length.
 pub fn is_secret(secret: &SecretString, named: &str) -> bool {
@@ -240,6 +254,7 @@ mod tests {
         let message = b"what do ya want for nothing?";
         let right = "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843";
         assert!(is_hmac_sha256(&key, message, right));
+        assert_eq!(hmac_sha256(&key, message), right);
         assert!(!is_hmac_sha256(&"other".into(), message, right));
         assert!(!is_hmac_sha256(&key, b"what do ya want for nothing", right));
         for wrong in [

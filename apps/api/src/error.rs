@@ -11,6 +11,7 @@ use resellermail_mail_moves::MoveError;
 use resellermail_mailboxes::MailboxError;
 use resellermail_monitoring::MonitoringError;
 use resellermail_nodes::NodeError;
+use resellermail_notifications::webhooks::WebhookError;
 use resellermail_rbac::RbacError;
 use resellermail_recovery::RecoveryError;
 use resellermail_tenants::TenantError;
@@ -354,6 +355,18 @@ impl From<NodeError> for Failure {
                     "The mail server does not answer. Try again in a few minutes.",
                 )
             }
+            other => ApiError::internal(other),
+        })
+    }
+}
+
+impl From<WebhookError> for Failure {
+    fn from(error: WebhookError) -> Self {
+        Self(match error {
+            WebhookError::NotFound => not_found(),
+            WebhookError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
+            WebhookError::Invalid { field, message } => ApiError::invalid(field, message),
+            WebhookError::Rbac(error) => return error.into(),
             other => ApiError::internal(other),
         })
     }

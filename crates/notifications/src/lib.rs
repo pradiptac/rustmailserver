@@ -8,6 +8,7 @@
 
 mod envelope;
 mod mailer;
+pub mod webhooks;
 
 pub use envelope::{Envelope, PRODUCT};
 pub use mailer::{Mailer, Unsent, WrongSettings};

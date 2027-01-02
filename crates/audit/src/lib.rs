@@ -170,6 +170,10 @@ actions! {
     CreditNoteIssued = "credit_note.issued", "admin", "Issued a credit note";
     ApiKeyCreated = "api_key.created", "security", "Created an API key";
     ApiKeyRevoked = "api_key.revoked", "security", "Revoked an API key";
+    /// Where the selling portal is told what happened here.
+    SellingWebhookSet = "selling_webhook.set", "security", "Set the address for messages to the selling portal";
+    SellingWebhookRemoved = "selling_webhook.removed", "security", "Removed the address for messages to the selling portal";
+    SellingWebhookSecretChanged = "selling_webhook.secret_changed", "security", "Changed the secret of messages to the selling portal";
     SignInCountriesChanged = "sign_in_rules.countries_changed", "security", "Changed the warnings about sign-ins from a new country";
     // The database writes the second one as well, when a session or a customer ends.
     SupportOpened = "support.opened", "security", "Support opened the customer to look at it";

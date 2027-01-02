@@ -1,11 +1,12 @@
 //! The job loops. A library, so that the integration tests can run them.
 
-use std::{net::IpAddr, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use anyhow::{Context, bail};
 use resellermail_config::Portals;
 use resellermail_mail_imports::{PLACES, Worker};
 use resellermail_mail_source::Internet;
+pub use resellermail_notifications::webhooks::own_addresses;
 use resellermail_rbac::Db;
 use resellermail_runtime::repeat;
 use tokio::task::JoinSet;
@@ -68,35 +69,6 @@ pub async fn work(worker: Worker, waits: Waits) -> anyhow::Result<()> {
             }
         }
     }
-}
-
-/// Our own servers are never an old mail server: somebody would reach through us what is
-/// closed from outside.
-pub async fn own_addresses(db: &Db, portals: &Portals) -> Result<Vec<IpAddr>, sqlx::Error> {
-    let mut tx = db.begin_system().await?;
-    let nodes = sqlx::query!(
-        "SELECT hostname, host(ipv4) AS ipv4, host(ipv6) AS ipv6
-         FROM infrastructure.mail_nodes WHERE status <> 'removed'"
-    )
-    .fetch_all(tx.conn())
-    .await?;
-    tx.commit().await?;
-    let mut own = Vec::new();
-    let mut hosts: Vec<String> = portals.hosts().map(str::to_owned).collect();
-    for node in nodes {
-        let addresses = [node.ipv4, node.ipv6].into_iter().flatten();
-        own.extend(addresses.filter_map(|address| address.parse::<IpAddr>().ok()));
-        hosts.push(node.hostname);
-    }
-    for host in hosts {
-        // One without an address leads nowhere.
-        if let Ok(found) = tokio::net::lookup_host((&*host, 443)).await {
-            own.extend(found.map(|address| address.ip()));
-        }
-    }
-    own.sort_unstable();
-    own.dedup();
-    Ok(own)
 }
 
 /// They can change while we run.

@@ -49,6 +49,8 @@ pub struct ApiKey {
     pub last_used_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub revoked_at: Option<OffsetDateTime>,
+    /// It works and ends within 30 days. Its owner got an email.
+    pub ends_soon: bool,
 }
 
 struct Row {
@@ -82,6 +84,7 @@ impl TryFrom<Row> for ApiKey {
             expires_at: row.expires_at,
             last_used_at: row.last_used_at,
             revoked_at: row.revoked_at,
+            ends_soon: row.revoked_at.is_none() && ends_soon(row.expires_at),
         })
     }
 }
@@ -161,6 +164,11 @@ fn network(text: &str) -> Option<IpNetwork> {
     IpNetwork::new(network.network(), network.prefix()).ok()
 }
 
+fn ends_soon(expires_at: OffsetDateTime) -> bool {
+    let now = OffsetDateTime::now_utc();
+    expires_at > now && expires_at <= now + Duration::days(30)
+}
+
 fn valid_expiry(expires_at: OffsetDateTime) -> Result<(), AuthError> {
     let now = OffsetDateTime::now_utc();
     if expires_at <= now || expires_at > now + Duration::days(MAX_DAYS) {
@@ -217,7 +225,25 @@ pub async fn revoke_all(conn: &mut PgConnection, user: UserId) -> Result<u64, sq
     Ok(revoked.rows_affected())
 }
 
+async fn usable(conn: &mut PgConnection, user: UserId) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "usable!" FROM identity.api_keys
+           WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()"#,
+        user.as_uuid()
+    )
+    .fetch_one(conn)
+    .await
+}
+
 impl Auth {
+    /// How many keys of the caller end if the own password changes.
+    pub async fn usable_keys(&self, identity: &Identity) -> Result<i64, AuthError> {
+        let mut tx = self.db.begin(identity.scope()).await?;
+        let usable = usable(tx.conn(), identity.user_id).await?;
+        tx.commit().await?;
+        Ok(usable)
+    }
+
     /// The user behind an API key. `None` if there is no such key; without an
     /// identity if it cannot be used, or not from this address.
     pub async fn authenticate_key(
@@ -265,13 +291,7 @@ impl Auth {
                 ));
             }
         }
-        let usable = sqlx::query_scalar!(
-            r#"SELECT count(*) AS "usable!" FROM identity.api_keys
-               WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()"#,
-            identity.user_id.as_uuid()
-        )
-        .fetch_one(tx.conn())
-        .await?;
+        let usable = usable(tx.conn(), identity.user_id).await?;
         if usable >= MAX_USABLE {
             return Err(AuthError::Conflict(
                 "You already have 20 API keys. Revoke one that you no longer need.",

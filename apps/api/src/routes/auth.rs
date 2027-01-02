@@ -207,20 +207,29 @@ pub struct NewPassword {
     password: SecretString,
 }
 
-/// Set a new password with a link from an email. Ends all sessions.
+#[derive(Serialize, ToSchema)]
+pub struct PasswordReset {
+    /// Programs that used them need new ones.
+    api_keys_ended: u64,
+}
+
+/// Set a new password with a link from an email. Ends all sessions and all API keys.
 #[utoipa::path(post, path = "/api/v1/auth/password/reset", tag = "auth",
-    request_body = NewPassword, responses((status = 204), (status = 422, body = ApiError)))]
+    request_body = NewPassword,
+    responses((status = 200, body = ApiResponse<PasswordReset>), (status = 422, body = ApiError)))]
 pub async fn reset_password(
     State(state): State<AppState>,
     ClientInfo(client): ClientInfo,
     Body(body): Body<NewPassword>,
-) -> Result<StatusCode> {
+) -> Result<ApiResponse<PasswordReset>> {
     state.limits.check_ip(limits::LINK, client.ip).await?;
-    state
+    let api_keys_ended = state
         .auth
         .reset_password(&body.token, &body.password, &client)
         .await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(ApiResponse {
+        data: PasswordReset { api_keys_ended },
+    })
 }
 
 #[derive(Deserialize, ToSchema)]

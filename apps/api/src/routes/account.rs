@@ -40,11 +40,19 @@ pub struct Me {
     #[serde(with = "time::serde::rfc3339::option")]
     two_step_required_from: Option<OffsetDateTime>,
     stage: SignInStage,
+    /// How many of your API keys work. They all end when your password changes.
+    api_keys: i64,
 }
 
-impl From<Identity> for Me {
-    fn from(identity: Identity) -> Self {
-        Self {
+impl Me {
+    async fn new(state: &AppState, identity: Identity) -> Result<Self> {
+        let api_keys = if identity.stage == Stage::Active {
+            state.auth.usable_keys(&identity).await?
+        } else {
+            0
+        };
+        Ok(Self {
+            api_keys,
             id: identity.user_id.as_uuid(),
             mfa_required: identity.mfa_required(),
             two_step_required_from: identity
@@ -63,7 +71,7 @@ impl From<Identity> for Me {
             stage: identity.stage.into(),
             email: identity.email,
             display_name: identity.display_name,
-        }
+        })
     }
 }
 
@@ -72,10 +80,12 @@ impl From<Identity> for Me {
 #[utoipa::path(get, path = "/api/v1/me", tag = "account", security(("access_token" = [])),
     responses((status = 200, body = ApiResponse<Me>), (status = 401, body = ApiError),
               (status = 403, body = ApiError)))]
-pub async fn me(AnySession(identity): AnySession) -> ApiResponse<Me> {
-    ApiResponse {
-        data: identity.into(),
-    }
+pub async fn me(
+    State(state): State<AppState>,
+    AnySession(identity): AnySession,
+) -> Result<ApiResponse<Me>> {
+    let data = Me::new(&state, identity).await?;
+    Ok(ApiResponse { data })
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -101,9 +111,8 @@ pub async fn rename(
         .users
         .rename_own(&identity, &body.display_name, &client)
         .await?;
-    Ok(ApiResponse {
-        data: identity.into(),
-    })
+    let data = Me::new(&state, identity).await?;
+    Ok(ApiResponse { data })
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -292,10 +301,19 @@ pub struct ChangePassword {
     password: SecretString,
 }
 
-/// Change your own password. Ends all sessions and starts a new one here.
+#[derive(Serialize, ToSchema)]
+pub struct PasswordChanged {
+    #[serde(flatten)]
+    session: SignIn,
+    /// Programs that used them need new ones.
+    api_keys_ended: u64,
+}
+
+/// Change your own password. Ends all sessions and starts a new one here. All your API keys end
+/// too; `api_keys` of `GET /me` says before how many these are.
 #[utoipa::path(post, path = "/api/v1/me/password", tag = "account",
     request_body = ChangePassword, security(("access_token" = [])),
-    responses((status = 200, body = ApiResponse<SignIn>), (status = 401, body = ApiError),
+    responses((status = 200, body = ApiResponse<PasswordChanged>), (status = 401, body = ApiError),
               (status = 422, body = ApiError)))]
 pub async fn change_password(
     State(state): State<AppState>,
@@ -304,11 +322,16 @@ pub async fn change_password(
     Body(body): Body<ChangePassword>,
 ) -> Result<axum::response::Response> {
     limit_confirmations(&state, &identity).await?;
-    let tokens = state
+    let (tokens, api_keys_ended) = state
         .auth
         .change_password(&identity, &body.current_password, &body.password, &client)
         .await?;
-    Ok(signed_in(tokens, Stage::Active))
+    let cookie = refresh_cookie(&tokens);
+    let data = PasswordChanged {
+        session: SignIn::new(tokens, Stage::Active),
+        api_keys_ended,
+    };
+    Ok((cookie, ApiResponse { data }).into_response())
 }
 
 #[derive(Default, Deserialize, ToSchema)]

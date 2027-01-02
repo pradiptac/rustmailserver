@@ -59,8 +59,9 @@ pub(crate) fn is_public(address: IpAddr) -> bool {
     }
 }
 
-/// Refuses all if one of them is wrong: a name that leads to both was made for that.
-pub(crate) fn check(
+/// Where a name that somebody entered leads. Refuses all if one of them is wrong: a name that
+/// leads to both was made for that. `own`: of our servers, `allowed`: for development only.
+pub fn check(
     found: &[IpAddr],
     own: &[IpAddr],
     allowed: &[IpNet],

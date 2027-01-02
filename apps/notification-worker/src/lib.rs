@@ -3,22 +3,27 @@
 use std::time::Duration;
 
 use anyhow::Context;
-use resellermail_auth::{AccountEmails, tell_new_countries};
+use resellermail_auth::{AccountEmails, tell_new_countries, warn_of_ending_keys};
 use resellermail_mailboxes::{
     address_requested, code_requested, remind_owners_of_two_step, tell_administrators_of_full,
     tell_administrators_of_two_step, tell_lost_passwords, tell_recovered_passwords,
     warn_about_sign_ins, warn_full,
 };
-use resellermail_notifications::{Claimed, Job, Mailer, Unsent, claim, fail, finish};
+use resellermail_notifications::{
+    Claimed, Job, Mailer, Unsent, claim, fail, finish, webhooks::Sender,
+};
 use resellermail_runtime::repeat;
 use resellermail_users::remind_of_two_step;
 
 const IDLE: Duration = Duration::from_secs(2);
 const TELL_EVERY: Duration = Duration::from_secs(60);
 
-pub async fn work(emails: AccountEmails, mailer: Mailer) -> anyhow::Result<()> {
+/// Each has a loop of its own: a selling portal that hangs holds up no email.
+pub async fn work(emails: AccountEmails, mailer: Mailer, selling: Sender) -> anyhow::Result<()> {
     tokio::select! {
         ended = send(&emails, &mailer) => ended,
+        ended = repeat("selling_portal", IDLE, || selling.send_due()) => ended,
+        ended = repeat("ending_api_keys", TELL_EVERY, || warn_of_ending_keys(&emails)) => ended,
         ended = repeat("lost_passwords", TELL_EVERY, || tell_lost_passwords(&emails)) => ended,
         ended = repeat("full_mailboxes", TELL_EVERY, || warn_full(&emails)) => ended,
         ended = repeat("full_mailboxes_told", TELL_EVERY, || tell_administrators_of_full(&emails)) => ended,

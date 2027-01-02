@@ -186,13 +186,13 @@ impl Auth {
     }
 
     /// Sets a new password, ends all sessions and revokes all API keys. The
-    /// second factor stays.
+    /// second factor stays. Returns how many keys.
     pub async fn reset_password(
         &self,
         token: &str,
         password: &SecretString,
         client: &Client,
-    ) -> Result<(), AuthError> {
+    ) -> Result<u64, AuthError> {
         let (email, name) = self.link_owner(token, "password_reset").await?;
         self.hasher
             .check_policy(password, vec![email, name])
@@ -213,10 +213,10 @@ impl Auth {
             json!({"api_keys_revoked": keys}),
         )
         .await?;
-        self.notify(tx.conn(), user.id, &user.email, Notice::PasswordChanged)
+        self.notify(tx.conn(), user.id, &user.email, Notice::PasswordChanged { keys })
             .await?;
         tx.commit().await?;
-        Ok(())
+        Ok(keys)
     }
 
     /// Sets the first password; the user can then sign in.

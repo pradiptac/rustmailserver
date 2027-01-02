@@ -133,6 +133,11 @@ async fn check_encryption(auth: &Auth, imports: &Imports) -> anyhow::Result<()> 
             &missing.two_step,
         ),
         ("EMAILS_ENCRYPTION_KEYS", "waiting emails", &missing.emails),
+        (
+            "EMAILS_ENCRYPTION_KEYS",
+            "secrets for messages to the selling portal",
+            &missing.webhook,
+        ),
     ] {
         for (key, count) in keys {
             // Whatever is in the database: this goes to a terminal.
@@ -189,6 +194,11 @@ async fn renew_encryption(auth: &Auth, imports: &Imports) -> anyhow::Result<()> 
             "Waiting emails",
             first.emails.renewed + second.emails.renewed,
             second.emails.unreadable,
+        ),
+        (
+            "Secrets for messages to the selling portal",
+            first.webhook.renewed + second.webhook.renewed,
+            second.webhook.unreadable,
         ),
         (
             "Passwords of old mailboxes",
@@ -272,21 +282,23 @@ async fn keep_renewing(auth: Arc<Auth>, imports: Imports, own_page: OwnPage) {
             let done = auth.renew_encryption().await?;
             let old_mail = imports.renew_encryption().await?;
             own_page.show_key().await?;
-            let renewed = done.two_step.renewed + done.emails.renewed + old_mail.renewed;
+            let emails = done.emails.renewed + done.webhook.renewed;
+            let renewed = done.two_step.renewed + emails + old_mail.renewed;
             if renewed > 0 {
                 tracing::info!(
                     two_step = done.two_step.renewed,
-                    emails = done.emails.renewed,
+                    emails,
                     imports = old_mail.renewed,
                     "encrypted with the newest key"
                 );
             }
             // Once, not every minute.
-            let now = done.two_step.unreadable + done.emails.unreadable + old_mail.unreadable;
+            let emails = done.emails.unreadable + done.webhook.unreadable;
+            let now = done.two_step.unreadable + emails + old_mail.unreadable;
             if unreadable.swap(now, std::sync::atomic::Ordering::Relaxed) != now && now > 0 {
                 tracing::error!(
                     two_step = done.two_step.unreadable,
-                    emails = done.emails.unreadable,
+                    emails,
                     imports = old_mail.unreadable,
                     "no key opens these; one is missing in the settings"
                 );

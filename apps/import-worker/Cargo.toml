@@ -16,6 +16,7 @@ resellermail-crypto.workspace = true
 resellermail-mail-engine.workspace = true
 resellermail-mail-imports.workspace = true
 resellermail-mail-source.workspace = true
+resellermail-notifications.workspace = true
 resellermail-rbac.workspace = true
 resellermail-runtime.workspace = true
 rustls.workspace = true

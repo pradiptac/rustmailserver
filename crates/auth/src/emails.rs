@@ -12,9 +12,17 @@ pub enum Notice<'a> {
         token: &'a str,
         minutes: i32,
     },
-    PasswordChanged,
+    /// With how many API keys ended with it.
+    PasswordChanged {
+        keys: u64,
+    },
     ApiKeyCreated {
         name: &'a str,
+    },
+    ApiKeyEnds {
+        name: &'a str,
+        prefix: &'a str,
+        at: OffsetDateTime,
     },
     MfaSetupCode {
         code: &'a str,
@@ -103,11 +111,32 @@ impl Notice<'_> {
                     link(portal, "reset-password", token)
                 ),
             ),
-            Self::PasswordChanged => (
-                changed.as_str(),
+            Self::PasswordChanged { keys } => {
+                let keys = match keys {
+                    0 => String::new(),
+                    1 => "\n\nYour API key was revoked. The program that used it can do nothing \
+                          here until you make a new key and enter it there."
+                        .into(),
+                    _ => format!(
+                        "\n\nYour {keys} API keys were revoked. The programs that used them can do \
+                         nothing here until you make new keys and enter them there."
+                    ),
+                };
+                (
+                    changed.as_str(),
+                    format!(
+                        "Your password was changed. Your other sessions were ended.{keys}\n\n{NOT_YOU}"
+                    ),
+                )
+            }
+            Self::ApiKeyEnds { name, prefix, at } => (
+                "An API key ends soon",
                 format!(
-                    "Your password was changed. Your other sessions were ended and your API keys \
-                     were revoked.\n\n{NOT_YOU}"
+                    "Your API key \"{name}\" ({prefix}...) ends on {}. From then on the program \
+                     that uses it can do nothing here.\n\nMake a new key in your account, enter it in \
+                     the program, and then revoke the old one. If nothing uses it any more, \
+                     there is nothing to do.",
+                    moment(*at)
                 ),
             ),
             Self::ApiKeyCreated { name } => (
