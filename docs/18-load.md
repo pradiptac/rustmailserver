@@ -151,18 +151,20 @@ New domains then go to the mail server with the least load by themselves, see [1
 
 ## Mail log
 
-10,000 mailboxes with 45 messages a day, 30 days: 13.5 million rows, 5.7 GB with indexes. One customer has 1,000 of the mailboxes. The database had 2 cores and 2 GB. Measured on 27 December 2026 with version 0.12.0.
+10,000 mailboxes with 45 messages a day, 30 days: 13.5 million rows, 5.7 GB with indexes. One customer has 1,000 of the mailboxes. The database had 2 cores and 2 GB. Measured on 2 January 2027 with version 0.14.0.
 
 | What | Target, s | Longest of 5, s |
 |---|---:|---:|
-| One mailbox, 30 days | 1 | 0.15 |
-| The same, a text that does not occur | 1 | 0.07 |
-| 1,000 mailboxes, 7 days | 5 | 0.02 |
-| The same, a text that does not occur: 315,000 rows are read | 5 | 3.2 |
-| 800 reports taken in, longest of 60 times | 1 | 0.20, on average 0.09 |
+| One mailbox, 30 days | 1 | 0.09 |
+| The same, a text that does not occur | 1 | 0.04 |
+| 1,000 mailboxes, 7 days | 5 | 0.05 |
+| The same, a text that does not occur: 350,000 rows are read | 5 | 0.7 |
+| 800 reports taken in, longest of 60 times | 1 | 0.11, on average 0.04 |
 
 - **After 5 seconds the database ends a search,** and people are asked for one address or fewer days. With 1,000 mailboxes and much more mail than here this can happen for a text that hardly occurs.
 - **What the test found:** to look up the messages of a batch, PostgreSQL read all 30 days, 1.4 s for 200 messages. Now it looks for one after the other, about a thousandth of a second.
+- **Found with 0.14, there since 0.13:** one batch of 200 messages took 11 s and was ended after 5, so nothing was taken in any more. The look at who had an address before stood in the condition of a join, and was made for each pair of a name and a mailbox. **A function of ours belongs into a part of the query that is done first** (`WITH ... AS MATERIALIZED`), because row security keeps the index away from it otherwise.
+- **The rare text, with nothing in memory,** took 6.7 s in the order of the index and 1 s in the order of the disk. So a search for a text in a whole company reads in the order of the disk.
 
 ## Run it again
 

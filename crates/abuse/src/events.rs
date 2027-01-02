@@ -419,14 +419,17 @@ async fn find(tx: &mut SystemTx, node: Uuid, events: &[Event]) -> Result<Found, 
         }
     }
     let senders = sqlx::query!(
-        r#"SELECT t.name AS "name!", m.id, m.customer_id
-           FROM unnest($2::text[], $3::text[], $4::text[]) AS t (name, local, domain)
-           JOIN mail.domains d ON d.name = t.domain AND d.mail_node_id = $1
-                              AND d.status <> 'deleted'
-           LEFT JOIN mail.addresses a ON a.domain_id = d.id AND a.local_part = t.local
-           -- An event can come late. Then somebody else can have the address by now.
-           JOIN mail.mailboxes m ON m.id = coalesce(
-               mail.holder_before(d.id, t.local, $5), a.mailbox_id)"#,
+        // Each name by itself first, as in crates/mail-log/src/intake.rs.
+        r#"WITH names AS MATERIALIZED (
+               SELECT t.name,
+                      -- An event can come late. Then somebody else can have the address by now.
+                      coalesce(mail.holder_before(d.id, t.local, $5), a.mailbox_id) AS holder
+               FROM unnest($2::text[], $3::text[], $4::text[]) AS t (name, local, domain)
+               JOIN mail.domains d ON d.name = t.domain AND d.mail_node_id = $1
+                                  AND d.status <> 'deleted'
+               LEFT JOIN mail.addresses a ON a.domain_id = d.id AND a.local_part = t.local)
+           SELECT n.name AS "name!", m.id, m.customer_id
+           FROM names n JOIN mail.mailboxes m ON m.id = n.holder"#,
         node,
         &names,
         &locals,

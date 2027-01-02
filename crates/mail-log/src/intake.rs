@@ -358,19 +358,22 @@ async fn look_up(
     // Every row of an address counts: aliases, and names in a second domain. That one follows
     // its main domain also for names that nobody has.
     let found = sqlx::query!(
-        r#"SELECT t.name AS "name!",
-                  CASE WHEN mail.holder_before(t.domain, t.local, $4) IS NULL THEN a.forwarder_id END
-                      AS forwarder_id, m.id AS "mailbox?", m.customer_id AS "customer?",
-                  m.domain_id AS "domain?"
-           FROM unnest($1::text[], $2::text[], $3::uuid[]) AS t (name, local, domain)
-           LEFT JOIN mail.addresses a ON a.domain_id = t.domain AND a.local_part = t.local
-           LEFT JOIN mail.domains d ON d.id = t.domain AND a.domain_id IS NULL
-           LEFT JOIN mail.domains main ON main.id = d.main_domain_id
-           LEFT JOIN mail.mailboxes m
-               ON m.id = coalesce(
-                      -- A report can come late. Then somebody else can have the address by now.
-                      mail.holder_before(t.domain, t.local, $4),
-                      a.mailbox_id, d.catch_all_mailbox_id, main.catch_all_mailbox_id)"#,
+        // Each name by itself first. In the condition of the last join, the function would be
+        // called for every pair of a name and a mailbox, and no index could help.
+        r#"WITH names AS MATERIALIZED (
+               SELECT t.name, t.before, a.forwarder_id,
+                      coalesce(t.before, a.mailbox_id, d.catch_all_mailbox_id,
+                               main.catch_all_mailbox_id) AS holder
+               -- A report can come late. Then somebody else can have the address by now.
+               FROM (SELECT name, local, domain, mail.holder_before(domain, local, $4) AS before
+                     FROM unnest($1::text[], $2::text[], $3::uuid[]) AS u (name, local, domain)
+                     OFFSET 0) t
+               LEFT JOIN mail.addresses a ON a.domain_id = t.domain AND a.local_part = t.local
+               LEFT JOIN mail.domains d ON d.id = t.domain AND a.domain_id IS NULL
+               LEFT JOIN mail.domains main ON main.id = d.main_domain_id)
+           SELECT n.name AS "name!", CASE WHEN n.before IS NULL THEN n.forwarder_id END AS forwarder_id,
+                  m.id AS "mailbox?", m.customer_id AS "customer?", m.domain_id AS "domain?"
+           FROM names n LEFT JOIN mail.mailboxes m ON m.id = n.holder"#,
         &asked.0,
         &asked.1,
         &asked.2,

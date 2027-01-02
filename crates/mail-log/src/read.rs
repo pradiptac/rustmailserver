@@ -386,6 +386,15 @@ impl MailLog {
         };
         self.note(&mut tx, actor, event).await?;
         limit_time(&mut tx).await?;
+        // A text that hardly occurs is looked for in all messages of the company. In the order of
+        // the index that is one page of the disk after the other, each at another place: 7 s for
+        // 350,000 messages that are not in memory. In the order of the disk it is 1 s.
+        let whole_company = other.is_some() && whose.holder.is_none();
+        if whole_company {
+            sqlx::query!("SET LOCAL enable_indexscan = off")
+                .execute(tx.conn())
+                .await?;
+        }
         // The IDs are in the order of the messages.
         let end = Uuid::from_u64_pair(queue_id_at(days.to), 0);
         let before = page.before.map_or(end, |before| before.min(end));
@@ -432,6 +441,11 @@ impl MailLog {
         )
         .fetch_all(tx.conn())
         .await?;
+        if whole_company {
+            sqlx::query!("SET LOCAL enable_indexscan = on")
+                .execute(tx.conn())
+                .await?;
+        }
         let known = self.known(&mut tx, whose.customer, &days, None).await?;
         tx.commit().await?;
         let limit = usize::try_from(page.limit).unwrap_or(0);

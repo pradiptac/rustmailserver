@@ -49,7 +49,7 @@ import re, sys
 text = open(sys.argv[1]).read()
 begin, end = text.index("LIMITS = ("), text.index("FORWARDED = (")
 limits, count = re.subn(r"\b\d+(,\s*(?:24 \* )?HOUR)", r"1000000\1", text[begin:end])
-assert count == 5, count
+assert count == 6, count
 address = '    ("Sender IP throttle", ["remoteIp"], "true", 1000000, HOUR),\n'
 limits = limits.replace("LIMITS = (\n", "LIMITS = (\n" + address)
 # scripts/test-load.py answers what the mail server asks about the foreign senders.

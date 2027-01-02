@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT t.name AS \"name!\", m.id, m.customer_id\n           FROM unnest($2::text[], $3::text[], $4::text[]) AS t (name, local, domain)\n           JOIN mail.domains d ON d.name = t.domain AND d.mail_node_id = $1\n                              AND d.status <> 'deleted'\n           LEFT JOIN mail.addresses a ON a.domain_id = d.id AND a.local_part = t.local\n           -- An event can come late. Then somebody else can have the address by now.\n           JOIN mail.mailboxes m ON m.id = coalesce(\n               mail.holder_before(d.id, t.local, $5), a.mailbox_id)",
+  "query": "WITH names AS MATERIALIZED (\n               SELECT t.name,\n                      -- An event can come late. Then somebody else can have the address by now.\n                      coalesce(mail.holder_before(d.id, t.local, $5), a.mailbox_id) AS holder\n               FROM unnest($2::text[], $3::text[], $4::text[]) AS t (name, local, domain)\n               JOIN mail.domains d ON d.name = t.domain AND d.mail_node_id = $1\n                                  AND d.status <> 'deleted'\n               LEFT JOIN mail.addresses a ON a.domain_id = d.id AND a.local_part = t.local)\n           SELECT n.name AS \"name!\", m.id, m.customer_id\n           FROM names n JOIN mail.mailboxes m ON m.id = n.holder",
   "describe": {
     "columns": [
       {
@@ -47,5 +47,5 @@
       false
     ]
   },
-  "hash": "1a7bc10e6110c3c93f580755a5b7c6b79ac66e7698e6431faee086a8a70b85d4"
+  "hash": "2d60575aa73777d8c853d78dad411bc2f1b57f6a03fc4e21baf7a945c32356bd"
 }

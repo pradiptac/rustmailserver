@@ -1,0 +1,69 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH names AS MATERIALIZED (\n               SELECT t.name, t.before, a.forwarder_id,\n                      coalesce(t.before, a.mailbox_id, d.catch_all_mailbox_id,\n                               main.catch_all_mailbox_id) AS holder\n               -- A report can come late. Then somebody else can have the address by now.\n               FROM (SELECT name, local, domain, mail.holder_before(domain, local, $4) AS before\n                     FROM unnest($1::text[], $2::text[], $3::uuid[]) AS u (name, local, domain)\n                     OFFSET 0) t\n               LEFT JOIN mail.addresses a ON a.domain_id = t.domain AND a.local_part = t.local\n               LEFT JOIN mail.domains d ON d.id = t.domain AND a.domain_id IS NULL\n               LEFT JOIN mail.domains main ON main.id = d.main_domain_id)\n           SELECT n.name AS \"name!\", CASE WHEN n.before IS NULL THEN n.forwarder_id END AS forwarder_id,\n                  m.id AS \"mailbox?\", m.customer_id AS \"customer?\", m.domain_id AS \"domain?\"\n           FROM names n LEFT JOIN mail.mailboxes m ON m.id = n.holder",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "forwarder_id",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "mailbox?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "customer?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "domain?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "domain_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "UuidArray",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      true,
+      null,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1b2f17847c6acaaf540630e1aa7cd4221c64a4936dc70892e7014f862a110d90"
+}

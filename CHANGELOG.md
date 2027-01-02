@@ -38,6 +38,8 @@ Stricter sign-in, phones and a new look.
 - Brands without a logo showed that of the webmail's maker. Now they show their name.
 - Reports name gaps of the mail log only from the time when the mailbox existed.
 - Whoever invites somebody has to choose the role. Before, the most powerful one was chosen already.
+- **With about 5,000 mailboxes and more, the mail log stopped taking in what happened,** since 0.13: one look at who had an address before was made again for each mailbox of the platform, and ran into the time limit. The watch for stolen mailboxes asked in a similar way. Now each name is looked up once.
+- A search for a rare text in all mailboxes of a large company could run into the time limit. It now takes about a second for 350,000 messages, also when nothing is in memory.
 - Mailboxes that were deleted together held up each other: each one that was finished began the 15 minutes anew in which the addresses of the others rest.
 - Whoever had a mailbox could ask the mail server when somebody else is busy, also at another customer. It told only the times, no titles. This is closed; colleagues who want to see each other's times share their calendar.
 
