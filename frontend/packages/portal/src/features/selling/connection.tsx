@@ -9,7 +9,7 @@ import { DataTable, FilterBar, SelectFilter } from "../../components/table";
 import { Badge, Card, CopyButton, Facts, Loaded, PageHeader, Screen, ShortList } from "../../components/ui";
 import { api } from "../../lib/api";
 import type { Delivery, Receiver, SellingWebhook } from "../../lib/api-types";
-import { ago, date, dateTime, number } from "../../lib/format";
+import { ago, date, dateTime, network, number } from "../../lib/format";
 import { LinkTo } from "../../lib/links";
 import { ApiFailure, errorText } from "../../lib/session";
 import { useApi, useList } from "../../lib/use-api";
@@ -43,7 +43,8 @@ export function Connection() {
           <>
             <Messages webhook={webhook} open={setOpen} tested={list.reload} />
             {(webhook.receiver || list.rows.length > 0 || wanted) && (
-              <Screen section title="Messages sent" hint="Of the last 30 days. What does not arrive is sent again for three days, at longer and longer distances.">
+              <Screen section title="Messages sent">
+                <p className="max-w-prose text-sm text-muted-foreground">Of the last 30 days. What does not arrive is sent again for three days, at longer and longer distances.</p>
                 <FilterBar>
                   <SelectFilter filters={filters} name="state" label="State" options={Object.entries(STATES).map(([value, [, label]]) => [value, label] as const)} />
                   <Button variant="outline" size="sm" onClick={() => void reload()}>Look again</Button>
@@ -89,7 +90,7 @@ export function Connection() {
       <OldRecords />
       {secret && (
         <SecretDialog title="The secret of this connection" close={() => setSecret(null)}>
-          <p>Put this into your portal. With it, your portal can check that a message really comes from here. Nobody can show it again, also not we.</p>
+          <p>Put this into your portal. With it, your portal can check that a message really comes from here. Nobody can show it again, not even us.</p>
           <div className="flex items-start gap-2 rounded-lg border bg-muted p-3">
             <code className="min-w-0 flex-1 font-mono text-sm break-all">{secret}</code>
             <CopyButton value={secret} label="secret" />
@@ -308,7 +309,7 @@ function Keys() {
         items={keys.map((key) => ({
           key: key.id,
           title: <span className="font-medium">{key.name}</span>,
-          hint: `Ends on ${date(key.expires_at)}. Only from ${key.networks.join(", ")}. ${key.last_used_at ? `Last used ${ago(key.last_used_at)}` : "Never used"}.`,
+          hint: `Ends on ${date(key.expires_at)}. Only from ${key.networks.map(network).join(", ")}. ${key.last_used_at ? `Last used ${ago(key.last_used_at)}` : "Never used"}.`,
           state: keyState(key, now),
         }))}
       />

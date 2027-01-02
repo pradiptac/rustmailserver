@@ -53,7 +53,7 @@ await part("off", async () => {
   world.on = false;
   const expected = {
     customer: [["Subscription"], ["Plan", "Plans"]],
-    reseller: [["Subscriptions", "Wallet", "Statement", "Invoices", "Prices"], ["Total"]],
+    reseller: [["Subscriptions", "Wallet", "Statement", "My prices"], ["Total"]],
     platform: [["Plans", "Prices", "Subscriptions", "Wallets", "Payments", "Invoices", "Tax settings"], ["Connection to your portal"]],
   };
   for (const [portal, [there, absent]] of Object.entries(expected)) {
@@ -73,6 +73,8 @@ await part("money", async () => {
     const page = await go(portal, "/");
     const entries = await menuEntries(page);
     for (const [name, where] of entries) {
+      // Its filter names everything that ever happened, also what was ordered here before.
+      if (where === "/audit-log") continue;
       await go(portal, where);
       count += 1;
       const text = await page.evaluate(() => document.body.innerText);
@@ -87,6 +89,7 @@ await part("money", async () => {
     const page = await go(portal, where);
     if (!(await page.getByText("This is no longer in this portal.").count())) assert.fail(`${portal} ${where} does not say where billing is now`);
   }
+  await look("reseller-dashboard", await go("reseller", "/"));
   const page = await go("reseller", "/prices");
   const way = page.getByRole("link", { name: /^Manage plan and billing/ }).first();
   assert.equal(await way.getAttribute("href"), world.url);
@@ -95,8 +98,6 @@ await part("money", async () => {
   step("an old address of a page that is gone says where billing is now, with the way there");
 
   world.old = true;
-  const plan = await go("customer", "/subscription");
-  await plan.goto(`${portals.reseller}/invoices`).catch(() => undefined);
   const owner = await go("platform", "/invoices");
   await owner.getByText("This is from the time before billing moved").waitFor();
   await owner.getByText("ACME/26-27/0042").waitFor();
@@ -297,7 +298,7 @@ await part("admin", async () => {
   await button(invite, "Send invitation").click();
   await gone(invite);
   await says(page, "second@foods.example was invited");
-  await button(page, "Edit").click();
+  await button(page, "Change").click();
   const edit = page.getByRole("dialog");
   await edit.getByLabel(/^Number in your portal/).fill("K-1001");
   await button(edit, "Save").click();
@@ -380,7 +381,7 @@ await part("connection", async () => {
   await go("platform", "/connection");
   await look("admin-connection", page);
   world.arrives = true;
-  await page.getByRole("button", { name: /^Send again: A customer was suspended/ }).click();
+  await page.getByRole("button", { name: /^Send again ?: A customer was suspended/ }).click();
   await notice(page, "It is sent again now.");
   await page.waitForTimeout(900);
   await button(page, "Look again").click();
@@ -414,7 +415,7 @@ await part("keys", async () => {
   await look("admin-new-api-key", page);
   await button(box, "Cancel").click();
   world.keys = 2;
-  await go("platform", "/security");
+  await go("platform", "/account/security");
   await says(page, "2 API keys of yours stop working at once.");
   await look("admin-password-and-keys", page);
   step("keys that end soon are named, a key that gives plans needs networks, and a new password warns about keys");

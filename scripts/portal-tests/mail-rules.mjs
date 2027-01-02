@@ -153,7 +153,7 @@ await part("above", async () => {
   assert.equal(await above.getByRole("button", { name: "Save the mail rules" }).count(), 0);
   assert.equal(await above.getByRole("button", { name: "Add a sender" }).count(), 0);
   await look("above", above);
-  await above.getByRole("button", { name: "Switch off: attachments" }).click();
+  await above.getByRole("button", { name: /^Switch off ?: attachments/ }).click();
   const window = dialog("Allow all attachments?", above);
   await window.getByText("The administrators of the company get an email").waitFor();
   await look("above-switch-off", above);

@@ -47,7 +47,7 @@ export function sellingRoutes({ boxes, at, Refused, invalid, conflict, missing, 
   const reseller = (one) => world.resellers.find((entry) => entry.id === one) ?? (() => { throw missing(); })();
   const named = ({ external_id, ...entry }, who) => {
     const plan = world.on && world.plans.get(entry.id);
-    return { ...(PEOPLE[who]?.kind === "platform" ? { external_id } : {}), ...entry, reseller_name: entry.reseller ? reseller(entry.reseller).name : null, plan_name: plan?.plan.name ?? entry.plan_name };
+    return { ...(PEOPLE[who]?.kind === "platform" ? { external_id } : {}), ...entry, reseller_name: entry.reseller ? reseller(entry.reseller).name : null, plan_name: plan ? plan.plan.name : entry.plan_name };
   };
   const use = (one) => (one === CUSTOMER ? { mailboxes: boxes.length, storage_bytes: 20 * GIB, domains: 1 } : one === IDS.direct ? { mailboxes: 3, storage_bytes: 3 * GIB, domains: 1 } : { mailboxes: 0, storage_bytes: 0, domains: 0 });
   const planOf = (one) => {
@@ -107,7 +107,7 @@ export function sellingRoutes({ boxes, at, Refused, invalid, conflict, missing, 
     const kind = world.customers.some((entry) => entry.id === of) ? "customer" : "reseller";
     return { id: randomUUID(), email, display_name: name || "The Administrator", status, role: kind === "customer" ? "CUSTOMER_ADMIN" : "RESELLER_ADMIN", permissions: [], tenant: { kind, id: of }, tenant_name: null, mfa_enabled: false, created_at: at(-DAY), last_sign_in_at: null };
   };
-  const plan = (one, more) => ({ ...PLAN[one], status: "active", aliases: 10, api_access: true, domains: 5, forwarders: 10, mailboxes: 10, shared_mailboxes: 5, storage_bytes: 10 * GIB, currency: "INR", created_at: at(-200 * DAY), updated_at: at(-200 * DAY), ...more });
+  const plan = (one, more) => ({ ...PLAN[one], status: "active", aliases: 10, api_access: true, domains: 5, forwarders: 10, mailboxes: 10, shared_mailboxes: 5, storage_bytes: 10 * GIB, offers: [], created_at: at(-200 * DAY), updated_at: at(-200 * DAY), ...more });
   const paper = { legal_name: "Acme Mail", address: "12 Park Street, Kolkata", state_code: "19", gstin: null };
   const old = (data) => () => [200, world.old ? [data] : [], page];
 
@@ -196,6 +196,10 @@ export function sellingRoutes({ boxes, at, Refused, invalid, conflict, missing, 
     "GET /api/v1/plans": () => [200, [plan("starter", { storage_bytes: 5 * GIB, domains: 1 }), plan("business"), plan("retired", { status: "retired" })], page],
 
     "GET /api/v1/invoices": old({ id: randomUUID(), number: "ACME/26-27/0042", kind: "invoice", buyer: { ...paper, legal_name: "Northwind Traders" }, seller: paper, currency: "INR", net_minor: 100_000, cgst_minor: 0, sgst_minor: 0, igst_minor: 18_000, total_minor: 118_000, issued_on: "2026-11-01", created_at: at(-60 * DAY), customer: null, reseller: null, pdf_ready: true, place_of_supply: "19", place_of_supply_name: "West Bengal", month: null, corrects: null, corrects_date: null, corrects_number: null, payment: null, reason: null }),
+    "GET /api/v1/aliases": () => [200, [], page],
+    "GET /api/v1/lists": () => [200, [], page],
+    "GET /api/v1/forwarders": () => [200, [], page],
+    "GET /api/v1/import-providers": () => [200, []],
     "GET /api/v1/payments": () => [200, [], page],
     "GET /api/v1/charges": () => [200, [], page],
     "GET /api/v1/subscriptions": () => [200, [], page],

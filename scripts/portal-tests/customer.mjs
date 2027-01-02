@@ -2,7 +2,7 @@
 //   node scripts/portal-tests/customer.mjs [folder for screenshots]
 // SHARED: address of the portal without a brand, BRANDED: with one.
 import { get } from "node:http";
-import { API, accounts, assert, enterEmailCode, fits, latestEmail, open, proof, settled, shoot, step, totp, unique, walkMenu } from "./common.mjs";
+import { API, accounts, assert, enterEmailCode, fits, latestEmail, NOTICES, open, proof, settled, shoot, step, totp, unique, walkMenu } from "./common.mjs";
 import { manyServers } from "./servers.mjs";
 import { block, signs } from "./signs.mjs";
 
@@ -87,7 +87,7 @@ async function savePassword() {
 
 // --- menus ---
 const menu = await walkMenu(page, BRANDED);
-for (const wanted of ["Mailboxes", "Aliases", "Forwarding", "Shared mailboxes", "Lists", "Bring old mail", "Create many mailboxes", "Find an email", "Sign-ins", "Nearly full", "Unused mailboxes", "Domains", "Subscription", "Usage", "Company", "Staff", "API keys", "Sign-in rules", "Audit log", "Support"]) {
+for (const wanted of ["Mailboxes", "Aliases", "Forwarding", "Shared mailboxes", "Lists", "Mail rules", "Bring old mail", "Create many mailboxes", "Find an email", "Sign-ins", "Nearly full", "Unused mailboxes", "Domains", "Subscription", "Usage", "Company", "Staff", "API keys", "Sign-in rules", "Audit log", "Support"]) {
   assert(menu.includes(wanted), `${wanted} is missing in the menu`);
 }
 assert(!menu.includes("Invoices"), "a customer of a reseller has no invoices here");
@@ -140,6 +140,36 @@ assert.equal(unknown.status, 404, "an address without a portal");
   assert.equal(old.location, SHARED.replace("localhost", "coastal.localhost") + "/domains?status=active");
 }
 step("the brand is everywhere, an old address redirects, an unknown one has no portal");
+
+// --- mail rules --- with the real mail server; the states of the page are in mail-rules.mjs
+{
+  await go("/mail-rules");
+  const applied = () => page.getByText("The mail server is taking it over").waitFor({ state: "detached", timeout: 60_000 });
+  const save = async () => {
+    await button("Save the mail rules").click();
+    await page.locator(NOTICES).getByText("The mail rules were saved.").waitFor();
+    await applied();
+    assert.equal(await page.getByText("Saved, but not in force yet.").count(), 0, "the mail servers have the rules");
+  };
+  const footer = page.getByLabel("Add a footer");
+  await footer.check();
+  await page.getByLabel("Text", { exact: true }).fill(`Footer of ${name}`);
+  await save();
+  await go("/mail-rules");
+  assert.equal(await page.getByLabel("Text", { exact: true }).inputValue(), `Footer of ${name}`);
+  await footer.uncheck();
+  await save();
+  const sender = `${name}.sender.example`;
+  await button("Add a sender").click();
+  await dialog.getByLabel("Address or domain").fill(sender);
+  await button("Add the sender", dialog).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: `Remove @${sender}` }).click();
+  await button("Remove the sender", dialog).click();
+  await page.getByText(sender).first().waitFor({ state: "detached" });
+  await applied();
+}
+step("a footer and a blocked sender are set and taken away again, and reach the mail server");
 
 // --- domains ---
 await go("/domains");

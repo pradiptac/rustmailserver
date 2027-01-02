@@ -62,6 +62,8 @@ export function looks({ folder, check, WINDOW, widths = [1440, 768, 390] }) {
       }
       if (folder) {
         mkdirSync(folder, { recursive: true });
+        // The menu stays at the top of the window, so in a picture of the whole page it has to be there.
+        if (!(await on.locator(WINDOW).count())) await on.evaluate(() => window.scrollTo(0, 0));
         await on.screenshot({ path: path.join(folder, `${name}-${width}-${scheme}.png`), fullPage: !(await on.locator(WINDOW).count()) });
       }
     }

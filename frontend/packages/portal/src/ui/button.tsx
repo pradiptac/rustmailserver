@@ -14,7 +14,7 @@ const look = cva(
         outline: "border-input bg-card text-foreground hover:bg-muted aria-expanded:bg-muted",
         ghost: "hover:bg-muted aria-expanded:bg-muted",
         /** Opens a window about something that cannot be undone. */
-        destructive: "border-destructive/35 bg-destructive/8 text-destructive hover:bg-destructive/15 dark:bg-destructive/15 dark:hover:bg-destructive/25",
+        destructive: "border-destructive/35 bg-destructive/8 text-destructive hover:bg-destructive/15 dark:bg-destructive/15 dark:hover:bg-destructive/20",
         /** Does it, in that window. */
         danger: "bg-destructive text-destructive-ink hover:ring-3 hover:ring-destructive/25",
         /** Part of a text. */

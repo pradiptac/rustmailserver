@@ -84,7 +84,8 @@ export function MailRulesOf({ customer }: { customer: string }) {
         const switched = (part: MailRulesPart) => above && <Button variant="outline" size="sm" onClick={() => setOff(part)}>Switch off<span className="sr-only">: {PARTS[part][0]}</span></Button>;
         return (
           <div className="space-y-6">
-            <Applying state={rules.state} />
+            {/* Whoever saves looks at the button, so it is said there. */}
+            {(!own || rules.state === "waiting") && <Applying state={rules.state} />}
             {above && <Alert tone="info">Only an administrator of the company can change its mail rules. You can switch them off, for example if good mail does not arrive. The administrators of the company then get an email.</Alert>}
             {own ? <Edit key={round} customer={customer} rules={rules} saved={take} /> : <Read rules={rules} action={switched} />}
             <Mailboxes rules={rules} own={rules.may_change} end={manage && rules.copied > 0 ? () => setOff("copies") : undefined} />
@@ -149,7 +150,7 @@ function Edit({ customer, rules, saved }: { customer: string; rules: MailRules; 
   return (
     <form method="post" onSubmit={onSubmit} onChange={() => setTouched(true)} className="space-y-6">
       <div className="grid items-start gap-5 lg:grid-cols-2">
-        <Card title="Footer" hint="A text under every email, such as the address of your company." action={<OnOff on={footer} />}>
+        <Card title="Footer" hint="A text under every email, such as the address of your company.">
           <div className="space-y-4">
             <Checkbox toggle label="Add a footer" checked={footer} onChange={(event) => setFooter(event.target.checked)} />
             {footer && (
@@ -163,7 +164,7 @@ function Edit({ customer, rules, saved }: { customer: string; rules: MailRules; 
           </div>
         </Card>
 
-        <Card title="Attachments" hint="Refuse files that are often dangerous, in mail from outside and in your own." action={<OnOff on={attachments} />}>
+        <Card title="Attachments" hint="Refuse files that are often dangerous, in mail from outside and in your own.">
           <div className="space-y-4">
             <Checkbox toggle label="Refuse certain kinds of files" checked={attachments} onChange={(event) => setAttachments(event.target.checked)} />
             {attachments && (
@@ -181,7 +182,7 @@ function Edit({ customer, rules, saved }: { customer: string; rules: MailRules; 
           </div>
         </Card>
 
-        <Card title="False names" hint="A stranger writes as “Ann Director”, but from a foreign address, and asks for money." action={<OnOff on={names} />}>
+        <Card title="False names" hint="A stranger writes as “Ann Director”, but from a foreign address, and asks for money.">
           <div className="space-y-4">
             <Checkbox toggle label="Look for the names of these people" checked={names} onChange={(event) => setNames(event.target.checked)} />
             {names && (
@@ -228,7 +229,7 @@ function Edit({ customer, rules, saved }: { customer: string; rules: MailRules; 
       <div className="space-y-3 rounded-xl border bg-card p-4">
         <ErrorAlert>{message}</ErrorAlert>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="max-w-prose text-sm text-muted-foreground">{touched ? "You have changes that are not saved yet." : "These four rules are saved together."} They count for new mail, a few seconds after saving.</p>
+          {!touched && rules.state === "pending" ? <Applying state="pending" /> : <p className="max-w-prose text-sm text-muted-foreground">{touched ? "You have changes that are not saved yet." : "These four rules are saved together."} They count for new mail, a few seconds after saving.</p>}
           <SubmitButton pending={pending} small>Save the mail rules</SubmitButton>
         </div>
       </div>
@@ -323,9 +324,11 @@ function Senders({ customer, rules, own, clear, changed }: { customer: string; r
     <Screen
       section
       title="Blocked and allowed senders"
-      hint={`${number(rules.senders.blocked)} blocked and ${number(rules.senders.allowed)} allowed, of 500 each. They count for the whole company.`}
       actions={own ? <Button onClick={() => setAdding(true)}><Plus aria-hidden />Add a sender</Button> : clear && <Button variant="outline" onClick={clear}>Remove all senders</Button>}
     >
+      <p className="max-w-prose text-sm text-muted-foreground">
+        {number(rules.senders.blocked)} blocked and {number(rules.senders.allowed)} allowed, of 500 each. They count for the whole company.
+      </p>
       <FilterBar>
         <SearchFilter filters={filters} name="sender" label="Search senders" />
         <SelectFilter filters={filters} name="kind" label="Kind" options={[["blocked", "Blocked"], ["allowed", "Allowed"]]} />
