@@ -62,11 +62,11 @@ Measured with `scripts/test-failover.sh`. All the time people send and read mail
 
 | What fails | What users notice | Alarm after | When it is back |
 |---|---|---|---|
-| PostgreSQL of the platform, killed | Portals: 1 second | none | By itself |
+| PostgreSQL of the platform, killed | Portals: at most 1 second | none | By itself |
 | the same, stopped or hangs | No portal, no sign-in, no order. **Mail works** | `DatabaseDown`, 1.5 min | Everything within 30 s |
 | Redis, killed, stopped or hangs | Nothing. Limits are half as high | `RedisDown`, 1.5 min | By itself |
 | Mail server, killed | Mail programs: 2 seconds | none | By itself |
-| the same, stopped or hangs | No mail program works. **Portals work;** orders wait | `MailServerDown`, 3 min | Waiting orders within 2 min |
+| the same, stopped or hangs | No mail program works. **Portals work;** orders wait | `MailServerDown`, 3 min | Waiting orders within 2.5 min |
 | PostgreSQL of a mail server, killed | Mail programs: 2 to 4 seconds | none | By itself |
 | the same, stopped or hangs | No mail program works. Portals work, orders wait. Mail programs show "temporary failure", not a wrong password | `MailDatabaseDown`: stopped 1.5 min, hangs 3.5 min | Within 1.5 min |
 | A worker, killed 6 times | Nothing | none | By itself. Its work goes on within 2 min |
@@ -86,8 +86,8 @@ Measured with `scripts/test-failover.sh`. All the time people send and read mail
 | Disk of the platform's database, full | At first nothing, then no sign-in and no order: "internal error". Mail works | `DiskFilling`, long before | By itself as soon as there is room |
 | Disk of a mail server's database, full | Sending says "try again", reading works. As soon as its log needs a new file, the database stops, and no mail program works | `DiskFilling`, long before. Then `MailServerDown` | By itself, within 3 min after there is room |
 | Disk of the mail server itself, full | Nothing in 2 minutes. Mail is in the database | `DiskFilling`, long before | By itself |
-| `/tmp` full in every container | Webmail: 13 seconds | none | By itself |
-| Clock of one process 10 minutes wrong | API: everybody signs in again. Others: nothing | none | By itself |
+| `/tmp` full in every container | Webmail: 2 to 13 seconds | none | By itself |
+| Clock of one process 10 minutes wrong | API: everybody signs in again, and once more when it is right again. Others: nothing | none | By itself |
 | Everything killed at once, then started | Everything away for 15 to 60 seconds, the webmail longest | none | By itself, in any order. All work done within 1 min |
 
 **The two alarms about Traefik in production** were measured with the settings of production, but only with Traefik, the monitoring worker, Prometheus and a simulated authority.
