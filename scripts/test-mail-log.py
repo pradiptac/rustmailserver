@@ -526,9 +526,10 @@ def visitors():
     print("\nTwo steps")
     # As our page "Security of my mailbox" leaves it. That page is not part of this test.
     url = f"otpauth://totp/Mail:dora@one.test?secret={TOTP}&issuer=Mail&algorithm=SHA1&digits=6&period=30"
-    found = call("x:Account/get", {"ids": [ids["dora"]]})["list"][0]["credentials"]
+    dora = sql("SELECT engine_id FROM mail.mailboxes WHERE local_part = 'dora'")
+    found = call("x:Account/get", {"ids": [dora]})["list"][0]["credentials"]
     slot = next(slot for slot, one in found.items() if one["@type"] == "Password")
-    call("x:Account/set", {"update": {ids["dora"]: {f"credentials/{slot}/otpUrl": url}}})
+    call("x:Account/set", {"update": {dora: {f"credentials/{slot}/otpUrl": url}}})
     check("without the code", two_steps("dora@one.test", "203.0.113.41"), (401, {"error": "totp_required"}))
     # The same code is not accepted twice.
     time.sleep(31 - time.time() % 30)

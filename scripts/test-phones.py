@@ -993,6 +993,8 @@ def moved():
     until("and loses its rights with the switch", lambda: not reads())
     change(anna, allowed={"active_sync": True})
     until("and has them again", reads)
+    # The gateway reads its list of phones every few seconds.
+    until("and the gateway lets it in again", lambda: phone.status() == 200, 20)
 
 
 def handed_over():
