@@ -82,7 +82,7 @@ export function Subscriptions({ customer, reseller, section, closed }: {
       title="Subscriptions"
       hint={`What ${me.opened ? "the customer has" : "your customers have"}, and when it is renewed. Prices are without tax.`}
       actions={
-        links.order && !closed && may(me, "billing:manage") && !running && !list.loading && (
+        links.order && !closed && !me.billing_elsewhere && may(me, "billing:manage") && !running && !list.loading && (
           <Link href={links.order(customer)} className={buttonLook({ variant: section ? "outline" : "default" })}>
             <Plus aria-hidden />
             New subscription
@@ -262,7 +262,7 @@ export function SubscriptionDetails({ id }: { id: string }) {
   const found = useApi("/api/v1/subscriptions/{id}", { path: { id } }, (row) => (row.status === "pending" || row.payment ? 10_000 : null));
   const [changing, setChanging] = useState(false);
   const notify = useNotice();
-  const manage = may(me, "billing:manage");
+  const manage = may(me, "billing:manage") && !me.billing_elsewhere;
   const row = found.data;
   const customer = useApi("/api/v1/customers/{id}", row && may(me, "customers:read") ? { path: { id: row.customer } } : null);
   const payer = usePayer(customer.data);
@@ -283,7 +283,7 @@ export function SubscriptionDetails({ id }: { id: string }) {
       <Loaded from={found}>
         {(subscription) => (
           <>
-            {!payer.loading && <Explanation subscription={subscription} payer={payer} />}
+            {!payer.loading && !me.billing_elsewhere && <Explanation subscription={subscription} payer={payer} />}
             {changing && (
               <OrderForm
                 title="Change the subscription"

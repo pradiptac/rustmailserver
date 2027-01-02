@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState, type ComponentProps, type ReactNode } from "react";
+import { planWord } from "../../components/billing-elsewhere";
 import { Checkbox, text } from "../../components/form";
 import { useHome, useMe } from "../../components/shell";
 import { CopyButton } from "../../components/ui";
@@ -34,6 +35,9 @@ export function Destination({ to, leftOut, className }: { to: string; leftOut: s
 
 /** Customers look at their own things, so names of customers say nothing there. */
 export const useIsCustomer = () => useMe().tenant.kind === "customer";
+
+/** What limits the number and the size of mailboxes: "subscription", or "plan" if another portal sells it. */
+export const usePlanWord = () => planWord(useMe());
 
 /** The word "webmail", with a link where the address is that of the person who reads it. */
 export function Webmail({ children = "webmail" }: { children?: ReactNode }) {

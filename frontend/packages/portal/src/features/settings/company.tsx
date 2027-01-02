@@ -41,7 +41,7 @@ export function CompanyData() {
   const notify = useNotice();
   return (
     <>
-      <PageHeader title="Company" hint={me.direct ? "How we reach you, and the address on your invoices." : "How your provider reaches you."} />
+      <PageHeader title="Company" hint={me.direct && !me.billing_elsewhere ? "How we reach you, and the address on your invoices." : me.direct ? "How we reach you." : "How your provider reaches you."} />
       <Loaded from={found}>
         {(tenant) => (
           <>
@@ -56,7 +56,7 @@ export function CompanyData() {
             </Card>
             {tenant.kind === "customer" && <PasswordHelp customer={tenant.id} />}
             {/* Only whoever buys from the platform gets invoices from it. */}
-            {tenant.direct && may(me, "billing:read") && <BillingProfile id={tenant.id} />}
+            {tenant.direct && !me.billing_elsewhere && may(me, "billing:read") && <BillingProfile id={tenant.id} />}
           </>
         )}
       </Loaded>

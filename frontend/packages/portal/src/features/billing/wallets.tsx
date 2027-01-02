@@ -148,7 +148,7 @@ export function Wallets() {
   ];
   return (
     <>
-      <PageHeader title="Wallets" hint="Prepaid money of the resellers. Subscriptions of their customers are paid from it." />
+      <PageHeader title="Wallets" hint={me.billing_elsewhere ? "Prepaid money of the resellers from before. Only what settles a balance can still be entered: money that you pay back, or a debt that is paid." : "Prepaid money of the resellers. Subscriptions of their customers are paid from it."} />
       <FilterBar>
         <SearchFilter filters={filters} label="Search resellers" />
         <SelectFilter filters={filters} name="balance" label="Balance" options={[["debt", "Below zero"], ["low", `Below ${money(1_000_00)}`]]} />
@@ -261,7 +261,7 @@ export function WalletDetails({ reseller }: { reseller: string }) {
               Enter a payment
             </Button>
             <Button variant="outline" onClick={() => setOpen("correction")}>Correction</Button>
-            <Button variant="outline" onClick={() => setOpen("limit")}>Credit limit</Button>
+            {!me.billing_elsewhere && <Button variant="outline" onClick={() => setOpen("limit")}>Credit limit</Button>}
           </>
         )}
       </PageHeader>
@@ -387,7 +387,7 @@ export function MyWallet({ company }: {
   const me = useMe();
   const id = me.tenant.id ?? "";
   const path = { id };
-  const online = Boolean(me.direct);
+  const online = Boolean(me.direct) && !me.billing_elsewhere;
   const requests = useOwnRequests({ wanted: online });
   const { open, paid, missed } = requests;
   const profile = useApi("/api/v1/billing-profiles/{id}", online ? { path } : null);
@@ -397,7 +397,7 @@ export function MyWallet({ company }: {
   const noAddress = pays && !profile.loading && !profile.error && !profile.data;
   return (
     <>
-      <PageHeader title="Wallet" hint="Your prepaid money. Subscriptions of your customers are paid from it.">
+      <PageHeader title="Wallet" hint={me.billing_elsewhere ? "Your prepaid money from before." : "Your prepaid money. Subscriptions of your customers are paid from it."}>
         {pays && !noAddress && (
           <Button variant={open.length > 0 ? "outline" : "default"} onClick={() => setAsking(true)}>
             <PlusCircle aria-hidden />
@@ -405,7 +405,7 @@ export function MyWallet({ company }: {
           </Button>
         )}
       </PageHeader>
-      {me.direct === false && <PayTheSeller />}
+      {me.direct === false && !me.billing_elsewhere && <PayTheSeller />}
       {noAddress && (
         <Hint tone="warning">
           <p>

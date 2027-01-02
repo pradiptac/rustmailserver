@@ -6,6 +6,7 @@ import { useMe } from "@resellermail/portal/components/shell";
 import { Board, Card, Figures as Row, Loaded, PageHeader, Stat } from "@resellermail/portal/components/ui";
 import { DataTable } from "@resellermail/portal/components/table";
 import { BookedStorage, FullestMailboxes, NewestDomains, StorageCard, SubscriptionRing, useTotalUsage } from "@resellermail/portal/features/dashboard/parts";
+import { TotalStat } from "@resellermail/portal/features/selling/total";
 import { TenantState } from "@resellermail/portal/features/tenants/tenant-status";
 import type { Dashboard as Figures } from "@resellermail/portal/lib/api-types";
 import { date, money, number } from "@resellermail/portal/lib/format";
@@ -17,18 +18,25 @@ import { CircleX, Globe, Inbox, Store, TriangleAlert, Users, WalletCards } from 
 const some = (count: number, one: string, many: string) => `${number(count)} ${count === 1 ? one : many}`;
 
 /** What somebody has to look at, the worst first. */
-function tasks({ domains, subscriptions, wallet }: Figures) {
+function tasks({ domains, subscriptions, wallet }: Figures, elsewhere: boolean) {
   const left = wallet && wallet.balance_minor + wallet.credit_limit_minor;
   const renewals = subscriptions?.renewals_in_7_days ?? 0;
   return [
-    subscriptions && {
+    elsewhere && subscriptions && {
+      count: subscriptions.blocked,
+      bad: true,
+      href: "/customers",
+      text: some(subscriptions.blocked, "customer is blocked because its plan is not paid", "customers are blocked because their plans are not paid"),
+      hint: "Nobody there can read or send mail. New mail still arrives and is kept.",
+    },
+    !elsewhere && subscriptions && {
       count: subscriptions.blocked,
       bad: true,
       href: "/subscriptions?status=blocked",
       text: some(subscriptions.blocked, "customer is blocked because nothing was paid", "customers are blocked because nothing was paid"),
       hint: "Nobody there can read or send mail. They go on once your wallet covers it.",
     },
-    subscriptions && {
+    !elsewhere && subscriptions && {
       count: subscriptions.grace,
       bad: false,
       href: "/subscriptions?status=grace",
@@ -36,7 +44,7 @@ function tasks({ domains, subscriptions, wallet }: Figures) {
       hint: "Mail still works for 7 days after the end of the period.",
     },
     // The API does not say what the renewals cost, so nothing more is claimed.
-    left != null && {
+    !elsewhere && left != null && {
       count: left <= 0 && renewals > 0 ? 1 : 0,
       bad: true,
       href: "/wallet",
@@ -55,7 +63,8 @@ function tasks({ domains, subscriptions, wallet }: Figures) {
 
 /** For the bell and the dashboard. */
 export function useAttention(figures: Figures | undefined): Attention {
-  const items = (figures ? tasks(figures) : []).map(({ bad, href, text, hint }) =>
+  const { billing_elsewhere } = useMe();
+  const items = (figures ? tasks(figures, billing_elsewhere) : []).map(({ bad, href, text, hint }) =>
     ({ key: href, href, icon: bad ? CircleX : TriangleAlert, tone: bad ? "error" : "warning", title: text, hint }) as const);
   return { items, loading: false };
 }
@@ -67,7 +76,8 @@ export function useAttention(figures: Figures | undefined): Attention {
 function Begin({ figures: { wallet, customers, subscriptions } }: { figures: Figures }) {
   const me = useMe();
   // The page with the address is for administrators only, and only those who buy from the platform get invoices from it.
-  const invoiced = me.direct === true && me.role !== "RESELLER_STAFF" && may(me, "billing:manage");
+  const elsewhere = me.billing_elsewhere;
+  const invoiced = !elsewhere && me.direct === true && me.role !== "RESELLER_STAFF" && may(me, "billing:manage");
   const brands = may(me, "branding:manage");
   const path = { id: me.tenant.id ?? "" };
   const profile = useApi("/api/v1/billing-profiles/{id}", invoiced ? { path } : null);
@@ -82,7 +92,7 @@ function Begin({ figures: { wallet, customers, subscriptions } }: { figures: Fig
       text: "It is on your invoices, and its state decides which tax applies.",
       link: { href: "/company", label: "Enter address" },
     },
-    wallet && may(me, "billing:manage") && {
+    !elsewhere && wallet && may(me, "billing:manage") && {
       title: "Put money into your wallet",
       done: Boolean(sold) || wallet.balance_minor + wallet.credit_limit_minor > 0,
       text: "The subscriptions of your customers are paid from it.",
@@ -97,7 +107,7 @@ function Begin({ figures: { wallet, customers, subscriptions } }: { figures: Fig
     customers && may(me, "customers:manage") && {
       title: "Create your first customer",
       done: customers.active + customers.suspended + customers.closed > 0,
-      text: "Then order a subscription for it and invite its administrator.",
+      text: elsewhere ? "Give it a share of your total, and invite its administrator." : "Then order a subscription for it and invite its administrator.",
       link: { href: "/customers", label: "Open customers" },
     },
   ].filter((step): step is Step & { link: NonNullable<Step["link"]> } => Boolean(step));
@@ -139,7 +149,7 @@ export function Dashboard() {
           return (
             <>
               <Row>
-                {wallet && (
+                {me.billing_elsewhere ? <TotalStat /> : wallet && (
                   <Stat
                     label="Wallet"
                     icon={WalletCards}

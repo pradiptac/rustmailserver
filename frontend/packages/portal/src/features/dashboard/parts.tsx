@@ -82,6 +82,22 @@ export function StorageCard({ of }: { of: ReturnType<typeof useTotalUsage> }) {
 /** Active is what most of them are, so it has the colour of the brand; unpaid ones have that of a warning. */
 export function SubscriptionRing({ counts }: { counts: SubscriptionCounts }) {
   const links = useLinks();
+  const { billing_elsewhere } = useMe();
+  if (billing_elsewhere) {
+    return (
+      <Card title="Plans of customers" all={links.customers ? { href: links.customers, label: "View all customers" } : undefined}>
+        <Ring
+          label="Plans of customers"
+          unit="plans"
+          parts={[
+            // Those who ordered here before and have not paid are in the days of grace, and mail works.
+            { name: "Active", value: counts.active + counts.grace, slot: 0 },
+            { name: "Blocked, not paid", value: counts.blocked, slot: 3 },
+          ]}
+        />
+      </Card>
+    );
+  }
   return (
     <Card title="Subscriptions" all={links.subscriptions ? { href: links.subscriptions, label: "View all subscriptions" } : undefined}>
       <Ring

@@ -14,7 +14,7 @@ import { Alert } from "../../ui/alert";
 import { Button } from "../../ui/button";
 import { usesWith } from "./allowed";
 import { TABLE } from "./import-mailboxes";
-import { fromGigabytes, useIsCustomer } from "./parts";
+import { fromGigabytes, useIsCustomer, usePlanWord } from "./parts";
 import { useActiveSyncOffered } from "./phones";
 import { STOP, SuspendDialog } from "./suspend-dialog";
 import { REASONS } from "./states";
@@ -144,6 +144,7 @@ function RestoreMany({ boxes, close, run, shared }: Many) {
 }
 
 function DeleteMany({ boxes, close, run, shared }: Many) {
+  const word = usePlanWord();
   return (
     <FormDialog
       title={`Delete ${mailboxes(boxes.length)}?`}
@@ -162,7 +163,7 @@ function DeleteMany({ boxes, close, run, shared }: Many) {
           <Which boxes={boxes} />
           <p>
             Nobody can open them, and new mail is refused at once. The mail is kept for 30 days, and until then you can restore them. They count in
-            the subscription until then.
+            the {word} until then.
           </p>
           <Alert tone="warning">
             {shared

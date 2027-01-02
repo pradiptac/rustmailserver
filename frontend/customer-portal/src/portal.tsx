@@ -19,6 +19,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LifeBuoy,
+  ListChecks,
   ListTree,
   LogIn,
   Mail,
@@ -26,6 +27,7 @@ import {
   MailPlus,
   MailSearch,
   MessagesSquare,
+  Package,
   ReceiptIndianRupee,
   Repeat,
   ScrollText,
@@ -72,6 +74,7 @@ const PORTAL: Portal = {
         { label: "Aliases", href: "/aliases", icon: AtSign, needs: ["mailboxes:read"] },
         { label: "Lists", href: "/lists", icon: ListTree, needs: ["mailboxes:read"] },
         { label: "Forwarding", href: "/forwarding", icon: Forward, needs: ["mailboxes:read"] },
+        { label: "Mail rules", href: "/mail-rules", icon: ListChecks, needs: ["mailboxes:read"] },
         { label: "Bring old mail", href: "/imports", icon: MailPlus, needs: ["mailboxes:read"] },
         { label: "Create many mailboxes", href: "/mailboxes/import", icon: FileUp, needs: ["mailboxes:manage"] },
       ],
@@ -93,11 +96,12 @@ const PORTAL: Portal = {
       label: "Billing",
       icon: IndianRupee,
       items: [
-        { label: "Subscription", href: "/subscription", icon: Repeat, needs: ["billing:read"] },
+        { label: "Subscription", href: "/subscription", icon: Repeat, billing: "here", needs: ["billing:read"] },
         // Customers of a reseller get their invoices from it.
-        { label: "Invoices", href: "/invoices", icon: ReceiptIndianRupee, needs: ["billing:read"], when: (me) => me.direct === true },
+        { label: "Invoices", href: "/invoices", icon: ReceiptIndianRupee, billing: "past", needs: ["billing:read"], when: (me) => me.direct === true },
       ],
     },
+    { label: "Plan", href: "/subscription", icon: Package, billing: "elsewhere", needs: ["billing:read"] },
     {
       label: "Account",
       icon: CircleUser,

@@ -1,5 +1,6 @@
 "use client";
 
+import { ManageBilling, planWord } from "@resellermail/portal/components/billing-elsewhere";
 import { AttentionCard, useSummary, type Attention, type AttentionItem } from "@resellermail/portal/components/attention";
 import { FirstSteps, type Step } from "@resellermail/portal/components/first-steps";
 import { ErrorAlert } from "@resellermail/portal/components/form";
@@ -20,7 +21,7 @@ import { errorText } from "@resellermail/portal/lib/session";
 import { useList } from "@resellermail/portal/lib/use-api";
 import { Alert } from "@resellermail/portal/ui/alert";
 import { buttonLook } from "@resellermail/portal/ui/button";
-import { CircleX, ExternalLink, Gauge, Globe, HardDrive, Inbox, LockKeyhole, Repeat, TriangleAlert } from "lucide-react";
+import { CircleX, ExternalLink, Gauge, Globe, HardDrive, Inbox, LockKeyhole, Package, Repeat, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 
 type Figures = Data<"/api/v1/summary">;
@@ -32,10 +33,12 @@ export function useAttention(figures: Read | undefined): Attention {
   const domains = useList("/api/v1/domains", may(me, "domains:read") ? { limit: 200 } : null);
   const boxes = useList("/api/v1/mailboxes", may(me, "mailboxes:read") ? { nearly_full: true, limit: 5 } : null);
   const waiting = useList("/api/v1/mailboxes", may(me, "mailboxes:read") ? { two_step: "locked", limit: 5 } : null);
-  const status = figures?.subscription?.status;
+  const elsewhere = me.billing_elsewhere;
+  // A plan from another portal has no days of grace: whoever sells it says when it is over.
+  const status = elsewhere && figures?.plan?.blocked ? "blocked" : elsewhere && figures?.subscription?.status === "grace" ? undefined : figures?.subscription?.status;
   const items: AttentionItem[] = [];
-  const pay = me.direct ? "/subscription" : "/support";
-  if (status === "blocked") items.push({ key: "blocked", tone: "error", icon: CircleX, href: pay, title: "Your mail is blocked", hint: "It goes on as soon as the subscription is paid." });
+  const pay = me.direct || elsewhere ? "/subscription" : "/support";
+  if (status === "blocked") items.push({ key: "blocked", tone: "error", icon: CircleX, href: pay, title: "Your mail is blocked", hint: `It goes on as soon as the ${planWord(me)} is paid.` });
   if (status === "grace") items.push({ key: "grace", tone: "warning", icon: TriangleAlert, href: pay, title: "Your subscription is unpaid", hint: "Mail is blocked if that stays so." });
   for (const domain of domains.rows) {
     if (works(domain) || domain.status === "deleting") continue;
@@ -85,13 +88,13 @@ export function Dashboard() {
           const known = sees && !domains.loading ? domains.rows : null;
           return (
             <>
-              <SubscriptionNote subscription={data.subscription} />
+              {me.billing_elsewhere ? <PlanNote figures={data} /> : <SubscriptionNote subscription={data.subscription} />}
               <Stats figures={data} domains={known} />
               {/* Only for those who can do all of it. */}
               {may(me, "billing:read", "domains:manage", "mailboxes:manage") && !domains.loading && !domains.error && (
                 <Begin figures={data} domains={domains.rows} />
               )}
-              {(reads || sees || data.usage || data.subscription) && (
+              {(reads || sees || data.usage || data.subscription || data.plan) && (
                 <Board side={<AttentionCard />}>
                   {reads && <div className={`*:h-full ${data.usage ? "md:col-span-3" : "md:col-span-6"}`}><HowFull figures={data} /></div>}
                   {data.usage && <div className={`*:h-full ${reads ? "md:col-span-3" : "md:col-span-6"}`}><Plan usage={data.usage} /></div>}
@@ -100,10 +103,10 @@ export function Dashboard() {
               )}
               {reads && <OldMail />}
               {reads && <NewestMailboxes />}
-              {!data.usage && !data.domains && !data.subscription && (
+              {!data.usage && !data.domains && !data.subscription && !data.plan && (
                 <Card title="Nothing to manage yet">
                   <p className="max-w-prose text-sm">
-                    Your account may not look at mailboxes or the subscription. An administrator of {me.tenant_name ?? "your company"} can
+                    Your account may not look at mailboxes or the {planWord(me)}. An administrator of {me.tenant_name ?? "your company"} can
                     allow it, under “Staff”. To read your own mail, open the webmail.
                   </p>
                 </Card>
@@ -136,10 +139,25 @@ function SubscriptionNote({ subscription }: { subscription: OwnSubscription | nu
   return null;
 }
 
+/** As `SubscriptionNote`, if another portal sells. */
+function PlanNote({ figures: { plan, subscription } }: { figures: Figures }) {
+  const me = useMe();
+  if (!(plan ? plan.blocked : subscription?.status === "blocked")) return null;
+  return (
+    <Alert tone="error" action={<ManageBilling me={me} small />}>
+      Your plan is not paid, so nobody can use mail at the moment. New mail still arrives and is kept.
+    </Alert>
+  );
+}
+
 function Stats({ figures, domains }: { figures: Figures; domains: Domain[] | null }) {
-  const { usage, subscription } = figures;
+  const me = useMe();
+  const { usage, subscription, plan } = figures;
   const renews = subscription?.period_end;
-  if (!usage && !domains && !subscription) return null;
+  const word = planWord(me);
+  const name = plan?.plan_name ?? subscription?.plan_name;
+  const blocked = plan ? plan.blocked : subscription?.status === "blocked";
+  if (!usage && !domains && !name) return null;
   return (
     <Row>
       {usage && (
@@ -148,7 +166,7 @@ function Stats({ figures, domains }: { figures: Figures; domains: Domain[] | nul
           icon={Inbox}
           href="/mailboxes"
           value={number(usage.mailboxes)}
-          detail={usage.mailboxes_included > 0 ? `of ${number(usage.mailboxes_included)} in the subscription` : "No subscription yet"}
+          detail={usage.mailboxes_included > 0 ? `of ${number(usage.mailboxes_included)} in the ${word}` : `No ${word} yet`}
         />
       )}
       {usage && (
@@ -163,7 +181,9 @@ function Stats({ figures, domains }: { figures: Figures; domains: Domain[] | nul
       {domains && (
         <Stat label="Domains" icon={Globe} href="/domains" value={number(domains.length)} detail={domains.length > 0 && `${number(domains.filter(works).length)} working`} />
       )}
-      {subscription && (
+      {me.billing_elsewhere ? name && (
+        <Stat label="Plan" icon={Package} tone={blocked ? "error" : "default"} href="/subscription" value={name} detail={blocked ? "Blocked, not paid" : "Active"} />
+      ) : subscription && (
         <Stat
           label="Subscription"
           icon={Repeat}
@@ -228,17 +248,19 @@ function HowFull({ figures: { usage } }: { figures: Figures }) {
 
 /** What of the subscription is used. What it does not include is left out. */
 function Plan({ usage }: { usage: NonNullable<Figures["usage"]> }) {
-  const { subscription } = useSummary().data ?? {};
+  const { subscription, plan } = useSummary().data ?? {};
+  const word = planWord(useMe());
   const row = (key: string, title: string, used: number, most: number, show: (value: number) => string = number) =>
     most > 0 ? [{ key, title, used, most, text: `${show(used)} of ${show(most)}`, what: `${title}, used` }] : [];
   const items = [
     ...row("mailboxes", "Mailboxes", usage.mailboxes, usage.mailboxes_included),
+    ...row("company", "Storage given to mailboxes", usage.storage_allotted_bytes, usage.storage_included_bytes ?? 0, bytes),
     ...row("storage", "Storage", usage.storage_used_bytes, usage.storage_allotted_bytes, bytes),
     ...row("shared", "Shared mailboxes", usage.shared_mailboxes, usage.shared_mailboxes_included),
   ];
   return (
-    <Card title="Your subscription" flush all={subscription ? { href: "/subscription", label: "View subscription" } : undefined}>
-      {items.length > 0 ? <Limits items={items} /> : <ShortList items={[]} empty="There is no subscription yet." />}
+    <Card title={`Your ${word}`} flush all={subscription || plan ? { href: "/subscription", label: `View ${word}` } : undefined}>
+      {items.length > 0 ? <Limits items={items} /> : <ShortList items={[]} empty={`There is no ${word} yet.`} />}
     </Card>
   );
 }
@@ -296,13 +318,19 @@ function NewestMailboxes() {
 
 /** The way of a new customer to the first email. Gone once everything works. */
 function Begin({ figures, domains }: { figures: Figures; domains: Domain[] }) {
-  const { direct } = useMe();
+  const me = useMe();
+  const { direct } = me;
   const { webmail_url } = useHome();
-  const { subscription, usage } = figures;
+  const { subscription, usage, plan } = figures;
   const first = domains.find((domain) => domain.status !== "deleting");
   const next = (href: string, label: string) => ({ href, label });
   const steps: Step[] = [
-    {
+    me.billing_elsewhere ? {
+      title: "Get a plan",
+      done: Boolean(plan || (subscription && subscription.status !== "pending")),
+      text: "It decides how many mailboxes and how much storage you have.",
+      link: me.selling_portal_url ? { href: me.selling_portal_url, label: "Choose a plan", external: true } : next("/support", "Contact your provider"),
+    } : {
       title: "Get a subscription",
       done: Boolean(subscription && subscription.status !== "pending"),
       text: direct ? "It decides how many mailboxes and how much storage you have." : "Your provider sets it up for you.",

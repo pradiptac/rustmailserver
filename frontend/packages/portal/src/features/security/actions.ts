@@ -49,6 +49,10 @@ const ACTIONS = {
     "customer.suspended": "Suspended a customer",
     "customer.restored": "Restored a customer",
     "customer.closed": "Closed a customer",
+    "customer.billing_blocked": "Blocked a customer that has not paid",
+    "customer.billing_freed": "Ended the block of a customer that has paid",
+    "reseller.billing_blocked": "Blocked a reseller that has not paid",
+    "reseller.billing_freed": "Ended the block of a reseller that has paid",
     "customer.moved": "Moved a customer here",
     "customer.moved_away": "Moved a customer away",
     "usage.exported": "Downloaded the usage of all",
@@ -127,6 +131,13 @@ const ACTIONS = {
     "forwarder.changed": "Changed a forwarding address",
     "forwarder.deletion_requested": "Deleted a forwarding address",
     "forwarder.deleted": "Forwarding address removed",
+  },
+  "Mail rules": {
+    "mail_rules.changed": "Changed the mail rules",
+    "mail_rules.off": "Switched off a mail rule",
+    "mail_rules.sender_added": "Added a blocked or allowed sender",
+    "mail_rules.sender_removed": "Removed a blocked or allowed sender",
+    "mailbox.copies_changed": "Changed who gets copies of the mail of a mailbox",
   },
   "Old mail": {
     "mail_import.created": "Set up an import of old mail",
@@ -224,9 +235,9 @@ type Group = keyof typeof ACTIONS;
 const ELSEWHERE: Record<"customer" | "reseller", { groups: readonly Group[]; actions: readonly string[] }> = {
   customer: {
     groups: ["Abuse", "Brand", "Mail servers", "Mail queue", "After a restore"],
-    actions: ["reseller.", "customer.moved_away", "plan.", "price.", "tax_settings.", "wallet.", "payment.unmatched", "usage.", "customer.list_exported", "mail_imports."],
+    actions: ["reseller.", "customer.moved_away", "plan.", "price.", "tax_settings.", "wallet.", "payment.unmatched", "usage.", "customer.list_exported", "mail_imports.", "selling_webhook."],
   },
-  reseller: { groups: ["Mail servers", "Mail queue", "After a restore"], actions: ["plan.", "tax_settings.", "payment.unmatched", "mail_imports."] },
+  reseller: { groups: ["Mail servers", "Mail queue", "After a restore"], actions: ["plan.", "tax_settings.", "payment.unmatched", "mail_imports.", "selling_webhook."] },
 };
 
 /** The groups of the filter for the log of a customer, of a reseller with its customers, or of everything. */
