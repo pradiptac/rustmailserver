@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.webhook_receiver SET url = $1, events = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "657ef52d737c3f5c8ccff185150cac21087d07af835d87e4572c077311991d9d"
+}

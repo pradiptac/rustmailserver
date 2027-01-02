@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.webhook_receiver SET secret = coalesce($1, secret),\n                 former_secret = coalesce($2, former_secret)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "96f1610ddd32bb3a4a6dfe79e923de78f2df97d2ed8acdc70d56039e15441bdc"
+}

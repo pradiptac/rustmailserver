@@ -209,6 +209,7 @@ pub async fn customers(
     let who = actor.user_id.to_string();
     state.limits.check(limits::LIST_EXPORT, &who).await?;
     let filter = CustomerFilter {
+        external_id: None,
         status: params.status,
         reseller: params.reseller,
         search: params.search.filter(|text| !text.is_empty()),

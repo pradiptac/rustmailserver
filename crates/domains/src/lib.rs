@@ -20,7 +20,7 @@ pub use names::{MailName, MailNameFilter, MailNames, Names};
 pub use programs::RecommendedRecord;
 pub use work::{Pace, Worker};
 
-use resellermail_core::{Client, CustomerId, DomainId};
+use resellermail_core::{Client, CustomerId, DomainId, Refusal};
 use resellermail_dns::{Cloudflare, CloudflareError, RecordPurpose, RecordState, RecordType};
 use resellermail_rbac::{Db, Identity, Permission, RbacError, ScopedTx, Tenant};
 use resellermail_tenants::{SuspensionReason, TenantError};
@@ -39,6 +39,9 @@ pub enum DomainError {
     Forbidden(&'static str),
     #[error("{0}")]
     Conflict(&'static str),
+    /// A limit, with an error code of its own.
+    #[error(transparent)]
+    Limit(#[from] Refusal),
     /// Closed for the move to another mail server.
     #[error("{0}")]
     Moving(String),
@@ -65,10 +68,13 @@ impl From<TenantError> for DomainError {
             TenantError::NotFound => Self::NotFound,
             TenantError::Forbidden(message) => Self::Forbidden(message),
             TenantError::Conflict(message) => Self::Conflict(message),
+            TenantError::Limit(refusal) => Self::Limit(refusal),
             TenantError::Moving(message) => Self::Moving(message),
             TenantError::Invalid { field, message } => Self::Invalid { field, message },
             TenantError::Rbac(error) => Self::Rbac(error),
             TenantError::Database(error) => Self::Database(error),
+            // Only creating or changing a tenant ends like this.
+            TenantError::ExternalIdTaken(_) => Self::Data("external ID of a tenant"),
             TenantError::Data(what) => Self::Data(what),
         }
     }

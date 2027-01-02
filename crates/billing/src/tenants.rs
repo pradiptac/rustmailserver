@@ -1,6 +1,8 @@
 //! What closing and moving tenants means for their subscriptions and wallets.
 
 use resellermail_audit::Action;
+use resellermail_core::ResellerId;
+use resellermail_rbac::Tenant;
 use resellermail_tenants::{Billing, TenantError};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -9,12 +11,14 @@ use uuid::Uuid;
 use crate::{
     BillingError,
     charge::{Link, chain},
+    given::{self, By, Given},
     period::{Interval, today},
     prices,
     quote::Wanted,
     renew::record,
     requests::withdraw,
     subscriptions::{Status, detail, end, forget_sale_price, lock_open},
+    totals::drop_total,
 };
 
 pub struct Subscriptions;
@@ -22,7 +26,9 @@ pub struct Subscriptions;
 impl From<BillingError> for TenantError {
     fn from(error: BillingError) -> Self {
         match error {
+            BillingError::NotFound => Self::NotFound,
             BillingError::Conflict(message) => Self::Conflict(message),
+            BillingError::Limit(refusal) => Self::Limit(refusal),
             BillingError::Database(error) => Self::Database(error),
             BillingError::Data(what) => Self::Data(what),
             _ => Self::Data("billing of a tenant"),
@@ -37,13 +43,25 @@ impl Billing for Subscriptions {
         conn: &mut PgConnection,
         customer: Uuid,
     ) -> Result<(), TenantError> {
+        let plan = given::read(conn, customer).await?;
+        given::end(conn, &plan, &By::itself()).await?;
         Ok(close(conn, customer).await?)
+    }
+    async fn customer_moves(
+        &self,
+        conn: &mut PgConnection,
+        customer: Uuid,
+        to: Option<Uuid>,
+    ) -> Result<(), TenantError> {
+        given::lock(conn, customer, to.as_slice()).await?;
+        Ok(())
     }
     async fn customer_moved(
         &self,
         conn: &mut PgConnection,
         customer: Uuid,
     ) -> Result<(), TenantError> {
+        share_moves(conn, customer).await?;
         Ok(moved(conn, customer).await?)
     }
     async fn reseller_closed(
@@ -51,8 +69,54 @@ impl Billing for Subscriptions {
         conn: &mut PgConnection,
         reseller: Uuid,
     ) -> Result<(), TenantError> {
+        close_total(conn, reseller).await?;
         Ok(close_wallet(conn, reseller).await?)
     }
+}
+
+/// A share counts in the total of the new reseller from now on, and has the plan of that one. At
+/// the platform it becomes a plan of its own, with the same numbers. What the platform gave stays
+/// as it is. [`given::lock`] was called before the customer moved.
+async fn share_moves(conn: &mut PgConnection, customer: Uuid) -> Result<(), BillingError> {
+    let locked = given::read(conn, customer).await?;
+    let Some(before) = locked.before.filter(|given| given.reseller.is_some()) else {
+        return Ok(());
+    };
+    let Some(reseller) = locked.reseller else {
+        let wanted = Given {
+            reseller: None,
+            ..before
+        };
+        given::store(conn, &locked, &wanted, &By::itself()).await?;
+        return Ok(());
+    };
+    let total = given::total(conn, reseller)
+        .await?
+        .ok_or_else(given::no_total)?;
+    let wanted = Given {
+        plan: total.plan,
+        reseller: Some(reseller),
+        ..before
+    };
+    given::write(conn, &locked, &wanted, &By::itself()).await?;
+    Ok(())
+}
+
+/// Nobody below is open any more, and closing them has ended what they had of it.
+async fn close_total(conn: &mut PgConnection, reseller: Uuid) -> Result<(), BillingError> {
+    let master = sqlx::query_scalar!(
+        r#"SELECT kind = 'master' AS "master!" FROM reseller.resellers WHERE id = $1"#,
+        reseller
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let id = ResellerId::from_uuid(reseller);
+    let tenant = if master {
+        Tenant::Master(id)
+    } else {
+        Tenant::Reseller(id)
+    };
+    drop_total(conn, reseller, tenant, &By::itself()).await
 }
 
 async fn close(conn: &mut PgConnection, customer: Uuid) -> Result<(), BillingError> {

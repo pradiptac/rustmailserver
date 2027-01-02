@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.webhook_messages\n                 SET state = 'given_up', finished_at = now(), problem = 'receiver_removed'\n                 WHERE state = 'waiting'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "5f6623674a7a81a6feaa69ccd97c91e398edc555a425de26f4376fc5e14e324c"
+}

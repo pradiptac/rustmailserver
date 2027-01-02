@@ -93,6 +93,8 @@ Three more kinds of people:
 - Erase the personal data of a closed customer. Invoices stay, because tax law asks for them. A copy of the records can be made before with a command on the server.
 - A support contact with email, phone, help page and opening hours. Each level shows it to those it sells to.
 - **Support access:** a support agent opens one customer with a reason of at least 10 characters, for an hour at most and only to look. At most 20 a day for each agent. The customer and its reseller see the visit and the reason in their audit log.
+- **If another portal sells:** a reseller gets a total of mailboxes and storage and divides it among its customers as shares, a master also among its resellers. Nobody can give away more than there is, and less than is in use is refused with the numbers.
+- A customer who moves takes its share along, if the new reseller has room for it.
 - Details: [07 Status of a tenant](docs/07-authorization.md#status-of-a-tenant), [Erasing a customer](docs/07-authorization.md#erasing-a-customer), [Moving a customer](docs/07-authorization.md#moving-a-customer), [Support access](docs/07-authorization.md#support-access).
 
 ## Domains and DNS
@@ -112,7 +114,7 @@ Three more kinds of people:
 
 ## Mailboxes, aliases and forwarding
 
-- Create, change, suspend, restore and delete mailboxes. Size: 10 MB to 1 TB, at most what the plan allows.
+- Create, change, suspend, restore and delete mailboxes. Size: 10 MB to 1 TB, at most what the plan allows. If another portal sells, the whole company can have a limit for all mailboxes together as well.
 - Create up to 200 mailboxes at once from a CSV file. Missing passwords are made and shown once.
 - Suspend, restore, delete, or change the size and the allowed programs of up to 100 mailboxes at once, with a result for each. New passwords and deleting for good stay one by one.
 - Give a mailbox another address in its domain, up to 3 times in 30 days. Mail, password and folders stay, and the old address goes on as an alias. For shared mailboxes too.
@@ -208,6 +210,14 @@ Three more kinds of people:
 - Emails 7 days and 1 day before the end, on the last day, and at the block.
 - Cancelling ends the subscription with the paid period, without a refund.
 - Details: [13 Plans and prices](docs/13-billing.md#plans-and-prices), [Subscriptions](docs/13-billing.md#subscriptions).
+
+### Another portal that sells
+
+- The platform can leave selling to another portal (`BILLING_ELSEWHERE=on`). Then it takes no orders, sets no prices, warns and blocks nobody, and customers see where to buy instead.
+- With one API key that portal creates customers and resellers under its own numbers, gives, changes and ends their plans, says who has not paid, invites the first administrator, and closes who leaves. Every call can be repeated if an answer gets lost.
+- A plan can limit the storage of the whole company. It never becomes smaller than what is in use, and ending it deletes no mail.
+- The key works only from the servers that were named for it.
+- Details: [13 When another portal sells](docs/13-billing.md#when-another-portal-sells), [05 Plans from another portal](docs/05-api-specification.md#plans-from-another-portal).
 
 ## Wallets, payments and GST invoices
 

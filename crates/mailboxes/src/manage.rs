@@ -591,7 +591,7 @@ pub(crate) struct Spec {
     pub kind: MailboxKind,
     pub address: Address,
     pub display_name: Option<String>,
-    /// `None`: as [`Limits::quota`] says.
+    /// `None`: as [`Limits::sizes`] says.
     pub quota_bytes: Option<i64>,
     pub aliases: Vec<String>,
     pub allowed: MailboxUses,
@@ -1044,7 +1044,7 @@ impl Mailboxes {
             position: 0,
         };
         let limits = Limits::of(&mut tx, place.customer).await?;
-        let quota = limits.quota(spec.quota_bytes).map_err(wrong_quota)?;
+        let quota = limits.size(spec.quota_bytes)?;
         let members = people(&mut tx, place, &new.members).await?;
         let id = match insert(&mut tx, place, &spec, quota, hash.as_deref(), &source).await? {
             Ok(id) => id,
@@ -1133,6 +1133,7 @@ impl Mailboxes {
             .mailboxes(&mut tx, place.customer, spec.kind, 1)
             .await?;
         limits.quota(spec.quota_bytes).map_err(wrong_quota)?;
+        limits.size(spec.quota_bytes)?;
         limits.aliases(spec.aliases.len()).map_err(wrong_aliases)?;
         let mut names = spec.aliases.clone();
         names.push(spec.address.local_part.clone());
@@ -1179,6 +1180,7 @@ impl Mailboxes {
             let limits = Limits::of(&mut tx, customer).await?;
             limits.may_add()?;
             limits.quota(Some(quota)).map_err(wrong_quota)?;
+            limits.room(quota - before.quota_bytes)?;
         }
         if quota < before.quota_bytes && before.used_bytes.is_some_and(|used| used > quota) {
             return Err(invalid(

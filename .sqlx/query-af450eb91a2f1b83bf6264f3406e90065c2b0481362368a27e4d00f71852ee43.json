@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE customer.customers\n         SET billing_block_kept = billing_blocked_at IS NOT NULL,\n             billing_blocked_at = coalesce(billing_blocked_at, now())\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "af450eb91a2f1b83bf6264f3406e90065c2b0481362368a27e4d00f71852ee43"
+}

@@ -1,0 +1,120 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.webhook_messages m SET attempts = attempts + 1,\n                   last_attempt_at = now(), next_attempt_at = now() + make_interval(secs => $2)\n               WHERE id = ANY (ARRAY(\n                   SELECT w.id FROM infrastructure.webhook_messages w\n                   JOIN infrastructure.webhook_receiver r ON r.id = w.receiver_id\n                   WHERE w.state = 'waiting' AND w.next_attempt_at <= now()\n                   ORDER BY w.next_attempt_at LIMIT $1 FOR UPDATE OF w SKIP LOCKED))\n               RETURNING id, attempts, kind, at, customer_id, reseller_id, resource_kind, resource_id,\n                   coalesce((SELECT external_id FROM customer.customers WHERE id = m.customer_id),\n                            (SELECT external_id FROM reseller.resellers WHERE id = m.reseller_id))\n                       AS external_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.webhook_messages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "attempts",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.webhook_messages",
+            "name": "attempts"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.webhook_messages",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.webhook_messages",
+            "name": "at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.webhook_messages",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "reseller_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.webhook_messages",
+            "name": "reseller_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "resource_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.webhook_messages",
+            "name": "resource_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "resource_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.webhook_messages",
+            "name": "resource_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "external_id",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "98f823d78d6a12bbe80a64fb661bd62e832906caf511d11acc375a297c220b75"
+}

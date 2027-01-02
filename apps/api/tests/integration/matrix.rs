@@ -72,6 +72,7 @@ fn routes() -> BTreeMap<&'static str, Access> {
     let name = json!({"name": "Changed"});
     let reason = json!({"reason": "admin"});
     let no_rules = json!({"two_step": "optional", "networks": []});
+    let some_of_it = json!({"mailboxes": 1, "storage_bytes": 1});
     BTreeMap::from([
         ("GET /health/live", Public),
         ("GET /health/ready", Public),
@@ -246,6 +247,78 @@ fn routes() -> BTreeMap<&'static str, Access> {
         (
             "POST /api/v1/customers/{id}/move",
             On(Customer, "customers:manage", json!({"reseller": "{home}"})),
+        ),
+        (
+            "GET /api/v1/customers/{id}/plan",
+            On(Customer, "customers:read", none.clone()),
+        ),
+        (
+            "PUT /api/v1/customers/{id}/plan",
+            On(
+                Customer,
+                "plans:assign",
+                json!({"plan": "{plan}", "extra_mailboxes": 1}),
+            ),
+        ),
+        (
+            "DELETE /api/v1/customers/{id}/plan",
+            On(Customer, "plans:assign", none.clone()),
+        ),
+        (
+            "PUT /api/v1/customers/{id}/billing-block",
+            On(Customer, "plans:assign", none.clone()),
+        ),
+        (
+            "DELETE /api/v1/customers/{id}/billing-block",
+            On(Customer, "plans:assign", none.clone()),
+        ),
+        (
+            "PUT /api/v1/resellers/{id}/billing-block",
+            On(Reseller, "plans:assign", none.clone()),
+        ),
+        (
+            "DELETE /api/v1/resellers/{id}/billing-block",
+            On(Reseller, "plans:assign", none.clone()),
+        ),
+        (
+            "POST /api/v1/customers/{id}/first-administrator",
+            On(
+                Customer,
+                "plans:assign",
+                json!({"email": "{new}@example.com"}),
+            ),
+        ),
+        (
+            "POST /api/v1/resellers/{id}/first-administrator",
+            On(
+                Reseller,
+                "plans:assign",
+                json!({"email": "{new}@example.com"}),
+            ),
+        ),
+        (
+            "GET /api/v1/resellers/{id}/total",
+            On(Reseller, "resellers:read", none.clone()),
+        ),
+        (
+            "PUT /api/v1/resellers/{id}/total",
+            On(Reseller, "resellers:manage", some_of_it.clone()),
+        ),
+        (
+            "DELETE /api/v1/resellers/{id}/total",
+            On(Reseller, "resellers:manage", none.clone()),
+        ),
+        (
+            "GET /api/v1/resellers/{id}/shares",
+            On(Reseller, "customers:read", none.clone()),
+        ),
+        (
+            "PUT /api/v1/customers/{id}/share",
+            On(Customer, "customers:manage", some_of_it),
+        ),
+        (
+            "DELETE /api/v1/customers/{id}/share",
+            On(Customer, "customers:manage", none.clone()),
         ),
         (
             "GET /api/v1/customers/{id}/sign-in-rules/portal",
@@ -1394,7 +1467,25 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/audit-logs/export",
     "PATCH /api/v1/customers/{id}",
     "POST /api/v1/customers/{id}/suspend",
+    "GET /api/v1/resellers/{id}/total",
+    "PUT /api/v1/resellers/{id}/total",
+    "DELETE /api/v1/resellers/{id}/total",
+    "GET /api/v1/resellers/{id}/shares",
+    "PUT /api/v1/customers/{id}/share",
+    "DELETE /api/v1/customers/{id}/share",
     "POST /api/v1/customers/{id}/restore",
+    // Refused for an ID that exists, unless another portal sells: selling_plans.rs
+    "POST /api/v1/customers/{id}/close",
+    "POST /api/v1/resellers/{id}/close",
+    "POST /api/v1/customers/{id}/first-administrator",
+    "POST /api/v1/resellers/{id}/first-administrator",
+    "GET /api/v1/customers/{id}/plan",
+    "PUT /api/v1/customers/{id}/plan",
+    "DELETE /api/v1/customers/{id}/plan",
+    "PUT /api/v1/customers/{id}/billing-block",
+    "DELETE /api/v1/customers/{id}/billing-block",
+    "PUT /api/v1/resellers/{id}/billing-block",
+    "DELETE /api/v1/resellers/{id}/billing-block",
     "GET /api/v1/resellers",
     "POST /api/v1/resellers",
     "GET /api/v1/resellers/{id}",
@@ -1716,6 +1807,8 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'plan ' || t::text FROM billing.plans t
          UNION ALL SELECT 'price ' || t::text FROM billing.prices t
          UNION ALL SELECT 'subscription ' || t::text FROM billing.subscriptions t
+         UNION ALL SELECT 'given ' || t::text FROM billing.given_plans t
+         UNION ALL SELECT 'total ' || t::text FROM billing.reseller_totals t
          UNION ALL SELECT 'sold ' || t::text FROM billing.subscription_prices t
          UNION ALL SELECT 'charge ' || t::text FROM billing.charges t
          UNION ALL SELECT 'brand ' || t::text FROM reseller.brands t
@@ -3001,16 +3094,28 @@ async fn lists_contain_exactly_the_scope() {
     }
 }
 
+/// Something to divide, unless the reseller has it already.
+const SOME_TOTAL: &str =
+    "INSERT INTO billing.reseller_totals (reseller_id, plan_id, mailboxes, storage_bytes)
+     SELECT $1, (SELECT id FROM billing.plans ORDER BY id LIMIT 1),
+         CASE WHEN parent_id IS NULL THEN 1000 ELSE 100 END, 1073741824
+     FROM reseller.resellers WHERE id = $1 ON CONFLICT DO NOTHING";
+
 /// Proves that the 404 answers above come from the tenant check: the same
 /// requests work inside the scope.
 #[tokio::test]
 #[ignore = "needs services"]
 async fn the_same_requests_work_inside_the_scope() {
-    let w = World::new().await;
+    let mut w = World::new().await;
     let scene = scene(&w).await;
     let a = &scene.a;
     for reseller in [a.master, a.reseller] {
         crate::subscriptions::fund(&w, reseller, 1_000_000).await;
+        sqlx::query(SOME_TOTAL)
+            .bind(reseller)
+            .execute(&w.root)
+            .await
+            .unwrap();
     }
     let mut callers = scene.callers();
     callers.retain(|caller| [a.reseller_admin.id, a.master_admin.id].contains(&caller.user.id));
@@ -3042,6 +3147,7 @@ async fn the_same_requests_work_inside_the_scope() {
                 a.customer
             };
             let orders = route.contains("/subscriptions") && route.starts_with("POST");
+            w.sell_elsewhere(route.ends_with("/total") || route.ends_with("/share"));
             let in_path = route.contains("/{id}");
             let fresh_mail = async || {
                 let domain = active_domain(&w, a.customer, scene.mail_node).await;
@@ -3136,6 +3242,17 @@ async fn the_same_requests_work_inside_the_scope() {
                 (Kind::Customer, "restore") => {
                     Some("UPDATE customer.customers SET status = 'suspended' WHERE id = $1")
                 }
+                (Kind::Customer, "plan") => Some(
+                    "INSERT INTO billing.given_plans (customer_id, plan_id, mailboxes)
+                     SELECT $1, id, 5 FROM billing.plans LIMIT 1",
+                ),
+                (Kind::Reseller, "total") => Some(SOME_TOTAL),
+                (Kind::Customer, "share") if route.starts_with("DELETE") => Some(
+                    "INSERT INTO billing.given_plans
+                         (customer_id, plan_id, mailboxes, storage_bytes, reseller_id)
+                     SELECT c.id, t.plan_id, 1, 1, c.reseller_id FROM customer.customers c
+                     JOIN billing.reseller_totals t USING (reseller_id) WHERE c.id = $1",
+                ),
                 (Kind::Domain, "imports") => Some(
                     "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes)
                      SELECT uuidv7(), customer_id, id, 'anna', 1 FROM mail.domains WHERE id = $1",

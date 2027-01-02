@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO billing.given_plans\n             (customer_id, plan_id, mailboxes, storage_bytes, reseller_id)\n         VALUES ($1, $2, $3, $4, $5)\n         ON CONFLICT (customer_id) DO UPDATE\n         SET plan_id = $2, mailboxes = $3, storage_bytes = $4, reseller_id = $5,\n             updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "03f319b1484c6a7b52d02103a1405bc2dfaefa2bd199427a290849e3e91d8c85"
+}

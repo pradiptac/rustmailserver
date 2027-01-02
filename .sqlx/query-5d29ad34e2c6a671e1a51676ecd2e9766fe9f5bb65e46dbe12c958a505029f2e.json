@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH one AS (\n                   SELECT id, kind = $6 OR (attempts >= $7\n                       AND waiting_since < now() - make_interval(days => $8)\n                       AND (SELECT infrastructure.time_is_sure())) AS over\n                   FROM infrastructure.webhook_messages\n                   WHERE id = $1 AND state = 'waiting' AND attempts = $2 FOR UPDATE)\n               UPDATE infrastructure.webhook_messages m SET\n                   state = CASE WHEN one.over THEN 'given_up' ELSE 'waiting' END,\n                   finished_at = CASE WHEN one.over THEN now() END,\n                   next_attempt_at = now() + make_interval(secs => $3),\n                   problem = $4, status = $5\n               FROM one WHERE m.id = one.id RETURNING one.over AS \"over!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "over!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Float8",
+        "Text",
+        "Int4",
+        "Text",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5d29ad34e2c6a671e1a51676ecd2e9766fe9f5bb65e46dbe12c958a505029f2e"
+}

@@ -32,6 +32,8 @@ use crate::{
     world::{Home, NODE, PASSWORD, Reply, World},
 };
 
+#[path = "recovery_given.rs"]
+mod recovery_given;
 #[path = "recovery_gone.rs"]
 mod recovery_gone;
 #[path = "recovery_groups.rs"]
@@ -1409,8 +1411,8 @@ async fn killed_in_the_middle_it_goes_on() {
     let open: i64 = lab
         .one("SELECT count(*) FROM infrastructure.recoveries WHERE finished_at IS NULL")
         .await;
-    // The seventh is the mail log.
-    assert_eq!((steps, open), (7, 0));
+    // The seventh is the mail log, the eighth says who has more than its plan allows.
+    assert_eq!((steps, open), (8, 0));
 }
 
 /// A mail server that does not answer: nothing is known, so nothing is finished.

@@ -14,6 +14,7 @@ mod lost_mail;
 mod mail;
 mod pairing;
 mod pass_on;
+mod plans;
 mod platform;
 mod second;
 mod upgrade;

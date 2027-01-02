@@ -15,7 +15,7 @@ use resellermail_audit::{Action, Event};
 use resellermail_auth::{
     Auth, AuthError, Notice, end_all_sessions, normalize_email, remove_mfa, revoke_all_api_keys,
 };
-use resellermail_core::{Client, Page, PageRequest, UserId};
+use resellermail_core::{Client, Page, PageRequest, Refusal, UserId};
 use resellermail_rbac::{Identity, Permission, RbacError, Role, ScopedTx, Tenant};
 use resellermail_tenants::{TenantError, TenantRef, resolve, resolve_customer, resolve_reseller};
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,9 @@ pub enum UserError {
     Forbidden(&'static str),
     #[error("{0}")]
     Conflict(&'static str),
+    /// A limit, with an error code of its own.
+    #[error(transparent)]
+    Limit(#[from] Refusal),
     #[error("{message}")]
     Invalid {
         field: &'static str,
@@ -52,12 +55,15 @@ impl From<TenantError> for UserError {
             TenantError::NotFound => Self::NotFound,
             TenantError::Forbidden(message) => Self::Forbidden(message),
             TenantError::Conflict(message) => Self::Conflict(message),
+            TenantError::Limit(refusal) => Self::Limit(refusal),
             TenantError::Moving(_) => Self::Conflict(
                 "A domain of this customer is being moved to another server. Try again in an hour.",
             ),
             TenantError::Invalid { field, message } => Self::Invalid { field, message },
             TenantError::Rbac(error) => Self::Rbac(error),
             TenantError::Database(error) => Self::Database(error),
+            // Only creating or changing a tenant ends like this.
+            TenantError::ExternalIdTaken(_) => Self::Data("external ID of a tenant"),
             TenantError::Data(what) => Self::Data(what),
         }
     }
@@ -405,6 +411,13 @@ pub struct UserFilter {
     pub search: Option<String>,
 }
 
+/// Of whom the first administrator is invited. A reseller may be a master.
+#[derive(Clone, Copy, Debug)]
+pub enum NewTenant {
+    Customer(Uuid),
+    Reseller(Uuid),
+}
+
 pub struct Invitation {
     pub email: String,
     pub display_name: String,
@@ -578,6 +591,112 @@ impl Users {
         .await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    /// Invites the one who will administer a new customer or reseller, or invites them again.
+    /// Another portal does it with an API key, which can otherwise do nothing with users. So it
+    /// is only possible while nobody administers the tenant: a stolen key cannot put somebody
+    /// into a company that is at work. `true` if the person is new.
+    pub async fn first_administrator(
+        &self,
+        actor: &Identity,
+        of: NewTenant,
+        email: &str,
+        display_name: Option<&str>,
+        client: &Client,
+    ) -> Result<(User, bool), UserError> {
+        const CLOSED: UserError = UserError::Conflict("This is closed. Restore it first.");
+        let mut tx = self.begin(actor, Permission::PlansAssign).await?;
+        let tenant = match of {
+            NewTenant::Customer(id) => Tenant::Customer(resolve_customer(&mut tx, id).await?),
+            NewTenant::Reseller(id) => resolve_reseller(&mut tx, id).await?,
+        };
+        // One at a time, so that two requests at once do not invite two.
+        let closed = if let Some(customer) = tenant.customer_id() {
+            sqlx::query_scalar!(
+                r#"SELECT status = 'closed' OR erase_requested_at IS NOT NULL AS "closed!"
+                   FROM customer.customers WHERE id = $1 FOR NO KEY UPDATE"#,
+                customer
+            )
+            .fetch_one(tx.conn())
+            .await?
+        } else {
+            sqlx::query_scalar!(
+                r#"SELECT status = 'closed' AS "closed!"
+                   FROM reseller.resellers WHERE id = $1 FOR NO KEY UPDATE"#,
+                tenant.reseller_id()
+            )
+            .fetch_one(tx.conn())
+            .await?
+        };
+        if closed {
+            return Err(CLOSED);
+        }
+        let email = normalize_email(email).ok_or(UserError::Invalid {
+            field: "email",
+            message: "Enter a valid email address.",
+        })?;
+        let name = display_name.map(valid_name).transpose()?;
+        let role = match tenant {
+            Tenant::Master(_) => Role::MasterReseller,
+            Tenant::Reseller(_) => Role::ResellerAdmin,
+            Tenant::Customer(_) => Role::CustomerAdmin,
+            Tenant::Platform => return Err(UserError::NotFound),
+        };
+        check_role(actor, role, tenant)?;
+        // Locked, so nobody accepts an invitation between this and its end.
+        let administrators = sqlx::query!(
+            r#"SELECT u.id, u.email, u.status = 'invited' AND u.password_hash IS NULL AS "open!"
+               FROM identity.users u JOIN identity.user_roles r ON r.user_id = u.id
+               WHERE (u.customer_id = $1 OR u.reseller_id = $2) AND r.role = $3
+               ORDER BY u.id FOR UPDATE OF u"#,
+            tenant.customer_id(),
+            tenant.reseller_id(),
+            role.as_str()
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        // One that somebody blocked counts as well: a program must not go around that.
+        if administrators.iter().any(|one| !one.open) {
+            return Err(UserError::Conflict(
+                "There is an administrator already, who can invite others.",
+            ));
+        }
+        let known = administrators.iter().find(|one| one.email == email);
+        let (id, detail) = if let Some(known) = known {
+            if let Some(name) = name {
+                sqlx::query!(
+                    "UPDATE identity.users SET display_name = $2, updated_at = now() WHERE id = $1",
+                    known.id,
+                    name
+                )
+                .execute(tx.conn())
+                .await?;
+            }
+            (UserId::from_uuid(known.id), json!({"again": true}))
+        } else {
+            for old in &administrators {
+                sqlx::query!("DELETE FROM identity.users WHERE id = $1", old.id)
+                    .execute(tx.conn())
+                    .await?;
+                let action = Action::UserInvitationCancelled;
+                let user = (UserId::from_uuid(old.id), tenant);
+                let detail = json!({"email": old.email});
+                record(&mut tx, action, actor, user, client, detail).await?;
+            }
+            let before_at = email.split('@').next().unwrap_or(&email).to_owned();
+            let name = name.unwrap_or(before_at);
+            let by = Some(actor.user_id);
+            let id = insert_user(tx.conn(), &email, &name, role, tenant, by).await?;
+            (id, json!({"email": email, "role": role}))
+        };
+        self.auth.send_invitation(tx.conn(), id, &email).await?;
+        let user = (id, tenant);
+        record(&mut tx, Action::UserInvited, actor, user, client, detail).await?;
+        let row = find(&mut tx, id.as_uuid()).await?;
+        tx.commit().await?;
+        let user = row.ok_or(UserError::Data("new user"))?.try_into()?;
+        Ok((user, known.is_none()))
     }
 
     /// Deletes a user who never accepted, which frees the address.

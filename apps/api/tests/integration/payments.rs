@@ -140,7 +140,7 @@ async fn signed(w: &World, secret: &str, body: &Value) -> Reply {
         .await
 }
 
-async fn notify(w: &World, body: &Value) {
+pub async fn notify(w: &World, body: &Value) {
     signed(w, WEBHOOK_SECRET, body).await.expect(204);
 }
 

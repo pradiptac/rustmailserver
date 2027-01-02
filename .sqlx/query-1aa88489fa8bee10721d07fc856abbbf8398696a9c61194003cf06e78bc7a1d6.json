@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.given_plans SET plan_id = $2, updated_at = now()\n         WHERE customer_id = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1aa88489fa8bee10721d07fc856abbbf8398696a9c61194003cf06e78bc7a1d6"
+}

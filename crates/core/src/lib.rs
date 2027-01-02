@@ -1,8 +1,10 @@
 //! Domain primitives shared by every crate. No I/O.
 
 mod csv_file;
+mod refusal;
 
 pub use csv_file::{CsvError, CsvFile, LINES_AT_ONCE, harmless, megabytes};
+pub use refusal::{Refusal, RefusalKind, storage_words};
 
 use std::net::IpAddr;
 

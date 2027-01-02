@@ -164,6 +164,8 @@ wrong IMPORTS_ENCRYPTION_KEYS "i1:${EMAILS#e1:}" "the same key twice"
 wrong MAILBOXES_ENCRYPTION_KEYS "m1:${EMAILS#e1:}" "the same key twice"
 wrong MICROSOFT_CLIENT_SECRET "$(openssl rand -hex 20)" "is there without MICROSOFT_CLIENT_ID"
 wrong ACTIVE_SYNC maybe "neither on nor off"
+wrong BILLING_ELSEWHERE maybe "neither on nor off"
+wrong SELLING_PORTAL_URL "http://shop.example" "no address that begins with https://"
 wrong AUTH_SIGNING_KEY "$(key)" "openssl genpkey"
 wrong AUTH_PREVIOUS_PUBLIC_KEYS "$(key),abc" "Replacing secrets"
 wrong BACKUP_S3_KEY_SECRET 'wJalr"XUtnFEMI' "quotation mark"
@@ -444,6 +446,8 @@ versions() { # settings of the mail server that the version before has
   done
   cp "$W/site/releases/1.0.0/docs/read.md" "$W/site/docs/"
   sed -i "s/^mail_setup=.*/mail_setup=$1/" "$W/site/releases/0.11.0/scripts/lib.sh"
+  # No version before this one knows plans from another portal.
+  sed -i '/RM__SELLING__/d' "$W/site/releases/0.11.0/infrastructure/compose/base.yml"
   given
   printf '%s\n' postgres mail-postgres redis resolver stalwart api provisioning-worker billing-worker \
     monitoring-worker usage-worker notification-worker admin-portal reseller-portal customer-portal \
@@ -499,6 +503,19 @@ if part "a way back that forgets rules for signing in, and phones"; then
   never_says "3 lists"
   never_says "2 automatic replies"
   ok "$what: says which, and not what the version before knows"
+fi
+
+if part "a way back that forgets plans from another portal"; then
+  versions "$(sed -n 's/^mail_setup=//p' scripts/lib.sh)"
+  echo 0.11.0 > "$W/site/releases/previous"
+  printf '%s\n' "lists|3" "companies whose phones synchronize by ActiveSync|5" \
+    "customers and resellers that got a plan or a total from another portal|7" > "$W/world/groups"
+  refuses scripts/deploy.sh rollback
+  says "7 customers and resellers that got a plan or a total from another portal. Their limits stay"
+  says "renews and blocks"
+  never_says "3 lists"
+  never_says "ActiveSync"
+  ok "$what: says what it would do, and not what the version before knows"
 fi
 
 if part "a way back that cuts off nothing"; then

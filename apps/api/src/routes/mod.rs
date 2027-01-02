@@ -14,7 +14,9 @@ mod credit_notes;
 mod customers;
 mod domains;
 mod files;
+mod first_administrator;
 mod forwarders;
+mod given_plans;
 mod imports;
 mod invoices;
 mod lists;
@@ -39,6 +41,7 @@ mod subscriptions;
 mod summary;
 mod support;
 mod tax_settings;
+mod totals;
 mod usage;
 mod users;
 mod wallets;
@@ -101,6 +104,8 @@ fn tenants() -> OpenApiRouter<AppState> {
         .routes(routes!(resellers::suspend))
         .routes(routes!(resellers::restore))
         .routes(routes!(resellers::close))
+        .routes(routes!(totals::get, totals::set, totals::end))
+        .routes(routes!(totals::shares))
         .routes(routes!(customers::list, customers::create))
         .routes(routes!(customers::get, customers::change))
         .routes(routes!(customers::suspend))
@@ -108,6 +113,22 @@ fn tenants() -> OpenApiRouter<AppState> {
         .routes(routes!(customers::close))
         .routes(routes!(customers::erase))
         .routes(routes!(customers::move_to))
+        .routes(routes!(first_administrator::of_customer))
+        .routes(routes!(first_administrator::of_reseller))
+        .routes(routes!(
+            given_plans::get,
+            given_plans::put,
+            given_plans::end
+        ))
+        .routes(routes!(
+            given_plans::block_customer,
+            given_plans::free_customer
+        ))
+        .routes(routes!(
+            given_plans::block_reseller,
+            given_plans::free_reseller
+        ))
+        .routes(routes!(totals::set_share, totals::end_share))
 }
 
 fn mail() -> OpenApiRouter<AppState> {

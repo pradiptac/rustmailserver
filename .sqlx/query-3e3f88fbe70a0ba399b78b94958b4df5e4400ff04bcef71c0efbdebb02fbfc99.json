@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.subscriptions SET failures = 0 WHERE failures > 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "3e3f88fbe70a0ba399b78b94958b4df5e4400ff04bcef71c0efbdebb02fbfc99"
+}

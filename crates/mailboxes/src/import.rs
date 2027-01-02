@@ -19,7 +19,7 @@ use crate::{
     address::{Place, customers_of, place},
     holder::who_has,
     invalid,
-    limits::{Limits, wrong_quota},
+    limits::Limits,
     links::{
         OWN_ADDRESS, SendTo, check_budget, note_invitation, outside_address, send_invitation,
         without_extension,
@@ -218,6 +218,10 @@ fn parse(text: &str) -> Result<(Vec<Line>, Problems), MailboxError> {
     Ok((lines, problems))
 }
 
+fn wanted_sizes(lines: &[Line]) -> Vec<Option<i64>> {
+    lines.iter().map(|line| line.spec.quota_bytes).collect()
+}
+
 fn too_much(lines: &[Line], limits: &Limits, problems: &mut Problems) {
     for line in lines {
         if let Err(message) = limits.quota(line.spec.quota_bytes) {
@@ -339,9 +343,10 @@ impl Mailboxes {
         .execute(tx.conn())
         .await?;
         let limits = Limits::of(&mut tx, customer).await?;
+        let sizes = limits.sizes(&wanted_sizes(&lines))?;
         let mut mailboxes = Vec::with_capacity(lines.len());
         let mut invited = Vec::new();
-        for (position, (line, hash)) in lines.iter().zip(&hashes).enumerate() {
+        for (position, ((line, hash), quota)) in lines.iter().zip(&hashes).zip(sizes).enumerate() {
             let place = places
                 .get(&line.spec.address.domain)
                 .ok_or(MailboxError::Data("domain of an import"))?;
@@ -350,7 +355,6 @@ impl Mailboxes {
                 request_key: None,
                 position,
             };
-            let quota = limits.quota(line.spec.quota_bytes).map_err(wrong_quota)?;
             // The names were free under the same locks.
             let mailbox = insert(&mut tx, *place, &line.spec, quota, Some(hash), &source)
                 .await?
@@ -507,6 +511,7 @@ impl Mailboxes {
         too_much(lines, &limits, &mut problems);
         taken(&mut tx, lines, &places, &mut problems).await?;
         problems.check()?;
+        limits.sizes(&wanted_sizes(lines))?;
         Ok((tx, places, None))
     }
 }

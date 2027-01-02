@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id FROM customer.customers c\n         WHERE c.id IN (SELECT customer_id FROM billing.given_plans\n                        WHERE reseller_id = ANY($1) AND plan_id = $2)\n         ORDER BY c.id FOR NO KEY UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3f3712c271ac490bfabf85e525a2a87b231ec297692b3b88235d5913f24556b8"
+}

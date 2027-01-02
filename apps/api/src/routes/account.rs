@@ -42,6 +42,10 @@ pub struct Me {
     stage: SignInStage,
     /// How many of your API keys work. They all end when your password changes.
     api_keys: i64,
+    /// Another portal sells and bills: there are no orders, prices, wallets or renewals here.
+    billing_elsewhere: bool,
+    /// Where you buy then, if the operator said so. Absent for whoever buys from a reseller.
+    selling_portal_url: Option<String>,
 }
 
 impl Me {
@@ -51,8 +55,14 @@ impl Me {
         } else {
             0
         };
+        let selling = &state.selling;
         Ok(Self {
             api_keys,
+            billing_elsewhere: selling.elsewhere,
+            // Customers of a reseller must not learn of the shop of the platform.
+            selling_portal_url: selling.portal_url.clone().filter(|url| {
+                selling.elsewhere && !url.is_empty() && identity.direct != Some(false)
+            }),
             id: identity.user_id.as_uuid(),
             mfa_required: identity.mfa_required(),
             two_step_required_from: identity

@@ -17,6 +17,7 @@ use resellermail_api_common::{
 use resellermail_auth::Auth;
 use resellermail_billing::{Billing, tenants::Subscriptions, wallets::Wallets};
 use resellermail_brands::{Brands, Reserved};
+use resellermail_config::SellingSettings;
 use resellermail_crypto::Sealer;
 use resellermail_domains::Domains;
 use resellermail_mail_engine::Owners;
@@ -74,6 +75,8 @@ pub struct AppState {
     pub limits: Limits,
     pub trusted_proxies: Arc<[IpNet]>,
     pub support_grants_per_day: u32,
+    /// Whether another portal sells and bills, and where it is.
+    pub selling: Arc<SellingSettings>,
 }
 
 fn mail_log(auth: &Auth, days: u16) -> MailLog {
@@ -117,6 +120,7 @@ impl AppState {
             limits,
             trusted_proxies: trusted_proxies.into(),
             support_grants_per_day: GRANTS_PER_DAY,
+            selling: Arc::default(),
         }
     }
 
@@ -124,6 +128,18 @@ impl AppState {
     #[must_use]
     pub const fn with_support_grants_per_day(mut self, most: u32) -> Self {
         self.support_grants_per_day = most;
+        self
+    }
+
+    /// Another portal sells and bills, or not.
+    #[must_use]
+    pub fn with_selling(mut self, selling: &SellingSettings) -> Self {
+        if selling.elsewhere {
+            self.billing = self.billing.sold_elsewhere();
+            self.wallets = self.wallets.sold_elsewhere();
+            self.tenants = self.tenants.sold_elsewhere();
+        }
+        self.selling = Arc::new(selling.clone());
         self
     }
 

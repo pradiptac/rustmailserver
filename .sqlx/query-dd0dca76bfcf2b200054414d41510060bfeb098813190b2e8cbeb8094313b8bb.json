@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.webhook_messages SET next_attempt_at = now()\n                     WHERE id = ANY (ARRAY(\n                         SELECT id FROM infrastructure.webhook_messages\n                         WHERE state = 'waiting' AND next_attempt_at > now()\n                           AND last_attempt_at < now() - interval '10 minutes'\n                         FOR UPDATE SKIP LOCKED))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "dd0dca76bfcf2b200054414d41510060bfeb098813190b2e8cbeb8094313b8bb"
+}

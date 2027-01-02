@@ -1,0 +1,114 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.url, r.events, r.created_at,\n               CASE WHEN r.former_until > now() THEN r.former_until END AS former_until,\n               (SELECT count(*) FROM infrastructure.webhook_messages\n                WHERE state = 'waiting') AS \"waiting!\",\n               (SELECT count(*) FROM infrastructure.webhook_messages\n                WHERE state = 'given_up' AND kind <> 'test') AS \"given_up!\",\n               delivered.at AS \"delivered_at?\", problem.at AS \"problem_at?\",\n               problem.problem AS \"problem?\", problem.status AS \"status?\"\n           FROM infrastructure.webhook_receiver r\n           LEFT JOIN LATERAL (\n               SELECT max(finished_at) AS at FROM infrastructure.webhook_messages\n               WHERE state = 'delivered') delivered ON true\n           LEFT JOIN LATERAL (\n               SELECT last_attempt_at AS at, problem, status FROM infrastructure.webhook_messages\n               WHERE state <> 'delivered' AND problem IS NOT NULL\n                 AND problem NOT IN ('receiver_removed', 'restored')\n                 AND last_attempt_at > coalesce(delivered.at, '-infinity')\n               ORDER BY last_attempt_at DESC LIMIT 1) problem ON true",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.webhook_receiver",
+            "name": "url"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "events",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.webhook_receiver",
+            "name": "events"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.webhook_receiver",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "former_until",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "waiting!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "given_up!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "delivered_at?",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "problem_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.webhook_messages",
+            "name": "last_attempt_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "problem?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.webhook_messages",
+            "name": "problem"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "status?",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.webhook_messages",
+            "name": "status"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "52ecbdccb417508ddc4b288bf84e8169513737baeaf92aa75a4ca009590f6495"
+}

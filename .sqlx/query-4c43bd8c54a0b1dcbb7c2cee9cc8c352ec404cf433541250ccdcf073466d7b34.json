@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE customer.customers\n             SET billing_blocked_at = CASE WHEN billing_block_kept AND NOT $2\n                     THEN billing_blocked_at END,\n                 billing_block_kept = billing_block_kept AND NOT $2\n                     AND billing_blocked_at IS NOT NULL,\n                 billing_exempt = false\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4c43bd8c54a0b1dcbb7c2cee9cc8c352ec404cf433541250ccdcf073466d7b34"
+}

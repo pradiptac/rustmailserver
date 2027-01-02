@@ -13,7 +13,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
-    MAX_QUOTA, MIN_QUOTA, Mailbox, MailboxError, MailboxKind, MailboxStatus, Mailboxes,
+    MAX_QUOTA, MIB, MIN_QUOTA, Mailbox, MailboxError, MailboxKind, MailboxStatus, Mailboxes,
     address::{Address, Owner, Place, lock_customer, place, reserve},
     invalid,
     limits::Limits,
@@ -146,7 +146,16 @@ fn folder(mailbox: &Mailbox) -> String {
 /// The size of the shared mailbox: that of the person, or more if the old mail needs it.
 fn size(mailbox: &Mailbox, old_mail: bool, limits: &Limits) -> Result<i64, MailboxError> {
     let most = limits.storage().clamp(MIN_QUOTA, MAX_QUOTA);
-    let size = mailbox.quota_bytes.min(most);
+    // Less than that person has, if the company has not so much left. That mailbox counts as
+    // well until it is destroyed.
+    let size = match limits.left() {
+        Some(left) if left < mailbox.quota_bytes.min(most) => {
+            let size = left / MIB * MIB;
+            limits.room(size.max(MIN_QUOTA))?;
+            size
+        }
+        _ => mailbox.quota_bytes.min(most),
+    };
     let used = mailbox.used_bytes.unwrap_or(0);
     if !old_mail || used < size / 100 * FULL {
         return Ok(size);
@@ -155,7 +164,9 @@ fn size(mailbox: &Mailbox, old_mail: bool, limits: &Limits) -> Result<i64, Mailb
     if needed > most {
         return Err(TOO_FULL);
     }
-    Ok(needed.max(size))
+    let size = needed.max(size);
+    limits.room(size)?;
+    Ok(size)
 }
 
 /// The address and all aliases of the person belong to the shared mailbox from this transaction

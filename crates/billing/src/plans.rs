@@ -666,7 +666,7 @@ impl Billing {
         new: NewPrice,
         client: &Client,
     ) -> Result<SalePrice, BillingError> {
-        let mut tx = self.begin(actor, Permission::PlansManage).await?;
+        let mut tx = self.begin_sale(actor, Permission::PlansManage).await?;
         let seller = seller(actor)?;
         right_below(tx.conn(), seller, new.reseller, new.customer).await?;
         let plan_name = new
@@ -753,7 +753,7 @@ impl Billing {
         id: Uuid,
         client: &Client,
     ) -> Result<(), BillingError> {
-        let mut tx = self.begin(actor, Permission::PlansManage).await?;
+        let mut tx = self.begin_sale(actor, Permission::PlansManage).await?;
         let seller = seller(actor)?;
         let row = sqlx::query_as!(
             PriceRow,

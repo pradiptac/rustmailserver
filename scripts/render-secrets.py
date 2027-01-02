@@ -160,6 +160,12 @@ def wrong(known):
             seen.append((name, key_id, key))
     if known.get("ACTIVE_SYNC", "").strip() not in ("", "on", "off"):
         say("ACTIVE_SYNC", "is neither on nor off", "docs/10-docker-deployment.md, \"Phones with ActiveSync\", says what has to be clear before it is on")
+    selling = '"Another portal that sells" in docs/10-docker-deployment.md says what it changes'
+    if known.get("BILLING_ELSEWHERE", "").strip() not in ("", "on", "off"):
+        say("BILLING_ELSEWHERE", "is neither on nor off", selling)
+    shop = known.get("SELLING_PORTAL_URL", "").strip()
+    if shop and (len(shop) > 300 or not re.fullmatch(r'https://[^\s"<>\\@]+', shop)):
+        say("SELLING_PORTAL_URL", "is no address that begins with https://", selling)
     if known.get("MICROSOFT_CLIENT_SECRET", "").strip() and not known.get("MICROSOFT_CLIENT_ID", "").strip():
         say("MICROSOFT_CLIENT_SECRET", "is there without MICROSOFT_CLIENT_ID", "Set both, or none")
     signing = known.get("AUTH_SIGNING_KEY", "").strip()

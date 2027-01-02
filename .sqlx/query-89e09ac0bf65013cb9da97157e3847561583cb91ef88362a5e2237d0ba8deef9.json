@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM billing.summary_entries WHERE sent_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "89e09ac0bf65013cb9da97157e3847561583cb91ef88362a5e2237d0ba8deef9"
+}

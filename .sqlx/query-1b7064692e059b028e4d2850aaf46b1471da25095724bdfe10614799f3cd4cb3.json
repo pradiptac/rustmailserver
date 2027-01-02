@@ -1,0 +1,188 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.reseller_id, c.name, c.contact_email, c.contact_phone, c.status,\n                    c.suspension_reason, c.sending_blocked_at, c.erase_requested_at, c.erased_at, c.created_at,\n                    (SELECT r.name FROM reseller.resellers r WHERE r.id = c.reseller_id) AS reseller_name,\n                billing.plan_name(coalesce(g.plan_id, s.plan_id)) AS plan_name,\n                CASE WHEN g.customer_id IS NULL THEN s.status WHEN c.billing_blocked_at IS NULL\n                     THEN 'active' ELSE 'blocked' END AS \"subscription_state?\",\n                CASE WHEN $5 THEN c.billing_blocked_at END AS billing_blocked_at,\n                CASE WHEN true THEN c.external_id END AS external_id\n             FROM customer.customers c\n         LEFT JOIN billing.given_plans g ON g.customer_id = c.id AND $5\n         LEFT JOIN billing.subscriptions s\n             ON s.customer_id = c.id AND s.status <> 'ended' AND $5\n             WHERE ($1::text IS NULL OR c.status = $1)\n               AND ($2::text IS NULL OR strpos(lower(c.name), lower($2)) > 0)\n               AND ($3::uuid IS NULL OR c.id < $3)\n               AND ($6::text IS NULL OR c.external_id = $6)\n             ORDER BY c.id DESC LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reseller_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "reseller_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "contact_email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "contact_email"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "contact_phone",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "contact_phone"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "suspension_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "suspension_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "sending_blocked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "sending_blocked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "erase_requested_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "erase_requested_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "erased_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "erased_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "reseller_name",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "plan_name",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "subscription_state?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "billing_blocked_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 15,
+        "name": "external_id",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Uuid",
+        "Int8",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "1b7064692e059b028e4d2850aaf46b1471da25095724bdfe10614799f3cd4cb3"
+}

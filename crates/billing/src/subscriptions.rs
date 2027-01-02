@@ -1,7 +1,7 @@
 //! The state of subscriptions.
 
 use resellermail_audit::{Action, Event};
-use resellermail_core::CustomerId;
+use resellermail_core::{CustomerId, Refusal, RefusalKind, storage_words};
 use resellermail_rbac::Tenant;
 use serde_json::json;
 use sqlx::PgConnection;
@@ -313,6 +313,28 @@ pub async fn end(
     subscription: Uuid,
     day: Date,
 ) -> Result<(), BillingError> {
+    end_with(conn, subscription, Some(day)).await
+}
+
+/// Ends a subscription because the customer gets its plan from elsewhere: nothing is blocked and
+/// nothing is owed. Everything else is as with [`end`]. Returns its ID, or `None` if there was no
+/// open one. Needs the system scope and the lock of the customer.
+pub(crate) async fn replace(
+    conn: &mut PgConnection,
+    customer: Uuid,
+) -> Result<Option<Uuid>, BillingError> {
+    let Some(open) = lock_open(conn, customer).await? else {
+        return Ok(None);
+    };
+    end_with(conn, open.id, None).await?;
+    Ok(Some(open.id))
+}
+
+async fn end_with(
+    conn: &mut PgConnection,
+    subscription: Uuid,
+    blocks: Option<Date>,
+) -> Result<(), BillingError> {
     let row = sqlx::query!(
         "SELECT customer_id, status, period_end FROM billing.subscriptions WHERE id = $1",
         subscription
@@ -332,7 +354,7 @@ pub async fn end(
     )
     .execute(&mut *conn)
     .await?;
-    if status != Status::Pending {
+    if let Some(day) = blocks.filter(|_| status != Status::Pending) {
         let end = row.period_end.ok_or(BillingError::Data("period"))?;
         let owed = (day - end).whole_days().clamp(0, GRACE_DAYS);
         sqlx::query!(
@@ -523,53 +545,176 @@ pub async fn use_fits(
     plan: Uuid,
     extra: i32,
 ) -> Result<bool, BillingError> {
-    Ok(misfit(conn, customer, plan, extra).await?.is_none())
+    Ok(misfit(conn, customer, plan, Numbers::Extra(extra))
+        .await?
+        .is_none())
 }
 
-/// What a customer has too much of for a plan, and what to do about it.
-pub(crate) async fn misfit(
+/// How many mailboxes and how much storage a customer is to have with a plan.
+#[derive(Clone, Copy, Debug)]
+pub enum Numbers {
+    /// Of a subscription: so many more mailboxes than the plan includes. No limit for the
+    /// storage of the whole company.
+    Extra(i32),
+    /// Of a plan that was given. They take the place of what the plan says.
+    Given {
+        mailboxes: i64,
+        /// Of all mailboxes together.
+        storage_bytes: Option<i64>,
+    },
+    /// What it was given before, only with another plan.
+    Kept,
+}
+
+/// What a customer has too much of for a plan, with one sentence for each limit, and what to do
+/// about the first. `None`: everything fits. Needs the lock of the customer.
+pub async fn misfit(
     conn: &mut PgConnection,
     customer: Uuid,
     plan: Uuid,
-    extra: i32,
-) -> Result<Option<&'static str>, BillingError> {
-    let fits = sqlx::query!(
-        r#"SELECT mail.counted_mailboxes($1, p.shared_mailboxes) <= p.mailboxes + $3
-                      AS "mailboxes!",
-                  NOT EXISTS (SELECT 1 FROM mail.mailboxes
-                              WHERE customer_id = $1 AND status <> 'deleted'
-                                AND quota_bytes > p.storage_bytes) AS "storage!",
+    numbers: Numbers,
+) -> Result<Option<Refusal>, BillingError> {
+    let found = misfits(conn, &[customer], plan, numbers).await?;
+    Ok(found.into_iter().next().map(|(_, refusal)| refusal))
+}
+
+/// The same for many customers. Only those are returned that do not fit.
+pub(crate) async fn misfits(
+    conn: &mut PgConnection,
+    customers: &[Uuid],
+    plan: Uuid,
+    numbers: Numbers,
+) -> Result<Vec<(Uuid, Refusal)>, BillingError> {
+    let (extra, mailboxes, storage) = match numbers {
+        Numbers::Extra(extra) => (i64::from(extra), None, None),
+        Numbers::Given {
+            mailboxes,
+            storage_bytes,
+        } => (0, Some(mailboxes), storage_bytes),
+        Numbers::Kept => (0, None, None),
+    };
+    let rows = sqlx::query!(
+        r#"SELECT c.id AS "customer!",
+                  mail.counted_mailboxes(c.id, p.shared_mailboxes) AS "mailboxes!",
+                  CASE WHEN $6 THEN g.mailboxes ELSE coalesce($4::bigint, p.mailboxes + $3::bigint) END
+                      AS "most_mailboxes!",
+                  m.shared AS "shared!", p.shared_mailboxes::bigint AS "most_shared!",
+                  m.largest AS "largest!", p.storage_bytes AS "most_largest!",
+                  m.booked AS "booked!",
+                  CASE WHEN $6 THEN g.storage_bytes ELSE $5::bigint END AS most_booked,
                   (SELECT count(*) FROM mail.domains
-                   WHERE customer_id = $1 AND status <> 'deleted') <= p.domains AS "domains!",
-                  NOT EXISTS (SELECT 1 FROM mail.mail_forwarders
-                              WHERE customer_id = $1 AND status <> 'deleted'
-                                AND local_part NOT IN ('postmaster', 'abuse')
-                              GROUP BY domain_id HAVING count(*) > p.forwarders) AS "forwarders!",
-                  NOT EXISTS (SELECT 1 FROM mail.addresses
-                              WHERE customer_id = $1 AND alias
-                              GROUP BY mailbox_id HAVING count(*) > p.aliases) AS "aliases!"
-           FROM billing.plans p WHERE p.id = $2"#,
-        customer,
+                   WHERE customer_id = c.id AND status <> 'deleted') AS "domains!",
+                  p.domains::bigint AS "most_domains!",
+                  coalesce((SELECT max(n) FROM (
+                      SELECT count(*) AS n FROM mail.mail_forwarders
+                      WHERE customer_id = c.id AND status <> 'deleted'
+                          AND local_part NOT IN ('postmaster', 'abuse')
+                      GROUP BY domain_id) f), 0) AS "forwarders!",
+                  p.forwarders::bigint AS "most_forwarders!",
+                  coalesce((SELECT max(n) FROM (
+                      SELECT count(*) AS n FROM mail.addresses
+                      WHERE customer_id = c.id AND alias GROUP BY mailbox_id) a), 0) AS "aliases!",
+                  p.aliases::bigint AS "most_aliases!"
+           FROM unnest($1::uuid[]) c (id)
+           JOIN billing.plans p ON p.id = $2
+           LEFT JOIN billing.given_plans g ON g.customer_id = c.id
+           CROSS JOIN LATERAL (
+               SELECT count(*) FILTER (WHERE kind = 'shared') AS shared,
+                      coalesce(max(quota_bytes), 0) AS largest,
+                      coalesce(sum(quota_bytes), 0)::bigint AS booked
+               FROM mail.mailboxes WHERE customer_id = c.id AND status <> 'deleted') m
+           ORDER BY c.id"#,
+        customers,
         plan,
-        extra
+        extra,
+        mailboxes,
+        storage,
+        matches!(numbers, Numbers::Kept)
     )
-    .fetch_one(conn)
+    .fetch_all(conn)
     .await?;
-    Ok(if !fits.mailboxes {
-        Some(
-            "This customer has more mailboxes than that. Order further mailboxes, or delete some. \
-             Shared mailboxes beyond those that the plan includes count as well, and deleted ones \
-             until they are destroyed.",
-        )
-    } else if !fits.storage {
-        Some("A mailbox is larger than this plan allows. Make it smaller first.")
-    } else if !fits.domains {
-        Some("This customer has more domains than this plan allows. Delete some first.")
-    } else if !fits.forwarders {
-        Some("A domain has more forwarding addresses than this plan allows. Delete some first.")
-    } else if !fits.aliases {
-        Some("A mailbox has more aliases than this plan allows. Remove some first.")
-    } else {
-        None
-    })
+    let mut found = Vec::new();
+    for row in rows {
+        // In this order: the first one is what people are told.
+        let checks = [
+            (
+                row.mailboxes > row.most_mailboxes,
+                "mailboxes",
+                "This customer has more mailboxes than that. Order further mailboxes, or delete \
+                 some. Shared mailboxes beyond those that the plan includes count as well, and \
+                 deleted ones until they are destroyed.",
+                format!(
+                    "Mailboxes in use: {}, allowed: {}.",
+                    row.mailboxes, row.most_mailboxes
+                ),
+            ),
+            (
+                row.mailboxes > row.most_mailboxes && row.shared > row.most_shared,
+                "shared_mailboxes",
+                "",
+                format!(
+                    "Shared mailboxes in use: {}, included: {}. Each further one counts as a \
+                     mailbox.",
+                    row.shared, row.most_shared
+                ),
+            ),
+            (
+                row.largest > row.most_largest,
+                "mailbox_size",
+                "A mailbox is larger than this plan allows. Make it smaller first.",
+                format!(
+                    "The largest mailbox has {}, allowed: {} for each.",
+                    storage_words(row.largest),
+                    storage_words(row.most_largest)
+                ),
+            ),
+            (
+                row.most_booked.is_some_and(|most| row.booked > most),
+                "storage",
+                "The mailboxes of this customer have more storage together than that. Make some \
+                 smaller, or delete some. Deleted ones count until they are destroyed.",
+                format!(
+                    "All mailboxes together have {}, allowed: {}.",
+                    storage_words(row.booked),
+                    storage_words(row.most_booked.unwrap_or_default())
+                ),
+            ),
+            (
+                row.domains > row.most_domains,
+                "domains",
+                "This customer has more domains than this plan allows. Delete some first.",
+                format!(
+                    "Domains in use: {}, allowed: {}.",
+                    row.domains, row.most_domains
+                ),
+            ),
+            (
+                row.forwarders > row.most_forwarders,
+                "forwarders",
+                "A domain has more forwarding addresses than this plan allows. Delete some first.",
+                format!(
+                    "Forwarding addresses of one domain: {}, allowed: {} for each.",
+                    row.forwarders, row.most_forwarders
+                ),
+            ),
+            (
+                row.aliases > row.most_aliases,
+                "aliases",
+                "A mailbox has more aliases than this plan allows. Remove some first.",
+                format!(
+                    "Aliases of one mailbox: {}, allowed: {} for each.",
+                    row.aliases, row.most_aliases
+                ),
+            ),
+        ];
+        let mut refusal: Option<Refusal> = None;
+        for (_, limit, advice, sentence) in checks.into_iter().filter(|(wrong, ..)| *wrong) {
+            let all = refusal
+                .take()
+                .unwrap_or_else(|| Refusal::new(RefusalKind::DoesNotFit, advice));
+            refusal = Some(all.field(limit, sentence));
+        }
+        found.extend(refusal.map(|refusal| (row.customer, refusal)));
+    }
+    Ok(found)
 }

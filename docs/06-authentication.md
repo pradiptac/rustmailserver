@@ -100,7 +100,7 @@ All links and codes of the owner end with a hand-over, and none is made while it
 
 - A key acts for the person who made it, with the permissions chosen for it, and **never more than that person has at this moment**. If they are blocked, lose a permission or leave, the key follows at once.
 - Never possible with a key: users, passwords of accounts, other keys, the mail queue, moving or closing customers and resellers, and everything that moves money. Reading wallets, invoices and subscriptions is possible.
-- It expires after a year at most, and can be limited to networks. Those of [the company](#rules-of-a-company) count as well. At most 20 usable keys per person.
+- It expires after a year at most, and can be limited to networks. With `plans:assign` it must be, to at most /24 (/64 for IPv6) each: whoever has it gives plans and blocks companies. Those of [the company](#rules-of-a-company) count as well. At most 20 usable keys per person.
 - People of resellers can always use keys, those of customers while a plan with API access is paid.
 - Creating one needs a complete session, with the second factor where it is mandatory, and once more password and code. The owner gets an email, so that a key made by somebody else is noticed.
 - Blocking a person, resetting their second factor, and every change of their password revoke all their keys for good. Before a change `GET /me` says how many, and afterwards the answer and an email do.

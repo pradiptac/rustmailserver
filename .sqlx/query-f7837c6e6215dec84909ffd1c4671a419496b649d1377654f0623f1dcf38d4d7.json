@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE identity.api_keys SET warned_days = $2::int::smallint WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f7837c6e6215dec84909ffd1c4671a419496b649d1377654f0623f1dcf38d4d7"
+}

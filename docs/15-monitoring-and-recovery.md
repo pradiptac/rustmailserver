@@ -427,6 +427,7 @@ It first shows a report and asks. `change` means it does this now, `check` that 
 | Mail log, platform went back | What the servers reported since the backup is lost, and they do not say it again. So the log shows a gap for each server from the moment until now |
 | Mail log, mail server went back | Nothing changes: it still says that mail was delivered which the server has lost. A `check` reminds you |
 | Import that has ended, mail server went back | `check`: which mailboxes. Ask the customer to import them once more |
+| Customer who now has more mailboxes or storage than it was given | Everything is kept. A `check` at the very end names it; nothing can be added there until it fits again |
 | Payment that Razorpay has and we do not | Entered, if the platform had asked for it |
 | Numbers of invoices | 1000 left out in each series, so that none is given twice. 2000 after the second restore of the platform, 3000 after the third |
 | Sessions, links for a new password, support access | Ended. Everybody signs in again |

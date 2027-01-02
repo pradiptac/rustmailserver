@@ -50,6 +50,7 @@ pub struct MailboxCounts {
     pub deleting: i64,
 }
 
+/// Plans that were given by another portal or by a reseller count as well, as active or blocked.
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct SubscriptionCounts {
     pub pending: i64,
@@ -91,6 +92,8 @@ pub struct Usage {
     pub storage_used_bytes: i64,
     /// Sum of what the mailboxes may use.
     pub storage_allotted_bytes: i64,
+    /// The most that they may have together. Absent: only each mailbox has a limit.
+    pub storage_included_bytes: Option<i64>,
     /// Oldest check among the mailboxes: the used storage is at least as new.
     #[serde(with = "time::serde::rfc3339::option")]
     pub storage_checked_at: Option<OffsetDateTime>,
@@ -117,6 +120,17 @@ pub struct OwnSubscription {
     pub cancel_at_period_end: bool,
 }
 
+/// A plan without a price or an end here: another portal sold it, or the reseller gave it out of
+/// its total.
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+pub struct OwnPlan {
+    pub plan_name: String,
+    /// `platform` or `reseller`.
+    pub from: String,
+    /// Not paid: nobody can send, and nothing can be added. Mail still arrives.
+    pub blocked: bool,
+}
+
 /// A block is `null` if it does not apply to this kind of tenant or if you lack
 /// the permission to read its data.
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
@@ -139,6 +153,8 @@ pub struct Summary {
     pub usage: Option<Usage>,
     /// Only for customers, if there is one that has not ended.
     pub subscription: Option<OwnSubscription>,
+    /// Only for customers, if it was given one. There is no subscription then.
+    pub plan: Option<OwnPlan>,
 }
 
 async fn resellers(tx: &mut ScopedTx) -> Result<ResellerCounts, sqlx::Error> {
@@ -249,8 +265,13 @@ async fn subscriptions(tx: &mut ScopedTx) -> Result<SubscriptionCounts, sqlx::Er
                   count(*) FILTER (WHERE status = 'blocked') AS "blocked!",
                   count(*) FILTER (WHERE status = 'active' AND NOT cancel_at_period_end
                       AND period_end <= (SELECT billing.today()) + 7) AS "renewals_in_7_days!"
-           FROM billing.subscriptions
-           WHERE status <> 'ended' AND ($1 OR customer_id IN (SELECT id FROM customers))"#,
+           FROM (SELECT customer_id, status, cancel_at_period_end, period_end
+                 FROM billing.subscriptions WHERE status <> 'ended'
+                 UNION ALL
+                 SELECT g.customer_id, CASE WHEN c.billing_blocked_at IS NULL THEN 'active'
+                                            ELSE 'blocked' END, false, NULL
+                 FROM billing.given_plans g JOIN customer.customers c ON c.id = g.customer_id) s
+           WHERE $1 OR customer_id IN (SELECT id FROM customers)"#,
         scope.all,
         scope.reseller
     )
@@ -292,6 +313,7 @@ async fn usage(tx: &mut ScopedTx) -> Result<Option<Usage>, sqlx::Error> {
                   l.mailboxes AS "mailboxes_included!", m.shared AS "shared_mailboxes!",
                   billing.shared_mailboxes(c.id) AS "shared_mailboxes_included!",
                   m.used AS "storage_used_bytes!", m.allotted AS "storage_allotted_bytes!",
+                  billing.company_storage(c.id) AS storage_included_bytes,
                   m.checked_at AS storage_checked_at,
                   (SELECT count(*) FROM mail.addresses a
                    WHERE a.customer_id = c.id AND a.alias) AS "aliases!",
@@ -348,6 +370,21 @@ async fn subscription(tx: &mut ScopedTx) -> Result<Option<OwnSubscription>, Tena
     .transpose()
 }
 
+async fn plan(tx: &mut ScopedTx) -> Result<Option<OwnPlan>, sqlx::Error> {
+    let scope = tx.scope().filter();
+    sqlx::query_as!(
+        OwnPlan,
+        r#"SELECT billing.plan_name(g.plan_id) AS "plan_name!",
+                  CASE WHEN g.reseller_id IS NULL THEN 'platform' ELSE 'reseller' END AS "from!",
+                  c.billing_blocked_at IS NOT NULL AS "blocked!"
+           FROM billing.given_plans g JOIN customer.customers c ON c.id = g.customer_id
+           WHERE g.customer_id = $1"#,
+        scope.customer
+    )
+    .fetch_optional(tx.conn())
+    .await
+}
+
 impl Tenants {
     pub async fn summary(&self, actor: &Identity) -> Result<Summary, TenantError> {
         let has = |permission| actor.has(permission);
@@ -365,6 +402,7 @@ impl Tenants {
             wallet: None,
             usage: None,
             subscription: None,
+            plan: None,
         };
         let mut tx = self.auth.db().begin(actor.scope()).await?;
         if has(Permission::ResellersRead) && (platform || matches!(actor.tenant, Tenant::Master(_)))
@@ -387,6 +425,7 @@ impl Tenants {
         if has(Permission::BillingRead) {
             if customer {
                 summary.subscription = subscription(&mut tx).await?;
+                summary.plan = plan(&mut tx).await?;
             } else {
                 summary.subscriptions = Some(subscriptions(&mut tx).await?);
             }

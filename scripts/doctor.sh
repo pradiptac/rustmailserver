@@ -715,6 +715,24 @@ check_alarms() {
   [[ -z "$firing" ]] && ok "No alarm at the moment" || LOOK "Alarms at the moment: $firing. The portal of the platform explains them."
 }
 
+# Who was given a plan keeps it, whatever the setting says. But nobody can change or end it then,
+# and our own billing leaves it alone, so it would go on for ever without being paid.
+check_selling() {
+  title "Selling"
+  local given state
+  state="$(setting BILLING_ELSEWHERE off)"
+  if ! given="$(query "SELECT (SELECT count(*) FROM billing.given_plans) + (SELECT count(*) FROM billing.reseller_totals)")" ||
+    [[ ! "$given" =~ ^[0-9]+$ ]]; then
+    LOOK "The database does not say whether customers have plans from another portal."
+  elif [[ "$state" == on ]]; then
+    ok "Another portal sells and bills: $given customers and resellers have a plan or total from it"
+  elif ((given)); then
+    WRONG "$given customers and resellers have a plan or total from another portal, but BILLING_ELSEWHERE is off, so nobody can change or end it. Set BILLING_ELSEWHERE=on in .env, then run: $apply"
+  else
+    ok "This platform sells and bills itself"
+  fi
+}
+
 check_firewall() {
   title "Firewall"
   local rules
@@ -737,7 +755,7 @@ check_firewall() {
   LOOK "Only another machine sees what is really open. Run there: doctor.sh --outside $(cut -d' ' -f2 <<<"${nodes[0]:-node01 HOST}") $(setting STALWART_PLATFORM_DOMAIN)"
 }
 
-groups=(names own-domain mail certificates blocklists machine secrets containers backups alarms firewall)
+groups=(names own-domain mail certificates blocklists machine secrets containers backups alarms selling firewall)
 for group in "${@:-${groups[@]}}"; do
   [[ " ${groups[*]} " == *" $group "* ]] || { echo "There is no group $group. There are: ${groups[*]}" >&2; exit 2; }
 done

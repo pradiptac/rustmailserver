@@ -34,6 +34,7 @@ Status: **done** is in the code and tested, **planned** has a phase.
 | Reseller gives itself a balance, credit or price | Checks in code; the row policies refuse it as well | Done |
 | Buyer learns prices of the levels above | Own amounts only, neutral messages, names of plans per seller | Done |
 | Unpaid customer lifts a block for abuse by paying | Two separate blocks, the strictest counts | Done |
+| The key of another portal that sells leaks | It works only from the addresses named for it, each at most /24 or /64 wide. It can invite an administrator only where there is none yet, never end a suspension for abuse, and deletes no mail. Closing with a key needs `BILLING_ELSEWHERE=on` | Done |
 | API key leaks | Limited permissions, never money, users or keys; expiry, networks, email to the owner, revocation at once | Done |
 | Notification lost during an outage of Razorpay | Open links are asked for; what was given up can be sent again from Razorpay's dashboard | Done against a simulated Razorpay |
 | Fault in calculation goes unnoticed | Balances are compared with the ledger; the readiness check reports a difference | Done; the alarms of [15](15-monitoring-and-recovery.md) report it as well |

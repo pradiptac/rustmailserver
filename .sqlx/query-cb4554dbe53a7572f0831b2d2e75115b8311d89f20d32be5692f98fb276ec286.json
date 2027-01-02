@@ -1,0 +1,93 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT k.id, k.name, k.prefix, k.expires_at, u.id AS user_id, u.email, d.days AS \"days!\"\n           FROM identity.api_keys k JOIN identity.users u ON u.id = k.user_id\n           CROSS JOIN LATERAL (\n               SELECT CASE WHEN k.expires_at <= now() + interval '7 days' THEN 7 ELSE 30 END AS days\n           ) d\n           WHERE k.revoked_at IS NULL AND k.expires_at > now()\n             AND k.expires_at <= now() + interval '30 days'\n             AND (k.warned_days IS NULL OR k.warned_days > d.days)\n             AND k.created_at < k.expires_at - make_interval(days => d.days)\n             AND u.status = 'active'\n             AND NOT EXISTS (SELECT 1 FROM customer.customers c\n                             WHERE c.id = u.customer_id AND c.status = 'closed')\n             AND NOT EXISTS (SELECT 1 FROM reseller.resellers r\n                             WHERE r.id = u.reseller_id AND r.status = 'closed')\n             AND infrastructure.time_is_sure()\n           ORDER BY k.expires_at LIMIT 1 FOR NO KEY UPDATE OF k SKIP LOCKED",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "identity.api_keys",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "identity.api_keys",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "prefix",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "identity.api_keys",
+            "name": "prefix"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "identity.api_keys",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "identity.users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "identity.users",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "days!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "cb4554dbe53a7572f0831b2d2e75115b8311d89f20d32be5692f98fb276ec286"
+}

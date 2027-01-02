@@ -27,6 +27,7 @@ pub struct Worker {
     emails: Arc<Emails>,
     /// Whether the last comparison found every balance right.
     books_right: Arc<AtomicBool>,
+    elsewhere: bool,
 }
 
 struct Claimed {
@@ -48,7 +49,16 @@ impl Worker {
             db,
             emails: Arc::new(emails),
             books_right: Arc::new(AtomicBool::new(true)),
+            elsewhere: false,
         }
+    }
+
+    /// Another portal bills. Then nobody is asked to pay, warned or blocked here. Charges and
+    /// payments of before still get their invoices, and the books are still compared.
+    #[must_use]
+    pub const fn sold_elsewhere(mut self) -> Self {
+        self.elsewhere = true;
+        self
     }
 
     pub(crate) const fn db(&self) -> &Db {
@@ -58,10 +68,13 @@ impl Worker {
     /// Sends one summary to the administrators of a reseller. `false` if none is
     /// due.
     pub async fn summary_once(&self) -> Result<bool, BillingError> {
+        if self.elsewhere {
+            return summaries::forget_waiting(&self.db).await;
+        }
         summaries::send(&self.db, &self.emails).await
     }
 
-    /// Ends one first order that was never paid. `false` if there is none.
+    /// Ends one first order that was never paid, which blocks nobody. `false` if there is none.
     pub async fn forget_once(&self) -> Result<bool, BillingError> {
         renew::forget_unpaid_order(&self.db).await
     }
@@ -69,6 +82,9 @@ impl Worker {
     /// Looks after the subscription that is due first. `false` if there is none.
     /// `Err` means that the result could not be stored; the work comes back.
     pub async fn renew_once(&self) -> Result<bool, sqlx::Error> {
+        if self.elsewhere {
+            return Ok(false);
+        }
         let Some(due) = self.claim().await? else {
             return Ok(false);
         };

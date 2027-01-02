@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT blocked_at IS NOT NULL AS \"blocked!\"\n               FROM billing.reseller_totals WHERE reseller_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "blocked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "025fcdfc02db6904d3b2e45bb5bcc143bdf0e25a20f03a87e15644eda84b01af"
+}

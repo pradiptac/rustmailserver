@@ -80,13 +80,24 @@ Paths are below `/api/v1`.
 | `GET`, `PATCH /resellers/{id}` | `PATCH` changes name and contact; an absent field stays, empty text removes a contact. A reseller does not see the ID of its parent |
 | `POST /resellers/{id}/suspend` | `{"reason": "billing"}`, `abuse` or `admin` |
 | `POST /resellers/{id}/restore` | Also reopens a closed one |
-| `POST /resellers/{id}/close` | `409` while it has open customers or resellers |
+| `POST /resellers/{id}/close` | `409` while it has open customers or resellers. With an API key only if [another portal sells](#plans-from-another-portal), also for customers |
 | `GET /customers` | Filters `status`, `reseller` (directly under it), `search` |
 | `GET /customers/export` | The list of customers as [a file](#files), with domains, mailboxes and storage |
 | `POST /customers` | `reseller` is the caller's own tenant if absent |
 | `GET`, `PATCH /customers/{id}`, `POST .../suspend`, `/restore`, `/close` | As for resellers |
 | `POST /customers/{id}/erase` | `202`. Only the platform, only when it is closed and has no domain, mailbox or forwarding address. `name` as shown and `reason`. Cannot be taken back. `erased_at` says when it was done |
 | `POST /customers/{id}/move` | `{"reseller": "<id>"}`, or `null` for the platform. The field must be present, so that a forgotten one moves nothing |
+
+**Totals and shares,** if another portal sells (`BILLING_ELSEWHERE=on`; otherwise `409`). All of them also with an API key. What counts is in [13](13-billing.md#totals-and-shares).
+
+| Endpoint | Notes |
+|---|---|
+| `GET /resellers/{id}/total` | Plan, `mailboxes`, `storage_bytes`, what is `given` away, `blocked`. `404` without one |
+| `PUT /resellers/{id}/total` | `plan`, `mailboxes`, `storage_bytes`. The platform with `plans:assign`; a master for a reseller right below it, without `plan` or with its own |
+| `DELETE /resellers/{id}/total` | `409` while somebody has a part of it. Twice is fine |
+| `GET /resellers/{id}/shares` | Who has which part, and what each uses |
+| `PUT /customers/{id}/share` | `mailboxes`, `storage_bytes`. Needs `customers:manage` |
+| `DELETE /customers/{id}/share` | Nobody can send then; mail is kept and still arrives |
 
 ### Users of a tenant
 
@@ -364,6 +375,23 @@ What happens and why is in [13](13-billing.md).
 - **Errors about levels above you** say only that your provider cannot deliver at the moment.
 - **Webhook:** `403` for a wrong signature, `404` while online payment is not set up. Everything signed is answered with `2xx` at once, because processing comes later.
 
+### Plans from another portal
+
+For a portal that sells and bills in place of this platform, see [13](13-billing.md#when-another-portal-sells). With `BILLING_ELSEWHERE=off` the calls that write answer `409`. Needs `plans:assign`, which only super administrators and their keys have; a key with it needs `networks`, each at most /24 or /64 wide.
+
+| Endpoint | Notes |
+|---|---|
+| `PUT /customers/{id}/plan` | `plan`, `extra_mailboxes`, `storage_bytes` (of the whole company; absent: no such limit). The same again changes nothing. `409 DOES_NOT_FIT` says in `fields` what is too much |
+| `GET /customers/{id}/plan` | `customers:read`. Also the share that a reseller gave. `404` if there is none |
+| `DELETE /customers/{id}/plan` | `204`, also if there is none. Ends a subscription of ours as well. All mail stays |
+| `PUT`, `DELETE /customers/{id}/billing-block` | Not paid, and paid again. `409 NO_PLAN` if nothing is there that could be paid |
+| `PUT`, `DELETE /resellers/{id}/billing-block` | Its total gives away nothing more. Its customers go on |
+| `POST /customers/{id}/first-administrator`, `/resellers/{id}/first-administrator` | `email`, `display_name`. Also with `off`. Only while nobody administers the tenant. The same address again: a new link and `200`. Another one takes the place of an open invitation. People confirm it with their password |
+
+**A new customer, and an answer that got lost:** send `external_id`, your own number, with `POST /customers` or `/resellers`. If it exists, the answer is `409` and `fields.external_id` is the ID of the customer that has it. So the same request can be sent until one of both comes. Then `PUT` the plan and invite the administrator; both can be repeated as well. `?external_id=` finds it later. Only the platform sees and uses these numbers.
+
+`GET /me` says with `billing_elsewhere` whether another portal sells, and with `selling_portal_url` where. The address is absent for whoever buys from a reseller.
+
 ### Brands and support
 
 `{id}` is a reseller, or `platform`. All changes are limited to 60 an hour per user. No endpoint accepts API keys.
@@ -386,7 +414,7 @@ What happens and why is in [13](13-billing.md).
 
 | Endpoint | Notes |
 |---|---|
-| `POST /api-keys` | `name`, `permissions`, `expires_at` (at most a year), your `password`, `networks` if wanted. The key `rm_live_...` appears only in this answer |
+| `POST /api-keys` | `name`, `permissions`, `expires_at` (at most a year), your `password`, `networks` if wanted (needed for `plans:assign`). The key `rm_live_...` appears only in this answer |
 | `GET /api-keys` | Your own, or with `user` those of somebody you manage. `ends_soon`: it works and ends within 30 days |
 | `DELETE /api-keys/{id}` | Works from the next request on |
 
@@ -494,6 +522,14 @@ Who may call what is in [07](07-authorization.md). Creating tenants is limited t
 
 - **Success:** `{"data": ...}`. Lists add `"page": {"next_cursor": "..."}`.
 - **Error:** `{"error": {"code": "NOT_FOUND", "message": "..."}}`. `code` is stable, `message` is for people. Validation errors add `fields`. `RATE_LIMITED` comes with `Retry-After`.
+- **Limits have codes of their own,** all with `409`, and `fields` names each limit with its numbers: `mailboxes`, `shared_mailboxes`, `mailbox_size`, `storage`, `domains`, `forwarders`, `aliases`.
+
+  | Code | Meaning |
+  |---|---|
+  | `LIMIT_REACHED` | The plan or the total has no room for that |
+  | `DOES_NOT_FIT` | More is in use, or was given away, than the new plan, share or total allows |
+  | `UNPAID` | Nothing can be added or grow until somebody has paid |
+  | `NO_PLAN` | There is no subscription, plan or total yet |
 - **Request ID:** `x-request-id` on every response and log line.
 - **Pagination:** `?limit=50&cursor=...`, at most 200. Cursors, because offsets skip rows while data changes.
 - **Filter:** `?status=active`, from a fixed list per endpoint. Lists are always sorted by age. `reseller` as a filter of domains, mailboxes, aliases, forwarding addresses and subscriptions means this reseller and all below it; for customers, users, payments, invoices and the audit log it means exactly this one.

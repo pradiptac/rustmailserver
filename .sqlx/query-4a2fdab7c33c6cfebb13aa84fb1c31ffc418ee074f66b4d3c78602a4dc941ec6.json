@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.webhook_receiver\n               SET former_secret = secret, former_until = now() + interval '24 hours', secret = $1\n               RETURNING former_until AS \"until!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "until!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.webhook_receiver",
+            "name": "former_until"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "4a2fdab7c33c6cfebb13aa84fb1c31ffc418ee074f66b4d3c78602a4dc941ec6"
+}

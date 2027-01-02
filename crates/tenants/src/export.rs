@@ -21,7 +21,7 @@ pub enum ExportError {
 
 /// Each names its columns, so that a new secret does not get in by itself. `$1` is the
 /// customer. Not here: hashes and secrets, and what the platform notes about abuse for itself.
-const PARTS: [(&str, &str); 44] = [
+const PARTS: [(&str, &str); 45] = [
     (
         "customer",
         "SELECT id, name, contact_email, contact_phone, status, suspension_reason,
@@ -223,6 +223,12 @@ const PARTS: [(&str, &str); 44] = [
                 s.period_end, s.created_at, s.ended_at
          FROM billing.subscriptions s JOIN billing.plans p ON p.id = s.plan_id
          WHERE s.customer_id = $1 ORDER BY s.id",
+    ),
+    (
+        "plan_from_another_portal",
+        "SELECT p.name AS plan, g.mailboxes, g.storage_bytes, g.created_at, g.updated_at
+         FROM billing.given_plans g JOIN billing.plans p ON p.id = g.plan_id
+         WHERE g.customer_id = $1",
     ),
     (
         "invoices",

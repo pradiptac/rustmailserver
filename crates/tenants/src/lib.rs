@@ -34,7 +34,7 @@ pub use usage::{
 };
 
 use resellermail_auth::{Auth, normalize_email};
-use resellermail_core::{Client, CsvError, CustomerId, Page, ResellerId};
+use resellermail_core::{Client, CsvError, CustomerId, Page, Refusal, ResellerId};
 use resellermail_rbac::{Identity, Permission, RbacError, ScopedTx, Tenant, TenantKind};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -51,6 +51,12 @@ pub enum TenantError {
     Forbidden(&'static str),
     #[error("{0}")]
     Conflict(&'static str),
+    /// Another customer or reseller has this number of the other portal. This is its ID.
+    #[error("the external ID is taken")]
+    ExternalIdTaken(Uuid),
+    /// A limit, with an error code of its own.
+    #[error(transparent)]
+    Limit(#[from] Refusal),
     /// Closed for the move to another mail server.
     #[error("{0}")]
     Moving(String),
@@ -171,6 +177,8 @@ pub struct Changes {
     pub name: Option<String>,
     pub contact_email: Option<String>,
     pub contact_phone: Option<String>,
+    /// Number of another portal. `Some(None)` removes it.
+    pub external_id: Option<Option<String>>,
 }
 
 impl Changes {
@@ -179,6 +187,10 @@ impl Changes {
             name: self.name.as_deref().map(valid_name).transpose()?,
             contact_email: self.contact_email.as_deref().map(valid_email).transpose()?,
             contact_phone: self.contact_phone.as_deref().map(valid_phone).transpose()?,
+            external_id: self
+                .external_id
+                .map(|id| id.as_deref().map(valid_external_id).transpose())
+                .transpose()?,
         })
     }
 }
@@ -201,6 +213,37 @@ fn valid_email(email: &str) -> Result<String, TenantError> {
     normalize_email(email).ok_or(TenantError::Invalid {
         field: "contact_email",
         message: "Enter a valid email address.",
+    })
+}
+
+fn valid_external_id(id: &str) -> Result<String, TenantError> {
+    if (1..=100).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Ok(id.to_owned());
+    }
+    Err(TenantError::Invalid {
+        field: "external_id",
+        message: "Use 1 to 100 letters, digits and signs without spaces.",
+    })
+}
+
+/// Numbers of another portal are the platform's own. A reseller could otherwise find out which
+/// exist.
+fn may_use_external_ids(actor: &Identity) -> Result<(), TenantError> {
+    if actor.tenant == Tenant::Platform {
+        return Ok(());
+    }
+    Err(TenantError::Forbidden(
+        "Only the platform uses external IDs.",
+    ))
+}
+
+/// Why nothing was stored: the number was taken at the same moment.
+fn is_taken(error: &sqlx::Error) -> bool {
+    error.as_database_error().is_some_and(|error| {
+        matches!(
+            error.constraint(),
+            Some("customers_external_id" | "resellers_external_id")
+        )
     })
 }
 
@@ -390,7 +433,15 @@ pub trait Billing: Send + Sync {
         conn: &mut PgConnection,
         customer: Uuid,
     ) -> Result<(), TenantError>;
-    /// The customer already belongs to its new reseller.
+    /// Before the customer is locked, in the scope of the caller: takes the locks that come before
+    /// that one. `to` is its new reseller.
+    async fn customer_moves(
+        &self,
+        conn: &mut PgConnection,
+        customer: Uuid,
+        to: Option<Uuid>,
+    ) -> Result<(), TenantError>;
+    /// The customer already belongs to its new reseller. An error keeps it where it was.
     async fn customer_moved(
         &self,
         conn: &mut PgConnection,
@@ -408,16 +459,96 @@ pub trait Billing: Send + Sync {
 pub struct Tenants {
     auth: Arc<Auth>,
     billing: Arc<dyn Billing>,
+    elsewhere: bool,
 }
 
 impl Tenants {
     pub fn new(auth: Arc<Auth>, billing: Arc<dyn Billing>) -> Self {
-        Self { auth, billing }
+        Self {
+            auth,
+            billing,
+            elsewhere: false,
+        }
+    }
+
+    /// Another portal sells, and closes with an API key whoever leaves.
+    #[must_use]
+    pub const fn sold_elsewhere(mut self) -> Self {
+        self.elsewhere = true;
+        self
+    }
+
+    /// Closing ends what was paid for, so a program does it only if it is the one that sells.
+    fn may_close(&self, actor: &Identity) -> Result<(), TenantError> {
+        if self.elsewhere || actor.session().is_some() {
+            return Ok(());
+        }
+        Err(TenantError::Forbidden(
+            "An API key can close this only if another portal sells and bills for the platform \
+             (BILLING_ELSEWHERE=on).",
+        ))
+    }
+
+    /// Who has this number, once storing it has failed. The transaction of that is over.
+    async fn owner_of_external_id(
+        &self,
+        actor: &Identity,
+        of: TenantKind,
+        id: Option<&str>,
+    ) -> Result<TenantError, TenantError> {
+        let mut tx = self.auth.db().begin(actor.scope()).await?;
+        let owner = with_external_id(&mut tx, of, id).await?;
+        tx.commit().await?;
+        // Free again in this moment.
+        Ok(owner.map_or(
+            TenantError::Conflict("Somebody else used this external ID just now. Try again."),
+            TenantError::ExternalIdTaken,
+        ))
     }
 
     async fn begin(&self, actor: &Identity, needs: Permission) -> Result<ScopedTx, TenantError> {
         actor.require(needs)?;
         Ok(self.auth.db().begin(actor.scope()).await?)
+    }
+}
+
+/// A customer or, for any other kind, a reseller.
+async fn with_external_id(
+    tx: &mut ScopedTx,
+    of: TenantKind,
+    id: Option<&str>,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    if of == TenantKind::Customer {
+        sqlx::query_scalar!(
+            "SELECT id FROM customer.customers WHERE external_id = $1",
+            id
+        )
+        .fetch_optional(tx.conn())
+        .await
+    } else {
+        sqlx::query_scalar!(
+            "SELECT id FROM reseller.resellers WHERE external_id = $1",
+            id
+        )
+        .fetch_optional(tx.conn())
+        .await
+    }
+}
+
+/// For a new tenant: its number, if nobody has it yet. Two at the same moment both get past
+/// this; the index stops the second one.
+async fn free_external_id(
+    tx: &mut ScopedTx,
+    actor: &Identity,
+    of: TenantKind,
+    id: Option<String>,
+) -> Result<Option<String>, TenantError> {
+    let Some(id) = id else { return Ok(None) };
+    may_use_external_ids(actor)?;
+    let id = valid_external_id(&id)?;
+    match with_external_id(tx, of, Some(&id)).await? {
+        Some(owner) => Err(TenantError::ExternalIdTaken(owner)),
+        None => Ok(Some(id)),
     }
 }
 
