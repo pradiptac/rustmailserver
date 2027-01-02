@@ -999,8 +999,8 @@ async fn a_list_is_hidden_behind_its_names() {
         "recipients": {"anna@example.test": true},
         "aliases": {"0": {"name": "sales", "domainId": "c", "enable": false}}}], "notFound": []});
     let rules = json!({"list": [
-        {"id": "r", "name": "resellermail-sender", "contents": "# ResellerMail rules 3\n"},
-        {"id": "s", "name": "resellermail-recipient", "contents": "# ResellerMail rules 3\n"},
+        {"id": "r", "name": "resellermail-sender", "contents": "# ResellerMail rules 4\n"},
+        {"id": "s", "name": "resellermail-recipient", "contents": "# ResellerMail rules 4\n"},
     ], "notFound": []});
     let doors = json!({"list": [
         {"id": "o", "namespace": "doors", "key": "old@example.test",
