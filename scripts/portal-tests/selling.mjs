@@ -66,7 +66,7 @@ await part("off", async () => {
 });
 
 /** Words about money that nobody may read any more. Prices of "nothing" count as well. */
-const MONEY = /subscription|renew|wallet|top.?up|\bprices?\b|₹|\binvoices?\b|\bpayments?\b|\border(ed|s)?\b|checkout/i;
+const MONEY = /subscription|renew|wallet|top.?up|\bprices?\b|₹|\binvoices?\b|\bpayments?\b|\border(ed|s)?\b(?!@)|checkout/i;
 await part("money", async () => {
   let count = 0;
   for (const portal of Object.keys(pages)) {
@@ -301,7 +301,7 @@ await part("admin", async () => {
   await button(page, "Change").click();
   const edit = page.getByRole("dialog");
   await edit.getByLabel(/^Number in your portal/).fill("K-1001");
-  await button(edit, "Save").click();
+  await button(edit, "Save changes").click();
   await edit.getByText("Northwind Traders has this number already.").waitFor();
   await look("admin-number-taken", page);
   await button(edit, "Cancel").click();

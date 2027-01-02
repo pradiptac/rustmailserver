@@ -10,7 +10,7 @@ import { DataTable } from "../../components/table";
 import { Badge, CopyButton, Screen } from "../../components/ui";
 import { api } from "../../lib/api";
 import type { ApiKey, CreatedApiKey, Permission } from "../../lib/api-types";
-import { ago, date } from "../../lib/format";
+import { ago, date, network } from "../../lib/format";
 import { ApiFailure } from "../../lib/session";
 import type { Viewer } from "../../lib/support";
 import { useList } from "../../lib/use-api";
@@ -136,7 +136,7 @@ export function ApiKeys({ user }: { user?: string }) {
           { header: "Name", cell: (row) => row.name },
           { header: "Begins with", cell: (row) => <code className="font-mono text-sm">{row.prefix}…</code> },
           { header: "May", cell: (row) => <PermissionList of={row.permissions} /> },
-          { header: "From", cell: (row) => (row.networks.length > 0 ? <span className="break-all sm:inline-block sm:min-w-28">{row.networks.join(", ")}</span> : "Everywhere") },
+          { header: "From", cell: (row) => (row.networks.length > 0 ? <span className="break-all sm:inline-block sm:min-w-28">{row.networks.map(network).join(", ")}</span> : "Everywhere") },
           { header: "Last used", cell: (row) => (row.last_used_at ? ago(row.last_used_at) : "Never") },
           { header: "Expires", cell: (row) => <span className="whitespace-nowrap tabular-nums">{date(row.expires_at)}</span> },
           { header: "Status", cell: (row) => state(row, now) },

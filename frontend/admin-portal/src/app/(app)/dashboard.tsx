@@ -163,6 +163,8 @@ export function Dashboard() {
           const { resellers, customers, mailboxes, subscriptions, domains, payments_this_month, mail_nodes: nodes, mail_moves: moves } = figures;
           const payments = me.billing_elsewhere ? null : payments_this_month;
           const reads = !support || me.opened !== undefined;
+          // Three cards share a row. Without the payments the others fill it.
+          const third = !me.billing_elsewhere ? "md:col-span-2" : nodes && domains ? "md:col-span-3" : "md:col-span-6";
           return (
             <>
               {support && <OpenCustomer />}
@@ -184,8 +186,8 @@ export function Dashboard() {
               <Board side={<><AttentionCard /><BookedStorage of={usage} /></>}>
                 {subscriptions && <div className="*:h-full md:col-span-3"><SubscriptionRing counts={subscriptions} /></div>}
                 {may(me, "monitoring:read") && <div className={`*:h-full ${subscriptions ? "md:col-span-3" : "md:col-span-6"}`}><MailFlow usage={usage} /></div>}
-                {nodes && <div className={`*:h-full ${reads ? "md:col-span-2" : "md:col-span-6"}`}><MailServers moves={moves} /></div>}
-                {domains && reads && <div className="*:h-full md:col-span-2"><NewestDomains /></div>}
+                {nodes && <div className={`*:h-full ${reads ? third : "md:col-span-6"}`}><MailServers moves={moves} /></div>}
+                {domains && reads && <div className={`*:h-full ${third}`}><NewestDomains /></div>}
                 {payments && <div className="*:h-full md:col-span-2"><PaymentRequests /></div>}
               </Board>
               {subscriptions && !me.billing_elsewhere && <NewestSubscriptions />}

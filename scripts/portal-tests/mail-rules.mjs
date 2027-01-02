@@ -239,8 +239,8 @@ await part("owner", async () => {
   const context = await browser.browser.newContext({ viewport: { width: 360, height: 800 }, reducedMotion: "reduce", deviceScaleFactor: Number(process.env.SCALE ?? 1) });
   const own = browser.watch(await context.newPage());
   await own.goto(`${portals.customer}/mailbox/security`);
-  await own.getByLabel(/address/i).first().fill(box("priya").address);
-  await own.getByLabel("Password", { exact: true }).fill("the password of the owner");
+  await own.getByLabel("Address of your mailbox").fill(box("priya").address);
+  await own.getByLabel("Password of your mailbox", { exact: true }).fill("the password of the owner");
   await own.getByRole("button", { name: "Sign in", exact: true }).click();
   await own.getByText("Copies of your mail go to somebody else in your company.").waitFor();
   await own.getByText(box("rohan").address).waitFor();
