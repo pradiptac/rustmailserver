@@ -16,10 +16,11 @@
 | 11 | The new look of the portals | Every page has it, nothing that worked is lost |
 | 12 | Moving in: packages 1, 2, 3 and 5 of the [gap audit](17-gap-audit-zoho-mail.md) | Old mail arrives without loss or duplicates; people find out what happened to a message |
 | 13 | Everyday work with users: package 4. Invitations, forgotten passwords, many mailboxes at once, automatic replies by administrators, new names, hand-over | Nobody ever gets the mail of somebody else by it, also not after a restore |
+| 14 | New look, stricter sign-in, phones: packages 6 and 7 | A company can ask for two-step sign-in and limit networks without locking itself out; phones get mail, calendar and contacts; ActiveSync opens nothing else |
 
 Each phase starts with a plan and ends with a report of changes, test results and open issues.
 
-**Status:** Phases 0 to 13 are approved.
+**Status:** Phases 0 to 13 are approved. Phase 14 is built and waits for acceptance.
 
 **The acceptance test of Phase 4 is still open:** no real domain has been verified yet, because that needs a Cloudflare token. Shown for real so far: lookups at both DNS services, and Cloudflare refusing an invalid token. Everything else at Cloudflare is tested against a simulated server only.
 
@@ -40,6 +41,8 @@ Each phase starts with a plan and ends with a report of changes, test results an
 **Phase 12:** `scripts/test-imports.sh` brings mail from a second mail server while the import worker is killed at every step, and compares every message. `scripts/test-mail-log.py` follows messages to a foreign server that delays and refuses. **Still unproven:** every real provider, Microsoft 365 above all, which is tested against a simulation only; an import that runs for weeks; mail programs other than those of the tests with shared mailboxes.
 
 **Phase 13:** `python3 scripts/test-users.py` hands mailboxes over on a real mail server while the worker is killed, compares every message, and holds transfers open across the change of an address. `node scripts/portal-tests/users.mjs` walks through all screens. Two reviewers that built none of it looked for ways to somebody else's mailbox or mail; what they found is repaired ([11](11-security-assessment.md)). **Still unproven:** the platform's emails about passwords through a real email provider, and what employment law says about old mail and replies for employees.
+
+**Phase 14:** `python3 scripts/test-sign-in.py` lets the date of a company pass, loses phones and changes networks on a real mail server, while worker and API are killed. `python3 scripts/test-phones.py` speaks CalDAV, CardDAV and ActiveSync like a phone, and tries every key of ours at every interface of Exchange. Three reviewers that built none of it looked for ways in, for ways to be locked out, and at how easy it is to use ([11](11-security-assessment.md)). **Still unproven:** every real phone, so ActiveSync is not finished before somebody has tried an iPhone, a Samsung and an Android phone with the Gmail app; whether ActiveSync needs a licence of Microsoft; and a block of an office by the mail server, which was read in its source and not tried.
 
 ## Checks on GitHub
 
@@ -66,6 +69,8 @@ By hand: "Actions", choose the workflow, "Run workflow".
 | 9 | **Open:** measure a restore with 10 GB and more on the real server before promising a time. Our tests had room for less, see [18](18-load.md#how-long-a-mail-server-takes-to-come-back). The weekly test restore writes down how long it took |
 | 9 | **Open:** an accountant confirms that numbers of invoices may be left out after a disaster, with a written explanation |
 | 10 | **Open:** wildcard certificate, Traefik and the addresses of the brands on a real server |
+| 14 | **Open:** a lawyer on the licence for ActiveSync. Until then `ACTIVE_SYNC` stays off |
+| 14 | **Open:** real phones: mail, calendar and contacts both ways, the iPhone profile, and a phone removed from the list |
 
 ## Differences from the blueprint
 

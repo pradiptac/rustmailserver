@@ -92,7 +92,7 @@ Support staff see lists of names. To look at a customer they give a reason of at
 - **The request runs in the scope of that customer,** with the permissions marked "open" above. Everything that keeps customers apart also holds here. Nothing can be changed.
 - **The customer and its reseller see it** in the audit log, with the reason. The end is written down only if it came before the hour was over.
 - **Without it,** requests run in the scope `support:<user>`, which sees names and the person's own grants. Each route is closed for support staff unless it is listed in `apps/api/src/support.rs`.
-- **Not for support at all:** resellers beyond their names, cases of abuse, backups, usage history. In an opened customer they see what a mailbox sends and the DMARC reports of a domain.
+- **Not for support at all:** resellers beyond their names, cases of abuse, backups, usage history. In an opened customer they see what a mailbox sends, the DMARC reports of a domain, the sign-in rules of the company, and where people signed in from. They change none of it.
 - **At most 20 a day** for each person (`RM__SUPPORT__GRANTS_PER_DAY`).
 
 Whoever adds a permission decides in `Permission::for_support` and `for_api_keys` whether support staff and API keys get it. The compiler asks.

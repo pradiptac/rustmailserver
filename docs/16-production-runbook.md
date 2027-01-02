@@ -16,7 +16,7 @@ Take the steps in this order. Some need days, because others have to answer.
 
 ### 1. Weeks before
 
-- [ ] **Lawyer:** open-source licences (AGPL), privacy law, terms of use, how long [records are kept](11-security-assessment.md#how-long-records-are-kept). Ask by name about the [mail log](11-security-assessment.md#the-mail-log): it says who wrote to whom, and we keep it for 30 days, while India may ask for 180.
+- [ ] **Lawyer:** open-source licences (AGPL), privacy law, terms of use, how long [records are kept](11-security-assessment.md#how-long-records-are-kept). Ask by name about the [mail log](11-security-assessment.md#the-mail-log): it says who wrote to whom, and we keep it for 30 days, while India may ask for 180. If you want to offer ActiveSync: whether it needs a licence of Microsoft.
 - [ ] **Accountant:** vouchers, service code, gaps in invoice numbers, whether you need e-invoicing.
 - [ ] **Razorpay account,** approved for live payments. A production server refuses test keys; those are for a development system.
 - [ ] **Server** as in [10](10-docker-deployment.md#the-server). Ask in writing: "Is port 25 open in both directions, and can I set the reverse DNS name?" Look its address up on blocklists before you keep it.
@@ -262,6 +262,8 @@ The list of the blueprint, line by line. **Do not take money from a customer bef
 | Disaster recovery documented | Proven | Practise it with real sizes |
 | Bringing old mail along | Simulated | One test import each from Google, Zoho, GoDaddy and Microsoft 365, with a small mailbox of your own: the servers in our tests are simulated. For Microsoft first [the app](10-docker-deployment.md#the-app-at-microsoft) |
 | How long the mail log is kept | You | The lawyer decides between 30 and 180 days, then `MAIL_LOG_DAYS`. The privacy notice has to name the log |
+| Calendar and contacts on phones | Simulated | One iPhone with the profile and one Android phone: mail, an event and a contact both ways |
+| ActiveSync | You | Stays off until a lawyer has answered whether it needs a licence of Microsoft. Then [switch it on](10-docker-deployment.md#phones-with-activesync), and try an iPhone, a Samsung and the Gmail app before you offer it |
 | Monitoring and alarms | Simulated | One real alarm by email, one by Telegram, and the call of the watchdog. The outside service watches the addresses of the three portals and of the webmail: stop each once and wait for its call |
 
 An attack test by an outside company is not on the list. Have one done before you have many customers.
