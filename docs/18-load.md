@@ -1,6 +1,6 @@
 # 18. How much one machine carries
 
-Measured with `scripts/test-load.sh` on 25 December 2026, before and after the repairs of phase 10.
+Measured with `scripts/test-load.sh`. **Newest complete run: 2 January 2027, version 0.14.0, all targets met.** The runs of 25 December 2026, before and after the repairs of phase 10, stand beside it. On 2 January less ran beside the test than in December, so smaller figures do not mean that the programs became faster.
 
 ## What was measured
 
@@ -24,20 +24,22 @@ A whole platform of its own, with the limits of production for each container, f
 
 People of all kinds read lists, further pages and single items: administrators, resellers, and customers with 1 to 500 mailboxes. "95 %" is the time within which 95 of 100 calls had their answer.
 
-| | Target | Before, 95 % | Load average | After, 95 % | Load average |
-|---|---:|---:|---:|---:|---:|
-| Each of 241 calls alone | 0.2 s | 0.031 s | 4.7 | 0.019 s | 11.9 falling |
-| Lists and single items, 50 a second | 0.2 s | 0.022 s | 3.4 | 0.016 s | 5.7 |
-| Search, 5 a second | 0.5 s | 0.084 s | 3.0 | 0.086 s | 4.1 |
-| First page of the portals, 5 a second | 1 s | 0.121 s | 2.4 | 0.138 s | 4.9 |
-| Sign-in, 10 a second | 0.5 s | 0.057 s | 2.6 | 0.072 s | 4.8 |
-| Export of the usage of two weeks, 70,000 lines | 5 s | not measured | | 0.46 s | 4.3 |
-| Lists and single items, 200 a second | 0.2 s | 0.034 s | 3.0 | 0.044 s, in another run 0.060 s | 3.3, 3.9 |
-| 300 a second | 0.2 s | not measured | | 0.047 s, **in another run 0.391 s** | 4.0, 5.8 |
-| 400 a second | 0.2 s | **0.876 s** | 5.3 | 0.117 s | 7.1 |
+| | Target | Before, 95 % | After, 95 % | 0.14, 95 % | 0.14, longest | Load average in 0.14 |
+|---|---:|---:|---:|---:|---:|---:|
+| Each of 241 calls alone, three times | 0.2 s | 0.031 s | 0.019 s | 0.027 s | 0.22 s | 4.1 |
+| Lists and single items, 50 a second | 0.2 s | 0.022 s | 0.016 s | 0.012 s | 0.21 s | 3.0 |
+| Search, 5 a second | 0.5 s | 0.084 s | 0.086 s | 0.047 s | 0.17 s | 3.2 |
+| First page of the portals, 5 a second | 1 s | 0.121 s | 0.138 s | 0.070 s | 0.08 s | 3.1 |
+| Sign-in, 10 a second | 0.5 s | 0.057 s | 0.072 s | 0.033 s | 0.05 s | 2.4 |
+| Export of the usage of two weeks, 70,000 lines | 5 s | not measured | 0.46 s | 0.23 s | 0.23 s | 2.1 |
+| Lists and single items, 200 a second | 0.2 s | 0.034 s | 0.044 s, in another run 0.060 s | 0.017 s | 0.32 s | 2.5 |
+| 300 a second | 0.2 s | not measured | 0.047 s, **in another run 0.391 s** | 0.033 s | 0.50 s | 4.4 |
+| 400 a second | 0.2 s | **0.876 s** | 0.117 s | 0.039 s | 0.50 s | 4.7 |
 
-- **The slowest call** is the usage of all resellers by month: 0.45 s, before 0.5 s. All others are below 0.1 s when the machine is not full.
-- **What stops it is the processor.** At 400 a second the machine was 90 % busy, PostgreSQL alone used two of four cores. The API used a third of its one core.
+The targets are for 95 of 100 calls. Load averages of December: 2.4 to 5.3 before, 3.3 to 11.9 after.
+
+- **The slowest call** is the usage of all resellers by month: 0.22 s now, 0.45 s in December. Alone, all others are below 0.06 s.
+- **What stops it is the processor.** At 400 a second the machine was 74 % busy (90 % in December), and PostgreSQL alone used 1.7 of four cores. The API used a third of its one core.
 - **Differences below 0.05 s mean nothing here.** They come from the other systems on the machine, as the two runs with 200 and 300 show.
 
 ## Regular jobs
@@ -72,7 +74,7 @@ Load average 6 to 7 before, 5 to 6 after. All jobs but the invoice files need le
 
 9,068 of them were 75% full or more and are measured each hour. That makes about 3.6 visits a second instead of 1.2. How full a mailbox is was drawn by chance here, so a real platform can differ. What these visits cost a real mail server was not measured.
 
-**Suspension while others import:** a customer was blocked 0.8 s after the click (1.3 s before, target 10 s), while 500 mailboxes of another customer were being made. Those took 49 s, about 10 a second, load average 4.
+**Suspension while others import:** a customer was blocked 2.0 s after the click (0.8 s in December, target 10 s), while 500 mailboxes of another customer were being made. Those took 48 s, about 10 a second, load average 3.
 
 ## Mail
 
@@ -80,21 +82,23 @@ One mail server, 200 mailboxes, messages of 20 KB from outside, with all checks 
 
 | Messages a second | In the inbox, half under | 95 % under | Lost or refused | Processors busy | Load average |
 |---:|---:|---:|---:|---:|---:|
-| 20 | 0.08 s | 0.12 s | 0 | 41 % | 3.8 |
-| 50 | 0.03 s | 0.08 s | 0 | 43 % | 2.5 |
-| 100 | 0.03 s | 0.07 s | 0 | 57 % | 3.4 |
-| 200 | 0.04 s | 0.12 s | 0 | 82 % | 8.2 |
+| 20 | 0.07 s | 0.11 s | 0 | 29 % | 2.7 |
+| 50 | 0.03 s | 0.07 s | 0 | 34 % | 2.2 |
+| 100 | 0.02 s | 0.07 s | 0 | 46 % | 2.9 |
+| 200 | 0.03 s | 0.07 s | 0 | 66 % | 5.8 |
 
 | Open IMAP connections | 95 % signed in under | Failed | Memory of Stalwart | Load average |
 |---:|---:|---:|---:|---:|
-| 1,000 | 0.30 s | 0 | 73 MB | 4.8 |
-| 2,000 | 0.35 s | 0 | 161 MB | 8.3 |
-| 3,000 | 0.29 s | 0 | 202 MB | 9.1 |
+| 1,000 | 0.20 s | 0 | 61 MB | 2.9 |
+| 2,000 | 0.24 s | 0 | 131 MB | 5.7 |
+| 3,000 | 0.22 s | 0 | 172 MB | 5.4 |
+
+Both tables are those of 0.14. In December nothing was lost either: 0.12 s at 200 messages a second, with 82 % of the processors busy.
 
 - There is no table "before": the first measurement of messages was spoiled by slow DNS of the test machine, and nothing about mail was changed since. The test now answers DNS itself. **On a real server, slow DNS slows down incoming mail in the same way.**
 - **Limits lifted for the test only:** messages an hour for each sender address, and 5 connections a second for each address of a server. In production they stop one sender long before the machine is busy.
 - The program that sends ran on the same machine and took part of the processors.
-- Stalwart allows 16 connections for each mailbox. About 90 people can sign in each second, because checking a password is slow on purpose.
+- Stalwart allows 16 connections for each mailbox. About 130 people can sign in each second (90 in December), because checking a password is slow on purpose.
 
 ## How long a mail server takes to come back
 
@@ -145,7 +149,7 @@ New domains then go to the mail server with the least load by themselves, see [1
 ## Settings
 
 - The sizes of memory for 16 and 32 GB are in [10](10-docker-deployment.md#settings-for-the-size-of-the-machine). The machine with 8 cores and 32 GB is calculated, not measured.
-- **Connections:** the platform opens 82 at most, and PostgreSQL allows 150. In the test 54 were open and 15 worked at the same time. More would not help: the processors were busy first.
+- **Connections:** the platform opens 82 at most, and PostgreSQL allows 150. In the test 67 were open and 13 worked at the same time. More would not help: the processors were busy first.
 - **The new settings of PostgreSQL alone made the API not measurably faster:** at 200 and 300 calls a second old and new are the same, at 400 it was 0.117 s with the new and 0.374 s with the old ones, one run each. They are there for more data than this test has, and for large imports.
 - **One plan for everybody:** after five runs PostgreSQL keeps one plan for a query, whatever the values. For the usage of one customer that plan read the days of all customers, 133 ms instead of 1 ms. This query is now planned anew each time (`plan_cache_mode` in `crates/tenants/src/usage.rs`). For all queries together that was worse: half of the calls took twice as long.
 
