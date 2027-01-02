@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.billing_exempt\n                       OR EXISTS (SELECT 1 FROM billing.given_plans WHERE customer_id = c.id)\n                       OR EXISTS (SELECT 1 FROM billing.subscriptions\n                                  WHERE customer_id = c.id AND status = 'active') AS \"has!\"\n                   FROM customer.customers c WHERE c.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "has!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "07fb90a9da60a98feae2c908e2f3a03f2f2df5d9297e1dbdd61322675f2fd08a"
+}

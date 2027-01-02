@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT r.id, r.kind,\n               CASE WHEN $2::uuid IS DISTINCT FROM r.id THEN r.parent_id END AS parent_id,\n               (SELECT p.name FROM reseller.resellers p\n                WHERE p.id = r.parent_id AND $2::uuid IS DISTINCT FROM r.id) AS parent_name,\n               (SELECT count(*) FROM customer.customers c\n                WHERE c.reseller_id = r.id AND c.status <> 'closed') AS \"customers!\",\n               (SELECT w.balance_minor FROM reseller.reseller_wallets w\n                WHERE w.reseller_id = r.id AND $9 AND ($1 OR $2 IN (r.id, r.parent_id)))\n                   AS balance_minor,\n               r.name, r.contact_email, r.contact_phone, r.status, r.suspension_reason, r.created_at\n        FROM reseller.resellers r\n        WHERE ($1 OR r.id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                              WHERE ancestor_id = $2))\n          AND ($3::uuid IS NULL OR r.id = $3)\n          AND ($4::text IS NULL OR r.status = $4)\n          AND ($5::uuid IS NULL OR r.parent_id = $5)\n          AND ($6::text IS NULL OR strpos(lower(r.name), lower($6)) > 0)\n          AND ($7::uuid IS NULL OR r.id < $7)\n        ORDER BY r.id DESC LIMIT $8\n        ",
+  "query": "\n        SELECT r.id, r.kind,\n               CASE WHEN $2::uuid IS DISTINCT FROM r.id THEN r.parent_id END AS parent_id,\n               (SELECT p.name FROM reseller.resellers p\n                WHERE p.id = r.parent_id AND $2::uuid IS DISTINCT FROM r.id) AS parent_name,\n               (SELECT count(*) FROM customer.customers c\n                WHERE c.reseller_id = r.id AND c.status <> 'closed') AS \"customers!\",\n               (SELECT w.balance_minor FROM reseller.reseller_wallets w\n                WHERE w.reseller_id = r.id AND $9 AND ($1 OR $2 IN (r.id, r.parent_id)))\n                   AS balance_minor,\n               (SELECT t.blocked_at FROM billing.reseller_totals t\n                WHERE t.reseller_id = r.id AND $10) AS billing_blocked_at,\n               CASE WHEN $1 THEN r.external_id END AS external_id,\n               r.name, r.contact_email, r.contact_phone, r.status, r.suspension_reason, r.created_at\n        FROM reseller.resellers r\n        WHERE ($1 OR r.id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                              WHERE ancestor_id = $2))\n          AND ($3::uuid IS NULL OR r.id = $3)\n          AND ($4::text IS NULL OR r.status = $4)\n          AND ($5::uuid IS NULL OR r.parent_id = $5)\n          AND ($6::text IS NULL OR strpos(lower(r.name), lower($6)) > 0)\n          AND ($7::uuid IS NULL OR r.id < $7)\n          AND ($11::text IS NULL OR r.external_id = $11)\n        ORDER BY r.id DESC LIMIT $8\n        ",
   "describe": {
     "columns": [
       {
@@ -51,6 +51,18 @@
       },
       {
         "ordinal": 6,
+        "name": "billing_blocked_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "external_id",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
         "name": "name",
         "type_info": "Text",
         "origin": {
@@ -61,7 +73,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 9,
         "name": "contact_email",
         "type_info": "Text",
         "origin": {
@@ -72,7 +84,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 10,
         "name": "contact_phone",
         "type_info": "Text",
         "origin": {
@@ -83,7 +95,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 11,
         "name": "status",
         "type_info": "Text",
         "origin": {
@@ -94,7 +106,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 12,
         "name": "suspension_reason",
         "type_info": "Text",
         "origin": {
@@ -105,7 +117,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 13,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -126,12 +138,16 @@
         "Text",
         "Uuid",
         "Int8",
-        "Bool"
+        "Bool",
+        "Bool",
+        "Text"
       ]
     },
     "nullable": [
       false,
       false,
+      null,
+      null,
       null,
       null,
       null,
@@ -144,5 +160,5 @@
       false
     ]
   },
-  "hash": "073a08fcbbdc3885ed213f5a2e9f4de59016f47d707d59ad4be0ff520da7177a"
+  "hash": "6e0b2ee44302e89bc6f1f5e1dd7fb1372ef4edb01e4c06562a499c1b7e0c47bd"
 }

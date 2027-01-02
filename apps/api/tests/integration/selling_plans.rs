@@ -1,14 +1,17 @@
 //! Another portal sells and bills: what this platform then refuses, what it goes on with, and
 //! what a program of that portal does with an API key.
 
+use resellermail_billing::given::{self, By, Given};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::{
-    charging::{balance, futures_join},
+    charging::{balance, deadlocks, futures_join, plan},
+    matrix::active_domain,
     payments::notify,
+    selling::limits,
     subscriptions::{Shop, period, send, send_with},
-    world::{Home, PASSWORD, Reply, SHOP, User, World, link_token},
+    world::{Home, PASSWORD, Reply, SHOP, User, World, code, link_token},
 };
 
 const KEY: &[&str] = &[
@@ -241,7 +244,7 @@ async fn the_worker_renews_warns_and_blocks_nobody() {
     let blocked = "SELECT count(*) FROM customer.customers WHERE billing_blocked_at IS NOT NULL";
     assert_eq!(number(&s.w, blocked).await, 0);
     // It still works, without an end.
-    let limits = crate::selling::limits(&s.w, s.t.customer).await;
+    let limits = limits(&s.w, s.t.customer).await;
     assert_eq!(limits.0, "paid");
     // What goes on: books, invoices, and orders that nobody paid.
     assert!(worker.compare_books().await.unwrap());
@@ -275,7 +278,7 @@ async fn an_order_from_before_is_completed_when_its_money_arrives() {
     notify(&s.w, &s.w.razorpay.link_paid(request, &payment)).await;
     s.w.work_on_payments().await;
     assert_eq!(status(&s.w, id).await, "active");
-    assert_eq!(crate::selling::limits(&s.w, customer).await.0, "paid");
+    assert_eq!(limits(&s.w, customer).await.0, "paid");
 }
 
 #[tokio::test]
@@ -494,6 +497,15 @@ async fn nobody_below_the_platform_learns_of_a_number() {
 
 // The first administrator -------------------------------------------------
 
+/// The link in the only invitation that was sent.
+async fn invited(w: &World) -> String {
+    let mail = w.deliver().await;
+    let texts: Vec<_> = mail.iter().map(|one| &one.text).collect();
+    assert_eq!(mail.len(), 1, "{texts:?}");
+    assert!(texts[0].contains("/accept-invitation#token="), "{texts:?}");
+    link_token(&mail[0], "accept-invitation")
+}
+
 fn accept(link: &str) -> Value {
     json!({"token": link, "password": PASSWORD})
 }
@@ -510,16 +522,13 @@ async fn a_program_invites_the_first_administrator_and_no_other() {
     assert_eq!(first.data()["display_name"], "anna");
     assert_eq!(first.data()["role"], "CUSTOMER_ADMIN");
     assert_eq!(first.data()["status"], "invited");
-    let mail = w.deliver().await;
-    assert_eq!(mail.len(), 1);
-    let old = link_token(&mail[0], "invitation");
+    let old = invited(&w).await;
     assert!(!first.body.to_string().contains(&old));
 
     // The answer got lost, or the link.
     let again = invite("anna@shop.example").await.expect(200);
     assert_eq!(id_of(&again), id_of(&first));
-    let mail = w.deliver().await;
-    let new = link_token(&mail[0], "invitation");
+    let new = invited(&w).await;
     let enter = async |link: &str| {
         w.post("/api/v1/auth/invitation/accept", accept(link))
             .send()
@@ -534,13 +543,9 @@ async fn a_program_invites_the_first_administrator_and_no_other() {
     let users = "SELECT count(*) FROM identity.users WHERE customer_id = $1";
     assert_eq!(w.count(users, customer).await, 1);
 
-    let mail = w.deliver().await;
-    assert!(
-        enter(&link_token(&mail[0], "invitation"))
-            .await
-            .status
-            .is_success()
-    );
+    let last = invited(&w).await;
+    let reply = enter(&last).await;
+    assert!(reply.status.is_success(), "{}", reply.body);
     for email in ["bea@shop.example", "eve@shop.example"] {
         invite(email).await.expect_error(409, "CONFLICT");
     }
@@ -642,11 +647,16 @@ async fn a_key_that_gives_plans_needs_the_addresses_of_its_servers() {
     let w = World::new().await;
     let boss = w.user(Home::Platform, "SUPER_ADMIN").await;
     let token = w.sign_in(&boss).await;
+    w.sql("DELETE FROM identity.mfa_settings").await;
+    let (token, secret) = w.enable_mfa(&token).await;
     let until = (time::OffsetDateTime::now_utc() + time::Duration::days(30))
         .format(&time::format_description::well_known::Rfc3339)
         .unwrap();
     let create = async |networks: Value, permissions: Value| {
-        let body = json!({"name": "Shop", "permissions": permissions, "expires_at": until,
+        // One code for many keys.
+        w.sql("UPDATE identity.mfa_settings SET last_used_step = 0")
+            .await;
+        let body = json!({"name": "Shop", "code": code(&secret, 0), "permissions": permissions, "expires_at": until,
                           "password": PASSWORD, "networks": networks});
         send(&w, &token, "POST", "/api-keys", body).await
     };
@@ -698,4 +708,728 @@ async fn a_key_closes_only_if_another_portal_sells() {
         let reply = send(&w, &key, "POST", path, Value::Null).await.expect(200);
         assert_eq!(reply.data()["status"], "closed");
     }
+}
+
+// Plans -------------------------------------------------------------------
+
+const GIB: i64 = 1024 * 1024 * 1024;
+
+async fn give(w: &World, key: &str, customer: Uuid, body: Value) -> Reply {
+    send(w, key, "PUT", &format!("/customers/{customer}/plan"), body).await
+}
+
+/// Mailboxes of 1 GB each in a domain of the customer.
+async fn fill(w: &World, customer: Uuid, mailboxes: i32) -> Uuid {
+    let node = w.check_node().await;
+    let domain = active_domain(w, customer, node).await;
+    sqlx::query(
+        "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes)
+         SELECT gen_random_uuid(), $1, $2, 'm' || n, 1073741824 FROM generate_series(1, $3) n",
+    )
+    .bind(customer)
+    .bind(domain)
+    .bind(mailboxes)
+    .execute(&w.root)
+    .await
+    .unwrap();
+    domain
+}
+
+async fn state(w: &World, customer: Uuid) -> String {
+    limits(w, customer).await.0
+}
+
+/// Actions about plans and payment in the audit log of the customer.
+async fn told(w: &World, customer: Uuid) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT action FROM audit.audit_logs WHERE resource_id = $1
+             AND (action LIKE '%.plan_%' OR action LIKE '%.billing_%') ORDER BY id",
+    )
+    .bind(customer)
+    .fetch_all(&w.root)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_program_gives_changes_and_ends_a_plan() {
+    let (w, key) = elsewhere().await;
+    let t = w.tree().await;
+    let (customer, small, big) = (t.customer, plan(&w).await, plan(&w).await);
+    w.sql("UPDATE customer.customers SET billing_exempt = false")
+        .await;
+    fill(&w, customer, 2).await;
+    let path = format!("/customers/{customer}/plan");
+    send(&w, &key, "GET", &path, Value::Null)
+        .await
+        .expect_error(404, "NOT_FOUND");
+
+    let body = json!({"plan": small, "extra_mailboxes": 2, "storage_bytes": 10 * GIB});
+    let first = give(&w, &key, customer, body.clone()).await.expect(200);
+    let data = first.data();
+    assert_eq!(
+        data["plan"],
+        json!({"id": small, "name": small.to_string()})
+    );
+    assert_eq!(
+        (&data["mailboxes"], &data["storage_bytes"]),
+        (&json!(7), &json!(10 * GIB))
+    );
+    assert_eq!(
+        (&data["from"], &data["reseller"], &data["blocked"]),
+        (&json!("platform"), &Value::Null, &json!(false))
+    );
+    assert_eq!(
+        data["use"],
+        json!({"mailboxes": 2, "storage_bytes": 2 * GIB, "domains": 1})
+    );
+    assert_eq!(
+        limits(&w, customer).await,
+        ("paid".to_owned(), 7, 10 * GIB, false)
+    );
+    // The answer got lost.
+    let again = give(&w, &key, customer, body).await.expect(200);
+    assert_eq!(again.data(), data);
+    assert_eq!(told(&w, customer).await, ["customer.plan_given"]);
+
+    // Smaller and without a limit of the company, at once.
+    let changed = give(&w, &key, customer, json!({"plan": big}))
+        .await
+        .expect(200);
+    assert_eq!(
+        (
+            &changed.data()["mailboxes"],
+            &changed.data()["storage_bytes"]
+        ),
+        (&json!(5), &Value::Null)
+    );
+    assert_eq!(changed.data()["since"], data["since"]);
+
+    // Everybody above and the customer itself see it.
+    let master = w.sign_in(&t.master_admin).await;
+    let read = send(&w, &master, "GET", &path, Value::Null)
+        .await
+        .expect(200);
+    assert_eq!(read.data()["mailboxes"], 5);
+    let listed = send(
+        &w,
+        &master,
+        "GET",
+        &format!("/customers/{customer}"),
+        Value::Null,
+    )
+    .await
+    .expect(200);
+    assert_eq!(
+        (
+            &listed.data()["plan_name"],
+            &listed.data()["subscription_state"]
+        ),
+        (&json!(big.to_string()), &json!("active"))
+    );
+    let own = w.sign_in(&t.customer_admin).await;
+    let summary = send(&w, &own, "GET", "/summary", Value::Null)
+        .await
+        .expect(200);
+    assert_eq!(
+        summary.data()["plan"],
+        json!({"plan_name": big.to_string(), "from": "platform", "blocked": false})
+    );
+    assert_eq!(summary.data()["subscription"], Value::Null);
+    assert_eq!(summary.data()["usage"]["mailboxes_included"], 5);
+    assert_eq!(
+        summary.data()["usage"]["storage_included_bytes"],
+        Value::Null
+    );
+    let summary = send(&w, &master, "GET", "/summary", Value::Null)
+        .await
+        .expect(200);
+    assert_eq!(summary.data()["subscriptions"]["active"], 1);
+
+    for _ in 0..2 {
+        send(&w, &key, "DELETE", &path, Value::Null)
+            .await
+            .expect(204);
+    }
+    assert_eq!(state(&w, customer).await, "unpaid");
+    send(&w, &key, "GET", &path, Value::Null)
+        .await
+        .expect_error(404, "NOT_FOUND");
+    assert_eq!(
+        w.count(
+            "SELECT count(*) FROM mail.mailboxes WHERE customer_id = $1 AND status <> 'deleted'",
+            customer
+        )
+        .await,
+        2
+    );
+    // And back again, which also frees it.
+    give(&w, &key, customer, json!({"plan": small}))
+        .await
+        .expect(200);
+    assert_eq!(state(&w, customer).await, "paid");
+    assert_eq!(
+        told(&w, customer).await,
+        [
+            "customer.plan_given",
+            "customer.plan_changed",
+            "customer.plan_ended",
+            "customer.plan_given"
+        ]
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_plan_that_is_too_small_says_of_what_and_changes_nothing() {
+    let (w, key) = elsewhere().await;
+    let customer = w.customer(None).await;
+    let plan = plan(&w).await;
+    fill(&w, customer, 6).await;
+    let wanted = |extra: i64, gib: i64| json!({"plan": plan, "extra_mailboxes": extra, "storage_bytes": gib * GIB});
+    let reply = give(&w, &key, customer, wanted(0, 5))
+        .await
+        .expect_error(409, "DOES_NOT_FIT");
+    let fields = reply.body["error"]["fields"].as_object().unwrap();
+    assert_eq!(fields.keys().collect::<Vec<_>>(), ["mailboxes", "storage"]);
+    assert!(
+        fields["mailboxes"].as_str().unwrap().contains('6'),
+        "{}",
+        reply.body
+    );
+    give(&w, &key, customer, wanted(1, 6)).await.expect(200);
+    give(&w, &key, customer, wanted(0, 6))
+        .await
+        .expect_error(409, "DOES_NOT_FIT");
+    assert_eq!(
+        limits(&w, customer).await,
+        ("paid".to_owned(), 6, 6 * GIB, false)
+    );
+    assert_eq!(told(&w, customer).await, ["customer.plan_given"]);
+
+    for (body, field) in [
+        (json!({"plan": Uuid::now_v7()}), "plan"),
+        (wanted(-1, 6), "extra_mailboxes"),
+        (wanted(10_001, 6), "extra_mailboxes"),
+        (wanted(1, -1), "storage_bytes"),
+    ] {
+        let reply = give(&w, &key, customer, body)
+            .await
+            .expect_error(422, "VALIDATION_FAILED");
+        assert!(
+            reply.body["error"]["fields"][field].is_string(),
+            "{}",
+            reply.body
+        );
+    }
+    // A retired plan stays with whoever has it.
+    w.sql("UPDATE billing.plans SET status = 'retired'").await;
+    give(&w, &key, customer, wanted(2, 6)).await.expect(200);
+    let other = w.customer(None).await;
+    give(&w, &key, other, wanted(0, 6))
+        .await
+        .expect_error(409, "CONFLICT");
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn not_paid_and_paid_again() {
+    let (w, _) = elsewhere().await;
+    // A key that can do nothing else gets its answers all the same.
+    let key = key_with(&w, &["plans:assign"]).await;
+    let customer = w.customer(None).await;
+    w.sql("UPDATE customer.customers SET billing_exempt = false")
+        .await;
+    let plan = plan(&w).await;
+    let path = format!("/customers/{customer}/billing-block");
+    // Nothing that could be paid: free and with nothing would help nobody.
+    send(&w, &key, "PUT", &path, Value::Null).await.expect(200);
+    send(&w, &key, "DELETE", &path, Value::Null)
+        .await
+        .expect_error(409, "NO_PLAN");
+    give(&w, &key, customer, json!({"plan": plan}))
+        .await
+        .expect(200);
+    for _ in 0..2 {
+        let reply = send(&w, &key, "PUT", &path, Value::Null).await.expect(200);
+        assert!(reply.data()["billing_blocked_at"].is_string());
+        assert_eq!(reply.data()["subscription_state"], "blocked");
+    }
+    // Another plan is no payment.
+    let changed = give(
+        &w,
+        &key,
+        customer,
+        json!({"plan": plan, "extra_mailboxes": 1}),
+    )
+    .await
+    .expect(200);
+    assert_eq!(changed.data()["blocked"], true);
+    assert_eq!(state(&w, customer).await, "unpaid");
+    for _ in 0..2 {
+        let reply = send(&w, &key, "DELETE", &path, Value::Null)
+            .await
+            .expect(200);
+        assert_eq!(reply.data()["billing_blocked_at"], Value::Null);
+    }
+    assert_eq!(state(&w, customer).await, "paid");
+    assert_eq!(
+        told(&w, customer).await,
+        [
+            "customer.billing_blocked",
+            "customer.plan_given",
+            "customer.billing_blocked",
+            "customer.plan_changed",
+            "customer.billing_freed"
+        ]
+    );
+}
+
+/// Otherwise a reseller could free with a share whom the platform had blocked.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_share_never_ends_a_block_of_the_platform() {
+    let (w, key) = elsewhere().await;
+    let t = w.tree().await;
+    let plan = plan(&w).await;
+    w.sql_with(format!(
+        "INSERT INTO billing.reseller_totals (reseller_id, plan_id, mailboxes, storage_bytes)
+         VALUES ('{}', '{plan}', 50, 1099511627776)",
+        t.reseller
+    ))
+    .await;
+    let share = async |customer: Uuid| {
+        let mut tx = w.auth.db().begin_system().await.unwrap();
+        let locked = given::lock(tx.conn(), customer, &[]).await.unwrap();
+        let wanted = Given {
+            plan,
+            mailboxes: 3,
+            storage_bytes: Some(GIB),
+            reseller: Some(t.reseller),
+        };
+        given::write(tx.conn(), &locked, &wanted, &By::itself())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    for had_plan in [false, true] {
+        let customer = w.customer(Some(t.reseller)).await;
+        let path = format!("/customers/{customer}");
+        if had_plan {
+            give(&w, &key, customer, json!({"plan": plan}))
+                .await
+                .expect(200);
+        }
+        send(
+            &w,
+            &key,
+            "PUT",
+            &format!("{path}/billing-block"),
+            Value::Null,
+        )
+        .await
+        .expect(200);
+        if had_plan {
+            send(&w, &key, "DELETE", &format!("{path}/plan"), Value::Null)
+                .await
+                .expect(204);
+        }
+        share(customer).await;
+        assert_eq!(state(&w, customer).await, "unpaid", "{had_plan}");
+        // Paid at the platform, and then nothing of it is left.
+        send(
+            &w,
+            &key,
+            "DELETE",
+            &format!("{path}/billing-block"),
+            Value::Null,
+        )
+        .await
+        .expect(200);
+        assert_eq!(state(&w, customer).await, "paid");
+        let kept = "SELECT count(*) FROM customer.customers WHERE id = $1 AND billing_block_kept";
+        assert_eq!(w.count(kept, customer).await, 0);
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn paying_never_ends_what_abuse_began_and_closed_ones_get_nothing() {
+    let (w, key) = elsewhere().await;
+    let customer = w.customer(None).await;
+    let plan = plan(&w).await;
+    w.sql_with(format!(
+        "UPDATE customer.customers SET status = 'suspended', suspension_reason = 'abuse',
+             status_rank = 100, sending_blocked_at = now() WHERE id = '{customer}'"
+    ))
+    .await;
+    give(&w, &key, customer, json!({"plan": plan}))
+        .await
+        .expect(200);
+    let block = format!("/customers/{customer}/billing-block");
+    send(&w, &key, "PUT", &block, Value::Null).await.expect(200);
+    let freed = send(&w, &key, "DELETE", &block, Value::Null)
+        .await
+        .expect(200);
+    assert_eq!(
+        (&freed.data()["status"], &freed.data()["suspension_reason"]),
+        (&json!("suspended"), &json!("abuse"))
+    );
+    assert_eq!(w.count("SELECT count(*) FROM customer.customers WHERE id = $1 AND sending_blocked_at IS NOT NULL", customer).await, 1);
+
+    let close = format!("/customers/{customer}/close");
+    send(&w, &key, "POST", &close, Value::Null)
+        .await
+        .expect(200);
+    give(&w, &key, customer, json!({"plan": plan}))
+        .await
+        .expect_error(409, "CONFLICT");
+    send(
+        &w,
+        &key,
+        "GET",
+        &format!("/customers/{customer}/plan"),
+        Value::Null,
+    )
+    .await
+    .expect_error(404, "NOT_FOUND");
+    send(
+        &w,
+        &key,
+        "POST",
+        &format!("/customers/{customer}/restore"),
+        Value::Null,
+    )
+    .await
+    .expect(200);
+    assert_ne!(state(&w, customer).await, "paid");
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_total_of_a_reseller_is_blocked_and_its_customers_go_on() {
+    let (w, key) = elsewhere().await;
+    let t = w.tree().await;
+    let plan = plan(&w).await;
+    let path = format!("/resellers/{}/billing-block", t.reseller);
+    for method in ["PUT", "DELETE"] {
+        send(&w, &key, method, &path, Value::Null)
+            .await
+            .expect_error(409, "NO_PLAN");
+    }
+    w.sql_with(format!(
+        "INSERT INTO billing.reseller_totals (reseller_id, plan_id, mailboxes, storage_bytes)
+         VALUES ('{}', '{plan}', 50, 1)",
+        t.reseller
+    ))
+    .await;
+    give(&w, &key, t.customer, json!({"plan": plan}))
+        .await
+        .expect(200);
+    for _ in 0..2 {
+        let reply = send(&w, &key, "PUT", &path, Value::Null).await.expect(200);
+        assert!(reply.data()["billing_blocked_at"].is_string());
+    }
+    assert_eq!(state(&w, t.customer).await, "paid");
+    for _ in 0..2 {
+        let reply = send(&w, &key, "DELETE", &path, Value::Null)
+            .await
+            .expect(200);
+        assert_eq!(reply.data()["billing_blocked_at"], Value::Null);
+    }
+    assert_eq!(
+        told(&w, t.reseller).await,
+        ["reseller.billing_blocked", "reseller.billing_freed"]
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn off_nobody_gives_plans_and_those_given_still_hold() {
+    let mut s = Shop::new().await;
+    let key = key_with(&s.w, KEY).await;
+    let customer = s.t.customer;
+    s.w.sell_elsewhere(true);
+    give(&s.w, &key, customer, json!({"plan": s.small}))
+        .await
+        .expect(200);
+    s.w.sell_elsewhere(false);
+    for (method, path, body) in [
+        ("PUT", "plan", json!({"plan": s.big})),
+        ("DELETE", "plan", Value::Null),
+        ("PUT", "billing-block", Value::Null),
+        ("DELETE", "billing-block", Value::Null),
+    ] {
+        let path = format!("/customers/{customer}/{path}");
+        let reply = send(&s.w, &key, method, &path, body)
+            .await
+            .expect_error(409, "CONFLICT");
+        assert!(
+            reply.body["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("BILLING_ELSEWHERE=on")
+        );
+    }
+    for method in ["PUT", "DELETE"] {
+        let path = format!("/resellers/{}/billing-block", s.t.reseller);
+        send(&s.w, &key, method, &path, Value::Null)
+            .await
+            .expect_error(409, "CONFLICT");
+    }
+    assert_eq!(limits(&s.w, customer).await.1, 3);
+    // It would pay for something that does not count.
+    let order = send(
+        &s.w,
+        &s.reseller,
+        "POST",
+        "/subscriptions/preview",
+        s.choice(s.big, 0),
+    )
+    .await;
+    order.expect_error(409, "CONFLICT");
+    assert_eq!(
+        number(&s.w, "SELECT count(*) FROM billing.charges").await,
+        0
+    );
+}
+
+// What was sold here before -----------------------------------------------
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_given_plan_takes_the_place_of_a_subscription_without_a_block() {
+    let mut s = Shop::new().await;
+    let id = s.subscribed().await;
+    period(&s.w, id, 60, -30).await;
+    let key = key_with(&s.w, KEY).await;
+    s.w.sell_elsewhere(true);
+    give(&s.w, &key, s.t.customer, json!({"plan": s.small}))
+        .await
+        .expect(200);
+    assert_eq!(status(&s.w, id).await, "ended");
+    assert_eq!(state(&s.w, s.t.customer).await, "paid");
+    let owed = "SELECT count(*) FROM customer.customers WHERE billing_blocked_at IS NOT NULL";
+    assert_eq!(number(&s.w, owed).await, 0);
+}
+
+/// Ordered here, then sold elsewhere, then paid here after all.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_late_payment_makes_no_subscription_beside_a_given_plan() {
+    let mut s = Shop::new().await;
+    let (customer, _, token) = s.direct().await;
+    let key = key_with(&s.w, KEY).await;
+    let mut choice = s.choice(s.small, 0);
+    choice["customer"] = json!(customer);
+    let order = s.order(&token, choice).await.expect(201);
+    let (id, request) = (
+        id_of(&order),
+        order.data()["payment"]["id"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap(),
+    );
+    s.w.work_on_payments().await;
+    s.w.sell_elsewhere(true);
+    let payment = s.w.razorpay.pay(request);
+    give(&s.w, &key, customer, json!({"plan": s.big}))
+        .await
+        .expect(200);
+    notify(&s.w, &s.w.razorpay.link_paid(request, &payment)).await;
+    for _ in 0..3 {
+        s.w.work_on_payments_later().await;
+    }
+    assert_eq!(status(&s.w, id).await, "ended");
+    assert_eq!(limits(&s.w, customer).await.1, 6);
+    let outcome: String = sqlx::query_scalar("SELECT outcome FROM billing.payments")
+        .fetch_one(&s.w.root)
+        .await
+        .unwrap();
+    assert_eq!(outcome, "unapplied");
+    assert_eq!(
+        number(
+            &s.w,
+            "SELECT count(*) FROM billing.refunds WHERE status = 'done'"
+        )
+        .await,
+        1
+    );
+}
+
+/// A plan that our own billing had blocked is not paid because somebody says so.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_subscription_that_was_blocked_needs_a_plan_and_an_old_one_can_be_ended() {
+    let mut s = Shop::new().await;
+    let id = s.subscribed().await;
+    let key = key_with(&s.w, KEY).await;
+    s.w.sell_elsewhere(true);
+    let customer = s.t.customer;
+    let block = format!("/customers/{customer}/billing-block");
+    // One that is paid is blocked and freed like a given plan.
+    send(&s.w, &key, "PUT", &block, Value::Null)
+        .await
+        .expect(200);
+    assert_eq!(state(&s.w, customer).await, "unpaid");
+    send(&s.w, &key, "DELETE", &block, Value::Null)
+        .await
+        .expect(200);
+    assert_eq!(state(&s.w, customer).await, "paid");
+    s.w.sql(
+        "UPDATE billing.subscriptions SET status = 'blocked';
+             UPDATE customer.customers SET billing_blocked_at = now()",
+    )
+    .await;
+    send(&s.w, &key, "DELETE", &block, Value::Null)
+        .await
+        .expect_error(409, "NO_PLAN");
+    let plan = format!("/customers/{customer}/plan");
+    for _ in 0..2 {
+        send(&s.w, &key, "DELETE", &plan, Value::Null)
+            .await
+            .expect(204);
+    }
+    assert_eq!(status(&s.w, id).await, "ended");
+    assert_eq!(state(&s.w, customer).await, "unpaid");
+    give(&s.w, &key, customer, json!({"plan": s.small}))
+        .await
+        .expect(200);
+    assert_eq!(state(&s.w, customer).await, "paid");
+}
+
+// At the same moment ------------------------------------------------------
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_plan_that_shrinks_while_mailboxes_are_made_always_fits() {
+    let (w, key) = elsewhere().await;
+    let t = w.tree().await;
+    let plan = plan(&w).await;
+    let node = w.check_node().await;
+    let token = w.sign_in(&t.customer_admin).await;
+    for round in 0..6 {
+        w.sql("DELETE FROM mail.addresses; DELETE FROM mail.mailboxes")
+            .await;
+        let domain = active_domain(&w, t.customer, node).await;
+        let name: String = sqlx::query_scalar("SELECT name FROM mail.domains WHERE id = $1")
+            .bind(domain)
+            .fetch_one(&w.root)
+            .await
+            .unwrap();
+        give(
+            &w,
+            &key,
+            t.customer,
+            json!({"plan": plan, "extra_mailboxes": 5}),
+        )
+        .await
+        .expect(200);
+        w.reset_limits(t.customer_admin.id).await;
+        let work = (0..9).map(|n| {
+            let (w, key, token, name) = (&w, &key, &token, &name);
+            async move {
+                if n == round {
+                    give(w, key, t.customer, json!({"plan": plan})).await.status.as_u16()
+                } else {
+                    let body = json!({"address": format!("p{n}@{name}"), "password": PASSWORD, "quota_bytes": 104_857_600});
+                    send(w, token, "POST", "/mailboxes", body).await.status.as_u16()
+                }
+            }
+        });
+        let replies = futures_join(work).await;
+        assert!(
+            replies
+                .iter()
+                .all(|status| [200, 202, 409].contains(status)),
+            "{replies:?}"
+        );
+        let most = limits(&w, t.customer).await.1;
+        let made = w
+            .count(
+                "SELECT count(*) FROM mail.mailboxes WHERE customer_id = $1",
+                t.customer,
+            )
+            .await;
+        assert!(made <= most, "{made} mailboxes with a plan for {most}");
+        assert!(made >= 5, "{made}");
+        w.sql("DELETE FROM mail.addresses; DELETE FROM mail.mailboxes; UPDATE mail.domains SET status = 'deleted', deleted_at = now()").await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn everything_about_one_customer_at_once_never_blocks_each_other() {
+    let (w, key) = elsewhere().await;
+    let t = w.tree().await;
+    let plan = plan(&w).await;
+    let before = deadlocks(&w).await;
+    for _ in 0..3 {
+        let (customer, other) = (w.customer(Some(t.reseller)).await, t.sibling);
+        let calls = [
+            (
+                "PUT",
+                format!("/customers/{customer}/plan"),
+                json!({"plan": plan}),
+            ),
+            (
+                "PUT",
+                format!("/customers/{customer}/plan"),
+                json!({"plan": plan, "extra_mailboxes": 3}),
+            ),
+            (
+                "PUT",
+                format!("/customers/{customer}/billing-block"),
+                Value::Null,
+            ),
+            (
+                "DELETE",
+                format!("/customers/{customer}/billing-block"),
+                Value::Null,
+            ),
+            ("DELETE", format!("/customers/{customer}/plan"), Value::Null),
+            ("POST", format!("/customers/{customer}/close"), Value::Null),
+            (
+                "POST",
+                format!("/customers/{customer}/restore"),
+                Value::Null,
+            ),
+            (
+                "PATCH",
+                format!("/customers/{customer}"),
+                json!({"external_id": customer}),
+            ),
+            (
+                "POST",
+                format!("/customers/{customer}/first-administrator"),
+                json!({"email": format!("{customer}@shop.example")}),
+            ),
+            (
+                "PUT",
+                format!("/customers/{customer}/plan"),
+                json!({"plan": plan, "storage_bytes": GIB}),
+            ),
+        ];
+        let boss = w.user(Home::Platform, "SUPER_ADMIN").await;
+        let boss = w.sign_in(&boss).await;
+        let path = format!("/customers/{customer}/move");
+        let moving = send(&w, &boss, "POST", &path, json!({"reseller": other}));
+        let calls = futures_join(
+            calls
+                .iter()
+                .map(|(method, path, body)| send(&w, &key, method, path, body.clone())),
+        );
+        let (replies, moved) = tokio::join!(calls, moving);
+        for reply in replies.iter().chain([&moved]) {
+            assert!(
+                reply.status.is_success() || reply.status == 409,
+                "{} {}",
+                reply.status,
+                reply.body
+            );
+        }
+    }
+    assert_eq!(deadlocks(&w).await, before);
 }

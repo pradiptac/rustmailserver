@@ -248,6 +248,38 @@ fn routes() -> BTreeMap<&'static str, Access> {
             On(Customer, "customers:manage", json!({"reseller": "{home}"})),
         ),
         (
+            "GET /api/v1/customers/{id}/plan",
+            On(Customer, "customers:read", none.clone()),
+        ),
+        (
+            "PUT /api/v1/customers/{id}/plan",
+            On(
+                Customer,
+                "plans:assign",
+                json!({"plan": "{plan}", "extra_mailboxes": 1}),
+            ),
+        ),
+        (
+            "DELETE /api/v1/customers/{id}/plan",
+            On(Customer, "plans:assign", none.clone()),
+        ),
+        (
+            "PUT /api/v1/customers/{id}/billing-block",
+            On(Customer, "plans:assign", none.clone()),
+        ),
+        (
+            "DELETE /api/v1/customers/{id}/billing-block",
+            On(Customer, "plans:assign", none.clone()),
+        ),
+        (
+            "PUT /api/v1/resellers/{id}/billing-block",
+            On(Reseller, "plans:assign", none.clone()),
+        ),
+        (
+            "DELETE /api/v1/resellers/{id}/billing-block",
+            On(Reseller, "plans:assign", none.clone()),
+        ),
+        (
             "POST /api/v1/customers/{id}/first-administrator",
             On(
                 Customer,
@@ -1402,6 +1434,13 @@ const FOR_API_KEYS: &[&str] = &[
     "POST /api/v1/resellers/{id}/close",
     "POST /api/v1/customers/{id}/first-administrator",
     "POST /api/v1/resellers/{id}/first-administrator",
+    "GET /api/v1/customers/{id}/plan",
+    "PUT /api/v1/customers/{id}/plan",
+    "DELETE /api/v1/customers/{id}/plan",
+    "PUT /api/v1/customers/{id}/billing-block",
+    "DELETE /api/v1/customers/{id}/billing-block",
+    "PUT /api/v1/resellers/{id}/billing-block",
+    "DELETE /api/v1/resellers/{id}/billing-block",
     "GET /api/v1/resellers",
     "POST /api/v1/resellers",
     "GET /api/v1/resellers/{id}",
@@ -1723,6 +1762,8 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'plan ' || t::text FROM billing.plans t
          UNION ALL SELECT 'price ' || t::text FROM billing.prices t
          UNION ALL SELECT 'subscription ' || t::text FROM billing.subscriptions t
+         UNION ALL SELECT 'given ' || t::text FROM billing.given_plans t
+         UNION ALL SELECT 'total ' || t::text FROM billing.reseller_totals t
          UNION ALL SELECT 'sold ' || t::text FROM billing.subscription_prices t
          UNION ALL SELECT 'charge ' || t::text FROM billing.charges t
          UNION ALL SELECT 'brand ' || t::text FROM reseller.brands t
@@ -3143,6 +3184,10 @@ async fn the_same_requests_work_inside_the_scope() {
                 (Kind::Customer, "restore") => {
                     Some("UPDATE customer.customers SET status = 'suspended' WHERE id = $1")
                 }
+                (Kind::Customer, "plan") => Some(
+                    "INSERT INTO billing.given_plans (customer_id, plan_id, mailboxes)
+                     SELECT $1, id, 5 FROM billing.plans LIMIT 1",
+                ),
                 (Kind::Domain, "imports") => Some(
                     "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes)
                      SELECT uuidv7(), customer_id, id, 'anna', 1 FROM mail.domains WHERE id = $1",

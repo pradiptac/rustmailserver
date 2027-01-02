@@ -16,6 +16,7 @@ mod domains;
 mod files;
 mod first_administrator;
 mod forwarders;
+mod given_plans;
 mod imports;
 mod invoices;
 mod lists;
@@ -110,6 +111,19 @@ fn tenants() -> OpenApiRouter<AppState> {
         .routes(routes!(customers::move_to))
         .routes(routes!(first_administrator::of_customer))
         .routes(routes!(first_administrator::of_reseller))
+        .routes(routes!(
+            given_plans::get,
+            given_plans::put,
+            given_plans::end
+        ))
+        .routes(routes!(
+            given_plans::block_customer,
+            given_plans::free_customer
+        ))
+        .routes(routes!(
+            given_plans::block_reseller,
+            given_plans::free_reseller
+        ))
 }
 
 fn mail() -> OpenApiRouter<AppState> {

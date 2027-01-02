@@ -12,6 +12,7 @@
 pub mod charge;
 pub mod credit_notes;
 pub mod documents;
+pub mod elsewhere;
 pub mod emails;
 pub mod files;
 pub mod given;

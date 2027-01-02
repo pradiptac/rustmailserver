@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id, c.reseller_id, c.name, c.contact_email, c.contact_phone, c.status,\n                c.suspension_reason, c.sending_blocked_at, c.erase_requested_at, c.erased_at, c.created_at,\n                (SELECT r.name FROM reseller.resellers r WHERE r.id = c.reseller_id) AS reseller_name,\n                billing.plan_name(s.plan_id) AS plan_name, s.status AS \"subscription_state?\"\n         FROM customer.customers c LEFT JOIN billing.subscriptions s\n             ON s.customer_id = c.id AND s.status <> 'ended' AND $5\n         WHERE c.id = $4 AND ($1 OR c.id = $3\n             OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                  WHERE ancestor_id = $2))",
+  "query": "SELECT c.id, c.reseller_id, c.name, c.contact_email, c.contact_phone, c.status,\n                    c.suspension_reason, c.sending_blocked_at, c.erase_requested_at, c.erased_at, c.created_at,\n                    (SELECT r.name FROM reseller.resellers r WHERE r.id = c.reseller_id) AS reseller_name,\n                billing.plan_name(coalesce(g.plan_id, s.plan_id)) AS plan_name,\n                CASE WHEN g.customer_id IS NULL THEN s.status WHEN c.billing_blocked_at IS NULL\n                     THEN 'active' ELSE 'blocked' END AS \"subscription_state?\",\n                CASE WHEN $5 THEN c.billing_blocked_at END AS billing_blocked_at,\n                CASE WHEN true THEN c.external_id END AS external_id\n             FROM customer.customers c\n         LEFT JOIN billing.given_plans g ON g.customer_id = c.id AND $5\n         LEFT JOIN billing.subscriptions s\n             ON s.customer_id = c.id AND s.status <> 'ended' AND $5\n             WHERE ($1::text IS NULL OR c.status = $1)\n               AND ($2::text IS NULL OR strpos(lower(c.name), lower($2)) > 0)\n               AND ($3::uuid IS NULL OR c.id < $3)\n               AND ($6::text IS NULL OR c.external_id = $6)\n             ORDER BY c.id DESC LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -140,21 +140,29 @@
         "ordinal": 13,
         "name": "subscription_state?",
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "billing.subscriptions",
-            "name": "status"
-          }
-        }
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "billing_blocked_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 15,
+        "name": "external_id",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
+        "Text",
+        "Text",
+        "Uuid",
+        "Int8",
         "Bool",
-        "Uuid",
-        "Uuid",
-        "Uuid",
-        "Bool"
+        "Text"
       ]
     },
     "nullable": [
@@ -171,8 +179,10 @@
       false,
       null,
       null,
-      true
+      null,
+      null,
+      null
     ]
   },
-  "hash": "969fe09289577ff24dedd46a5ed3563444408e4cb1f83c45a691445225fa5015"
+  "hash": "1b7064692e059b028e4d2850aaf46b1471da25095724bdfe10614799f3cd4cb3"
 }

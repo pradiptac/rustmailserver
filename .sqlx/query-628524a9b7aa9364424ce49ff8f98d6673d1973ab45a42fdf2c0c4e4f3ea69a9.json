@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT billing.plan_name(g.plan_id) AS \"plan_name!\",\n                  CASE WHEN g.reseller_id IS NULL THEN 'platform' ELSE 'reseller' END AS \"from!\",\n                  c.billing_blocked_at IS NOT NULL AS \"blocked!\"\n           FROM billing.given_plans g JOIN customer.customers c ON c.id = g.customer_id\n           WHERE g.customer_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "plan_name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "from!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "blocked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "628524a9b7aa9364424ce49ff8f98d6673d1973ab45a42fdf2c0c4e4f3ea69a9"
+}

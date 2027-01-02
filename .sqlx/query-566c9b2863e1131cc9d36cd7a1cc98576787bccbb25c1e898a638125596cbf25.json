@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE customer.customers SET\n                 name = coalesce($2, name),\n                 contact_email = nullif(coalesce($3, contact_email), ''),\n                 contact_phone = nullif(coalesce($4, contact_phone), ''),\n                 external_id = CASE WHEN $5 THEN $6 ELSE external_id END,\n                 updated_at = now()\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "566c9b2863e1131cc9d36cd7a1cc98576787bccbb25c1e898a638125596cbf25"
+}

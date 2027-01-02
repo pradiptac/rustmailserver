@@ -531,6 +531,7 @@ This starts the images and files of the version before. The databases stay, so n
 - **Not to 0.9.** It has no production form. It also cannot read emails that wait under a key of their own (`EMAILS_ENCRYPTION_KEYS`), so they would never be sent.
 - It refuses while a restore is not finished.
 - **To 0.13, it refuses while companies have rules for signing in,** while mailboxes are locked, and for some minutes after the last rule was taken away: until the mail servers have every change. 0.13 knows nothing of networks and locks, so they would stay there. Wait and begin again.
+- **To a version before plans from another portal, it refuses while there are such plans or totals.** The limits stay, because the database holds them. But that version neither shows nor changes them, sells here again, and its billing worker renews and blocks by the subscriptions of ours that are still open. `--anyway` goes back nevertheless; stop the other portal first, its calls get errors.
 - **To 0.11, it refuses while there are second domains, lists, shared mailboxes or running imports.** It says how many, and what would happen to them. `scripts/deploy.sh rollback --anyway` goes back nevertheless. Better repair what is wrong, or wait for the next version. `scripts/test-way-back.sh` tried it with the real programs of 0.11.0:
 
   | | With 0.11.0 |
