@@ -144,6 +144,22 @@ INSERT INTO audit.audit_logs
     SELECT pg_temp.earlier(id, created_at - interval '4 years'), created_at - interval '4 years', category, action,
         actor_user_id, resource_type, resource_id, reseller_id, customer_id, ip, request_id, detail
     FROM audit.audit_logs ORDER BY id DESC LIMIT 100000 ON CONFLICT DO NOTHING;
+-- Every company has just asked for two-step sign-in. Most owners have been reminded, 300 not yet, and 300 are about
+-- to be locked. Everybody signs in from two countries, and 500 from a third one since this morning.
+INSERT INTO customer.sign_in_rules (customer_id, mailbox_two_step_days, mailbox_start_told, mailbox_summary_at)
+    SELECT id, 14, true, now() - interval '2 days' FROM customer.customers WHERE status <> 'deleted';
+CREATE TEMP TABLE owners AS SELECT id, customer_id, row_number() OVER (ORDER BY id) AS n FROM mail.mailboxes WHERE status = 'active';
+UPDATE mail.mailboxes m SET two_step = o.n % 5 = 0, two_step_due_at = now() + interval '5 days', two_step_told_at = now() - interval '3 days',
+    two_step_told = 7, two_step_reminded_at = now() - interval '2 days' FROM owners o WHERE o.id = m.id;
+UPDATE mail.mailboxes m SET two_step = false, two_step_told = CASE WHEN o.n % 2 = 0 THEN 7 END,
+    two_step_due_at = now() + CASE WHEN o.n % 2 = 0 THEN interval '2 days' ELSE interval '14 days' END
+    FROM owners o WHERE o.id = m.id AND o.n > (SELECT count(*) FROM owners) - 600;
+UPDATE customer.customers SET countries_since = now() - interval '60 days';
+INSERT INTO trace.sign_in_countries (mailbox_id, customer_id, country, first_at, last_at, new_at, way, judged)
+    SELECT id, customer_id, country, now() - interval '50 days', now(), now() - interval '50 days', 'imap', true
+    FROM owners, unnest('{IN,AE}'::text[]) country;
+INSERT INTO trace.sign_in_countries (mailbox_id, customer_id, country, first_at, last_at, new_at, way)
+    SELECT id, customer_id, 'BR', now() - interval '1 hour', now(), now() - interval '1 hour', 'imap' FROM owners ORDER BY n DESC LIMIT 500;
 SET session_replication_role = origin;
 CREATE TEMP TABLE leaving AS
     SELECT c.id FROM customer.customers c JOIN mail.mailboxes m ON m.customer_id = c.id

@@ -196,6 +196,29 @@ async fn jobs_end_in_time() {
         resellermail_mailboxes::tell_administrators_of_full(emails).await
     })
     .await;
+    r.job("two_step_reminders", 700, async || {
+        resellermail_mailboxes::remind_owners_of_two_step(emails).await
+    })
+    .await;
+    r.job("two_step_told", 200, async || {
+        resellermail_mailboxes::tell_administrators_of_two_step(emails).await
+    })
+    .await;
+    r.job("portal_two_step_reminders", 20, async || {
+        resellermail_users::remind_of_two_step(emails).await
+    })
+    .await;
+    // Each run judges some and tells some.
+    r.job("sign_in_warnings", 5, async || {
+        resellermail_mailboxes::warn_about_sign_ins(emails)
+            .await
+            .map(|_| true)
+    })
+    .await;
+    r.job("new_countries", 20, async || {
+        resellermail_auth::tell_new_countries(emails).await
+    })
+    .await;
     r.job("renewals", 20, async || billing.renew_once().await)
         .await;
     r.job("billing_emails", 20, async || billing.summary_once().await)
