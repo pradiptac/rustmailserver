@@ -140,6 +140,19 @@ Three more kinds of people:
 - A daily comparison with the mail server. A mailbox that is missing there is reported and never replaced by an empty one.
 - Details: [09 Mailboxes](docs/09-provisioning-workflow.md#mailboxes-phase-5), [Access](docs/09-provisioning-workflow.md#access), [Forwarding](docs/08-stalwart-integration.md#forwarding).
 
+## Mail rules of a company
+
+- **Footer** under mail to people outside, if wanted also inside the company. Once, in text and HTML. Not under signed or encrypted mail.
+- **Blocked and allowed senders:** addresses or whole domains, up to 500 of each. Blocked mail is refused, and its sender is told.
+- **Kinds of attachments** that nobody gets or sends, by the ending of the name. A list is suggested. Nobody looks into ZIP files or into emails that are attached to emails.
+- **False names:** up to 20 names, such as that of the managing director. If a stranger uses one, the webmail shows a red notice, or the email goes to junk. Other mail programs do not show the notice.
+- **Spam filter** gentle, normal or strict.
+- **Only inside the company:** a mailbox that gets mail only from colleagues and writes only to them.
+- **Copies for a supervisor,** up to three, of incoming or outgoing mail or both. Only an administrator of the company can set this, with the own password, and only after saying that the staff were told. The owner always gets an email and sees it on "Security of my mailbox".
+- Every rule works for mail programs, the webmail and phones, and reaches the mail servers within seconds. Resellers and the platform see the rules and can switch them off, but not change them.
+- "Find an email" says if a rule refused an email.
+- Details: [08 Rules of a company](docs/08-stalwart-integration.md#rules-of-a-company), [09 Mail rules](docs/09-provisioning-workflow.md#mail-rules-of-a-company).
+
 ## Lists and shared mailboxes
 
 **Lists:** one address, and every member gets the mail.

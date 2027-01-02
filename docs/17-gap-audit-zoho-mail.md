@@ -25,7 +25,7 @@ Of the 1,031 gaps (partly or missing), 13 are a must, 175 should be closed, 373 
 | 5. Second domains and catch-all | `Domain.aliases`, `Domain.catchAllAddress`, `Domain.allowRelaying` with a relay route | medium | should |
 | 6. Stricter sign-in | Two-step sign-in for everybody, `allowedIps`, warning about a new country | medium | should |
 | 7. Phones | ActiveSync: in our build, off, never tried | medium | should |
-| 8. Rules for mail | One receiver behind `x:MtaHook`: disclaimer, copies, blocked senders and attachments, only inside the company, names of directors, virus scanner | large | should |
+| 8. Rules for mail | Disclaimer, copies, blocked senders and attachments, only inside the company, names of directors: by the scripts of the mail server, not by a receiver behind `x:MtaHook` as proposed here first. The hook passes the message as UTF-8 and damages everything that is not, the sender waits for it, and it sees no Sent folder. That also rules it out for an archive. Virus scanner: open | large | should |
 | 9. Selling | Extra storage, trial, automatic debit, bank transfer, mixed plans, the reseller's own domain | medium to large | should |
 | 10. Keep and recover | Deleted mail and export of a mailbox in the portal, archive with a period | large | should |
 

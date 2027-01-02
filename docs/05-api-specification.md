@@ -179,6 +179,17 @@ Paths are below `/api/v1`.
 - **Limits per user:** 300 new mailboxes and forwarding addresses, 600 changes to them, 60 new passwords and 10 imports an hour. Lists have a limit of 300 a minute; with a search text it is 60.
 - **Audit:** `mailbox.created`, `.changed`, `.password_reset` (with whether two-step sign-in was removed), `.app_passwords_revoked`, `.suspended`, `.restored`, `.deletion_requested`, `.deletion_cancelled`, `.deleted` `.members_changed` (with the addresses of who came and who went) `.imported`, `.absence_set` and `.absence_ended` (with who or what ended it, never with the text). The customer sees who set a password.
 
+### Mail rules of a company
+
+| Endpoint | Notes |
+|---|---|
+| `GET /customers/{id}/mail-rules` | Footer, kinds of attachments, protected names, strictness of the spam filter, and how many senders, mailboxes and copies there are. `state`: `active` on every mail server, `pending` for some seconds, `waiting` while a mail server is not ready or does not answer. `may_change` is false from above |
+| `PUT /customers/{id}/mail-rules` | The whole document. Only an administrator of the company itself, or its key: whoever is above would change what people of the company write and get |
+| `POST /customers/{id}/mail-rules/off` | `part`: `footer`, `attachments`, `names`, `spam`, `senders` or `copies`. Also from above, if a rule stops mail; then the administrators get an email |
+| `GET`, `POST /customers/{id}/mail-rules/senders`, `DELETE .../{sender}` | `kind` `blocked` or `allowed`. An address, or `@` and a domain. At most 500 of each (`409`). Own addresses are refused |
+| `PATCH /mailboxes/{id}` with `inside_only` | `409` while strangers can reach it through a list or a forwarding address, and the other way round for lists and forwarding addresses |
+| `GET`, `PUT /mailboxes/{id}/copies` | Up to three supervisors. Only a signed-in administrator of the company, with the own password once more and `staff_told`. No key, nobody from above. The owner gets an email at the beginning, at each change and at the end, and sees it on "Security of my mailbox" |
+
 ### Two-step sign-in and networks of mailboxes
 
 - **`two_step_days`** (3 to 30, `null`: do not ask) is the time that each owner has, from the moment of the rule or of the new mailbox. Then the mailbox is locked: nobody signs in with the password, mail arrives, app passwords from before go on. It opens as soon as the owner has set it up, or is exempt, or the rule ends. Another number of days gives everybody who is not locked the new time.

@@ -254,6 +254,7 @@ flowchart LR
 - **Traefik does not get the Docker socket,** which would be the keys to the machine. It reads the rules from a file.
 - **Only known hosts answer.** Bulwark shows the list of all brands to a host it does not know. New hosts therefore get to Bulwark first and to Traefik last, and those that end the other way round.
 - **Former addresses of a brand** redirect to the current one.
+- **Our add-on** shows a notice about [false names](08-stalwart-integration.md#webmail). `infrastructure/webmail/addons` is mounted read-only, `policy.json` of the usage worker switches it on for everybody, and `WEBMAIL_ADDON_KEY` signs it. Traefik opens only its three addresses. Without the key there is no notice and the webmail works. Its source is on the page "Licences" of the portals; after a change run `node scripts/licences.mjs --write`.
 - **One address for the customers of all mail servers.** The gateway (HAProxy, `infrastructure/webmail/gateway`) reads the address of the person from the password sign-in, the token or the sign-in form, and picks the server by the domain. The second step of a two-step sign-in names nobody; there the gateway remembers the challenge (PKCE) of the first step for 15 minutes. If the server of a person is down, the person gets an error and never another server.
 - **The lists of domains, of names and of phones** (each further address of a mailbox with its first one, and who may use ActiveSync) come from the usage worker as files, every 3 seconds if they changed. A small Lua script in HAProxy looks for new files every 2 seconds. So nobody needs access to HAProxy's control socket, it never restarts, and no upload or event stream breaks. A domain that moved is served by its new server within about 5 seconds.
 - **An unknown domain** goes to the first server and gets the same answer as a wrong password.
@@ -671,6 +672,7 @@ A new copy of the settings goes to the backup storage at once. If it says that t
 |---|---|---|---|---|---|
 | `REDIS_PASSWORD` | Redis, API | `apply` | `status` says "all work" | Portals show an error for some seconds | Only another way: with `redis-cli` while Redis ran |
 | `WEBMAIL_SESSION_SECRET` | Webmail | `apply` | You can sign in to the webmail | Who chose "stay signed in" signs in again | No |
+| `WEBMAIL_ADDON_KEY` | Webmail. Make the new one with `openssl genpkey -algorithm ed25519 -outform DER \| openssl base64 -A` | `apply` | An email with a false name shows the notice | Nothing: after the next page load the browser takes the new one | Yes, by `scripts/test-rules.py webmail` |
 | `ALERTS_SECRET` | Alertmanager, monitoring worker | `apply` | The next alarm is in the admin portal too | Nothing | No |
 | `SMTP_PASSWORD`, **and the same into `ALERT_EMAIL_PASSWORD`** if the alarms use this account. The installation puts it into both | Notification worker, Alertmanager | `apply` | An email arrives after "Forgot your password?" on the sign-in page | Emails of the platform come later. None is lost within a day | No |
 | `ALERT_TELEGRAM_TOKEN`, `ALERT_WATCHDOG_URL` | Alertmanager | `apply` | [A test alarm](15-monitoring-and-recovery.md#checking) arrives | Nothing | No |

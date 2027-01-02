@@ -26,6 +26,7 @@ infrastructure/
   postgres/mail-node.sql   database and role of a mail server, in a PostgreSQL of its own
   stalwart/Dockerfile      AGPL-only Stalwart build
   webmail/Dockerfile       Bulwark from its official release
+  webmail/addons/          Our notice about false names in the webmail
   webmail/gateway/         HAProxy: from the webmail to the right mail server
 migrations/                SQLx migrations of the platform database
 .sqlx/                     checked query metadata, so that builds need no database
