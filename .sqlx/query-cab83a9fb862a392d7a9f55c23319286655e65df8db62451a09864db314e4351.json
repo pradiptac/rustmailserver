@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT waiting.all AS \"waiting!\", waiting.late AS \"late!\", ended.given_up AS \"given_up!\"\n               FROM (SELECT count(*) AS all,\n                         count(*) FILTER (WHERE waiting_since < now() - interval '1 hour') AS late\n                     FROM infrastructure.webhook_messages WHERE state = 'waiting') waiting,\n                    (SELECT count(*) AS given_up FROM infrastructure.webhook_messages\n                     WHERE state = 'given_up' AND finished_at > now() - interval '1 day'\n                       AND kind <> 'test' AND problem NOT IN ('receiver_removed', 'restored')) ended",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "waiting!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "late!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "given_up!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "cab83a9fb862a392d7a9f55c23319286655e65df8db62451a09864db314e4351"
+}
