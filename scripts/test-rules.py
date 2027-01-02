@@ -700,9 +700,13 @@ def zone(name):
     return {key.lower(): "".join(re.findall(r'"(.*?)"', value)) for key, value in entry.findall(made())}
 
 
+BEFORE = {}
+
+
 def ask_dns(names):
     for node in ("target", "source"):
         at(node)
+        BEFORE[node] = call("x:DnsResolver/get", {"ids": ["singleton"]})["list"][0]
         setup.resolver(td.GATEWAY)
         act("ReloadSettings")
 
@@ -955,6 +959,9 @@ if __name__ == "__main__":
             for node in ("target", "source"):
                 at(node)
                 limits(True)
+                if node in BEFORE:
+                    settings = {key: value for key, value in BEFORE[node].items() if key != "id"}
+                    call("x:DnsResolver/set", {"update": {"singleton": settings}})
                 act()
     print(f"\n{time.monotonic() - began:.0f} s")
     if td.failed:

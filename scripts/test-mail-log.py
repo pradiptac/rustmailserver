@@ -505,6 +505,45 @@ def shared_and_second_names():
     check("and not with the member", mine("ben@one.test"), [])
 
 
+def refused_by_rules():
+    """What the provisioning worker writes for a company, here by hand."""
+    print("\nRefused by a rule of the company")
+    number = 0
+    for letter in next(one["id"] for one in call("x:Account/get", {"ids": None})["list"] if one.get("emailAddress") == "ben@one.test"):
+        number = number * 32 + "abcdefghijklmnopqrstuvwxyz792013".index(letter)
+    rules = {"company": "|one.test|", "blocked": "|spam@foreign.example|"}
+
+    def write(wanted):
+        known = call("x:MemoryLookupKeyValue/get", {"ids": None, "properties": ["id", "key", "namespace"]})["list"]
+        call("x:MemoryLookupKeyValue/set", {"destroy": [one["id"] for one in known if one["key"] == "one.test" and one["namespace"] in (*rules, "inside")]})
+        call("x:MemoryLookupKeyValue/set", {"create": {name: {"namespace": name, "key": "one.test", "value": value, "isGlobPattern": False}
+                                                       for name, value in wanted.items()}})
+        call("x:Action/set", {"create": {"new": {"@type": "ReloadLookupStores"}}})
+
+    def refuses(send):
+        try:
+            send()
+        except (smtplib.SMTPDataError, smtplib.SMTPRecipientsRefused):
+            return True
+        return False
+
+    def reasons(address, **query):
+        return {(row["from"], row["to"], row["state"], row["reason"]) for row in log_of(address, **query)
+                if (row["reason"] or "").startswith("rule_")}
+
+    write(rules)
+    check("a blocked sender is refused", refuses(lambda: from_outside("spam@foreign.example", ["ben@one.test"])))
+    write({"company": "|one.test|", "inside": f"|{number}|ben@one.test|"})
+    check("a mailbox for the inside refuses strangers", refuses(lambda: from_outside("friend@foreign.example", ["ben@one.test"])))
+    check("and writes to none", refuses(lambda: send("ben@one.test", ["fine@foreign.example"])))
+    write({})
+    until("all three are in the log", lambda: len(reasons("ben@one.test")) == 3, 30)
+    check("people read why", reasons("ben@one.test"), {
+        ("spam@foreign.example", "ben@one.test", "refused", "rule_blocked_sender"),
+        ("friend@foreign.example", "ben@one.test", "refused", "rule_inside_only"),
+        ("ben@one.test", "fine@foreign.example", "refused", "rule_inside_only")})
+
+
 def visitors():
     print("\nVisitors of the webmail")
     people = [("ben@one.test", PASSWORD, "203.0.113.20"), ("carla@two.test", PASSWORD, "6.6.6.6, 198.51.100.30"),
@@ -697,7 +736,7 @@ if __name__ == "__main__":
         token = administrator()
         make_people()
         chosen = os.environ.get("ONLY", "").split(",")
-        for part in (ways_of_a_message, forged_and_unknown, lists, shared_and_second_names, visitors, protection, away, restart, cancelled, bans, private):
+        for part in (ways_of_a_message, forged_and_unknown, lists, shared_and_second_names, refused_by_rules, visitors, protection, away, restart, cancelled, bans, private):
             if chosen == [""] or part.__name__ in chosen:
                 part()
     finally:

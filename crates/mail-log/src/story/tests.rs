@@ -611,7 +611,10 @@ fn a_refusal_by_a_rule_stands_in_the_log_of_those_it_concerns() {
         let rows = told(&[batch.clone(), batch]);
         rows.into_values()
             .map(|row| {
-                let reason = row.fate.why.as_ref().unwrap().reason.as_str();
+                let why = row.fate.why.as_ref().unwrap();
+                // As the database wants it.
+                assert!(why.code.is_none() && why.answer.is_none());
+                let reason = why.reason.as_str();
                 let customer = row.customer;
                 let (direction, sender, recipient, state) = show(&row);
                 assert_eq!(state, State::Refused);

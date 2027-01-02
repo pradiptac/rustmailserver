@@ -589,10 +589,9 @@ impl<'a> Story<'a> {
     fn refused(&mut self, event: &Event, number: u64, refusal: &Refusal) {
         let known = self.known;
         let to = known.public(refusal.to.clone());
-        let mut fate = Fate::new(event.at, State::Refused).because(refusal.reason);
-        if let Some(why) = &mut fate.why {
-            why.code = Some(550);
-        }
+        // Without a code: that is for answers of other servers, and the database refuses it for
+        // `received`.
+        let fate = Fate::new(event.at, State::Refused).because(refusal.reason);
         let row = |holder: Uuid, customer, direction, list| Row {
             customer,
             holder,
