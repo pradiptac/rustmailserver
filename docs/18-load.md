@@ -46,21 +46,27 @@ The targets are for 95 of 100 calls. Load averages of December: 2.4 to 5.3 befor
 
 Each job by itself, with a month of data and a day of work waiting. The target is 5 seconds for each run.
 
-| Job | Before, s | After, s |
-|---|---:|---:|
-| Usage of each day, with the messages sent | **stopped at 5.2 to 5.7** | 1.19, with three days to fill in |
-| Records of sent mail, longest of 20 runs | 0.31 | 0.11 |
-| Search for stolen mailboxes | 0.29 | 0.25 |
-| All alarm conditions together | 0.20 | 0.09 |
-| Domains without a contact address | 0.21 | 0.28 |
-| Invoices of the month, longest of 11 runs | 0.16 | 0.11 |
-| Files of invoices, largest with 1,713 lines | not measured | 0.90, 228 MB of memory |
-| Erasing a customer with 500 mailboxes, longest step | 0.83 | 0.09 |
-| Deleting 200,000 old records | 0.42 | 0.39 |
-| Deleting a day of counts and networks, 370,000 rows | 0.66 | 0.65 |
-| All others | under 0.05 | under 0.05 |
+| Job | Before, s | After, s | 0.14, s |
+|---|---:|---:|---:|
+| Usage of each day, with the messages sent | **stopped at 5.2 to 5.7** | 1.19, with three days to fill in | 1.11 to 1.32 |
+| Records of sent mail, longest of 20 runs | 0.31 | 0.11 | 0.10 |
+| Search for stolen mailboxes | 0.29 | 0.25 | 0.25 |
+| All alarm conditions together | 0.20 | 0.09 | 0.08 |
+| Domains without a contact address | 0.21 | 0.28 | 0.22 |
+| Warnings before a mailbox is full | | | 0.45 to 1.12 |
+| Reminder for two-step sign-in, one owner | | | 0.03, longest of 589 runs 0.09 |
+| The same, administrators of one company | | | 0.06, longest of 11 runs 0.07 |
+| Sign-ins from a new country, 500 due at once: 20 owners are told in each run | | | 2.18, longest of 5 runs |
+| Invoices of the month, longest of 11 runs | 0.16 | 0.11 | 0.11 |
+| Files of invoices, largest with 1,713 lines | not measured | 0.90, 228 MB of memory | 1.03, 243 MB of memory |
+| Erasing a customer with 500 mailboxes, longest step | 0.83 | 0.09 | 0.05 |
+| Deleting 200,000 old records | 0.42 | 0.39 | 0.38 |
+| Deleting a day of counts and networks, 370,000 rows | 0.66 | 0.65 | 0.74 |
+| All others | under 0.05 | under 0.05 | under 0.05 |
 
-Load average 6 to 7 before, 5 to 6 after. All jobs but the invoice files need less than 4 MB of memory for themselves. **What failed before:** the messages of a day were never filled in once a month of mail had come together. The new way gives the same numbers, compared for all 135,317 rows of 28 days.
+Load average 6 to 7 before, 5 to 6 after, 3 to 5 in 0.14, whose times are the longer of two runs. All jobs but the invoice files need less than 4 MB of memory for themselves. **What failed before:** the messages of a day were never filled in once a month of mail had come together. The new way gives the same numbers, compared for all 135,317 rows of 28 days.
+
+**Reminders for two-step sign-in go one after the other,** about 30 a second. If 100,000 owners are due at the same moment, the last one waits about an hour. That is calculated. **Not measured with much data:** new countries of sign-ins to the portals, and the learning of countries from the mail log.
 
 **Warnings before a mailbox is full** (0.13, on the test database of 100,000 mailboxes without a mail server, on a busy machine with a load average of 32 to 41, so slower than the others):
 
