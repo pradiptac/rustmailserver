@@ -12,28 +12,38 @@ import { api } from "../../lib/api";
 import type { ApiKey, CreatedApiKey, Permission } from "../../lib/api-types";
 import { ago, date } from "../../lib/format";
 import { ApiFailure } from "../../lib/session";
+import type { Viewer } from "../../lib/support";
 import { useList } from "../../lib/use-api";
+import { Alert } from "../../ui/alert";
 import { Button } from "../../ui/button";
-import { PERMISSIONS } from "../tenants/permissions";
+import { permissionText } from "../tenants/permissions";
 
 /** The others never work with a key: people, money and other keys need somebody who is signed in. */
 const FOR_KEYS: readonly Permission[] = [
   "resellers:read", "resellers:manage", "customers:read", "customers:manage", "domains:read", "domains:manage",
-  "mailboxes:read", "mailboxes:manage", "billing:read", "audit:read", "mail-nodes:read",
+  "mailboxes:read", "mailboxes:manage", "billing:read", "audit:read", "mail-nodes:read", "plans:assign",
 ];
+/** With it a stolen key could block every customer, so the API wants to know from where it is used. */
+const NEEDS_NETWORKS: Permission = "plans:assign";
 
 const VALID: readonly (readonly [days: string, label: string])[] = [
   ["30", "30 days"], ["90", "90 days"], ["180", "6 months"], ["365", "One year"],
 ];
 
-function state(key: ApiKey, now: number) {
+/** Nobody gives plans to a customer who orders here, so that permission would be of no use. */
+const offered = (me: Viewer) =>
+  FOR_KEYS.filter((permission) => me.permissions.includes(permission) && (permission !== NEEDS_NETWORKS || me.billing_elsewhere));
+
+export function state(key: ApiKey, now: number) {
   if (key.revoked_at) return <Badge>Revoked</Badge>;
   if (new Date(key.expires_at).getTime() <= now) return <Badge>Expired</Badge>;
+  if (key.ends_soon) return <Badge tone="warning">Ends soon</Badge>;
   return <Badge tone="success">Active</Badge>;
 }
 
 function CreateKey({ close, created }: { close: () => void; created: (key: CreatedApiKey) => void }) {
   const me = useMe();
+  const [selling, setSelling] = useState(false);
   return (
     <FormDialog title="New API key" submit="Create key" close={close} action={async (data) => {
       const permissions = FOR_KEYS.filter((permission) => data.has(permission));
@@ -55,15 +65,29 @@ function CreateKey({ close, created }: { close: () => void; created: (key: Creat
           <Field label="Name" name="name" hint="What uses it, such as “Billing system”." error={fields.name} maxLength={100} autoComplete="off" required />
           <fieldset className="space-y-2">
             <legend className="mb-2 text-sm font-medium">The key may</legend>
-            {FOR_KEYS.filter((permission) => me.permissions.includes(permission)).map((permission) => (
-              <Checkbox key={permission} name={permission} label={PERMISSIONS[permission]} />
+            {offered(me).map((permission) => (
+              <Checkbox
+                key={permission}
+                name={permission}
+                label={permissionText(permission, me)}
+                onChange={permission === NEEDS_NETWORKS ? (event) => setSelling(event.target.checked) : undefined}
+              />
             ))}
             {fields.permissions && <p role="alert" className="text-sm text-destructive">{fields.permissions}</p>}
           </fieldset>
           <Select label="Works for" name="days" defaultValue="90" error={fields.expires_at}>
             {VALID.map(([days, label]) => <option key={days} value={days}>{label}</option>)}
           </Select>
-          <TextArea label="Only from these addresses" name="networks" rows={2} hint="IP addresses or networks, such as 192.0.2.7 or 192.0.2.0/24. Empty: from everywhere." error={fields.networks} />
+          <TextArea
+            label="Only from these addresses"
+            name="networks"
+            rows={2}
+            hint={selling
+              ? "Needed for a key that gives plans: the address of the server of your portal, such as 192.0.2.7. A network may have at most 256 addresses (/24, or /64 with IPv6)."
+              : "IP addresses or networks, such as 192.0.2.7 or 192.0.2.0/24. Empty: from everywhere."}
+            error={fields.networks}
+            required={selling}
+          />
           <Field label="Current password" name="password" type="password" autoComplete="current-password" error={fields.password} required />
           {me.mfa_enabled && (
             <Field label="Code from your app" name="code" autoComplete="one-time-code" inputMode="numeric" error={fields.code} required />
@@ -83,8 +107,9 @@ export function ApiKeys({ user }: { user?: string }) {
   const [revoking, setRevoking] = useState<ApiKey | null>(null);
   const [now] = useState(() => Date.now());
   const me = useMe();
-  const possible = FOR_KEYS.some((permission) => me.permissions.includes(permission));
+  const possible = offered(me).length > 0;
   const usable = (key: ApiKey) => !key.revoked_at && new Date(key.expires_at).getTime() > now;
+  const soon = list.rows.filter((key) => key.ends_soon);
   return (
     <Screen
       title="API keys"
@@ -97,6 +122,12 @@ export function ApiKeys({ user }: { user?: string }) {
         </Button>
       )}
     >
+      {soon.length > 0 && (
+        <Alert tone="warning">
+          <p className="font-medium">{soon.length === 1 ? `The key “${soon[0]?.name}” ends on ${date(soon[0]?.expires_at ?? "")}.` : `${soon.length} keys end within 30 days: ${soon.map(({ name }) => name).join(", ")}.`}</p>
+          <p>A key cannot be made longer. Create a new one, put it into the program, see that “Last used” of the new one changes, then revoke the old one.</p>
+        </Alert>
+      )}
       <DataTable
         list={list}
         label="API keys"
@@ -146,7 +177,8 @@ export function ApiKeys({ user }: { user?: string }) {
 }
 
 function PermissionList({ of }: { of: Permission[] }) {
-  if (of.length === 1) return <>{PERMISSIONS[of[0] as Permission]}</>;
+  const me = useMe();
+  if (of.length === 1) return <>{permissionText(of[0] as Permission, me)}</>;
   return (
     <details className="group">
       <summary className="flex min-h-6 list-none items-center gap-1 max-sm:justify-end">
@@ -154,7 +186,7 @@ function PermissionList({ of }: { of: Permission[] }) {
         <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
       </summary>
       <ul className="mt-1 list-disc space-y-1 pl-5 text-left">
-        {of.map((permission) => <li key={permission}>{PERMISSIONS[permission]}</li>)}
+        {of.map((permission) => <li key={permission}>{permissionText(permission, me)}</li>)}
       </ul>
     </details>
   );
