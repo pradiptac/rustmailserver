@@ -55,6 +55,7 @@ mod recovery;
 mod redis_away;
 mod renewals;
 mod second_domains;
+mod selling;
 mod sending;
 mod servers;
 mod sign_in;

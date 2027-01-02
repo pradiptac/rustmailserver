@@ -34,6 +34,7 @@ A user has one home tenant and one role in it. Someone who works for two tenants
 | `mailboxes:read` | yes | open | yes | yes | yes | yes | + |
 | `mailboxes:manage` | yes | | yes | yes | + | yes | + |
 | `mail-log:read` | yes | open | yes | yes | + | yes | + |
+| `plans:assign` | yes | | | | | | |
 | `billing:read` | yes | open | yes | yes | + | yes | + |
 | `billing:manage` | yes | | yes | yes | + | yes | |
 | `plans:manage` | yes | | yes | yes | | | |
@@ -101,7 +102,7 @@ Whoever adds a permission decides in `Permission::for_support` and `for_api_keys
 
 | Change | Allowed when |
 |---|---|
-| Suspend | Not closed. Needs a reason: `billing`, `abuse` or `admin`. Suspending again replaces reason and authority |
+| Suspend | Not closed. Needs a reason: `billing`, `abuse` or `admin`. Suspending again replaces reason and authority, but not `abuse`: that is `409` until it is restored |
 | Close | A reseller has no open customers or resellers |
 | Restore, from suspended or closed | The reseller above is not closed |
 
@@ -118,6 +119,8 @@ Whoever adds a permission decides in `Permission::for_support` and `for_api_keys
 Authority is the rank of the role, except for staff of a master. They act for the master, so a reseller administrator cannot undo what they did, although the role `RESELLER_STAFF` ranks lower. This applies to suspensions, closures and blocks, not to who may act on whom.
 
 The reason does not decide who can lift a suspension. One for `abuse` set by the platform can be lifted only by a super administrator; one set by a reseller can be lifted by that reseller.
+
+**Abuse stays abuse.** No other reason replaces it, and no API key ends it, also not by closing and opening again. Otherwise a program that stops a company for an unpaid bill and later lets it go would free whoever was blocked for abuse. This holds for resellers, customers, domains and mailboxes.
 
 ## Erasing a customer
 

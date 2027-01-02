@@ -112,6 +112,8 @@ pub struct Settings {
     /// Absent: nothing can be paid online.
     #[serde(default)]
     pub razorpay: RazorpaySettings,
+    #[serde(default)]
+    pub selling: SellingSettings,
     /// The API.
     #[serde(default)]
     pub support: SupportSettings,
@@ -355,6 +357,34 @@ pub struct RazorpaySettings {
     pub webhook_secret: Option<SecretString>,
     /// After a rotation: Razorpay repeats older notifications for a day.
     pub previous_webhook_secret: Option<SecretString>,
+}
+
+/// Whether another portal sells and bills. Then ours neither takes orders nor
+/// renews, warns or blocks. What it sold before is still completed.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct SellingSettings {
+    pub elsewhere: bool,
+    /// Where customers and resellers buy. Shown as a link in our portals.
+    pub portal_url: Option<String>,
+}
+
+impl SellingSettings {
+    fn validate(&self, production: bool) -> Result<(), ConfigError> {
+        let Some(url) = self.portal_url.as_deref().filter(|url| !url.is_empty()) else {
+            return Ok(());
+        };
+        let plain = !production && url.starts_with("http://");
+        if url.len() > 300
+            || !(url.starts_with("https://") || plain)
+            || url.contains(|c: char| c.is_whitespace() || c.is_control() || "\"<>\\@".contains(c))
+        {
+            return Err(ConfigError::Invalid(
+                "selling.portal_url must be an address with https",
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl Default for RazorpaySettings {
@@ -824,6 +854,7 @@ impl Settings {
         }
         self.mail_names.validate()?;
         self.razorpay.validate(production)?;
+        self.selling.validate(production)?;
         // Anybody could guess a short one and report alarms.
         let secret = self.monitoring.alerts_secret.as_ref();
         if secret.is_some_and(|secret| secret.expose_secret().len() < 16) {
@@ -1260,6 +1291,32 @@ mod tests {
                 names(&[("RM__MAIL_NAMES__ZONE", wrong)]).is_err(),
                 "{wrong}"
             );
+        }
+    }
+
+    #[test]
+    fn the_link_to_the_portal_that_sells_is_a_safe_one() {
+        let selling = |environment: &str, url| {
+            let mut vars = match environment {
+                "production" => PRODUCTION.to_vec(),
+                _ => BASE.to_vec(),
+            };
+            vars.push(("RM__SELLING__ELSEWHERE", "true"));
+            vars.push(("RM__SELLING__PORTAL_URL", url));
+            load(&vars).map(|settings| settings.selling)
+        };
+        let one = selling("production", "https://shop.example/plans").unwrap();
+        assert!(one.elsewhere);
+        assert!(selling("production", "").unwrap().elsewhere);
+        assert!(selling("development", "http://localhost:4000").is_ok());
+        for wrong in [
+            "http://shop.example",
+            "javascript:alert(1)",
+            "https://shop.example@other.example",
+            "https://shop.example/\"x",
+            "https://a b.example",
+        ] {
+            assert!(selling("production", wrong).is_err(), "{wrong}");
         }
     }
 

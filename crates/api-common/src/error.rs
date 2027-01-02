@@ -32,6 +32,16 @@ pub enum ErrorCode {
     Conflict,
     /// Somebody else has the old address of a deleted mailbox. It can come back with another one.
     AddressTaken,
+    /// The plan does not allow that many or that much. `fields` names the limit.
+    LimitReached,
+    /// More is in use than the new plan allows. Nothing was changed. `fields` names the limits.
+    DoesNotFit,
+    /// The customer is blocked because of an unpaid bill, so nothing can be added.
+    Unpaid,
+    /// The customer has no plan yet, or the reseller no total.
+    NoPlan,
+    /// Another portal sells and bills, so this does not exist here.
+    BillingElsewhere,
     RateLimited,
     ServiceUnavailable,
     Internal,
@@ -49,7 +59,13 @@ impl ErrorCode {
             Self::Forbidden | Self::MfaRequired | Self::ConfirmationNeeded => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
-            Self::Conflict | Self::AddressTaken => StatusCode::CONFLICT,
+            Self::Conflict
+            | Self::AddressTaken
+            | Self::LimitReached
+            | Self::DoesNotFit
+            | Self::Unpaid
+            | Self::NoPlan
+            | Self::BillingElsewhere => StatusCode::CONFLICT,
             Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             Self::ServiceUnavailable => StatusCode::SERVICE_UNAVAILABLE,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,

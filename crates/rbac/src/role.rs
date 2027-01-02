@@ -60,6 +60,7 @@ text_enum!(Permission {
     SupportAccess = "support:access",
     BackupsRead = "backups:read",
     MailLogRead = "mail-log:read",
+    PlansAssign = "plans:assign",
 });
 
 /// Where someone who only looks may use a permission.
@@ -95,7 +96,9 @@ impl Permission {
             | Self::MailboxesManage
             | Self::MailNodesRead
             | Self::AbuseRead
-            | Self::BillingRead => true,
+            | Self::BillingRead
+            // For the portal that sells. Needs networks, see `resellermail_auth::keys`.
+            | Self::PlansAssign => true,
             Self::UsersRead
             | Self::UsersManage
             | Self::UsersSupport
@@ -140,6 +143,7 @@ impl Permission {
             | Self::MailQueueManage
             | Self::BillingManage
             | Self::PlansManage
+            | Self::PlansAssign
             | Self::WalletsManage
             | Self::ApiKeysManage
             | Self::BrandingManage

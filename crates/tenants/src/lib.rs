@@ -145,6 +145,24 @@ impl SuspensionReason {
             .find(|reason| reason.as_str() == text)
             .ok_or(TenantError::Data("suspension reason"))
     }
+
+    /// Why another reason cannot take the place of this one. Otherwise whoever
+    /// lifts the new one would free somebody who was blocked for abuse.
+    pub fn stays(self, next: Self) -> Option<&'static str> {
+        (self == Self::Abuse && next != Self::Abuse).then_some(
+            "This is suspended for abuse, and another reason cannot replace that. Restore it \
+             first.",
+        )
+    }
+
+    /// Why `actor` cannot end a suspension for this reason. As with
+    /// [`Permission::AbuseManage`], a program or a stolen key must not.
+    pub fn needs_a_person(self, actor: &Identity) -> Option<&'static str> {
+        (self == Self::Abuse && actor.session().is_none()).then_some(
+            "This is suspended for abuse. Only somebody who is signed in can end that, not an API \
+             key.",
+        )
+    }
 }
 
 /// Fields to change; `None` leaves one as it is and an empty contact removes it.
@@ -206,9 +224,19 @@ struct Current {
     status: TenantStatus,
     /// Authority of whoever suspended or closed it.
     rank: Option<i16>,
+    /// Also kept by a customer that was closed afterwards.
+    reason: Option<SuspensionReason>,
 }
 
 impl Current {
+    fn read(status: &str, rank: Option<i16>, reason: Option<&str>) -> Result<Self, TenantError> {
+        Ok(Self {
+            status: TenantStatus::parse(status)?,
+            rank,
+            reason: reason.map(SuspensionReason::parse).transpose()?,
+        })
+    }
+
     /// Whether `actor` may replace this status.
     fn may_change(&self, actor: &Identity) -> Result<(), TenantError> {
         if self.rank.is_some_and(|rank| rank > actor.authority()) {
@@ -219,11 +247,23 @@ impl Current {
         Ok(())
     }
 
-    fn may_suspend(&self, actor: &Identity) -> Result<(), TenantError> {
+    fn may_suspend(&self, actor: &Identity, next: SuspensionReason) -> Result<(), TenantError> {
         if self.status == TenantStatus::Closed {
             return Err(TenantError::Conflict("This is closed. Restore it first."));
         }
-        self.may_change(actor)
+        self.may_change(actor)?;
+        match self.reason.and_then(|reason| reason.stays(next)) {
+            Some(why) => Err(TenantError::Conflict(why)),
+            None => Ok(()),
+        }
+    }
+
+    fn may_restore(&self, actor: &Identity) -> Result<(), TenantError> {
+        self.may_change(actor)?;
+        match self.reason.and_then(|reason| reason.needs_a_person(actor)) {
+            Some(why) => Err(TenantError::Forbidden(why)),
+            None => Ok(()),
+        }
     }
 }
 

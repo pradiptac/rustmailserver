@@ -101,6 +101,7 @@ impl Scene {
 
     /// An import of old mail, and lines of the mail log.
     async fn moved_in(&self) {
+        crate::charging::plan(&self.w).await;
         for sql in [
             "INSERT INTO imports.jobs (id, customer_id, domain_id, provider, protocol, host, port)
              SELECT uuidv7(), customer_id, id, 'imap', 'imap', 'imap.quillon.example', 993
@@ -112,6 +113,9 @@ impl Scene {
             "INSERT INTO imports.folders (import_mailbox_id, customer_id, name, path, generation)
              SELECT id, $1, 'Zorbax/' || n, ARRAY['Zorbax', n::text], 1
              FROM imports.mailboxes, generate_series(1, 3) n WHERE customer_id = $1",
+            "INSERT INTO billing.given_plans (customer_id, plan_id, mailboxes)
+             SELECT $1, id, 300 FROM billing.plans LIMIT 1",
+            "UPDATE customer.customers SET external_id = 'quillon-1' WHERE id = $1",
             "INSERT INTO imports.microsoft_tenants (customer_id, tenant) VALUES ($1, uuidv7())",
             "INSERT INTO mail.mailbox_absences (mailbox_id, customer_id, subject, body)
              SELECT id, $1, 'Zorbax is away', 'Ask Quillon' FROM mail.mailboxes

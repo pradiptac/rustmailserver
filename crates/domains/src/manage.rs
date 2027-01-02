@@ -544,7 +544,7 @@ impl Domains {
         Ok(domain)
     }
 
-    /// Suspending again replaces the reason and, if the caller stands higher,
+    /// Suspending again replaces the reason, except abuse, and, if the caller stands higher,
     /// who can lift it.
     pub async fn suspend(
         &self,
@@ -569,6 +569,13 @@ impl Domains {
             }
         }
         may_lift(actor, rank)?;
+        if let Some(why) = before
+            .domain
+            .suspension_reason
+            .and_then(|old| old.stays(reason))
+        {
+            return Err(DomainError::Conflict(why));
+        }
         sqlx::query!(
             "UPDATE mail.domains
              SET suspension_reason = $2, suspension_rank = $3, suspended_with_main = false,
@@ -594,10 +601,13 @@ impl Domains {
         let mut tx = self.begin(actor, Permission::DomainsManage).await?;
         let (before, rank) = target(&mut tx, id).await?;
         not_a_customer(actor)?;
-        if before.domain.suspension_reason.is_none() {
+        let Some(reason) = before.domain.suspension_reason else {
             return Ok(before);
-        }
+        };
         may_lift(actor, rank)?;
+        if let Some(why) = reason.needs_a_person(actor) {
+            return Err(DomainError::Forbidden(why));
+        }
         refuse_while_moving(tx.conn(), id.as_uuid()).await?;
         second::refuse_with_main(&mut tx, id).await?;
         sqlx::query!(

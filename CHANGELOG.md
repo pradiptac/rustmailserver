@@ -2,6 +2,14 @@
 
 The version is in `Cargo.toml`. The API, the workers and the portals show the same number. The middle number is the development phase; the last one is raised with every release within a phase.
 
+## 0.15.0
+
+Another portal can sell and bill, and companies set rules for their mail.
+
+**Repaired**
+
+- Whoever was suspended for abuse could come free by a bill. A suspension for another reason replaced the one for abuse, and restoring then ended both, for resellers, customers, domains and mailboxes. Now abuse stays the reason until somebody restores it, and only a person who is signed in can do that. An API key gets `403`.
+
 ## 0.14.0
 
 Stricter sign-in, phones and a new look.

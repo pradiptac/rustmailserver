@@ -128,6 +128,8 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 | `billing.prices` | Per plan, interval, seller and, if wanted, single buyer. Never changed, only ended; one current price each |
 | `billing.subscriptions` | At most one per customer that has not ended. `next_*`: ordered for the next period. `version` counts every change; an open payment belongs to one version. `notices`: messages sent about this period. Worker columns as for domains |
 | `billing.subscription_prices` | What each level was sold the running period at |
+| `billing.given_plans` | If another portal sells: the plan of a customer, without price or end. With `reseller_id` it is a share of that reseller's total. Goes before a subscription |
+| `billing.reseller_totals` | Mailboxes and storage that a reseller divides among its customers, a master also among its resellers. What is given away counts, not what is used |
 | `billing.charges` | One per level, with tax. Unique per subscription, seller and reference, such as `renewal:2026-04-01`, so nothing is charged twice |
 | `reseller.reseller_wallets` | Balance and credit limit. Opened by a trigger with each reseller |
 | `reseller.wallet_ledger` | Append-only. Balance before and after, unique reference per kind, unique `request_key` |

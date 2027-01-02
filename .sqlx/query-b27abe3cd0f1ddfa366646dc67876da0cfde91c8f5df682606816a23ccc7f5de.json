@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT status, status_rank FROM reseller.resellers WHERE id = $1 FOR UPDATE",
+  "query": "SELECT status, status_rank, suspension_reason FROM reseller.resellers\n         WHERE id = $1 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,17 @@
             "name": "status_rank"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "suspension_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.resellers",
+            "name": "suspension_reason"
+          }
+        }
       }
     ],
     "parameters": {
@@ -33,8 +44,9 @@
     },
     "nullable": [
       false,
+      true,
       true
     ]
   },
-  "hash": "8eeb80dfb08cbf0d23237c93ab11c90ae12fb4621683c055c2da45feca01dc84"
+  "hash": "b27abe3cd0f1ddfa366646dc67876da0cfde91c8f5df682606816a23ccc7f5de"
 }

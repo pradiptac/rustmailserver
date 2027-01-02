@@ -75,6 +75,7 @@ impl TryFrom<Row> for Reseller {
             suspension_reason: row
                 .suspension_reason
                 .as_deref()
+                .filter(|_| row.status == "suspended")
                 .map(SuspensionReason::parse)
                 .transpose()?,
             created_at: row.created_at,
@@ -167,7 +168,8 @@ async fn target(
     // Lock first: what is read afterwards is then current. Row-level security
     // already limits this statement to the scope.
     let row = sqlx::query!(
-        "SELECT status, status_rank FROM reseller.resellers WHERE id = $1 FOR UPDATE",
+        "SELECT status, status_rank, suspension_reason FROM reseller.resellers
+         WHERE id = $1 FOR UPDATE",
         id
     )
     .fetch_optional(tx.conn())
@@ -179,10 +181,11 @@ async fn target(
             "You cannot change your own organization here. Ask whoever is above it.",
         ));
     }
-    let current = Current {
-        status: TenantStatus::parse(&row.status)?,
-        rank: row.status_rank,
-    };
+    let current = Current::read(
+        &row.status,
+        row.status_rank,
+        row.suspension_reason.as_deref(),
+    )?;
     Ok((find(tx, actor, id).await?, current, tenant))
 }
 
@@ -318,7 +321,7 @@ impl Tenants {
     }
 
     /// Stops sign-in for everyone in and below the reseller. Suspending again
-    /// replaces the reason and, if the caller stands higher, who can lift it.
+    /// replaces the reason, except abuse, and, if the caller stands higher, who can lift it.
     pub async fn suspend_reseller(
         &self,
         actor: &Identity,
@@ -328,7 +331,7 @@ impl Tenants {
     ) -> Result<Reseller, TenantError> {
         let mut tx = self.begin(actor, Permission::ResellersManage).await?;
         let (_, current, tenant) = target(&mut tx, actor, id).await?;
-        current.may_suspend(actor)?;
+        current.may_suspend(actor, reason)?;
         let status = (TenantStatus::Suspended, Some(reason));
         let entry = Entry {
             actor,
@@ -354,7 +357,7 @@ impl Tenants {
         if current.status == TenantStatus::Active {
             return Ok(reseller);
         }
-        current.may_change(actor)?;
+        current.may_restore(actor)?;
         if let Some(parent) = reseller.parent {
             open_parent(&mut tx, parent).await?;
         }
@@ -443,7 +446,8 @@ async fn insert(
     Ok(())
 }
 
-/// Stores the status with its audit entry.
+/// Stores the status with its audit entry. Closing keeps the reason of a
+/// suspension, as with customers.
 async fn set_status(
     mut tx: ScopedTx,
     entry: &Entry<'_>,
@@ -455,7 +459,8 @@ async fn set_status(
     let rank = (status != TenantStatus::Active).then(|| entry.actor.authority());
     sqlx::query!(
         "UPDATE reseller.resellers
-         SET status = $2, suspension_reason = $3, status_rank = $4, updated_at = now()
+         SET status = $2, status_rank = $4, updated_at = now(),
+             suspension_reason = CASE WHEN $2 = 'closed' THEN suspension_reason ELSE $3 END
          WHERE id = $1",
         id,
         status.as_str(),

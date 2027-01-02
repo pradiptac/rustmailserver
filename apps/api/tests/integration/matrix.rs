@@ -2327,6 +2327,7 @@ const SUPER: &[&str] = &[
     PLATFORM_WALLETS,
     "branding:manage",
     PLATFORM_BRANDS,
+    "plans:assign",
     "plans:manage",
     CATALOGUE,
     SELLER,

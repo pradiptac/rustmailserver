@@ -267,16 +267,18 @@ async fn target(
     // hold a mailbox that a change of the status needs. Row-level security
     // already limits this statement to the scope.
     let row = sqlx::query!(
-        "SELECT status, status_rank FROM customer.customers WHERE id = $1 FOR NO KEY UPDATE",
+        "SELECT status, status_rank, suspension_reason FROM customer.customers
+         WHERE id = $1 FOR NO KEY UPDATE",
         id
     )
     .fetch_optional(tx.conn())
     .await?
     .ok_or(TenantError::NotFound)?;
-    let current = Current {
-        status: TenantStatus::parse(&row.status)?,
-        rank: row.status_rank,
-    };
+    let current = Current::read(
+        &row.status,
+        row.status_rank,
+        row.suspension_reason.as_deref(),
+    )?;
     let customer = find(tx, actor, id).await?;
     if customer.erase_requested_at.is_some() {
         return Err(TenantError::Conflict(
@@ -463,7 +465,7 @@ impl Tenants {
     }
 
     /// Stops sign-in for the customer's users. Suspending again replaces the
-    /// reason and, if the caller stands higher, who can lift it.
+    /// reason, except abuse, and, if the caller stands higher, who can lift it.
     pub async fn suspend_customer(
         &self,
         actor: &Identity,
@@ -473,7 +475,7 @@ impl Tenants {
     ) -> Result<Customer, TenantError> {
         let mut tx = self.begin(actor, Permission::CustomersManage).await?;
         let (_, current) = target(&mut tx, actor, id).await?;
-        current.may_suspend(actor)?;
+        current.may_suspend(actor, reason)?;
         let status = (TenantStatus::Suspended, Some(reason));
         let detail = json!({"reason": reason});
         let entry = entry(actor, id, client);
@@ -496,7 +498,7 @@ impl Tenants {
         if current.status == TenantStatus::Active {
             return Ok(customer);
         }
-        current.may_change(actor)?;
+        current.may_restore(actor)?;
         if let Some(reseller) = customer.reseller {
             open_parent(&mut tx, reseller).await?;
         }
@@ -665,16 +667,18 @@ impl Tenants {
 /// so it needs the same authority as lifting the suspension.
 async fn may_leave(tx: &mut ScopedTx, actor: &Identity, reseller: Uuid) -> Result<(), TenantError> {
     let row = sqlx::query!(
-        "SELECT status, status_rank FROM reseller.resellers WHERE id = $1 FOR SHARE",
+        "SELECT status, status_rank, suspension_reason FROM reseller.resellers
+         WHERE id = $1 FOR SHARE",
         reseller
     )
     .fetch_one(tx.conn())
     .await?;
-    let current = Current {
-        status: TenantStatus::parse(&row.status)?,
-        rank: row.status_rank,
-    };
-    current.may_change(actor)
+    let current = Current::read(
+        &row.status,
+        row.status_rank,
+        row.suspension_reason.as_deref(),
+    )?;
+    current.may_restore(actor)
 }
 
 /// Stores the status with its audit entry. Closing keeps the reason

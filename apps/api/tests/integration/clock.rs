@@ -669,6 +669,12 @@ const LEFT_ALONE: &[(&str, &str)] = &[
     ("imports.microsoft_tenants", "consented_at"),
     ("imports.switch", "stopped_at"),
     ("billing.document_file_work", "done_at"),
+    // Blocked or not is all that counts, and a given plan has no end.
+    ("billing.given_plans", "created_at updated_at"),
+    (
+        "billing.reseller_totals",
+        "blocked_at created_at updated_at",
+    ),
     ("billing.payment_requests", "created_at paid_at"),
     ("billing.payment_webhooks", "received_at"),
     ("billing.plans", "created_at updated_at"),

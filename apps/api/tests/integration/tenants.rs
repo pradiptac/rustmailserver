@@ -3,7 +3,10 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::world::{Call, Home, PASSWORD, Reply, User, World, link_token, random_ip};
+use crate::{
+    matrix::active_domain,
+    world::{Call, Home, PASSWORD, Reply, User, World, link_token, random_ip},
+};
 
 async fn get(w: &World, token: &str, path: &str) -> Reply {
     let path = format!("/api/v1/{path}");
@@ -586,7 +589,7 @@ async fn the_reason_of_a_suspension_is_shown_until_it_ends() {
             json!([one.data()["status"], one.data()["suspension_reason"]])
         };
         assert_eq!(shown().await, json!(["active", null]));
-        for reason in ["billing", "abuse", "admin"] {
+        for reason in ["billing", "admin", "abuse"] {
             suspend(&w, &platform, &path, reason).await.expect(200);
             assert_eq!(shown().await, json!(["suspended", reason]));
         }
@@ -617,6 +620,68 @@ async fn the_reason_of_a_suspension_is_shown_until_it_ends() {
         assert_eq!(entries[1]["detail"]["reason"], "abuse");
         assert_eq!(entries[5]["detail"]["reason"], "billing");
     }
+}
+
+/// Otherwise a program that stops a company for an unpaid bill and lets it go
+/// again would free whoever was blocked for abuse in between.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn another_reason_does_not_replace_abuse_and_a_key_does_not_end_it() {
+    let w = World::new().await;
+    let tree = w.tree().await;
+    let boss = w.user(Home::Platform, "SUPER_ADMIN").await;
+    let platform = w.sign_in(&boss).await;
+    let all = [
+        "customers:manage",
+        "resellers:manage",
+        "domains:manage",
+        "mailboxes:manage",
+    ];
+    let key = w.api_key(boss.id, &all).await;
+    let node = w.check_node().await;
+    let domain = active_domain(&w, tree.customer, node).await;
+    let name: String = sqlx::query_scalar("SELECT name FROM mail.domains WHERE id = $1")
+        .bind(domain)
+        .fetch_one(&w.root)
+        .await
+        .unwrap();
+    let body = json!({"address": format!("anna@{name}"), "password": PASSWORD});
+    let made = post(&w, &platform, "mailboxes", body).await.expect(202);
+    let mailbox = made.data()["id"].as_str().unwrap().to_owned();
+    let empty = w.reseller(Some(tree.master)).await;
+    for path in [
+        format!("mailboxes/{mailbox}"),
+        format!("domains/{domain}"),
+        format!("customers/{}", tree.customer),
+        format!("resellers/{empty}"),
+    ] {
+        suspend(&w, &platform, &path, "abuse").await.expect(200);
+        for credential in [&platform, &key] {
+            for reason in ["billing", "admin"] {
+                suspend(&w, credential, &path, reason)
+                    .await
+                    .expect_error(409, "CONFLICT");
+            }
+            suspend(&w, credential, &path, "abuse").await.expect(200);
+        }
+        restore(&w, &key, &path)
+            .await
+            .expect_error(403, "FORBIDDEN");
+        let shown = get(&w, &platform, &path).await.expect(200);
+        assert_eq!(shown.data()["suspension_reason"], "abuse", "{path}");
+        // Someone who is signed in ends it. What a key suspended, a key can let go.
+        restore(&w, &platform, &path).await.expect(200);
+        suspend(&w, &key, &path, "billing").await.expect(200);
+        restore(&w, &key, &path).await.expect(200);
+    }
+    // Closing in between hides the reason, but does not end it.
+    let path = format!("customers/{}", tree.customer);
+    suspend(&w, &platform, &path, "abuse").await.expect(200);
+    close(&w, &platform, &path).await.expect(200);
+    restore(&w, &key, &path)
+        .await
+        .expect_error(403, "FORBIDDEN");
+    restore(&w, &platform, &path).await.expect(200);
 }
 
 #[tokio::test]

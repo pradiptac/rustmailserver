@@ -1431,7 +1431,7 @@ impl Mailboxes {
         self.note(tx, actor, mailbox, client, action, detail).await
     }
 
-    /// Suspending again replaces the reason and, if the caller stands higher,
+    /// Suspending again replaces the reason, except abuse, and, if the caller stands higher,
     /// who can lift it.
     pub async fn suspend(
         &self,
@@ -1446,6 +1446,9 @@ impl Mailboxes {
         may_lift(actor, rank)?;
         if before.suspension_reason == Some(reason) && rank == Some(actor.authority()) {
             return Ok(before);
+        }
+        if let Some(why) = before.suspension_reason.and_then(|old| old.stays(reason)) {
+            return Err(MailboxError::Conflict(why));
         }
         sqlx::query!(
             "UPDATE mail.mailboxes SET suspension_reason = $2, suspension_rank = $3 WHERE id = $1",
@@ -1509,9 +1512,14 @@ impl Mailboxes {
                 .await?;
                 Action::MailboxDeletionCancelled
             }
-            _ if before.suspension_reason.is_none() => return Ok(before),
             _ => {
+                let Some(reason) = before.suspension_reason else {
+                    return Ok(before);
+                };
                 may_lift(actor, rank)?;
+                if let Some(why) = reason.needs_a_person(actor) {
+                    return Err(MailboxError::Forbidden(why));
+                }
                 sqlx::query!(
                     "UPDATE mail.mailboxes SET suspension_reason = NULL, suspension_rank = NULL
                      WHERE id = $1",

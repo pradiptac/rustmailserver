@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT status, status_rank FROM customer.customers WHERE id = $1 FOR NO KEY UPDATE",
+  "query": "SELECT status, status_rank, suspension_reason FROM reseller.resellers\n         WHERE id = $1 FOR SHARE",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "customer.customers",
+            "table": "reseller.resellers",
             "name": "status"
           }
         }
@@ -20,8 +20,19 @@
         "type_info": "Int2",
         "origin": {
           "Table": {
-            "table": "customer.customers",
+            "table": "reseller.resellers",
             "name": "status_rank"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "suspension_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.resellers",
+            "name": "suspension_reason"
           }
         }
       }
@@ -33,8 +44,9 @@
     },
     "nullable": [
       false,
+      true,
       true
     ]
   },
-  "hash": "3b373c305dd560e74caf60aa71e2e9ccf484e4f8d70bec8cde94bcae748e336f"
+  "hash": "22e037ac04cc1dd018dce3846657a3757f70550f182211c98764623b93f8dece"
 }

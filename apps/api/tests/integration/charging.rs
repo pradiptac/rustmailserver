@@ -11,9 +11,9 @@ use uuid::Uuid;
 
 use crate::world::{Tree, World};
 
-/// A subscription of the customer at the bottom of the tree.
-pub async fn subscription(w: &World, customer: Uuid) -> Uuid {
-    let (plan, id) = (Uuid::now_v7(), Uuid::now_v7());
+/// The smallest plan.
+pub async fn plan(w: &World) -> Uuid {
+    let plan = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO billing.plans (id, name, mailboxes, storage_bytes, domains, forwarders,
              aliases, api_access) VALUES ($1, $1::text, 5, 1073741824, 2, 3, 4, false)",
@@ -22,6 +22,12 @@ pub async fn subscription(w: &World, customer: Uuid) -> Uuid {
     .execute(&w.root)
     .await
     .unwrap();
+    plan
+}
+
+/// A subscription of the customer at the bottom of the tree.
+pub async fn subscription(w: &World, customer: Uuid) -> Uuid {
+    let (plan, id) = (plan(w).await, Uuid::now_v7());
     sqlx::query(
         "INSERT INTO billing.subscriptions (id, customer_id, plan_id, interval, status,
              period_start, period_end, anchor_day)
