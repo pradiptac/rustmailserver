@@ -34,7 +34,7 @@ pub use usage::{
 };
 
 use resellermail_auth::{Auth, normalize_email};
-use resellermail_core::{Client, CsvError, CustomerId, Page, ResellerId};
+use resellermail_core::{Client, CsvError, CustomerId, Page, Refusal, ResellerId};
 use resellermail_rbac::{Identity, Permission, RbacError, ScopedTx, Tenant, TenantKind};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -54,6 +54,9 @@ pub enum TenantError {
     /// Another customer or reseller has this number of the other portal. This is its ID.
     #[error("the external ID is taken")]
     ExternalIdTaken(Uuid),
+    /// A limit, with an error code of its own.
+    #[error(transparent)]
+    Limit(#[from] Refusal),
     /// Closed for the move to another mail server.
     #[error("{0}")]
     Moving(String),

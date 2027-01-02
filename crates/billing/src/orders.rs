@@ -6,7 +6,7 @@
 //! levels above the user go through [`Caller::explain`].
 
 use resellermail_audit::{Action, Event};
-use resellermail_core::{Client, CustomerId, Page, PageRequest, UserId};
+use resellermail_core::{Client, CustomerId, Page, PageRequest, Refusal, UserId};
 use resellermail_rbac::{
     Identity, Permission, ScopeFilter, ScopedTx, SystemTx, Tenant, TenantKind,
 };
@@ -24,7 +24,9 @@ use crate::{
     plans::{Contents, own_link},
     quote::{Wanted, is_more, lines, owed, owed_as},
     requests::{ForSubscription, Purpose, ask, withdraw},
-    subscriptions::{Open, Status, apply_change, begin_period, detail, end, lock_open, misfit},
+    subscriptions::{
+        Numbers, Open, Status, apply_change, begin_period, detail, end, lock_open, misfit,
+    },
 };
 
 /// When something that was ordered begins.
@@ -69,7 +71,7 @@ pub struct Quote {
     /// be renewed.
     pub renewal_minor: Option<i64>,
     /// Why this is not possible as long as the customer uses so much.
-    pub too_much: Option<&'static str>,
+    pub too_much: Option<String>,
 }
 
 /// A price without tax.
@@ -505,7 +507,7 @@ struct Outcome {
     lines: Vec<Line>,
     period: Period,
     owed_days: i64,
-    too_much: Option<&'static str>,
+    too_much: Option<Refusal>,
 }
 
 /// Makes a charge belong to one request: the same key with another content is
@@ -611,7 +613,8 @@ impl Caller {
             ));
         }
         is_offered(conn, wanted.plan).await?;
-        let too_much = misfit(conn, self.customer, wanted.plan, wanted.extra_mailboxes).await?;
+        let numbers = Numbers::Extra(wanted.extra_mailboxes);
+        let too_much = misfit(conn, self.customer, wanted.plan, numbers).await?;
         let period = Period::from(today(conn).await?, wanted.interval)?;
         let kind = ChargeKind::Start;
         // No price of a running period applies to a start.
@@ -739,7 +742,13 @@ impl Caller {
             lines: Vec::new(),
             period: Period::after(period.end, period.anchor, wanted.interval)?,
             owed_days: 0,
-            too_much: misfit(conn, self.customer, wanted.plan, wanted.extra_mailboxes).await?,
+            too_much: misfit(
+                conn,
+                self.customer,
+                wanted.plan,
+                Numbers::Extra(wanted.extra_mailboxes),
+            )
+            .await?,
         })
     }
 
@@ -793,7 +802,7 @@ impl Caller {
             period_end: outcome.period.end,
             owed_days: outcome.owed_days,
             renewal_minor,
-            too_much: outcome.too_much,
+            too_much: outcome.too_much.as_ref().map(|r| r.message.clone()),
         })
     }
 
@@ -994,8 +1003,8 @@ impl Billing {
         let outcome = caller
             .order(tx.conn(), open.as_ref(), wanted, &reference)
             .await?;
-        if let Some(message) = outcome.too_much {
-            return Err(BillingError::Conflict(message));
+        if let Some(refusal) = outcome.too_much {
+            return Err(refusal.into());
         }
         if caller.amount(&outcome.lines)? != amount {
             return Err(PRICE_CHANGED);

@@ -22,7 +22,9 @@ pub struct Subscriptions;
 impl From<BillingError> for TenantError {
     fn from(error: BillingError) -> Self {
         match error {
+            BillingError::NotFound => Self::NotFound,
             BillingError::Conflict(message) => Self::Conflict(message),
+            BillingError::Limit(refusal) => Self::Limit(refusal),
             BillingError::Database(error) => Self::Database(error),
             BillingError::Data(what) => Self::Data(what),
             _ => Self::Data("billing of a tenant"),

@@ -3,6 +3,7 @@ use resellermail_api_common::{ApiError, ErrorCode};
 use resellermail_auth::AuthError;
 use resellermail_billing::BillingError;
 use resellermail_brands::{BrandError, LogoError};
+use resellermail_core::{Refusal, RefusalKind};
 use resellermail_dns::CloudflareError;
 use resellermail_domains::DomainError;
 use resellermail_mail_engine::MailError;
@@ -111,6 +112,7 @@ impl From<UserError> for Failure {
             UserError::NotFound => not_found(),
             UserError::Forbidden(message) => ApiError::new(ErrorCode::Forbidden, message),
             UserError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
+            UserError::Limit(refusal) => refused(refusal),
             UserError::Invalid { field, message } => ApiError::invalid(field, message),
             UserError::Auth(error) => return error.into(),
             UserError::Rbac(error) => return error.into(),
@@ -139,6 +141,7 @@ impl From<DomainError> for Failure {
             DomainError::NotFound => not_found(),
             DomainError::Forbidden(message) => ApiError::new(ErrorCode::Forbidden, message),
             DomainError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
+            DomainError::Limit(refusal) => refused(refusal),
             DomainError::Moving(message) => ApiError::new(ErrorCode::Conflict, message),
             DomainError::Invalid { field, message } => ApiError::invalid(field, message),
             DomainError::Rbac(error) => return error.into(),
@@ -163,6 +166,7 @@ impl From<MailboxError> for Failure {
             MailboxError::NotFound => not_found(),
             MailboxError::Forbidden(message) => ApiError::new(ErrorCode::Forbidden, message),
             MailboxError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
+            MailboxError::Limit(refusal) => refused(refusal),
             MailboxError::Taken { field, message } => {
                 let mut error = ApiError::new(ErrorCode::Conflict, message.clone());
                 error.error.fields.insert(field.into(), message);
@@ -252,6 +256,7 @@ impl From<BillingError> for Failure {
             BillingError::NotFound => not_found(),
             BillingError::Forbidden(message) => ApiError::new(ErrorCode::Forbidden, message),
             BillingError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
+            BillingError::Limit(refusal) => refused(refusal),
             BillingError::Invalid { field, message } => ApiError::invalid(field, message),
             // Does not say whose, because that may be above the caller.
             BillingError::NoProfile(_) => ApiError::new(
@@ -375,6 +380,23 @@ impl From<RecoveryError> for Failure {
             other => Self(ApiError::internal(other)),
         }
     }
+}
+
+/// A limit, with the same code wherever it is met.
+fn refused(refusal: Refusal) -> ApiError {
+    let code = match refusal.kind {
+        RefusalKind::LimitReached => ErrorCode::LimitReached,
+        RefusalKind::DoesNotFit => ErrorCode::DoesNotFit,
+        RefusalKind::Unpaid => ErrorCode::Unpaid,
+        RefusalKind::NoPlan => ErrorCode::NoPlan,
+    };
+    let mut error = ApiError::new(code, refusal.message);
+    let fields = refusal.fields.into_iter();
+    error
+        .error
+        .fields
+        .extend(fields.map(|(limit, sentence)| (limit.into(), sentence)));
+    error
 }
 
 /// Also the answer for things that exist outside the caller's scope.

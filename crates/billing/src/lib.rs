@@ -14,6 +14,7 @@ pub mod credit_notes;
 pub mod documents;
 pub mod emails;
 pub mod files;
+pub mod given;
 pub mod gstin;
 pub mod money;
 pub mod orders;
@@ -38,7 +39,7 @@ use std::sync::Arc;
 
 use resellermail_audit::Action;
 use resellermail_auth::{Auth, AuthError};
-use resellermail_core::Client;
+use resellermail_core::{Client, Refusal};
 use resellermail_rbac::{Identity, Permission, RbacError, ScopedTx, Tenant};
 use resellermail_tenants::TenantError;
 use sqlx::PgConnection;
@@ -54,6 +55,9 @@ pub enum BillingError {
     Forbidden(&'static str),
     #[error("{0}")]
     Conflict(&'static str),
+    /// A limit, with an error code of its own.
+    #[error(transparent)]
+    Limit(#[from] Refusal),
     #[error("{message}")]
     Invalid {
         field: &'static str,
@@ -100,6 +104,7 @@ impl From<TenantError> for BillingError {
             TenantError::NotFound => Self::NotFound,
             TenantError::Forbidden(message) => Self::Forbidden(message),
             TenantError::Conflict(message) => Self::Conflict(message),
+            TenantError::Limit(refusal) => Self::Limit(refusal),
             TenantError::Moving(_) => Self::Conflict(
                 "A domain of this customer is being moved to another server. Try again in an hour.",
             ),

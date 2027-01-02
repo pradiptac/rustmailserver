@@ -15,7 +15,7 @@ use resellermail_audit::{Action, Event};
 use resellermail_auth::{
     Auth, AuthError, Notice, end_all_sessions, normalize_email, remove_mfa, revoke_all_api_keys,
 };
-use resellermail_core::{Client, Page, PageRequest, UserId};
+use resellermail_core::{Client, Page, PageRequest, Refusal, UserId};
 use resellermail_rbac::{Identity, Permission, RbacError, Role, ScopedTx, Tenant};
 use resellermail_tenants::{TenantError, TenantRef, resolve, resolve_customer, resolve_reseller};
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,9 @@ pub enum UserError {
     Forbidden(&'static str),
     #[error("{0}")]
     Conflict(&'static str),
+    /// A limit, with an error code of its own.
+    #[error(transparent)]
+    Limit(#[from] Refusal),
     #[error("{message}")]
     Invalid {
         field: &'static str,
@@ -52,6 +55,7 @@ impl From<TenantError> for UserError {
             TenantError::NotFound => Self::NotFound,
             TenantError::Forbidden(message) => Self::Forbidden(message),
             TenantError::Conflict(message) => Self::Conflict(message),
+            TenantError::Limit(refusal) => Self::Limit(refusal),
             TenantError::Moving(_) => Self::Conflict(
                 "A domain of this customer is being moved to another server. Try again in an hour.",
             ),

@@ -73,6 +73,17 @@ actions! {
     CustomerExported = "customer.exported", "security", "Exported a customer's data";
     CustomerMoved = "customer.moved", "admin", "Moved a customer here";
     CustomerMovedAway = "customer.moved_away", "admin", "Moved a customer away";
+    // If another portal sells. A plan comes from the platform, a share from the total of the
+    // reseller. None of them says from whom, because they move along with the customer.
+    CustomerPlanGiven = "customer.plan_given", "admin", "Gave a customer a plan";
+    CustomerPlanChanged = "customer.plan_changed", "admin", "Changed the plan of a customer";
+    CustomerPlanEnded = "customer.plan_ended", "admin", "Ended the plan of a customer";
+    CustomerShareGiven = "customer.share_given", "admin", "Gave a customer a share";
+    CustomerShareChanged = "customer.share_changed", "admin", "Changed the share of a customer";
+    CustomerShareEnded = "customer.share_ended", "admin", "Ended the share of a customer";
+    ResellerTotalGiven = "reseller.total_given", "admin", "Gave a reseller a total";
+    ResellerTotalChanged = "reseller.total_changed", "admin", "Changed the total of a reseller";
+    ResellerTotalEnded = "reseller.total_ended", "admin", "Ended the total of a reseller";
     DomainAdded = "domain.added", "admin", "Added a domain";
     DomainVerified = "domain.verified", "admin", "Domain ownership proven";
     DomainClaimExpired = "domain.claim_expired", "admin", "Domain removed, never proven";

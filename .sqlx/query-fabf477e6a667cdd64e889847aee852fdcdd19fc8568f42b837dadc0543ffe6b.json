@@ -1,0 +1,131 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id AS \"customer!\",\n                  mail.counted_mailboxes(c.id, p.shared_mailboxes) AS \"mailboxes!\",\n                  CASE WHEN $6 THEN g.mailboxes ELSE coalesce($4::bigint, p.mailboxes + $3::bigint) END\n                      AS \"most_mailboxes!\",\n                  m.shared AS \"shared!\", p.shared_mailboxes::bigint AS \"most_shared!\",\n                  m.largest AS \"largest!\", p.storage_bytes AS \"most_largest!\",\n                  m.booked AS \"booked!\",\n                  CASE WHEN $6 THEN g.storage_bytes ELSE $5::bigint END AS most_booked,\n                  (SELECT count(*) FROM mail.domains\n                   WHERE customer_id = c.id AND status <> 'deleted') AS \"domains!\",\n                  p.domains::bigint AS \"most_domains!\",\n                  coalesce((SELECT max(n) FROM (\n                      SELECT count(*) AS n FROM mail.mail_forwarders\n                      WHERE customer_id = c.id AND status <> 'deleted'\n                          AND local_part NOT IN ('postmaster', 'abuse')\n                      GROUP BY domain_id) f), 0) AS \"forwarders!\",\n                  p.forwarders::bigint AS \"most_forwarders!\",\n                  coalesce((SELECT max(n) FROM (\n                      SELECT count(*) AS n FROM mail.addresses\n                      WHERE customer_id = c.id AND alias GROUP BY mailbox_id) a), 0) AS \"aliases!\",\n                  p.aliases::bigint AS \"most_aliases!\"\n           FROM unnest($1::uuid[]) c (id)\n           JOIN billing.plans p ON p.id = $2\n           LEFT JOIN billing.given_plans g ON g.customer_id = c.id\n           CROSS JOIN LATERAL (\n               SELECT count(*) FILTER (WHERE kind = 'shared') AS shared,\n                      coalesce(max(quota_bytes), 0) AS largest,\n                      coalesce(sum(quota_bytes), 0)::bigint AS booked\n               FROM mail.mailboxes WHERE customer_id = c.id AND status <> 'deleted') m\n           ORDER BY c.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "customer!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "mailboxes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "most_mailboxes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "shared!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "most_shared!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "largest!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "most_largest!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.plans",
+            "name": "storage_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "booked!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "most_booked",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "domains!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "most_domains!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "forwarders!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "most_forwarders!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "aliases!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "most_aliases!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "fabf477e6a667cdd64e889847aee852fdcdd19fc8568f42b837dadc0543ffe6b"
+}

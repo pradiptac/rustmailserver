@@ -73,7 +73,7 @@ pub use work::{CancelError, Lane, Worker, cancel_mail_of};
 use std::{borrow::Cow, collections::BTreeMap, sync::Arc};
 
 use resellermail_auth::{Auth, AuthError};
-use resellermail_core::{Client, CsvError, CustomerId};
+use resellermail_core::{Client, CsvError, CustomerId, Refusal};
 use resellermail_mail_engine::{AccountAccess, AccountUses};
 use resellermail_rbac::{Identity, Permission, RbacError, ScopedTx, Tenant};
 use resellermail_tenants::{SuspensionReason, TenantError};
@@ -104,6 +104,9 @@ pub enum MailboxError {
     Forbidden(&'static str),
     #[error("{0}")]
     Conflict(&'static str),
+    /// A limit, with an error code of its own.
+    #[error(transparent)]
+    Limit(#[from] Refusal),
     /// Somebody of the same customer has an address that was asked for.
     #[error("{message}")]
     Taken {
@@ -169,6 +172,7 @@ impl From<TenantError> for MailboxError {
             TenantError::NotFound => Self::NotFound,
             TenantError::Forbidden(message) => Self::Forbidden(message),
             TenantError::Conflict(message) => Self::Conflict(message),
+            TenantError::Limit(refusal) => Self::Limit(refusal),
             TenantError::Moving(message) => Self::Moving(message),
             TenantError::Invalid { field, message } => Self::Invalid { field, message },
             TenantError::Rbac(error) => Self::Rbac(error),
