@@ -62,6 +62,8 @@ fn route(method: &Method, path: &str) -> Option<Route> {
             | "/customers/{id}/sign-in-rules/mailboxes"
             | "/customers/{id}/sign-in-rules/phones"
             | "/customers/{id}/sign-in-rules/portal"
+            | "/customers/{id}/mail-rules"
+            | "/customers/{id}/mail-rules/senders"
             | "/domains/{id}"
             | "/domains/{id}/dmarc"
             | "/domains/{id}/unknown-recipients"

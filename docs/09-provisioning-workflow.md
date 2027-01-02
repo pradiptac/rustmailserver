@@ -271,6 +271,17 @@ Strangers write to `postmaster@` and `abuse@` when something is wrong with the m
 - **An automatic one cannot be deleted,** and deleting the customer's own one brings it back. They go only with the last mailbox or the domain, and do not count towards the limits of the plan, whoever made them.
 - **While a domain moves** nothing is changed; they are copied like all forwarding addresses.
 
+## Mail rules of a company
+
+Three loops in the provisioning worker write them (`crates/mailboxes/src/rules/work.rs`), so that one company with a server that hangs does not hold up the others.
+
+- **Whatever touches a rule asks for it again,** by triggers: a rule, a domain that comes, goes or moves, an address, a mailbox that is suspended or deleted, a hand-over. `mail.rules_due` gets a row; the worker writes the whole state of the company and removes the rows that it had seen before. So a killed worker repeats, and a change during the work is not lost.
+- **First to all servers, then `active`.** A server whose rules are older than version 4 gets nothing, and the state is `waiting`.
+- **Copies:** whoever takes over an address by a [hand-over](#somebody-leaves) is not the person whose mail was copied, so the copies end, and everybody concerned gets an email.
+- **Moves:** the new server has the rules before it gets the first email. The move waits for that before it closes the old one.
+- **Restore:** `after-restore` asks for the rules of all companies again.
+- **Erasure** removes them with the customer, and the worker takes them from the servers.
+
 ## Comparison
 
 The worker visits every mailbox and forwarding address at least once a day, mailboxes that are 75% full each hour (see [08](08-stalwart-integration.md#full-mailboxes)), and compares the mailboxes of every active domain once a day.

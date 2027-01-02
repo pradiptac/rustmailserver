@@ -18,9 +18,14 @@ const NOTICED: Duration = Duration::from_secs(8);
 /// Logos are served from here, by Bulwark on the host of the brand.
 const LOGOS: &str = "branding";
 /// What only administrators of Bulwark use. It is off as well: there is no
-/// password for it. The logos and the rules for users stay reachable.
+/// password for it. The logos, the rules for users and our add-on stay reachable.
 const CLOSED: &str = "PathRegexp(`(?i)^/+(admin|setup|connector|api/(setup|metrics|connector|admin))(/|$)`) \
-     && !PathPrefix(`/api/admin/branding/`) && !Path(`/api/admin/policy`)";
+     && !PathPrefix(`/api/admin/branding/`) && !Path(`/api/admin/policy`) \
+     && !((Method(`GET`) || Method(`HEAD`)) \
+     && PathRegexp(`^/api/admin/plugins/resellermail-warning/(bundle|bundle/signature|config)$`))";
+/// `policy.json` of Bulwark. Our add-on shows the notice about false names and cannot be turned
+/// off. Nobody can bring add-ons of his own.
+const POLICY: &str = r#"{"features":{"pluginsEnabled":true,"pluginsUploadEnabled":false},"forceEnabledPlugins":["resellermail-warning"]}"#;
 /// The webmail has one address for this link, and each brand a portal of its own.
 const SECURITY: &str = "Path(`/mailbox-security`)";
 const MAIL: &str = "(Path(`/jmap`) || PathPrefix(`/jmap/`) || Path(`/.well-known/jmap`))";
@@ -386,6 +391,10 @@ async fn write(
     let old_proxy = read(&proxy);
     let logos = settings.config_dir.join(LOGOS);
     write_logos(&logos, sites)?;
+    let policy = settings.config_dir.join("policy.json");
+    if read(&policy) != POLICY {
+        replace(&policy, POLICY)?;
+    }
     if read(&config) == new_config {
         if old_proxy == new_proxy {
             return Ok(false);
@@ -740,6 +749,8 @@ mod tests {
         write(&settings, None, &both, Duration::ZERO).await.unwrap();
         assert_eq!(state(), (true, true));
         assert!(logo());
+        assert_eq!(read("webmail/policy.json"), POLICY);
+        serde_json::from_str::<Value>(POLICY).unwrap();
         let _ = tokio::time::timeout(soon, write(&settings, None, &main_only, long)).await;
         assert_eq!(state(), (true, false));
         write(&settings, None, &main_only, Duration::ZERO)

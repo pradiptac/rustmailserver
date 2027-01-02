@@ -182,7 +182,9 @@ impl From<MailboxError> for Failure {
                 error.error.fields.extend(fields);
                 error
             }
-            MailboxError::Moving(message) => ApiError::new(ErrorCode::Conflict, message),
+            MailboxError::Moving(message) | MailboxError::InTheWay(message) => {
+                ApiError::new(ErrorCode::Conflict, message)
+            }
             MailboxError::Invalid { field, message } => ApiError::invalid(field, message),
             MailboxError::SignInsNotKnown(first) => ApiError::invalid(
                 "unused_since",

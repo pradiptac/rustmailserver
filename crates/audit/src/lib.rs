@@ -134,6 +134,11 @@ actions! {
     MailboxTwoStepSet = "mailbox.two_step_set", "security", "Owner set up two-step sign-in of a mailbox";
     MailboxTwoStepOff = "mailbox.two_step_off", "security", "Owner turned two-step sign-in of a mailbox off";
     MailboxTwoStepLink = "mailbox.two_step_link", "security", "Made a link to set up two-step sign-in of a mailbox";
+    MailboxCopiesChanged = "mailbox.copies_changed", "security", "Changed who gets copies of the mail of a mailbox";
+    MailRulesChanged = "mail_rules.changed", "admin", "Changed the mail rules of a company";
+    MailRulesOff = "mail_rules.off", "admin", "Switched off a part of the mail rules of a company";
+    MailRulesSenderAdded = "mail_rules.sender_added", "admin", "Blocked or allowed a sender";
+    MailRulesSenderRemoved = "mail_rules.sender_removed", "admin", "Took a sender off the blocked or allowed ones";
     MailboxRecoveryCodeUsed = "mailbox.recovery_code_used", "security", "Owner used a recovery code of a mailbox";
     MailboxAppPasswordCreated = "mailbox.app_password_created", "security", "Owner made an app password";
     MailboxAppPasswordRemoved = "mailbox.app_password_removed", "security", "Owner removed an app password";

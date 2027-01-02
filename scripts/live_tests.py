@@ -235,7 +235,8 @@ def mail_comes_here(domain):
 
     found = ask("x:Domain/query", {"filter": {"name": domain}})["ids"][0]
     ask("x:Domain/set", {"update": {found: {"allowRelaying": False}}})
-    entries = ask("x:MemoryLookupKeyValue/get", {"ids": None})["list"]
+    found = ask("x:MemoryLookupKeyValue/query", {"filter": {"namespace": "elsewhere"}, "limit": 500})["ids"]
+    entries = ask("x:MemoryLookupKeyValue/get", {"ids": found})["list"]
     entry = [one["id"] for one in entries if (one["namespace"], one["key"]) == ("elsewhere", domain)]
     ask("x:MemoryLookupKeyValue/set", {"destroy": entry})
     ask("x:Action/set", {"create": {"new": {"@type": "ReloadLookupStores"}}})

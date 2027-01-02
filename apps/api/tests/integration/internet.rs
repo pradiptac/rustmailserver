@@ -21,6 +21,11 @@ use uuid::Uuid;
 /// Name and type of a record.
 type Key = (String, &'static str);
 
+/// As the real server writes them, and no two alike.
+fn account_id() -> String {
+    id_text(u64::try_from(Uuid::new_v4().as_u128() >> 72).unwrap())
+}
+
 #[derive(Default)]
 pub struct Zones {
     /// What each of the two resolvers sees.
@@ -516,6 +521,8 @@ pub struct FakeEngine {
     /// What it calls a list, by the ID of the list.
     pub hidden_names: Mutex<BTreeMap<Uuid, HiddenName>>,
     pub lookups: Mutex<Lookups>,
+    /// Rules of companies for their mail, by domain.
+    pub company_rules: Mutex<BTreeMap<String, RuleEntries>>,
     /// The server was set up with an older version.
     pub old_rules: Mutex<bool>,
     /// DKIM keys that exist so far.
@@ -881,6 +888,31 @@ impl MailEngine for FakeEngine {
         self.called("lookups".into())?;
         Ok(self.lookups.lock().unwrap().clone())
     }
+    async fn set_company_rules(
+        &self,
+        domains: &BTreeMap<String, DomainRules>,
+    ) -> Result<(), MailError> {
+        let names: Vec<&str> = domains.keys().map(String::as_str).collect();
+        self.called(format!("rules {}", names.join(" ")))?;
+        for (domain, rules) in domains {
+            let entries = rules.entries(domain)?;
+            if !entries.is_empty() {
+                self.needs_rules()?;
+            }
+            let mut known = self.company_rules.lock().unwrap();
+            if entries.is_empty() {
+                known.remove(domain);
+            } else {
+                known.insert(domain.clone(), entries);
+            }
+        }
+        self.answer().await;
+        Ok(())
+    }
+    async fn company_rules(&self) -> Result<BTreeMap<String, RuleEntries>, MailError> {
+        self.called("company rules".into())?;
+        Ok(self.company_rules.lock().unwrap().clone())
+    }
     async fn create_account(
         &self,
         request: CreateAccountRequest,
@@ -891,7 +923,7 @@ impl MailEngine for FakeEngine {
             let mut accounts = self.accounts.lock().unwrap();
             let created = !accounts.contains_key(&address);
             let account = accounts.entry(address.clone()).or_insert_with(|| Account {
-                id: Uuid::new_v4().to_string(),
+                id: account_id(),
                 new_for: Some(request.owner_ref),
                 password: request.password.expose_secret().into(),
                 settings: AccountSettings {
@@ -1205,7 +1237,7 @@ impl MailEngine for FakeEngine {
         let made = {
             let mut accounts = self.accounts.lock().unwrap();
             let account = accounts.entry(address.clone()).or_insert_with(|| Account {
-                id: Uuid::new_v4().to_string(),
+                id: account_id(),
                 new_for: Some(request.owner_ref),
                 password: String::new(),
                 settings: AccountSettings {
@@ -1442,7 +1474,7 @@ impl Owners for FakeOwners {
         }
         found.places -= 1;
         assert_eq!(found.settings.networks, new.networks);
-        let id = Uuid::new_v4().to_string();
+        let id = account_id();
         found.credentials.push(AccountCredential {
             id: id.clone(),
             kind: CredentialKind::AppPassword,

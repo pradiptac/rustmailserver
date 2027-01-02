@@ -69,6 +69,8 @@ pub struct MailboxFileParams {
     awaiting_password: Option<bool>,
     /// Mailboxes of people by two-step sign-in. `missing`: neither set up, nor locked, nor exempt.
     two_step: Option<TwoStepFilter>,
+    /// Only those that are for the inside of the company, or only the others.
+    inside_only: Option<bool>,
 }
 
 /// Mailboxes in your scope as a CSV file of at most 100,000 lines.
@@ -102,6 +104,7 @@ pub async fn mailboxes(
         absence: params.absence.unwrap_or_default(),
         awaiting_password: params.awaiting_password.unwrap_or_default(),
         two_step: params.two_step,
+        inside_only: params.inside_only,
     };
     let file = state.mailboxes.export(&actor, &filter, &client).await?;
     // Several of them lie in one folder.

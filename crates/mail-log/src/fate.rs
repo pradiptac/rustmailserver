@@ -104,6 +104,12 @@ pub enum Reason {
     Duplicate,
     /// Cancelled, because the mailbox must not send any more.
     SendingStopped,
+    /// By a rule of the recipient's company, as the next two.
+    RuleBlockedSender,
+    /// A kind of file that the company does not accept or send.
+    RuleAttachment,
+    /// The mailbox writes only to people of its company, and gets mail only from them.
+    RuleInsideOnly,
 }
 
 texts!(Reason {
@@ -119,6 +125,9 @@ texts!(Reason {
     Folder = "folder",
     Duplicate = "duplicate",
     SendingStopped = "sending_stopped",
+    RuleBlockedSender = "rule_blocked_sender",
+    RuleAttachment = "rule_attachment",
+    RuleInsideOnly = "rule_inside_only",
 });
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

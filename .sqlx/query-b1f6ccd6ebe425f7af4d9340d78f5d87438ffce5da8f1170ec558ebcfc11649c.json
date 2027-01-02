@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM mail.rules_due r\n                          JOIN infrastructure.mail_moves m ON m.customer_id = r.customer_id\n                          WHERE m.id = $1 AND ($2::float8 IS NULL\n                              OR r.created_at > now() - make_interval(secs => $2))) AS \"missing!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "missing!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b1f6ccd6ebe425f7af4d9340d78f5d87438ffce5da8f1170ec558ebcfc11649c"
+}

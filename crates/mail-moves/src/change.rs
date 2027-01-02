@@ -254,6 +254,25 @@ async fn lock_all(conn: &mut PgConnection, domains: &[Uuid]) -> Result<(), sqlx:
     Ok(())
 }
 
+/// Whether the mail rules of the company still have to be written to a mail server, so that the
+/// new one could let pass what it must not. With `at_most`, in seconds, older work does not count.
+pub(crate) async fn rules_missing(
+    conn: &mut PgConnection,
+    move_id: Uuid,
+    at_most: Option<f64>,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM mail.rules_due r
+                          JOIN infrastructure.mail_moves m ON m.customer_id = r.customer_id
+                          WHERE m.id = $1 AND ($2::float8 IS NULL
+                              OR r.created_at > now() - make_interval(secs => $2))) AS "missing!""#,
+        move_id,
+        at_most
+    )
+    .fetch_one(conn)
+    .await
+}
+
 /// Closes the domains, all or none, after [`lock`]. `false`: somebody still works on one.
 pub(crate) async fn close(
     conn: &mut PgConnection,

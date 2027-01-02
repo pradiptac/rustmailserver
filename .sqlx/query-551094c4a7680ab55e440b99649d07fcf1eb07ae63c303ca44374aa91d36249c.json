@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.rules_due (customer_id)\n                 SELECT DISTINCT r.customer_id FROM mail.rules r\n                 JOIN mail.domains d ON d.customer_id = r.customer_id\n                 WHERE d.name = ANY ($1) AND d.status <> 'deleted'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "551094c4a7680ab55e440b99649d07fcf1eb07ae63c303ca44374aa91d36249c"
+}

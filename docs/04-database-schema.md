@@ -231,6 +231,20 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 - **Days go as whole partitions.** `trace.drop_day(keep)` takes 7 to 180 days and nothing else, and only while the time is sure. `trace.make_days()` makes them a week ahead. The usage worker calls both every hour.
 - **`trace.erase(customer, most)`** deletes the rows of a customer, `true` while there are more. `customer.erase_step()` calls it.
 
+## Mail rules of a company (Phase 15)
+
+`0064_mail_rules.sql`. What they do is in [08](08-stalwart-integration.md#rules-of-a-company), how they get to the servers in [09](09-provisioning-workflow.md#mail-rules-of-a-company).
+
+| Table | Content |
+|---|---|
+| `mail.rules` | One row for each company that ever set something: footer, kinds of files, what happens with false names, strictness of the spam filter, and how far the worker is |
+| `mail.rule_senders` | Blocked and allowed senders, at most 500 of each kind |
+| `mail.rule_names` | Up to 20 protected names with the addresses that may use them |
+| `mail.rule_copies` | Who gets copies of whose mail, and in which direction |
+| `mail.rules_due` | Companies whose rules have to be written again. Rows are only added, by triggers, so nobody who changes a mailbox or a domain waits for it |
+
+`mail.mailboxes.inside_only` marks mailboxes that are only for the inside. A mailbox that is deleted leaves all copies. The automatic `postmaster@` and `abuse@` are not led into a mailbox for the inside.
+
 ## Usage (Phase 9)
 
 `tenant.usage_daily` (`0026_support_and_usage.sql`): domains, mailboxes and storage of each customer per day, kept for three years. A finished day never changes; a trigger refuses it. The one exception is `messages_sent`, filled in once an hour after the day has ended. It is empty when nobody's mail was counted on that day.

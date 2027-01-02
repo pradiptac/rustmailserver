@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM infrastructure.mail_nodes\n                              WHERE removed_at IS NULL AND rules_version < $1) AS \"old!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "old!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "551f9f27b8f788b59c3f62d47e38b7435077e0cd84be56707d1fa11c4fd9852b"
+}

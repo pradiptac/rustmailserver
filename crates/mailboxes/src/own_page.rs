@@ -40,6 +40,7 @@ use crate::{
     phone_profile::{self, PhoneProfileLink, PhoneSettings},
     phones::{self, PhoneServer, Phones},
     recovery::{owner_addresses, usable, within_budget_of},
+    rules::{CopiedTo, copied_to},
     told::Post,
 };
 
@@ -165,6 +166,9 @@ pub struct MailboxSecurity {
     pub recovery_hint: Option<String>,
     /// The mailbox can be opened only from the networks of the company.
     pub networks_limited: bool,
+    /// Who gets copies of what arrives here and is sent, set up by the company. To be shown
+    /// always, if it is not empty.
+    pub copied_to: Vec<CopiedTo>,
     pub app_passwords: Vec<AppPassword>,
     /// `false`: two-step sign-in has to be set up first.
     pub app_passwords_allowed: bool,
@@ -801,8 +805,10 @@ impl OwnPage {
         let post = Post::of(tx.conn(), self.auth.emails(), found.customer).await?;
         let webmail = &post.envelope.webmail;
         let about = phone_profile::about(&mut tx, found.id, &self.phones, webmail).await?;
+        let copied_to = copied_to(tx.conn(), found.id).await?;
         tx.commit().await?;
         Ok(MailboxSecurity {
+            copied_to,
             two_step: found.two_step,
             asked: found.asked(),
             due_at: found.due_at,

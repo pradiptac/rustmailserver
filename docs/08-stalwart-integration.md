@@ -151,6 +151,32 @@ Limits, events and rules count the account and are the same on 465 and 587. Port
 - **`lists`:** every list, with the domains whose people may write to it, after sign-in, or `*`. `list+anything@` is refused, because it would get past the limit: each list takes 30 messages an hour, by all its names together. The limit counts the hidden name.
 - **Invitations of the calendar** pass with the mailbox as sender. The server writes them itself.
 
+### Rules of a company
+
+The same two scripts of the server (`resellermail-sender` after the message, and one for each recipient) apply what a company sets for its mail. `stalwart_bootstrap.py sending` writes the scripts; its version is number 4 (`RULES` in `crates/mail-engine`). The provisioning worker writes the rules as `x:MemoryLookupKeyValue`, **one value for each company and domain** and not one for each entry: 1,000 objects instead of 500,000. At most 200,000 bytes each.
+
+| List | Value for a domain | What it does |
+|---|---|---|
+| `company` | all domains of the company, on all servers | who is a colleague |
+| `footers` | the text, and `html|<domain>` the same for HTML | added before the signature, so DKIM is right |
+| `blocked`, `allowed` | senders and domains | sender of the envelope and `From` |
+| `kinds` | endings | refuses a message with such an attachment |
+| `names`, `junk-names` | protected names with the addresses that may use them | header `X-Resellermail-Warning: name`, or a score for the spam filter |
+| `inside` | numbers and addresses of mailboxes | only colleagues |
+| `copies` | `in<number>=...`, `out<number>=...` | a copy for the supervisor |
+| `spam` | `gentle`, `strict` | a score for the spam filter |
+
+- **The check of the sender comes first and is the one of before.** `compare` in `scripts/test-rules.py` asks it and the rule of 0.14 (`scripts/test-rules-old.sieve`) the same questions and wants the same answers, except where the new one is stricter.
+- **If a script breaks,** nothing goes through unchecked: the script sets the sender of the envelope to one that a queue quota refuses, and only its last line sets the right one. The other server or program gets `451` and comes again.
+- **Written only when every mail server has version 4,** and then to all that have a domain of the company. Until all took it the state is `pending` or `waiting`. Compared every 24 hours, after each start, and after a restore.
+- **The footer** is added once, to text and HTML, and never inside the company unless it wants that. Not to signed or encrypted mail, and not to a calendar message alone.
+- **Attachments: only the names of the files count,** not what is in them. **Nobody looks into a ZIP file or into an email that is attached to an email:** `foreverypart` does not go in there.
+- **A blocked domain with an allowed address in it:** the address wins only if SPF or DMARC prove it. An allowed sender who is proven is never put into junk.
+- **Several companies in one message from outside:** if one has rules, the others get `452`, and the sending server comes again for them. So no rule of one company touches the mail of another.
+- **False names** are compared without capitals, order of the words, double spaces and letters that look alike. `junk` compares exactly, apart from capitals. Our webmail shows the header as a [notice](#webmail), other programs do not.
+- **Only inside:** checked at each recipient and at each sender. What a colleague passes on, and mail to a shared mailbox of which the person is a member, can still be read. The mailbox's own filters cannot send outside either, and nobody is told.
+- **Copies** are made for each side once. A supervisor whose mailbox is missing or closed never stops the mail of others.
+
 ## Where mail between customers goes
 
 A new customer keeps the old MX for some days. During this time all mail has to reach the same place.
@@ -272,6 +298,8 @@ What the events of 1.3.2 are like, recorded from a running server (`crates/mail-
 - **Warnings about countries** come from the same reports, see [11](11-security-assessment.md#countries-of-sign-ins).
 - **HTTP sign-ins** are remembered by the server for about an hour, so in the webmail "last sign-in" is exact to an hour. Whoever uses the same password in the webmail from another address within that hour is not in the list of sign-ins; wrong passwords always are.
 
+- **Mail that a rule of a company refused** never gets a `queueId`. The only event is `sieve.action-reject` with our own text, so the text names both sides at its end, and `crates/mail-log/src/refusal.rs` reads them. Only the first recipient is there, and the same again within a minute is one entry. A message that could not be checked (`451`) is not in the log.
+
 **What it cannot know:** mail that is refused at the door as junk, because the event names no recipient. And an address of ours that does not exist, written in the webmail: the server takes it without any event.
 
 If the server reports nothing for 11 minutes, although a sign of life comes every 5, or says itself that it dropped reports, people see a gap.
@@ -311,6 +339,8 @@ The JMAP endpoint serves mail and management. All 140 `x:*` objects of this vers
 **Busy times are closed.** `Principal/getAvailability` takes the number of any mailbox, and numbers are short and consecutive. The Community version takes all domains for one company, so it told everybody when somebody of another customer was busy (only the times). `x:Calendar.shareFreeBusy` is therefore off, for all mail servers and also within a company: the server has no setting per domain. A calendar that its owner shares stays readable. The live test asks across two customers.
 
 People with two-step sign-in get OAuth tokens instead: `sw1.<random>.<address>`. The client for this, `resellermail-webmail`, may only reach mail, contacts, calendars and files. Our page for owners has a client of its own, for one request at a time.
+
+**Notice about false names.** An add-on of ours (`infrastructure/webmail/addons`, 30 lines) reads the header `X-Resellermail-Warning` and lets the webmail show its own red notice above the email. The webmail itself stays unchanged: it loads add-ons from a folder and signs them with a key of ours for the browser. Nobody can switch this one off or add others. Not in the list of messages, because the list does not load headers. Whoever writes the header himself only warns about himself. `scripts/test-rules.py webmail` looks at it in a browser.
 
 How it is set up and updated: [10](10-docker-deployment.md#webmail).
 

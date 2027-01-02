@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE onward AS (\n               SELECT unnest($2::uuid[]) AS id\n               UNION SELECT c.to_mailbox_id FROM mail.rule_copies c JOIN onward o ON o.id = c.mailbox_id)\n           SELECT (SELECT count(*) FROM mail.mailboxes\n                   WHERE id = ANY ($2) AND customer_id = $1 AND state = 'active') AS \"active!\",\n                  EXISTS (SELECT 1 FROM mail.mailboxes\n                          WHERE id = ANY ($2) AND customer_id = $1 AND inside_only) AS \"inside!\",\n                  EXISTS (SELECT 1 FROM onward WHERE id = $3) AS \"circle!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "active!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "inside!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "circle!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "d943ad8c9103af53b01898278e3a29cf8baa33874f5f49b57bcb51d4b2020663"
+}

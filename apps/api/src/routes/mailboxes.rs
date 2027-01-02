@@ -53,6 +53,8 @@ pub struct ListParams {
     awaiting_password: Option<bool>,
     /// Mailboxes of people by two-step sign-in. `missing`: neither set up, nor locked, nor exempt.
     two_step: Option<TwoStepFilter>,
+    /// Only those that are for the inside of the company, or only the others.
+    inside_only: Option<bool>,
 }
 
 /// Mailboxes in your scope, newest first.
@@ -85,6 +87,7 @@ pub async fn list(
         absence: params.absence.unwrap_or_default(),
         awaiting_password: params.awaiting_password.unwrap_or_default(),
         two_step: params.two_step,
+        inside_only: params.inside_only,
     };
     let page = state.mailboxes.list(&actor, &filter, page, &client).await?;
     Ok(ListResponse {
@@ -189,6 +192,9 @@ pub struct ChangeMailbox {
     two_step_exempt: Option<bool>,
     /// It can be opened from everywhere, whatever networks the company allows.
     networks_exempt: Option<bool>,
+    /// It writes only to people of the company, and gets mail only from them. 409 while
+    /// strangers can reach it through a list or a forwarding address.
+    inside_only: Option<bool>,
     /// Your own password, see `CONFIRMATION_NEEDED`. Needed to turn one of the two exemptions
     /// on, unless you entered it in the last ten minutes. An API key cannot turn them on.
     confirm: Option<Confirm>,
@@ -227,6 +233,7 @@ pub async fn change(
         allowed: body.allowed,
         two_step_exempt: body.two_step_exempt,
         networks_exempt: body.networks_exempt,
+        inside_only: body.inside_only,
     };
     let data = state.mailboxes.change(&actor, id, changes, &client).await?;
     Ok(ApiResponse { data })

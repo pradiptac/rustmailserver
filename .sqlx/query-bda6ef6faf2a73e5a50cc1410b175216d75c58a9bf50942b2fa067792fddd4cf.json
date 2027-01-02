@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.name AS \"node!\", d.name AS \"name!\", coalesce(d.main_domain_id, d.id) AS \"main!\",\n                  EXISTS (SELECT 1 FROM infrastructure.mail_moves m WHERE m.domain_id = d.id\n                          AND m.status = 'redirecting' AND m.redirected_at IS NOT NULL) AS \"passes_on!\"\n           FROM mail.domains d JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n           WHERE d.customer_id = $1 AND d.engine_id IS NOT NULL AND d.status IN ('active', 'deleting')\n           UNION ALL\n           SELECT n.name, d.name, coalesce(d.main_domain_id, d.id), false\n           FROM infrastructure.mail_moves m JOIN mail.domains d ON d.id = m.domain_id\n           JOIN infrastructure.mail_nodes n ON n.id = m.target_node_id\n           WHERE m.customer_id = $1 AND m.target_engine_id IS NOT NULL\n             AND m.status IN ('copying', 'closing', 'redirecting')\n           UNION ALL\n           -- It still passes on what arrives.\n           SELECT n.name, d.name, coalesce(d.main_domain_id, d.id), true\n           FROM infrastructure.mail_moves m JOIN mail.domains d ON d.id = m.domain_id\n           JOIN infrastructure.mail_nodes n ON n.id = m.source_node_id\n           WHERE m.customer_id = $1 AND m.status = 'opened'\n           ORDER BY 1, 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "node!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "main!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "passes_on!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "bda6ef6faf2a73e5a50cc1410b175216d75c58a9bf50942b2fa067792fddd4cf"
+}

@@ -579,6 +579,14 @@ impl Run<'_> {
         if ended.rows_affected() == 0 {
             return Err(RecoveryError::Twice);
         }
+        // One of the two has older rules now than the other. The worker writes them at once, and
+        // does not wait for its daily comparison.
+        sqlx::query!("INSERT INTO mail.rules_due (customer_id) SELECT customer_id FROM mail.rules")
+            .execute(tx.conn())
+            .await?;
+        sqlx::query!("UPDATE mail.rules SET next_run_at = now()")
+            .execute(tx.conn())
+            .await?;
         // The database has the alarms that were open at its moment. Their ends were told
         // before, or nobody will tell them: on a new machine the monitoring is new as well.
         // One that is still true is reported again within minutes, and is open again then.

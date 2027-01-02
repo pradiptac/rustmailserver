@@ -724,6 +724,11 @@ const LEFT_ALONE: &[(&str, &str)] = &[
         "requested_at address_moved_at undone_at reached_at",
     ),
     ("mail.mailbox_links", "created_at used_at"),
+    // The rules of a company have no end, and what is due goes by its number.
+    ("mail.rules", "changed_at"),
+    ("mail.rule_senders", "created_at"),
+    ("mail.rule_copies", "created_at"),
+    ("mail.rules_due", "created_at"),
     // Used or not is all that counts.
     ("mail.mailbox_recovery_codes", "used_at"),
     ("mail.mailbox_sessions", "created_at"),

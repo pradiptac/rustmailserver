@@ -710,6 +710,42 @@ fn routes() -> BTreeMap<&'static str, Access> {
             "DELETE /api/v1/mailboxes/{id}/phones/{phone}",
             On(Mailbox, "mailboxes:manage", none.clone()),
         ),
+        (
+            "GET /api/v1/customers/{id}/mail-rules",
+            On(Customer, "mailboxes:read", none.clone()),
+        ),
+        (
+            "PUT /api/v1/customers/{id}/mail-rules",
+            On(Customer, "mailboxes:manage", mail_rules()),
+        ),
+        (
+            "POST /api/v1/customers/{id}/mail-rules/off",
+            On(Customer, "mailboxes:manage", json!({"part": "footer"})),
+        ),
+        (
+            "GET /api/v1/customers/{id}/mail-rules/senders",
+            On(Customer, "mailboxes:read", none.clone()),
+        ),
+        (
+            "POST /api/v1/customers/{id}/mail-rules/senders",
+            On(
+                Customer,
+                "mailboxes:manage",
+                json!({"sender": "{new}@other.test", "kind": "blocked"}),
+            ),
+        ),
+        (
+            "DELETE /api/v1/customers/{id}/mail-rules/senders/{sender}",
+            On(Customer, "mailboxes:manage", none.clone()),
+        ),
+        (
+            "GET /api/v1/mailboxes/{id}/copies",
+            On(Mailbox, "mailboxes:manage", none.clone()),
+        ),
+        (
+            "PUT /api/v1/mailboxes/{id}/copies",
+            On(Mailbox, "mailboxes:manage", json!({"to": []})),
+        ),
         ("GET /api/v1/mailbox-security/phones", Public),
         ("DELETE /api/v1/mailbox-security/phones/{phone}", Public),
         ("POST /api/v1/mailbox-security/phone-profile", Public),
@@ -1253,6 +1289,8 @@ fn naming_requests() -> impl Iterator<Item = (&'static str, Kind, &'static str, 
 }
 
 async fn send(w: &World, route: &str, id: Uuid, token: Option<&str>, body: &Value) -> Reply {
+    // Of a company whose ID is under test. Nobody has one with this.
+    let route = &route.replace("{sender}", &Uuid::nil().to_string());
     let fill = |text: &str| {
         text.replace("{id}", &id.to_string())
             .replace("{message}", "m1")
@@ -1275,6 +1313,10 @@ async fn send(w: &World, route: &str, id: Uuid, token: Option<&str>, body: &Valu
         call = call.file("image/png", crate::brands::PNG);
     }
     call.send().await
+}
+
+fn mail_rules() -> Value {
+    json!({"footer": null, "attachments": null, "names": null, "spam": "strict"})
 }
 
 /// Any body that parses, so that the test gets past the JSON extractor.
@@ -1302,6 +1344,18 @@ fn any_body(route: &str) -> Value {
         || route == "POST /api/v1/mailboxes/{id}/two-step/link"
     {
         return json!({"link": true});
+    }
+    if route == "PUT /api/v1/customers/{id}/mail-rules" {
+        return mail_rules();
+    }
+    if route.ends_with("/mail-rules/off") {
+        return json!({"part": "footer"});
+    }
+    if route.ends_with("/mail-rules/senders") {
+        return json!({"sender": "x@other.test", "kind": "blocked"});
+    }
+    if route.ends_with("/copies") {
+        return json!({"to": []});
     }
     if route == "PUT /api/v1/customers/{id}/sign-in-rules/phones" {
         return json!({"active_sync": false});
@@ -1457,6 +1511,13 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/customers/{id}/password-help",
     "GET /api/v1/customers/{id}/sign-in-rules/mailboxes",
     "GET /api/v1/customers/{id}/sign-in-rules/phones",
+    "GET /api/v1/customers/{id}/mail-rules",
+    "PUT /api/v1/customers/{id}/mail-rules",
+    "POST /api/v1/customers/{id}/mail-rules/off",
+    "GET /api/v1/customers/{id}/mail-rules/senders",
+    "POST /api/v1/customers/{id}/mail-rules/senders",
+    "DELETE /api/v1/customers/{id}/mail-rules/senders/{sender}",
+    "GET /api/v1/mailboxes/{id}/copies",
     "POST /api/v1/customers/{id}/sign-in-rules/mailboxes/preview",
     "GET /api/v1/customers/{id}/sign-in-rules/countries",
     "GET /api/v1/usage",
@@ -1660,6 +1721,8 @@ const FOR_OPENED: &[&str] = &[
     "GET /api/v1/customers/{id}/sign-in-rules/mailboxes",
     "GET /api/v1/customers/{id}/sign-in-rules/phones",
     "GET /api/v1/customers/{id}/sign-in-rules/portal",
+    "GET /api/v1/customers/{id}/mail-rules",
+    "GET /api/v1/customers/{id}/mail-rules/senders",
     "GET /api/v1/users",
     "GET /api/v1/users/{id}",
     "GET /api/v1/users/{id}/permissions",
@@ -1786,6 +1849,9 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'member ' || t::text FROM mail.mailbox_members t
          UNION ALL SELECT 'rules ' || t::text FROM customer.sign_in_rules t
          UNION ALL SELECT 'rules ' || t::text FROM reseller.sign_in_rules t
+         UNION ALL SELECT 'mail rules ' || t::text FROM mail.rules t
+         UNION ALL SELECT 'sender ' || t::text FROM mail.rule_senders t
+         UNION ALL SELECT 'copies ' || t::text FROM mail.rule_copies t
          UNION ALL SELECT 'absence ' || t::text FROM mail.mailbox_absences t
          UNION ALL SELECT 'list member ' || t::text FROM mail.list_members t
          UNION ALL SELECT 'address ' || t::text FROM mail.addresses t
@@ -3393,6 +3459,11 @@ async fn the_same_requests_work_inside_the_scope() {
                 }
                 _ => {}
             }
+            let asked = route;
+            if route.ends_with("/mail-rules/off") {
+                let sql = "INSERT INTO mail.rules (customer_id, footer) VALUES ($1, 'x')";
+                sqlx::query(sql).bind(id).execute(&w.root).await.unwrap();
+            }
             let mut route = caller.fill(route);
             if route.ends_with("/phones/{phone}") {
                 for sql in [
@@ -3437,6 +3508,17 @@ async fn the_same_requests_work_inside_the_scope() {
             // Sees the customer, but only the platform decides this.
             let platform_only = ["/sending-block", "/erase"];
             if kind == Kind::Customer && platform_only.iter().any(|end| route.ends_with(end)) {
+                reply.expect_error(403, "FORBIDDEN");
+                continue;
+            }
+            // So is that, by the company itself.
+            let company_only = [
+                "PUT /api/v1/customers/{id}/mail-rules",
+                "PUT /api/v1/mailboxes/{id}/copies",
+                "POST /api/v1/customers/{id}/mail-rules/senders",
+                "DELETE /api/v1/customers/{id}/mail-rules/senders/{sender}",
+            ];
+            if company_only.contains(&asked) {
                 reply.expect_error(403, "FORBIDDEN");
                 continue;
             }

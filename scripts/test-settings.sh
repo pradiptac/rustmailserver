@@ -167,6 +167,7 @@ wrong ACTIVE_SYNC maybe "neither on nor off"
 wrong BILLING_ELSEWHERE maybe "neither on nor off"
 wrong SELLING_PORTAL_URL "http://shop.example" "no address that begins with https://"
 wrong AUTH_SIGNING_KEY "$(key)" "openssl genpkey"
+wrong WEBMAIL_ADDON_KEY "$(key)" "openssl genpkey"
 wrong AUTH_PREVIOUS_PUBLIC_KEYS "$(key),abc" "Replacing secrets"
 wrong BACKUP_S3_KEY_SECRET 'wJalr"XUtnFEMI' "quotation mark"
 wrong ALERT_WATCHDOG_URL "hc-ping.example" "https://"
@@ -516,6 +517,17 @@ if part "a way back that forgets plans from another portal"; then
   never_says "3 lists"
   never_says "ActiveSync"
   ok "$what: says what it would do, and not what the version before knows"
+fi
+
+if part "a way back that forgets rules for mail"; then
+  versions 22
+  echo 0.11.0 > "$W/site/releases/previous"
+  printf '%s\n' "lists|3" "companies whose phones synchronize by ActiveSync|5" "companies with rules for their mail|7" > "$W/world/groups"
+  refuses scripts/deploy.sh rollback
+  says "7 companies with rules for their mail. The mail server applies what it has"
+  never_says "3 lists"
+  never_says "5 companies"
+  ok "$what: says so, and not what the version before knows"
 fi
 
 if part "a way back that cuts off nothing"; then

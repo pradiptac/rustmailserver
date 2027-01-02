@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.rules SET next_run_at = now() + interval '2 minutes'\n             WHERE customer_id = (\n                 SELECT customer_id FROM mail.rules r\n                 WHERE next_run_at <= now()\n                   AND EXISTS (SELECT 1 FROM mail.rules_due d WHERE d.customer_id = r.customer_id)\n                 ORDER BY next_run_at LIMIT 1 FOR UPDATE SKIP LOCKED)\n             RETURNING customer_id, failures",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.rules",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "failures",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "mail.rules",
+            "name": "failures"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "da71c477b01979c5ea5284256a94f1f420bd3e9c6933a40731321c1652e7256b"
+}

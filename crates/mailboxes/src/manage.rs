@@ -30,6 +30,7 @@ use crate::{
     },
     password_told,
     recovery::{Stays, drop_address, tell_removed},
+    rules::inside,
     shared::{add_members, people},
     told::Post,
 };
@@ -59,6 +60,8 @@ pub struct Changes {
     /// Of its company's rules for signing in. Only for the mailbox of a person.
     pub two_step_exempt: Option<bool>,
     pub networks_exempt: Option<bool>,
+    /// See `crate::rules::inside`.
+    pub inside_only: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -81,6 +84,8 @@ pub struct MailboxFilter {
     /// The owner has not chosen a password yet.
     pub awaiting_password: bool,
     pub two_step: Option<TwoStepFilter>,
+    /// Only for the inside of the company, or not.
+    pub inside_only: Option<bool>,
 }
 
 /// Mailboxes of people, by their two-step sign-in.
@@ -189,6 +194,7 @@ impl Row {
             two_step_exempt: self.two_step_exempt,
             two_step_locked: self.two_step_locked,
             networks_exempt: self.networks_exempt,
+            inside_only: false,
             domain_suspended: self.domain_suspended,
             moving: self.moving,
             pending: self.server_work,
@@ -267,17 +273,18 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, Mailbox
     Ok(mailbox)
 }
 
-/// Fills in what concerns the choice of a password. The mailboxes come from the scope.
+/// Fills in what concerns the choice of a password, and what the view does not have. The mailboxes come from the scope.
 async fn add_links(tx: &mut ScopedTx, mailboxes: &mut [Mailbox]) -> Result<(), sqlx::Error> {
     let ids: Vec<Uuid> = mailboxes.iter().map(|mailbox| mailbox.id).collect();
     let rows = sqlx::query!(
         r#"SELECT m.id AS "id!", m.awaiting_password AS "awaiting_password!", m.invited_to,
                   m.invitation_expires_at,
-                  m.invitation_expires_at <= now() AS "expired?",
+                  m.invitation_expires_at <= now() AS "expired?", m.inside_only AS "inside_only!",
                   r.email AS "email?", r.usable_from AS "usable_from?"
            FROM mail.mailboxes m LEFT JOIN mail.mailbox_recovery r ON r.mailbox_id = m.id
            WHERE m.id = ANY ($1)
-             AND (m.awaiting_password OR m.invitation_expires_at IS NOT NULL OR r.email IS NOT NULL)"#,
+             AND (m.awaiting_password OR m.invitation_expires_at IS NOT NULL OR r.email IS NOT NULL
+                  OR m.inside_only)"#,
         &ids
     )
     .fetch_all(tx.conn())
@@ -288,6 +295,7 @@ async fn add_links(tx: &mut ScopedTx, mailboxes: &mut [Mailbox]) -> Result<(), s
             continue;
         };
         mailbox.awaiting_password = row.awaiting_password;
+        mailbox.inside_only = row.inside_only;
         mailbox.invitation = row.invitation_expires_at.map(|expires_at| Invitation {
             sent_to: row.invited_to,
             expires_at,
@@ -394,6 +402,8 @@ async fn select(
                           WHEN 'on' THEN coalesce(two_step, false) WHEN 'locked' THEN two_step_locked
                           WHEN 'exempt' THEN two_step_exempt
                           ELSE two_step IS NOT TRUE AND NOT two_step_locked AND NOT two_step_exempt END)
+                 AND ($13::boolean IS NULL OR EXISTS (SELECT 1 FROM mail.mailboxes w
+                          WHERE w.id = mailbox_details.id AND w.inside_only = $13))
                ORDER BY id DESC LIMIT $6"#,
             status,
             filter.domain,
@@ -407,6 +417,7 @@ async fn select(
             filter.absence,
             filter.awaiting_password,
             filter.two_step.map(TwoStepFilter::as_str),
+            filter.inside_only,
         )
         .fetch_all(tx.conn())
         .await;
@@ -464,6 +475,8 @@ async fn select(
                           WHEN 'on' THEN coalesce(two_step, false) WHEN 'locked' THEN two_step_locked
                           WHEN 'exempt' THEN two_step_exempt
                           ELSE two_step IS NOT TRUE AND NOT two_step_locked AND NOT two_step_exempt END)
+                 AND ($18::boolean IS NULL OR EXISTS (SELECT 1 FROM mail.mailboxes w
+                          WHERE w.id = mailbox_details.id AND w.inside_only = $18))
                   ORDER BY id DESC LIMIT $10) m) found
         ORDER BY id DESC LIMIT $10
         "#,
@@ -484,6 +497,7 @@ async fn select(
         filter.absence,
         filter.awaiting_password,
         filter.two_step.map(TwoStepFilter::as_str),
+        filter.inside_only,
     )
     .fetch_all(tx.conn())
     .await
@@ -937,7 +951,7 @@ impl Mailboxes {
                 "import": filter.import, "search": filter.search,
                 "nearly_full": filter.nearly_full,
                 "last_sign_ins": sign_ins, "absence": filter.absence,
-                "awaiting_password": filter.awaiting_password,
+                "awaiting_password": filter.awaiting_password, "inside_only": filter.inside_only,
                 "unused_since": filter.unused_since.map(|day| day.to_string())}),
         };
         record(tx.conn(), event).await?;
@@ -1206,8 +1220,12 @@ impl Mailboxes {
             && quota == before.quota_bytes
             && two_step_exempt == before.two_step_exempt
             && networks_exempt == before.networks_exempt;
-        if same && allowed == before.allowed {
+        let inside_only = changes.inside_only.unwrap_or(before.inside_only);
+        if same && allowed == before.allowed && inside_only == before.inside_only {
             return Ok(before);
+        }
+        if inside_only != before.inside_only {
+            inside::set(&mut tx, customer, before.id, inside_only).await?;
         }
         sqlx::query!(
             "UPDATE mail.mailboxes SET display_name = $2, quota_bytes = $3, allow_imap = $4,
@@ -1244,9 +1262,10 @@ impl Mailboxes {
             "address": before.address,
             "from": {"display_name": before.display_name, "quota_bytes": before.quota_bytes,
                      "allowed": before.allowed, "two_step_exempt": before.two_step_exempt,
-                     "networks_exempt": before.networks_exempt},
+                     "networks_exempt": before.networks_exempt, "inside_only": before.inside_only},
             "to": {"display_name": name, "quota_bytes": quota, "allowed": allowed,
-                   "two_step_exempt": two_step_exempt, "networks_exempt": networks_exempt},
+                   "two_step_exempt": two_step_exempt, "networks_exempt": networks_exempt,
+                   "inside_only": inside_only},
         });
         self.finish(tx, actor, &before, client, Action::MailboxChanged, detail)
             .await

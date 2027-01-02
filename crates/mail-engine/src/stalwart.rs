@@ -13,10 +13,12 @@ use uuid::Uuid;
 use crate::{
     AccountAccess, AccountCredential, AccountKind, AccountRef, AccountSettings, AccountState,
     AccountUses, CreateAccountRequest, CreateDomainRequest, CreateGroupRequest, CredentialKind,
-    DnsRecord, DomainRef, EngineAccount, EngineDomain, EngineDomainId, EngineForwarder,
-    EngineForwarderId, EnginePhone, ForwarderRequest, HiddenName, ListWriters, Lookups, MailEngine,
-    MailError, MirroredName, OldMail, Provisioned, QueuedMessageId, RULES, TakenOut, TwoStep,
+    DnsRecord, DomainRef, DomainRules, EngineAccount, EngineDomain, EngineDomainId,
+    EngineForwarder, EngineForwarderId, EnginePhone, ForwarderRequest, HiddenName, ListWriters,
+    Lookups, MailEngine, MailError, MirroredName, OldMail, Provisioned, QueuedMessageId, RULES,
+    RuleEntries, TakenOut, TwoStep,
     client::{JmapClient, SetResponse, ignore_missing},
+    company::{COMPANY, COMPANY_LISTS, domain_of},
     dns,
     engine::{HIDDEN, mark, read_mark},
     phones,
@@ -262,6 +264,7 @@ struct Lookup {
     id: String,
     namespace: String,
     key: String,
+    #[serde(default)]
     value: String,
 }
 
@@ -1129,6 +1132,21 @@ impl StalwartEngine {
     }
 
     async fn entries(&self, namespace: &str) -> Result<Vec<Lookup>, MailError> {
+        self.entries_with(namespace, &["id", "namespace", "key", "value"])
+            .await
+    }
+
+    /// Without the values, which can be long.
+    async fn keys(&self, namespace: &str) -> Result<Vec<Lookup>, MailError> {
+        self.entries_with(namespace, &["id", "namespace", "key"])
+            .await
+    }
+
+    async fn entries_with(
+        &self,
+        namespace: &str,
+        properties: &[&str],
+    ) -> Result<Vec<Lookup>, MailError> {
         let filter = json!({"namespace": namespace});
         let ids = self
             .client
@@ -1136,10 +1154,9 @@ impl StalwartEngine {
             .await?;
         let mut entries: Vec<Lookup> = Vec::with_capacity(ids.len());
         for ids in ids.chunks(PAGE) {
-            let properties = ["id", "namespace", "key", "value"];
             entries.extend(
                 self.client
-                    .get_many::<Lookup>("MemoryLookupKeyValue", ids, &properties)
+                    .get_many::<Lookup>("MemoryLookupKeyValue", ids, properties)
                     .await?,
             );
         }
@@ -1155,33 +1172,57 @@ impl StalwartEngine {
         key: &str,
         value: Option<&str>,
     ) -> Result<(), MailError> {
-        let object = "MemoryLookupKeyValue";
-        if let Some(value) = value {
-            let entry = json!({
-                "namespace": namespace, "key": key, "value": value, "isGlobPattern": false,
-            });
-            if let Err(refused) = self.client.try_create(object, entry).await? {
-                let id = match &refused.object_id {
-                    Some(existing)
-                        if refused.kind == "primaryKeyViolation" && existing.object == object =>
-                    {
-                        existing.id.clone()
-                    }
-                    _ => return Err((*refused).into()),
-                };
-                self.client
-                    .update(object, &id, json!({"value": value}))
-                    .await?;
-            }
-        } else {
-            for entry in self.entries(namespace).await? {
-                if entry.key == key {
-                    ignore_missing(self.client.destroy(object, &entry.id).await)?;
-                }
+        match value {
+            Some(value) => self.write_entry(namespace, key, value).await?,
+            None => {
+                self.remove_entries(namespace, |known| known == key).await?;
             }
         }
+        self.read_lists_again().await
+    }
+
+    /// Makes the server take what was written into the lists.
+    async fn read_lists_again(&self) -> Result<(), MailError> {
         let action = json!({"@type": "ReloadLookupStores"});
         self.client.create("Action", action).await.map(drop)
+    }
+
+    async fn write_entry(&self, namespace: &str, key: &str, value: &str) -> Result<(), MailError> {
+        let object = "MemoryLookupKeyValue";
+        let entry = json!({
+            "namespace": namespace, "key": key, "value": value, "isGlobPattern": false,
+        });
+        if let Err(refused) = self.client.try_create(object, entry).await? {
+            let id = match &refused.object_id {
+                Some(existing)
+                    if refused.kind == "primaryKeyViolation" && existing.object == object =>
+                {
+                    existing.id.clone()
+                }
+                _ => return Err((*refused).into()),
+            };
+            self.client
+                .update(object, &id, json!({"value": value}))
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Says whether there was one.
+    async fn remove_entries(
+        &self,
+        namespace: &str,
+        which: impl Fn(&str) -> bool,
+    ) -> Result<bool, MailError> {
+        let object = "MemoryLookupKeyValue";
+        let mut gone = false;
+        for entry in self.keys(namespace).await? {
+            if which(&entry.key) {
+                ignore_missing(self.client.destroy(object, &entry.id).await)?;
+                gone = true;
+            }
+        }
+        Ok(gone)
     }
 
     /// Removes what the rules say about a domain that goes, and about its lists.
@@ -1192,18 +1233,16 @@ impl StalwartEngine {
         };
         let mut gone = false;
         for namespace in [ELSEWHERE, QUIET, LISTS, DOORS, EVERYONE] {
-            for entry in self.entries(namespace).await? {
-                let at = entry.key.rsplit_once('@').map_or(&*entry.key, |(_, at)| at);
-                if at == found.name {
-                    let object = "MemoryLookupKeyValue";
-                    ignore_missing(self.client.destroy(object, &entry.id).await)?;
-                    gone = true;
-                }
-            }
+            let of = |key: &str| key.rsplit_once('@').map_or(key, |(_, at)| at) == found.name;
+            gone |= self.remove_entries(namespace, of).await?;
+        }
+        // The names of the company last: see `set_company_rules`.
+        for namespace in COMPANY_LISTS.into_iter().rev() {
+            let of = |key: &str| domain_of(key) == found.name;
+            gone |= self.remove_entries(namespace, of).await?;
         }
         if gone {
-            let action = json!({"@type": "ReloadLookupStores"});
-            self.client.create("Action", action).await?;
+            self.read_lists_again().await?;
         }
         Ok(())
     }
@@ -1681,6 +1720,46 @@ impl MailEngine for StalwartEngine {
                 .map(|entry| (entry.key, writers(&entry.value)))
                 .collect(),
         })
+    }
+
+    async fn set_company_rules(
+        &self,
+        domains: &BTreeMap<String, DomainRules>,
+    ) -> Result<(), MailError> {
+        let mut wanted = RuleEntries::new();
+        for (domain, rules) in domains {
+            wanted.extend(rules.entries(domain)?);
+        }
+        if !wanted.is_empty() {
+            self.needs_rules().await?;
+        }
+        // Who is for the inside may write to the domains of the company: these come first and go
+        // last, or a mailbox could write to nobody in between.
+        for ((list, key), value) in wanted.iter().filter(|((list, _), _)| list == COMPANY) {
+            self.write_entry(list, key, value).await?;
+        }
+        for ((list, key), value) in wanted.iter().filter(|((list, _), _)| list != COMPANY) {
+            self.write_entry(list, key, value).await?;
+        }
+        for list in COMPANY_LISTS.into_iter().rev() {
+            self.remove_entries(list, |key| {
+                domains.contains_key(domain_of(key))
+                    && !wanted.contains_key(&(list.to_owned(), key.to_owned()))
+            })
+            .await?;
+        }
+        self.read_lists_again().await
+    }
+
+    async fn company_rules(&self) -> Result<BTreeMap<String, RuleEntries>, MailError> {
+        let mut domains = BTreeMap::<String, RuleEntries>::new();
+        for list in COMPANY_LISTS {
+            for entry in self.entries(list).await? {
+                let of = domains.entry(domain_of(&entry.key).to_owned()).or_default();
+                of.insert((list.to_owned(), entry.key), entry.value);
+            }
+        }
+        Ok(domains)
     }
 
     async fn create_account(

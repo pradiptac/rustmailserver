@@ -4,7 +4,9 @@ use secrecy::SecretString;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{DnsRecord, EnginePhone, MailError, OldMail, QueuedMessageId};
+use crate::{
+    DnsRecord, DomainRules, EnginePhone, MailError, OldMail, QueuedMessageId, RuleEntries,
+};
 
 /// Identifier assigned by the mail server to a domain.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -385,8 +387,9 @@ pub struct EngineForwarder {
 }
 
 /// The rules of `scripts/stalwart_bootstrap.py` that a server needs for catch-all, second
-/// domains, lists only for own people, and domains whose mail still goes elsewhere.
-pub const RULES: u32 = 3;
+/// domains, lists only for own people, domains whose mail still goes elsewhere, and the rules of
+/// companies for their mail.
+pub const RULES: u32 = 4;
 
 /// What the rules of the server look up, as a whole. Only for the comparison after a
 /// restore.
@@ -491,6 +494,15 @@ pub trait MailEngine: Send + Sync {
     /// after a restore of the platform nobody else knows.
     async fn set_everyone(&self, address: &str, everyone: bool) -> Result<(), MailError>;
     async fn lookups(&self) -> Result<Lookups, MailError>;
+    /// The rules of companies for their mail, by domain: writes what these domains have, and
+    /// removes the rest. It counts when this returns. Without [`RULES`] it is refused with
+    /// [`MailError::Conflict`], except where there is only something to remove.
+    async fn set_company_rules(
+        &self,
+        domains: &BTreeMap<String, DomainRules>,
+    ) -> Result<(), MailError>;
+    /// Everything that the server has of them, to compare.
+    async fn company_rules(&self) -> Result<BTreeMap<String, RuleEntries>, MailError>;
 
     /// The account starts closed ([`AccountAccess::Refused`]).
     async fn create_account(

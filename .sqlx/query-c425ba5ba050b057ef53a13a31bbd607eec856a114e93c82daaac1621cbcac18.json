@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.rules SET next_run_at = now() + least($2, 600) * interval '1 second',\n                         failures = least(failures + 1, 1000), last_error = $3\n                     WHERE customer_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c425ba5ba050b057ef53a13a31bbd607eec856a114e93c82daaac1621cbcac18"
+}

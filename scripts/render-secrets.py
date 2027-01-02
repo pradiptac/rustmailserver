@@ -66,6 +66,7 @@ def secrets(known):
         "alerts_secret": "ALERTS_SECRET",
         "smtp_password": "SMTP_PASSWORD",
         "webmail_session_secret": "WEBMAIL_SESSION_SECRET",
+        "webmail_addon_key": "WEBMAIL_ADDON_KEY",
         # Of the zone with the portals, for the proxy.
         "web_dns_token": "WEB_DNS_TOKEN",
         # Of the zone with the mail servers, for the mail server.
@@ -168,10 +169,11 @@ def wrong(known):
         say("SELLING_PORTAL_URL", "is no address that begins with https://", selling)
     if known.get("MICROSOFT_CLIENT_SECRET", "").strip() and not known.get("MICROSOFT_CLIENT_ID", "").strip():
         say("MICROSOFT_CLIENT_SECRET", "is there without MICROSOFT_CLIENT_ID", "Set both, or none")
-    signing = known.get("AUTH_SIGNING_KEY", "").strip()
-    # The mark of Ed25519 in every such key.
-    if signing and b"\x06\x03\x2b\x65\x70" not in decoded(signing):
-        say("AUTH_SIGNING_KEY", "is no key for signatures", "Make a new one with: openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A")
+    for name in ("AUTH_SIGNING_KEY", "WEBMAIL_ADDON_KEY"):
+        signing = known.get(name, "").strip()
+        # The mark of Ed25519 in every such key.
+        if signing and b"\x06\x03\x2b\x65\x70" not in decoded(signing):
+            say(name, "is no key for signatures", "Make a new one with: openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A")
     previous = [key.strip() for key in known.get("AUTH_PREVIOUS_PUBLIC_KEYS", "").split(",")]
     if any(key and len(decoded(key)) != 32 for key in previous):
         say("AUTH_PREVIOUS_PUBLIC_KEYS", "is no list of public keys with commas between them",

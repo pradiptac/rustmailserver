@@ -71,6 +71,12 @@ async fn requests(w: &World, customer: Uuid, anna: Uuid) -> Vec<(&'static str, S
             format!("/customers/{customer}/sign-in-rules/countries"),
             json!({"warnings": false}),
         ),
+        // Ends none, but the question comes first.
+        (
+            "PUT",
+            format!("/mailboxes/{anna}/copies"),
+            json!({"to": []}),
+        ),
     ]
 }
 

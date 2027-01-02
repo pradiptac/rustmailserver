@@ -1,0 +1,91 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.local_part || '@' || d.name AS \"address!\", m.display_name,\n                  m.state = 'active' AS \"working!\", c.incoming, c.outgoing, c.created_at\n           FROM mail.rule_copies c JOIN mail.mailboxes m ON m.id = c.to_mailbox_id\n           JOIN mail.domains d ON d.id = m.domain_id\n           WHERE c.mailbox_id = $1 AND c.customer_id = $2 ORDER BY 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "working!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "incoming",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.rule_copies",
+            "name": "incoming"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "outgoing",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.rule_copies",
+            "name": "outgoing"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.rule_copies",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      true,
+      null,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "33bd95179c6de0071ed4d9358bd5a9f319cd01a434e2db410dd01be9f06a81be"
+}

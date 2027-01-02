@@ -29,6 +29,7 @@
 
 mod absence;
 mod client;
+mod company;
 mod dns;
 mod engine;
 mod error;
@@ -47,6 +48,7 @@ mod stalwart;
 mod unconfirmed;
 
 pub use absence::*;
+pub use company::{DomainRules, MOST_RULE_BYTES, NameAction, RuleEntries, SpamFilter, Supervised};
 pub use dns::DnsRecord;
 pub use engine::*;
 pub use error::MailError;

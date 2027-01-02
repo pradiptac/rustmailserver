@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT footer, footer_everywhere, blocked_files, names_action, spam, changed_at, last_error\n         FROM mail.rules WHERE customer_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "footer",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.rules",
+            "name": "footer"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "footer_everywhere",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.rules",
+            "name": "footer_everywhere"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "blocked_files",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "mail.rules",
+            "name": "blocked_files"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "names_action",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.rules",
+            "name": "names_action"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "spam",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.rules",
+            "name": "spam"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "changed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.rules",
+            "name": "changed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "last_error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.rules",
+            "name": "last_error"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "3ac649b1d079b939ca1a5cc12d8c1d363195500d6873984be4d7a6879011b6b3"
+}
