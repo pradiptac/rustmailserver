@@ -1218,6 +1218,9 @@ fn any_body(route: &str) -> Value {
     if route.ends_with("/sign-in-rules/mailboxes/preview") {
         return json!({"networks": []});
     }
+    if route == "PUT /api/v1/selling-webhook" {
+        return json!({"url": "https://shop.example/hooks"});
+    }
     if route.ends_with("/sign-in-rules/countries") {
         return json!({"warnings": true});
     }
