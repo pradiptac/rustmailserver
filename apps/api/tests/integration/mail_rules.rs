@@ -520,7 +520,7 @@ async fn a_mailbox_for_the_inside_is_known_by_all_its_addresses() {
 async fn strangers_do_not_reach_the_inside_through_a_list() {
     let c = company().await;
     let (anna, carla) = (c.id("anna"), c.id("carla"));
-    let list = json!({"address": "all@example.com", "everyone": true});
+    let list = json!({"address": "all@example.com", "everyone": true, "internal_only": false});
     let list = c.call("POST", "/lists", list).await.expect(202);
     let list = format!("/lists/{}", id_of(list.data()));
     let sales = forward(&c.w, &c.token, "sales@example.com", &["carla@example.com"]).await;
@@ -635,14 +635,14 @@ async fn a_supervisor_who_leaves_gets_nothing_and_stops_no_mail() {
     let suspend = format!("{}/suspend", c.mailbox("ben"));
     c.call("POST", &suspend, json!({"reason": "admin"}))
         .await
-        .expect(202);
+        .expect(200);
     c.write().await;
     assert_eq!(c.list("copies"), None);
     let path = format!("{}/copies", c.mailbox("anna"));
     let shown = c.call("GET", &path, Value::Null).await.expect(200);
     assert_eq!(shown.data()["to"][0]["working"], false);
     let restore = format!("{}/restore", c.mailbox("ben"));
-    c.call("POST", &restore, Value::Null).await.expect(202);
+    c.call("POST", &restore, Value::Null).await.expect(200);
     c.w.provision().await;
     c.write().await;
     assert!(c.list("copies").is_some());
