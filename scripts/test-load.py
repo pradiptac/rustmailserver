@@ -125,12 +125,13 @@ class Person:
         status, text = client.request("POST", "/auth/login", body=body)
         data = json.loads(text)["data"] if status == 200 else sys.exit(f"{email}: {status} {text}")
         if secret:
-            # Each code counts once, and "people" may just have used this one.
-            for _ in range(8):
+            # Each code counts once, and "people" may just have used this one. Five wrong ones end
+            # the sign-in.
+            for _ in range(3):
                 status, text = client.request("POST", "/auth/mfa/verify", data["access_token"], {"code": totp(secret)})
                 if status != 422:
                     break
-                time.sleep(5)
+                time.sleep(31 - time.time() % 30)
             data = json.loads(text)["data"] if status == 200 else sys.exit(f"{email}: {status} {text}")
         self.token = data["access_token"]
 
