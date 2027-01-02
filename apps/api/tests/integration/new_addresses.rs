@@ -344,7 +344,9 @@ async fn the_old_address_needs_room() {
         ))
         .await;
     }
-    o.rename(&o.anna, BERG).await.expect_error(409, "CONFLICT");
+    o.rename(&o.anna, BERG)
+        .await
+        .expect_error(409, "LIMIT_REACHED");
     // One of its own takes no room.
     o.rename(&o.anna, "a7@example.com").await.expect(202);
     assert_eq!(o.show(&o.anna).await["address"], "a7@example.com");

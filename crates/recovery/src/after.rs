@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{Gone, RecoveryError};
+use crate::{Gone, RecoveryError, plans};
 
 pub(crate) const PLATFORM: &str = "platform";
 /// Recorded by the billing worker, which alone has the key of the payment provider.
@@ -364,6 +364,9 @@ impl AfterRestore {
         if !waits.is_empty() {
             return Ok(Outcome::Waits(waits));
         }
+        // Last, when every mailbox is where it belongs.
+        run.step("given_plans", async |step| plans::beyond(step, None).await)
+            .await?;
         run.finish().await?;
         Ok(Outcome::Finished)
     }

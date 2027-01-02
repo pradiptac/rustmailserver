@@ -339,6 +339,19 @@ pub async fn end(
     Ok(true)
 }
 
+/// The audit entry for who got another plan because that of the total changed. The row has it.
+pub(crate) async fn plan_followed(
+    conn: &mut PgConnection,
+    customer: Uuid,
+    before: &Given,
+    plan: Uuid,
+    by: &By<'_>,
+) -> Result<(), sqlx::Error> {
+    let after = Given { plan, ..*before };
+    let detail = json!({"from": words(before), "to": words(&after)});
+    audit(conn, customer, Action::CustomerShareChanged, detail, by).await
+}
+
 /// For audit entries of the customer. Not from whose total: see [`Action`].
 fn words(given: &Given) -> serde_json::Value {
     json!({
@@ -429,6 +442,14 @@ pub(crate) async fn total(
 }
 
 impl Total {
+    /// Whether somebody can get a part of it who has none yet, even one of nothing.
+    pub fn may_begin(&self) -> Result<(), Refusal> {
+        if self.blocked {
+            return Err(total_unpaid());
+        }
+        Ok(())
+    }
+
     /// Whether one part of the total can become `new` (mailboxes, storage) instead of `old`. A
     /// part that becomes smaller always can.
     pub fn allows(&self, old: (i64, i64), new: (i64, i64)) -> Result<(), Refusal> {
@@ -497,9 +518,8 @@ async fn has_room(
     let old = customer
         .before
         .filter(|before| before.reseller == Some(reseller));
-    if old.is_none() && total.blocked {
-        // Also a share of nothing begins something.
-        return Err(total_unpaid().into());
+    if old.is_none() {
+        total.may_begin()?;
     }
     let old = old.map_or((0, 0), |o| (o.mailboxes, o.storage_bytes.unwrap_or(0)));
     Ok(total.allows(old, (wanted.mailboxes, storage))?)

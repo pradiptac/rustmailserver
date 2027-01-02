@@ -42,6 +42,7 @@ A change locks the tenant itself first (a reseller `FOR UPDATE`, a customer `FOR
 - **One order everywhere,** so that two changes cannot block each other.
 - **Closing a reseller** takes `FOR UPDATE` on its row before it looks for open customers and resellers. Creating, moving or restoring something below it needs the shared lock on the same row, so one waits for the other and then sees the result.
 - **Not `FOR UPDATE` on a customer:** whoever adds a row that refers to it would wait for that lock, perhaps while holding a mailbox that the change needs. Both would wait for ever.
+- **Totals of resellers come before all of that.** Whoever gives a part of a total, or moves one, first locks the totals: masters, then resellers, each by ID. It is a lock by number and not a row (`billing/given.rs`), because a reseller may have no total yet, and closing must not wait for it. Nobody who has locked a customer asks for a total afterwards. Taking away needs no total.
 - **Below the tenant:** customer, domain, mailboxes, forwarding addresses, then the move.
 - **Shared,** so that several customers can be created under one reseller at the same time.
 
@@ -153,7 +154,7 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 - **Reading and writing have separate policies.** Outside `system` and `platform`, a reseller can write only its own prices and the addresses of tenants it sees. It could otherwise give itself a balance or a price if one check in the code were missing.
 - **What belongs to a customer directly** (payments, invoices, charges by the platform) is shown to that customer only, so that moving it reveals nothing to its new reseller.
 - **`billing.limits(customer)`** says what a customer may have. The answer is valid as long as the customer is locked; every change of a subscription takes the same lock.
-- **Customer:** `billing_blocked_at`, `billing_exempt` and `billing_owed_days`. The trigger that passes a status on to the mail also watches the first.
+- **Customer:** `billing_blocked_at`, `billing_exempt` and `billing_owed_days`. `billing_block_kept` says that the platform had set the block before a plan ended, so a reseller cannot lift it with a new share. The trigger that passes a status on to the mail also watches the first.
 - **Lock order:** see [13](13-billing.md#wallet).
 
 ## Brands (Phase 7)

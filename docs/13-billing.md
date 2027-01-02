@@ -94,6 +94,25 @@ Refused with `BILLING_ELSEWHERE`: orders and their previews, changes, prices, to
 
 Turned off again, given plans stay and nobody can change them; such a customer cannot order here. Subscriptions whose period is over are due at once: who cannot pay is warned first, and blocked from the next day on.
 
+## Totals and shares
+
+Only if another portal sells. It gives a reseller a **total**: a plan, a number of mailboxes and an amount of storage. The reseller divides both among its customers as **shares**, a master also among its resellers as totals of their own.
+
+| Question | Rule |
+|---|---|
+| What counts as given away | The numbers of all shares and of the totals right below, whether they are used or not |
+| What the plan of the total does | It is the plan of every share: largest mailbox, domains, aliases and so on. Its own number of mailboxes does not count |
+| Another plan for the total | Goes to every share at once, in the tree of a master also to totals with the same old plan. If one customer does not fit into it, nothing changes, and the answer names it |
+| Less for a total or a share | At once, but never less than is given away or in use |
+| A total below a master that has one | Counts there, also if the platform gives it. Below a master without a total it counts nowhere |
+| Total not paid | Customers go on. No share and no total out of it begins or grows; less is possible |
+| First share of a customer | Ends an open subscription without blocking, and lifts a block for not paying. A block that the platform set stays until the platform lifts it |
+| Share ended | Nobody can send. Mail arrives and is kept. The total has it back |
+| Customer or reseller closed | Share or total ends. Restoring does not bring it back |
+| Customer moves | See [07](07-authorization.md#moving-a-customer). Resellers do not move |
+
+**Storage of the whole company** (`billing.company_storage`) is what all mailboxes may have together, by their size and not by what is in them. Deleted ones count until they are destroyed, so they can always come back. Every way to a mailbox checks it while the customer is locked: creating, a file with many, enlarging alone or together, and the shared mailbox of a hand-over. Without a given size a mailbox gets 1 GB, or what is left; in a file, what the others leave is divided. **A restore never refuses mail:** it keeps everything and says who has more than allowed.
+
 ## Wallet
 
 - Only the database function `reseller.post_wallet_entry` changes a balance: it locks the wallet, checks the credit limit, writes the ledger and updates the balance. The application has no right to write either table.

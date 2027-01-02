@@ -1362,7 +1362,7 @@ async fn without_a_subscription_only_domains_can_be_prepared() {
         m.forwarder("team").await,
         m.import("anna@,,\n").await,
     ] {
-        let message = reply.expect_error(409, "CONFLICT").body.to_string();
+        let message = reply.expect_error(409, "NO_PLAN").body.to_string();
         assert!(message.contains("no subscription yet"), "{message}");
     }
     // Ten in total, one of which exists.
@@ -1372,7 +1372,7 @@ async fn without_a_subscription_only_domains_can_be_prepared() {
             .expect(201);
     }
     let reply = m.post("/domains", json!({"name": "d9.example"})).await;
-    let message = reply.expect_error(409, "CONFLICT").body.to_string();
+    let message = reply.expect_error(409, "NO_PLAN").body.to_string();
     assert!(message.contains("Without a subscription"), "{message}");
 }
 
@@ -1402,7 +1402,7 @@ async fn the_plan_limits_everything() {
     let full = m
         .mailbox("dora", json!({}))
         .await
-        .expect_error(409, "CONFLICT");
+        .expect_error(409, "LIMIT_REACHED");
     assert!(
         full.body
             .to_string()
@@ -1423,13 +1423,13 @@ async fn the_plan_limits_everything() {
 
     m.forwarder("team").await.expect(202);
     m.forwarder("info").await.expect(202);
-    m.forwarder("jobs").await.expect_error(409, "CONFLICT");
+    m.forwarder("jobs").await.expect_error(409, "LIMIT_REACHED");
     m.post("/domains", json!({"name": "second.example"}))
         .await
         .expect(201);
     m.post("/domains", json!({"name": "third.example"}))
         .await
-        .expect_error(409, "CONFLICT");
+        .expect_error(409, "LIMIT_REACHED");
 
     // Unpaid: what is there stays and can become less, but nothing is added.
     let customer = m.s.t.customer;
@@ -1459,7 +1459,7 @@ async fn the_plan_limits_everything() {
         patch(json!({"quota_bytes": GIB})).await,
         put(&["b", "g"]).await,
     ] {
-        let message = reply.expect_error(409, "CONFLICT").body.to_string();
+        let message = reply.expect_error(409, "UNPAID").body.to_string();
         assert!(message.contains("is not paid"), "{message}");
     }
 }
@@ -1573,7 +1573,7 @@ async fn the_use_has_to_fit() {
         .await;
     s.order(&s.reseller, s.choice(s.small, 1))
         .await
-        .expect_error(409, "CONFLICT");
+        .expect_error(409, "DOES_NOT_FIT");
     assert_eq!(limits(&s.w, s.t.customer).await.0, "exempt");
     s.order(&s.reseller, s.choice(s.big, 0)).await.expect(201);
     assert_eq!(limits(&s.w, s.t.customer).await, ("paid".to_owned(), 6));

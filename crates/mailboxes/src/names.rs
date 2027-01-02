@@ -6,7 +6,7 @@
 //! confirmed that nothing there has it any more ([`crate::Worker`]).
 
 use resellermail_audit::Action;
-use resellermail_core::{Client, MailboxId};
+use resellermail_core::{Client, MailboxId, Refusal, RefusalKind};
 use resellermail_rbac::{Identity, Permission, ScopedTx, SystemTx};
 use resellermail_tenants::{SuspensionReason, refuse_while_moving};
 use serde_json::json;
@@ -348,10 +348,13 @@ impl Mailboxes {
             let limits = Limits::of(&mut tx, before.customer).await?;
             // The old address always has room, also in a plan without aliases.
             if !before.aliases.is_empty() && limits.aliases(before.aliases.len() + 1).is_err() {
-                return Err(MailboxError::Conflict(
+                return Err(Refusal::new(
+                    RefusalKind::LimitReached,
                     "The old address stays as an alias, and the subscription does not allow one \
                      more. Remove an alias first; a larger plan allows more.",
-                ));
+                )
+                .field("aliases", format!("Aliases now: {}.", before.aliases.len()))
+                .into());
             }
             let name = std::slice::from_ref(&wanted.local_part);
             if !reserve(&mut tx, place, Owner::Mailbox(id.as_uuid()), name).await? {

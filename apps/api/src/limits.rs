@@ -113,6 +113,9 @@ pub const CHECK: Limit = limit("check", 60, 600);
 pub const CLOUDFLARE: Limit = limit("cloudflare", 20, 600);
 /// Orders, changes and their previews, per user.
 pub const BILLING: Limit = limit("billing", 300, 3600);
+/// Totals of resellers and shares of customers, per user or key. Another portal may set those of
+/// all customers in one go.
+pub const SHARES: Limit = limit("shares", 3000, 3600);
 /// Reading and changing the mail queue, per user.
 pub const QUEUE: Limit = limit("queue", 60, 60);
 /// Plans and changes of moves between mail servers, per user. Each tells a customer.

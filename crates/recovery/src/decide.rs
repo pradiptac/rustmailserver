@@ -17,6 +17,7 @@ use crate::{
     mail::{self, Found},
     pairing::{pair, take_over_names},
     pass_on::Held,
+    plans,
 };
 
 /// Where a held domain belongs.
@@ -605,6 +606,7 @@ impl AfterRestore {
                 names.join(", ")
             ));
         }
+        plans::beyond(&mut step, Some(customer)).await?;
         let notes = std::mem::take(&mut step.notes);
         step.commit().await?;
         Ok(Adopted {

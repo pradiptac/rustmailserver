@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT mailboxes AS \"mailboxes!\", storage_bytes AS \"storage_bytes!\"\n               FROM billing.given_away($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "mailboxes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "storage_bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "b871c00461044b05bbe772f6dca074277dddddd236e7a99edd70d160be90b1de"
+}
