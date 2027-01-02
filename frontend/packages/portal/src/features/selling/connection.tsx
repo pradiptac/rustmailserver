@@ -44,7 +44,7 @@ export function Connection() {
             <Messages webhook={webhook} open={setOpen} tested={list.reload} />
             {(webhook.receiver || list.rows.length > 0 || wanted) && (
               <Screen section title="Messages sent">
-                <p className="max-w-prose text-sm text-muted-foreground">Of the last 30 days. What does not arrive is sent again for three days, at longer and longer distances.</p>
+                <p className="max-w-prose text-sm text-muted-foreground">Of the last 30 days. What does not arrive is sent again for three days, with longer and longer waits between the tries.</p>
                 <FilterBar>
                   <SelectFilter filters={filters} name="state" label="State" options={Object.entries(STATES).map(([value, [, label]]) => [value, label] as const)} />
                   <Button variant="outline" size="sm" onClick={() => void reload()}>Look again</Button>
