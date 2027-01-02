@@ -164,6 +164,8 @@ export async function open(portal) {
       viewport: size,
       colorScheme: scheme,
       reducedMotion: "reduce",
+      // SCALE=2 makes pictures for people.
+      deviceScaleFactor: Number(process.env.SCALE ?? 1),
       storageState: existsSync(file) ? file : undefined,
     });
     // `asked`: the test answers the window itself.

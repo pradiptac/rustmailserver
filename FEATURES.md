@@ -58,6 +58,7 @@ Three more kinds of people:
 - Usable with the keyboard and with screen readers. Every page is tested against WCAG 2.2 AA.
 - Mailboxes can be ticked in the list, also over several searches, and changed together.
 - Owners of mailboxes have pages of their own, without an account in the portal: choose a password, replace a forgotten one, set a private address for that.
+- **If another portal sells,** nothing about orders, prices and payments is left in the three portals. Customers see their plan and how much of it is used, resellers what is left of their total, and a button leads to where the plan is bought. Old bills can still be read.
 - Version, copyright and developer at the foot of each page, and a page with all licences. The admin portal also has "What is new".
 - Details: [14 Portals](docs/14-portals.md).
 
@@ -161,6 +162,14 @@ Three more kinds of people:
 - It needs its own proof and DNS records, and counts as a domain of the plan.
 - Mail to names that nobody has can go to one mailbox of the domain. This is off at first; such mail is then refused.
 - Details: [09 Second domains](docs/09-provisioning-workflow.md#second-domains), [Mail to unknown names](docs/09-provisioning-workflow.md#mail-to-unknown-names).
+
+## Mail rules of a company
+
+- One page for everybody's mail, in webmail, on phones and in mail programs: a footer, refused kinds of attachments, a warning about strangers who use the name of somebody in the company, and how strict the spam filter is.
+- Blocked and allowed senders, 500 of each, single ones or a whole domain.
+- For a single mailbox: only mail inside the company, and copies to up to three colleagues. The owner is always told who gets copies and sees it at any time.
+- Only the company itself sets its rules. Whoever is above it can read them and switch a part off, and the company then gets an email.
+- Details: [14 Mail rules](docs/14-portals.md#mail-rules).
 
 ## Bringing old mail along
 
@@ -344,7 +353,7 @@ An accountant has to confirm the tax documents, and a lawyer the licences and ho
 - **Everyday work:** administrators cannot set forwarding inside a mailbox.
 - **Sign-in:** no sign-in with a company account (SAML, Active Directory).
 - **Phones:** no app of our own. Nobody can erase a phone from here.
-- **Rules for a whole company:** no disclaimers, copies of all mail, blocked senders or attachments, and no virus scanner.
+- **Rules for a whole company:** no copies of all its mail in one place, and no virus scanner.
 - **Address book:** no list of all colleagues.
 - **Keeping mail:** no archive with a fixed period, no search through all mail of a company, no export of a mailbox and no recovery of deleted mail in the portal.
 - **Selling:** no trials, coupons, extra storage, bills from a reseller to its customers, automatic debit, currencies other than the rupee, or e-invoices. No sending limits by plan. The portal of a reseller cannot have a domain of the reseller's own.
