@@ -356,7 +356,7 @@ export async function mockApi(port, portals, problems) {
     // What the start page and the menu ask besides: nothing is there.
     "GET /api/v1/imports": () => [200, [], { page: { next_cursor: null } }],
     "GET /api/v1/usage/total": () => [200, []],
-    "GET /api/v1/monitoring/figures": (_, __, { range }) => [200, { available: false, range, from: at(-7 * DAY), step_seconds: 3600, figures: [] }],
+    "GET /api/v1/monitoring/figures": (_, __, { range = "24h" }) => [200, { available: false, range, from: at(-7 * DAY), step_seconds: 3600, figures: [] }],
     "GET /api/v1/customers": () => [200, [], { page: { next_cursor: null } }],
     "GET /api/v1/abuse-cases": () => [200, [], { page: { next_cursor: null } }],
     "GET /api/v1/service-alerts": () => [200, [], { page: { next_cursor: null } }],
@@ -501,6 +501,8 @@ export async function mockApi(port, portals, problems) {
     const body = text ? JSON.parse(text) : undefined;
     const route = table.find((one) => one.method === request.method && one.pattern.test(url.pathname));
     const who = request.headers.authorization?.replace("Bearer ", "");
+    // The portals ask this themselves, without a person. It has an answer of its own shape.
+    if (url.pathname === "/health/ready") return send(200, { status: "up" });
     try {
       if (!route) {
         problems.push(`${request.method} ${url.pathname}: the made-up API does not know this`);

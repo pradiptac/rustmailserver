@@ -116,8 +116,8 @@ export function closedPage(portal: Portal, me: Viewer, home: MyBrand, pathname: 
   if (may && page.billing === "past") return null;
   return {
     label: page.label,
-    /** Another portal does this now. */
-    moved: may && page.billing === "here",
+    /** Another portal does this now, so no other role would help either. */
+    moved: me.billing_elsewhere && page.billing === "here",
     permission: !allowed({ needs: page.needs }, me),
     /** Whether support staff see it once they opened a customer. */
     opens: isSupport(me) && visible(page, viewer(me, { id: "", customer: "", name: "", reason: "", until: 0 })),

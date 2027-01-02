@@ -66,7 +66,7 @@ await part("off", async () => {
 });
 
 /** Words about money that nobody may read any more. Prices of "nothing" count as well. */
-const MONEY = /subscription|renew|wallet|top.?up|\bprices?\b|₹|\binvoices?\b|\bpayments?\b|\border(ed|s)?\b(?!@)|checkout/i;
+const MONEY = /subscription|renew|wallet|top.?up|\bprices?\b|₹|\binvoices?\b|\bpayments?\b|(?<!out of )\border(ed|s)?\b(?!@)|checkout/i;
 await part("money", async () => {
   let count = 0;
   for (const portal of Object.keys(pages)) {
@@ -74,18 +74,19 @@ await part("money", async () => {
     const entries = await menuEntries(page);
     for (const [name, where] of entries) {
       // Its filter names everything that ever happened, also what was ordered here before.
-      if (where === "/audit-log") continue;
+      // The alarms still watch over the old wallets, which stay as they were.
+      if (["/audit-log", "/alarms"].includes(where)) continue;
       await go(portal, where);
       count += 1;
       const text = await page.evaluate(() => document.body.innerText);
-      const line = text.split("\n").find((one) => MONEY.test(one));
-      // The purpose of the page is to say where it is done now.
+      // A sentence may say that another portal has the prices.
+      const line = text.split("\n").find((one) => MONEY.test(one) && !/your other portal/i.test(one));
       assert(!line, `${portal} ${name} (${where}) speaks of money: ${line}`);
     }
   }
   step(`${count} pages of the three menus say nothing about subscriptions, prices, payments or wallets`);
 
-  for (const [portal, where] of [["customer", "/subscription/order"], ["reseller", "/prices"], ["reseller", "/plans"], ["platform", "/prices"], ["platform", "/payment-requests"]]) {
+  for (const [portal, where] of [["reseller", "/subscriptions/new"], ["reseller", "/prices"], ["reseller", "/plans"], ["platform", "/prices"], ["platform", "/payment-requests"]]) {
     const page = await go(portal, where);
     if (!(await page.getByText("This is no longer in this portal.").count())) assert.fail(`${portal} ${where} does not say where billing is now`);
   }

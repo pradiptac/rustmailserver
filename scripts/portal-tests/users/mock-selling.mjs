@@ -47,7 +47,7 @@ export function sellingRoutes({ boxes, at, Refused, invalid, conflict, missing, 
   const reseller = (one) => world.resellers.find((entry) => entry.id === one) ?? (() => { throw missing(); })();
   const named = ({ external_id, ...entry }, who) => {
     const plan = world.on && world.plans.get(entry.id);
-    return { ...(PEOPLE[who]?.kind === "platform" ? { external_id } : {}), ...entry, reseller_name: entry.reseller ? reseller(entry.reseller).name : null, plan_name: plan ? plan.plan.name : entry.plan_name };
+    return { ...(PEOPLE[who]?.kind === "platform" ? { external_id } : {}), ...entry, reseller_name: entry.reseller ? reseller(entry.reseller).name : null, plan_name: plan ? plan.plan.name : entry.plan_name, subscription_state: plan ? (entry.billing_blocked_at ? "blocked" : "active") : entry.subscription_state };
   };
   const use = (one) => (one === CUSTOMER ? { mailboxes: boxes.length, storage_bytes: 20 * GIB, domains: 1 } : one === IDS.direct ? { mailboxes: 3, storage_bytes: 3 * GIB, domains: 1 } : { mailboxes: 0, storage_bytes: 0, domains: 0 });
   const planOf = (one) => {
@@ -196,6 +196,8 @@ export function sellingRoutes({ boxes, at, Refused, invalid, conflict, missing, 
     "GET /api/v1/plans": () => [200, [plan("starter", { storage_bytes: 5 * GIB, domains: 1 }), plan("business"), plan("retired", { status: "retired" })], page],
 
     "GET /api/v1/invoices": old({ id: randomUUID(), number: "ACME/26-27/0042", kind: "invoice", buyer: { ...paper, legal_name: "Northwind Traders" }, seller: paper, currency: "INR", net_minor: 100_000, cgst_minor: 0, sgst_minor: 0, igst_minor: 18_000, total_minor: 118_000, issued_on: "2026-11-01", created_at: at(-60 * DAY), customer: null, reseller: null, pdf_ready: true, place_of_supply: "19", place_of_supply_name: "West Bengal", month: null, corrects: null, corrects_date: null, corrects_number: null, payment: null, reason: null }),
+    "GET /api/v1/me/support": () => [200, { name: "Bluewave Mail", contact: null }],
+    "GET /api/v1/usage": () => [200, [], page],
     "GET /api/v1/aliases": () => [200, [], page],
     "GET /api/v1/lists": () => [200, [], page],
     "GET /api/v1/forwarders": () => [200, [], page],

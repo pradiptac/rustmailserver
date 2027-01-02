@@ -160,7 +160,8 @@ test("another portal that sells takes the pages about money out of the menu", ()
   const closed = (elsewhere: boolean, page: string) => closedPage(portal, me(elsewhere), home, page);
   assert.equal(closed(true, "/prices")?.moved, true, "says where billing is now");
   assert.equal(closed(true, "/prices/new")?.moved, true);
-  assert.equal(closed(true, "/plans")?.moved, false, "whoever may not see it does not learn what it was");
+  assert.equal(closed(true, "/plans")?.moved, true, "nobody is told to ask for a role that does not help");
+  assert.equal(closed(false, "/plans")?.moved, false);
   assert.equal(closed(true, "/invoices"), null, "old papers can still be read");
   assert.equal(fromBefore(portal, me(true), home, "/invoices"), true);
   assert.equal(fromBefore(portal, me(false), home, "/invoices"), false);
