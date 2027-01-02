@@ -1361,8 +1361,8 @@ mod tests {
                 vars.push((name, value));
                 load(&vars)
             };
-            assert!(with(PRODUCTION).is_err(), "{name}");
-            let networks = with(BASE).unwrap().selling.allowed_networks().unwrap();
+            assert!(with(&PRODUCTION).is_err(), "{name}");
+            let networks = with(&BASE).unwrap().selling.allowed_networks().unwrap();
             assert!(networks.is_empty() || networks.len() == 2);
         }
         let mut vars = BASE.to_vec();

@@ -144,29 +144,33 @@ impl Problem {
 
     /// The text of the error names the address, so only its kind gets out.
     fn of(error: &reqwest::Error) -> Self {
-        let mut cause: Option<&(dyn StdError + 'static)> = Some(error);
-        while let Some(one) = cause {
-            let inner = one
-                .downcast_ref::<std::io::Error>()
-                .and_then(std::io::Error::get_ref)
-                .map_or(one, |inner| inner as &(dyn StdError + 'static));
-            if let Some(Refused(problem)) = inner.downcast_ref() {
-                return match problem {
-                    AddressProblem::Unknown | AddressProblem::Invalid => Self::UnknownName,
-                    AddressProblem::Internal => Self::PrivateAddress,
-                    AddressProblem::Own => Self::OwnAddress,
-                };
-            }
-            if let Some(rustls::Error::InvalidCertificate(_)) = inner.downcast_ref() {
-                return Self::Certificate;
-            }
-            cause = one.source();
-        }
-        if error.is_timeout() {
+        Self::within(error).unwrap_or(if error.is_timeout() {
             Self::Timeout
         } else {
             Self::Unreachable
+        })
+    }
+
+    fn within(error: &(dyn StdError + 'static)) -> Option<Self> {
+        let mut cause = Some(error);
+        while let Some(one) = cause {
+            if let Some(Refused(problem)) = one.downcast_ref() {
+                return Some(match problem {
+                    AddressProblem::Unknown | AddressProblem::Invalid => Self::UnknownName,
+                    AddressProblem::Internal => Self::PrivateAddress,
+                    AddressProblem::Own => Self::OwnAddress,
+                });
+            }
+            if let Some(rustls::Error::InvalidCertificate(_)) = one.downcast_ref() {
+                return Some(Self::Certificate);
+            }
+            // The source of this kind is that of the error in it, so that one would be left out.
+            cause = match one.downcast_ref().and_then(std::io::Error::get_ref) {
+                Some(inner) => Some(inner),
+                None => one.source(),
+            };
         }
+        None
     }
 }
 
@@ -527,6 +531,23 @@ mod tests {
     use resellermail_crypto::is_hmac_sha256;
 
     use super::*;
+
+    #[test]
+    fn a_wrong_certificate_is_found_however_deep_it_is() {
+        use std::io::Error;
+        let wrong = rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer);
+        let error = Error::other(Error::other(Error::other(wrong)));
+        assert!(matches!(
+            Problem::within(&error),
+            Some(Problem::Certificate)
+        ));
+        let inside = Error::other(Error::other(Refused(AddressProblem::Internal)));
+        assert!(matches!(
+            Problem::within(&inside),
+            Some(Problem::PrivateAddress)
+        ));
+        assert!(Problem::within(&Error::other("connection refused")).is_none());
+    }
 
     /// The example of docs/19, so that whoever writes a receiver can compare.
     #[test]

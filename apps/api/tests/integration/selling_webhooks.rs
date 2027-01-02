@@ -1073,7 +1073,7 @@ async fn of_an_erased_customer_only_ids_are_told() {
         .expect(200);
     let erase = format!("{path}/erase");
     let wanted = json!({"name": "Quillon Nine", "reason": "The customer asked for it"});
-    s.call("POST", &erase, wanted).await.expect(200);
+    s.call("POST", &erase, wanted).await.expect(202);
     s.w.sql_with(format!(
         "UPDATE customer.customers SET erase_requested_at = now() - interval '40 days'
          WHERE id = '{customer}' AND erase_requested_at IS NOT NULL"
