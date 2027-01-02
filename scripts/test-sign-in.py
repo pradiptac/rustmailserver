@@ -637,7 +637,9 @@ def basic(address, password):
 
 
 def visit(place, method, path, body=None, **headers):
-    """The webmail's own address, through the proxy and the gateway."""
+    """The webmail's own address, through the proxy and the gateway. Without a place: at the mail server itself, as no visitor can."""
+    if place is None:
+        return request(f"http://{NET}.11:8080", method, path, body, headers)
     return request(f"http://{NETS[place]}.{PLACES['traefik']}:8080", method, path, body, {"Host": WEBMAIL, **headers})
 
 
@@ -797,7 +799,8 @@ def rule():
         old[box] = owner.app_password("old phone")
     check("an app password opens it for programs", [opens(box, old[box]) for box in people], [PROGRAMS] * 4)
     older = from_before(anna)
-    check("one from before version 0.14 also opens what the webmail uses", "jmap" in opens(anna, older))
+    check("one from before version 0.14 opens no more: the gateway keeps it from what the webmail uses", opens(anna, older), PROGRAMS)
+    check("the mail server itself would let it in", reads_by_jmap(None, basic(anna.address, older)))
 
     dora.change(company.boss, two_step_exempt=True)
     company.rule(14)
@@ -805,7 +808,8 @@ def rule():
     # With the next visit of the worker, which is once a day, or with the lock.
     sql(f"UPDATE mail.mailboxes SET next_run_at = now() WHERE id = '{anna.id}'")
     until("the worker was there", lambda: anna.row()["next_run_at"] > datetime.datetime.now(datetime.timezone.utc).isoformat())
-    check("from now on that one is for programs only", opens(anna, older), PROGRAMS)
+    check("from now on the mail server refuses it there as well", reads_by_jmap(None, basic(anna.address, older)), False)
+    check("and programs go on", opens(anna, older), PROGRAMS)
     remind()
     for box in (anna, bert, clara):
         until(f"{box.address} is reminded by email", lambda: has(box, old[box], "Set up two-step sign-in for"), 120)
