@@ -256,7 +256,7 @@ export function Limits({ items }: {
               <span>{text}</span>
               <span className="text-muted-foreground">{part === null ? "No limit" : `${number(part)}% used`}</span>
             </p>
-            {part !== null && most && <Progress className="mt-2" value={Math.min(used, most)} max={most} tone={part >= 100 ? "error" : part >= 90 ? "warning" : "default"} aria-label={what} />}
+            {part !== null && !!most && <Progress className="mt-2" value={Math.min(used, most)} max={most} tone={part >= 100 ? "error" : part >= 90 ? "warning" : "default"} aria-label={what} />}
           </li>
         );
       })}

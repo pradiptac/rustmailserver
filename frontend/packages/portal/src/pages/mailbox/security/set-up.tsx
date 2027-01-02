@@ -109,7 +109,7 @@ function Begin({ state, expired, back, late, started }: Part & { back: () => voi
       <form method="post" onSubmit={onSubmit} className="space-y-4 border-t pt-5">
         <ErrorAlert>{message}</ErrorAlert>
         {state.recovering && <p className="text-sm">Whoever took your phone may know the password as well, so it is replaced.</p>}
-        {ends && <AppPasswordsEnd count={ends} />}
+        {ends > 0 && <AppPasswordsEnd count={ends} />}
         <Proof code={state.proof === "code"} fields={fields} address={state.address} />
         {state.recovering && <NewPassword fields={fields} />}
         <SubmitButton pending={pending}>I have the app, continue</SubmitButton>
@@ -151,7 +151,7 @@ function Scan({ state, setup, done, again, expired }: Part & { setup: TwoStepToS
       <form method="post" onSubmit={onSubmit} className="space-y-4">
         <ErrorAlert>{message}</ErrorAlert>
         <CodeField label="Code that the app shows now" error={fields.code} hint="Six digits." />
-        {ends && <AppPasswordsEnd count={ends} />}
+        {ends > 0 && <AppPasswordsEnd count={ends} />}
         <SubmitButton pending={pending}>{pending ? "Turning it on, up to 20 seconds…" : "Turn on two-step sign-in"}</SubmitButton>
       </form>
       <p className="text-sm text-muted-foreground">Everybody who is signed in with your password is then signed out, on every device. This step works until {dateTime(setup.expires_at)}.</p>

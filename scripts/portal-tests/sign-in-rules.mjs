@@ -365,6 +365,7 @@ async function enter({ on }, local, password = PASSWORD) {
 async function connect({ on, title }, look_ = false) {
   await title("Connect the app");
   if (look_) await look("owner-scan", on);
+  assert.doesNotMatch(await on.locator("form").innerText(), /^0$/m, "a lone 0 stands above the button");
   await on.getByLabel("Code that the app shows now").fill("999999");
   await button("Turn on two-step sign-in", on).click();
   await on.getByText("This code is not right.").waitFor();
