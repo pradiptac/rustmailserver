@@ -252,14 +252,15 @@ services:
   customer-portal: { <<: *logging }
   webmail:
     <<: *logging
-    entrypoint: ["/with-secrets.sh", "docker-entrypoint.sh"]
+    entrypoint: ["/with-secrets.sh", "/addon-key.sh", "docker-entrypoint.sh"]
     command: ["node", "server.js"]
     environment:
       SESSION_SECRET: !reset null
-      SECRETS_FROM: SESSION_SECRET=/run/secrets/webmail_session_secret
+      ADDON_KEY: !reset null
+      SECRETS_FROM: SESSION_SECRET=/run/secrets/webmail_session_secret ADDON_KEY=/run/secrets/webmail_addon_key
       JMAP_SERVER_URL: https://${WEBMAIL_HOST}
     volumes: ["./with-secrets.sh:/with-secrets.sh:ro"]
-    secrets: [webmail_session_secret]
+    secrets: [webmail_session_secret, webmail_addon_key]
   webmail-gateway: { <<: *logging }
 
   # The only way in for browsers. One certificate for all names, which it gets and renews
@@ -383,6 +384,7 @@ secrets:
   alerts_secret: { file: ../../.secrets/alerts_secret }
   smtp_password: { file: ../../.secrets/smtp_password }
   webmail_session_secret: { file: ../../.secrets/webmail_session_secret }
+  webmail_addon_key: { file: ../../.secrets/webmail_addon_key }
 
 networks:
   # With IPv6 the mail server and the proxy see the real address of every visitor. Without

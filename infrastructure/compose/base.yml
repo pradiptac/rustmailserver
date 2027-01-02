@@ -545,7 +545,17 @@ services:
       CONNECTOR_ENABLED: "false"
       # Under its licence, everybody who uses it can get exactly this source.
       SOURCE_CODE_URL: https://github.com/bulwarkmail/webmail/tree/1.25.1
+      # Our add-on, the notice about false names. The webmail signs it with the key for the
+      # browser. Without the key there is no notice, and everything else works.
+      PLUGIN_DEV_DIR: /addons
+      PLUGIN_SIGNING_KEY_FILE: /tmp/addons.key
+      ADDON_KEY: ${WEBMAIL_ADDON_KEY:-}
+    # The webmail takes the key from a file only, and not in the form of our other keys.
+    entrypoint: ["/addon-key.sh", "docker-entrypoint.sh"]
+    command: ["node", "server.js"]
     volumes:
+      - ../webmail/addon-key.sh:/addon-key.sh:ro
+      - ../webmail/addons:/addons:ro
       - webmail-config:/config:ro
       - webmail-data:/app/data
     networks: [webmail]

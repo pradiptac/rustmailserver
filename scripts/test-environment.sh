@@ -226,11 +226,12 @@ for pair in billing-worker:RAZORPAY_KEY_SECRET api:RAZORPAY_WEBHOOK_SECRET \
   done
 done
 pass "the key of Razorpay is held by the billing worker only, the webhook secret by the API only"
+only WEBMAIL_ADDON_KEY webmail
 for other in "${!passed[@]}"; do
   [[ "$other" == webmail || "${passed[$other]}" != *"$(value WEBMAIL_SESSION_SECRET)"* ]] \
     || fail "$other holds the secret of the webmail"
 done
-pass "the secret of the webmail sessions is held by the webmail only"
+pass "the secret of the webmail sessions and the key of its add-on are held by the webmail only"
 # The programs for the monitoring read theirs from files.
 for name in ALERTS_SECRET GRAFANA_PASSWORD METRICS_DB_PASSWORD MAIL_METRICS_DB_PASSWORD MAIL2_METRICS_DB_PASSWORD \
   STALWART_METRICS_PASSWORD STALWART_NODE02_METRICS_PASSWORD ALERT_EMAIL_PASSWORD ALERT_TELEGRAM_TOKEN ALERT_WATCHDOG_URL; do

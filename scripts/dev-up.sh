@@ -62,6 +62,7 @@ add EMAILS_ENCRYPTION_KEYS encryption_key emails1
 add IMPORTS_ENCRYPTION_KEYS encryption_key imports1
 add MAILBOXES_ENCRYPTION_KEYS encryption_key mailboxes1
 add WEBMAIL_SESSION_SECRET secret
+add WEBMAIL_ADDON_KEY signing_key
 add MAIL_REPORTS_TO echo reports@platform.test
 # Somebody outside: here Mailpit.
 add MAIL_POSTMASTER_TO echo operator@outside.test

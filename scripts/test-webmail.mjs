@@ -331,6 +331,7 @@ async function borders() {
 
   for (const path of ["/admin", "//admin", "/%61dmin", "/ADMIN", "/setup", "/api/setup/status",
     "/api/admin/config", "/api/%61dmin/config", "/api/admin/branding/../config", "/api/metrics",
+    "/api/admin/plugins", "/api/admin/plugins/other/bundle", "/api/admin/plugins/resellermail-warning",
     "/api", "/api/schema", "/api/auth", "/auth/token", "/auth/register", "/account", "/metrics",
     "/healthz/live", "/.well-known/openid-configuration", "/jmap/../api/schema",
     "/jmap/%2e%2e/admin"]) {

@@ -1,0 +1,1 @@
+{ "id": "resellermail-warning", "name": "Security notice", "version": "1.0.0", "author": "Altis Infonet Private Limited", "description": "Shows what the mail server found out about a sender.", "type": "ui-extension", "permissions": ["email:read", "ui:email-banner"], "entrypoint": "index.js" }

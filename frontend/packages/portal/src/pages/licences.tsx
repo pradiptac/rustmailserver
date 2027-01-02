@@ -7,7 +7,7 @@ import licences from "../lib/licences.json";
 
 export const licencesMetadata: Metadata = { title: "Licences" };
 
-const { mailServer, webmail, copied, packages } = licences;
+const { mailServer, webmail, addon, copied, packages } = licences;
 const AGPL = "GNU Affero General Public License, version 3";
 /** Whoever uses them over a network has the right to exactly this source. */
 const PROGRAMS = [
@@ -60,6 +60,11 @@ export function LicencesPage({ badge }: { badge?: string }) {
                 </p>
               </li>
             ))}
+          </ul>
+        </Card>
+        <Card flush title="Our add-on for the webmail" hint="It shows the notice about false names. This is its whole source.">
+          <ul className="divide-y">
+            <Text name="resellermail-warning" about={`Altis Infonet Private Limited · ${AGPL}`} homepage="">{addon}</Text>
           </ul>
         </Card>
         <Card flush title="Design of this portal" hint="The font, and parts whose source we changed for our pages.">

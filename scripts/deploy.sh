@@ -530,6 +530,7 @@ make_secrets() {
     add "$setting" secret
   done
   add AUTH_SIGNING_KEY signing_key
+  add WEBMAIL_ADDON_KEY signing_key
   add AUTH_ENCRYPTION_KEYS encryption_key "k$(date +%Y%m)"
   add EMAILS_ENCRYPTION_KEYS encryption_key "e$(date +%Y%m)"
   add IMPORTS_ENCRYPTION_KEYS encryption_key "i$(date +%Y%m)"

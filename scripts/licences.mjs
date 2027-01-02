@@ -83,6 +83,8 @@ const bulwark = argument("infrastructure/webmail/Dockerfile", "BULWARK_VERSION")
 const current = `${JSON.stringify({
   mailServer: { version: argument(stalwart, "STALWART_VERSION").replace(/^v/, ""), commit: argument(stalwart, "STALWART_COMMIT") },
   webmail: { version: bulwark },
+  // Ours, and part of what people use over the network: with its whole source.
+  addon: readFileSync(path.join(root, "infrastructure/webmail/addons/resellermail-warning/index.js"), "utf8").trim(),
   copied: COPIED.map(({ file, ...one }) => ({ ...one, text: readFileSync(path.join(texts, `${file}.txt`), "utf8").trim() })),
   packages: [...packages("--prod"), ...all.filter(({ name }) => IN_STYLES.includes(name))]
     .map(({ name, versions, paths, license, homepage }) => ({ name, versions, license, homepage: homepage ?? "", text: text(paths) }))

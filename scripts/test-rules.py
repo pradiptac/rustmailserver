@@ -3,7 +3,7 @@
 
     python3 scripts/test-rules.py             starts two servers, tests all, removes them
     python3 scripts/test-rules.py PART...     only these: compare steps broken company files outside
-                                              inside copies footer spam servers
+                                              inside copies footer spam servers webmail
     scripts/test-move-engine.sh up            before it: they stay for the next run
 
 `compare` asks the rule of version 0.14 (scripts/test-rules-old.sieve) and the one of today the same
@@ -38,6 +38,9 @@ SOURCE, TARGET, RUN = td.SOURCE, td.TARGET, td.RUN
 ONE, TWO = f"one{RUN}.example", f"two{RUN}.example"
 OLD_RULE = open(f"{HERE}/test-rules-old.sieve").read()
 SENDER, OUTSIDE = "resellermail-sender", "x@outside.test"
+# As the usage worker writes it for the webmail.
+POLICY = re.search(r'const POLICY: &str = r#"(.*?)"#;', open(f"{HERE}/../apps/usage-worker/src/webmail.rs").read())[1]
+SECRET = uuid.uuid4().hex * 2
 LETTERS = "abcdefghijklmnopqrstuvwxyz792013"
 
 
@@ -830,6 +833,71 @@ def servers(names):
     check("its number did not change", kid_number, acme.number("kid"))
 
 
+def webmail():
+    print("\nThe notice about a false name in the webmail")
+    acme = Company()
+    ann, name, port = acme.ann, f"{os.environ['MOVE_PREFIX']}webmail", int(os.environ["MOVE_PORTS"] + "60")
+    stranger(ann, "Please pay", "Carla Chief <carla.chief@evil.test>", body="Text of Please pay\r\n", envelope="a@evil.test")
+    stranger(ann, "Your order", "Shop <news@shop.test>", body="Text of Your order\r\n")
+    for subject in ("Please pay", "Your order"):
+        into(ann, subject)
+
+    def start(key):
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+        here = f"{os.getcwd()}/infrastructure/webmail"
+        with open(f"target/{name}-config/policy.json", "w") as file:
+            file.write(POLICY)
+        # As in infrastructure/compose/base.yml.
+        subprocess.run(["docker", "run", "-d", "--name", name, "--network", f"{os.environ['MOVE_PREFIX']}net", "--memory", "1g", "--cpus", "1",
+                        "-p", f"127.0.0.1:{port + 1}:3000", "--read-only", "--cap-drop", "ALL", "--tmpfs", "/tmp:mode=1777",
+                        "--tmpfs", "/app/.next/cache:uid=1001,gid=1001,mode=0700", "--tmpfs", "/app/data:uid=1001,gid=1001,mode=0700",
+                        "-e", f"JMAP_SERVER_URL=http://127.0.0.1:{port}", "-e", f"JMAP_INTERNAL_SERVER_URL=http://{SOURCE}:8080",
+                        "-e", "ADMIN_CONFIG_DIR=/config", "-e", "ADMIN_CONFIG_READONLY=true", "-e", f"SESSION_SECRET={SECRET}",
+                        "-e", "COOKIE_SECURE=false", "-e", "NO_THIRD_PARTY_TRAFFIC=true", "-e", "BULWARK_TELEMETRY=off", "-e", "BULWARK_UPDATE_CHECK=off",
+                        "-e", "CONNECTOR_ENABLED=false", "-e", "STALWART_ADMIN_ACCESS=off", "-e", "STALWART_FEATURES=false",
+                        "-e", "PLUGIN_DEV_DIR=/addons", "-e", "PLUGIN_SIGNING_KEY_FILE=/tmp/addons.key", "-e", f"ADDON_KEY={key}",
+                        "-v", f"{here}/addon-key.sh:/addon-key.sh:ro", "-v", f"{here}/addons:/addons:ro",
+                        "-v", f"{os.getcwd()}/target/{name}-config:/config:ro", "--entrypoint", "/addon-key.sh",
+                        "resellermail/webmail:1.25.1", "docker-entrypoint.sh", "node", "server.js"], check=True, stdout=subprocess.DEVNULL)
+        until(lambda: phones.open_page(f"http://127.0.0.1:{port + 1}/api/health/live"), 90)
+
+    def new_key():
+        made = subprocess.run(["openssl", "genpkey", "-algorithm", "ed25519", "-outform", "DER"], check=True, capture_output=True).stdout
+        return base64.b64encode(made).decode()
+
+    os.makedirs(f"target/{name}-config", exist_ok=True)
+    try:
+        start(new_key())
+        browser = subprocess.Popen(["node", f"{HERE}/test-webmail-notice.mjs"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                                   env={**os.environ, "WHO": ann, "PASSWORD": td.PASSWORD, "WEBMAIL": f"http://127.0.0.1:{port + 1}",
+                                        "MAIL": os.environ["MOVE_SOURCE_URL"], "PORT": str(port)})
+        found = {}
+        for line in browser.stdout:
+            what, value = json.loads(line)
+            if what in ("another key", "without a key"):
+                start(new_key() if what == "another key" else "")
+                browser.stdin.write("done\n")
+                browser.stdin.flush()
+            else:
+                found[what] = value
+        browser.wait()
+        check("no error", found.get("error"), None)
+        for where in ("phone", "wide", "after another key"):
+            check(f"{where}: the notice is above the email with the false name", found.get(f"{where}: false name"))
+            check(f"{where}: and not above another", found.get(f"{where}: another sender"), False)
+        check("without a key the webmail works, without the notice", found.get("without a key: the email is there"))
+        # It asks for its administration in any case, and the proxy refuses that as before.
+        check("the add-on needs nothing that the proxy keeps closed", found.get("closed"), ["GET /api/admin/auth"])
+    finally:
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+
+
+def limits(on):
+    """Of messages in an hour. The servers may belong to somebody who tests just these next."""
+    for limit in all_of("MtaInboundThrottle"):
+        call("x:MtaInboundThrottle/set", {"update": {limit["id"]: {"enable": on}}})
+
+
 def begin():
     """Two servers as for test-delivery.py, with phones on one of them."""
     td.FOREIGN = {}
@@ -837,8 +905,7 @@ def begin():
     os.environ["STALWART_PEER_CERTIFICATES"] = "any"
     for node in ("target", "source"):
         at(node)
-        for limit in all_of("MtaInboundThrottle"):
-            call("x:MtaInboundThrottle/set", {"update": {limit["id"]: {"enable": False}}})
+        limits(False)
         environment = {**os.environ, "STALWART_NODE": node, "STALWART_PLATFORM_DOMAIN": f"{node}.test"}
         subprocess.run([sys.executable, f"{HERE}/stalwart_bootstrap.py", "sending"], check=True, env=environment, stdout=subprocess.DEVNULL)
         act()
@@ -856,7 +923,7 @@ def with_phones():
     time.sleep(1)
 
 
-PARTS = (compare, steps, broken, company, files, outside, inside, copies, footer, spam, servers)
+PARTS = (compare, steps, broken, company, files, outside, inside, copies, footer, spam, servers, webmail)
 
 if __name__ == "__main__":
     wanted = sys.argv[1:] or [one.__name__ for one in PARTS]
@@ -884,6 +951,11 @@ if __name__ == "__main__":
     finally:
         if ours:
             subprocess.run(["scripts/test-move-engine.sh", "down"], check=True)
+        else:
+            for node in ("target", "source"):
+                at(node)
+                limits(True)
+                act()
     print(f"\n{time.monotonic() - began:.0f} s")
     if td.failed:
         sys.exit(f"{len(td.failed)} failed: " + "; ".join(td.failed))
