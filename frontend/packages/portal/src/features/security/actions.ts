@@ -133,10 +133,10 @@ const ACTIONS = {
     "forwarder.deleted": "Forwarding address removed",
   },
   "Mail rules": {
-    "mail_rules.changed": "Changed the mail rules",
-    "mail_rules.off": "Switched off a mail rule",
-    "mail_rules.sender_added": "Added a blocked or allowed sender",
-    "mail_rules.sender_removed": "Removed a blocked or allowed sender",
+    "mail_rules.changed": "Changed the mail rules of a company",
+    "mail_rules.off": "Switched off a part of the mail rules of a company",
+    "mail_rules.sender_added": "Blocked or allowed a sender",
+    "mail_rules.sender_removed": "Took a sender off the blocked or allowed ones",
     "mailbox.copies_changed": "Changed who gets copies of the mail of a mailbox",
   },
   "Old mail": {
