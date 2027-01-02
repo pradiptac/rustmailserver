@@ -232,9 +232,10 @@ impl<T: DeserializeOwned> FromRequest<AppState> for MaybeBody<T> {
         if bytes.is_empty() {
             return Ok(Self(None));
         }
+        // `null` says nothing either.
         let request = Request::from_parts(parts, bytes.into());
-        let Body(value) = Body::from_request(request, state).await?;
-        Ok(Self(Some(value)))
+        let Body(value) = Body::<Option<T>>::from_request(request, state).await?;
+        Ok(Self(value))
     }
 }
 

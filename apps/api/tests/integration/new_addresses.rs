@@ -13,7 +13,7 @@ use crate::{
     domains::{active, admin_of, id_of, platform, world},
     mailboxes::{call, create, dies_and_is_replaced, forward, publish, ready},
     moves::Dying,
-    world::{Home, PASSWORD, Reply, World},
+    world::{Home, PASSWORD, Reply, User, World},
 };
 
 const ANNA: &str = "anna@example.com";
@@ -1209,14 +1209,25 @@ async fn a_lost_answer_is_recognised() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs services"]
 async fn a_worker_can_die_anywhere() {
-    let o = office().await;
-    let w = &o.w;
-    let user: Uuid = sqlx::query_scalar("SELECT id FROM identity.users")
-        .fetch_one(&w.root)
+    let mut o = office().await;
+    let (user, email): (Uuid, String) = sqlx::query_as("SELECT id, email FROM identity.users")
+        .fetch_one(&o.w.root)
         .await
         .unwrap();
+    let role = "CUSTOMER_ADMIN";
+    let person = User {
+        id: user,
+        email,
+        role,
+    };
     let mut address = ANNA.to_owned();
     for round in 1..400 {
+        // On a busy machine this takes longer than a session without a new token, or than the
+        // own password counts.
+        if round % 20 == 0 {
+            o.token = o.w.sign_in(&person).await;
+        }
+        let w = &o.w;
         w.reset_limits(user).await;
         let mut died = false;
         let new = format!("anna{round}@example.com");
