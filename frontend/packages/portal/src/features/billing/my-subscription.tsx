@@ -14,13 +14,14 @@ import { beyond } from "../mail/choosing";
 import type { Usage as Used } from "../../lib/api-types";
 import { BillingProfile } from "./billing-profile";
 import { useFocusHeading } from "./focus";
+import { MyPlan } from "./my-plan";
 import { OrderForm } from "./order";
 import { Hint } from "./parts";
 import { awaiting, missedText, PayBox, Preparing, useOwnRequests } from "./pay";
 import { Payments } from "./payments";
 import { SubscriptionActions, SubscriptionFacts } from "./subscriptions";
 
-function Bar({ label, used, limit, show = number, note, more }: {
+export function Bar({ label, used, limit, show = number, note, more }: {
   label: string;
   used: number;
   limit: number;
@@ -50,6 +51,15 @@ const Bars = ({ usage }: { usage: Used }) => (
     <Bar label="Mailboxes" used={usage.mailboxes} limit={usage.mailboxes_included} note={`Deleted mailboxes count for as long as they can be restored.${beyond(usage) > 0 ? ` With ${number(beyond(usage))} of your shared mailboxes.` : ""}`} />
     {usage.shared_mailboxes_included !== undefined && (
       <Bar label="Shared mailboxes" used={usage.shared_mailboxes ?? 0} limit={usage.shared_mailboxes_included} more note={`Included in your plan. Each further one counts as a mailbox.`} />
+    )}
+    {typeof usage.storage_included_bytes === "number" && (
+      <Bar
+        label="Storage of your company"
+        used={usage.storage_allotted_bytes}
+        limit={usage.storage_included_bytes}
+        show={bytes}
+        note="What counts is the size that each mailbox may have, not what is in it."
+      />
     )}
     <Bar
       label="Storage"
@@ -199,8 +209,10 @@ function DirectSubscription({ current, reload }: {
   );
 }
 
-/** The subscription of the customer who is signed in. */
-export function MySubscription() {
+/** What the customer who is signed in has: a subscription of ours, or the plan that another portal sells. */
+export const MySubscription = () => (useMe().billing_elsewhere ? <MyPlan /> : <OwnSubscription />);
+
+function OwnSubscription() {
   const me = useMe();
   const list = useList(
     "/api/v1/subscriptions",

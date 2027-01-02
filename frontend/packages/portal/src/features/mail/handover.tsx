@@ -13,7 +13,7 @@ import { ApiFailure } from "../../lib/session";
 import { Alert } from "../../ui/alert";
 import { Progress } from "../../ui/progress";
 import { folderOf, type Person } from "./choosing";
-import { Choice, NAME_OF_SHARED, useIsCustomer } from "./parts";
+import { Choice, NAME_OF_SHARED, useIsCustomer, usePlanWord } from "./parts";
 import { PeoplePicker } from "./people-picker";
 import { TellMembers } from "./shared-details";
 import { MOST_MEMBERS } from "./shared-mailboxes";
@@ -28,6 +28,7 @@ export function HandOver({ box, changed, close }: Part) {
   const own = useIsCustomer();
   const notify = useNotice();
   const links = useLinks();
+  const word = usePlanWord();
   const [people, setPeople] = useState<Person[]>([]);
   const [old, setOld] = useState(false);
   return (
@@ -76,7 +77,7 @@ export function HandOver({ box, changed, close }: Part) {
           )}
           <Field label="Name of the shared mailbox (optional)" name="display_name" defaultValue={box.display_name ?? ""} hint={NAME_OF_SHARED} error={fields.display_name} maxLength={200} />
           <p className="text-muted-foreground">
-            The old mailbox is kept and counts in the subscription until you delete it. You can take the hand-over back{old && "; the person then needs an invitation to get in again"}.
+            The old mailbox is kept and counts in the {word} until you delete it. You can take the hand-over back{old && "; the person then needs an invitation to get in again"}.
             {!own && " The administrators of the customer get an email that you did this."}
             {own && links.imports && <> An import of old mail into this mailbox has to be ended first, under <Link href={links.imports} className="link">Bring old mail</Link>.</>}
           </p>
@@ -105,13 +106,14 @@ function copied(box: Mailbox, count: number | null | undefined) {
 /** At the top of the page of the closed mailbox. */
 export function HandedOverNote({ box, to }: { box: Mailbox; to: HandedOver }) {
   const own = useIsCustomer();
+  const word = usePlanWord();
   return (
     <Alert tone={to.old_mail === "failed" ? "error" : "info"}>
       <p className="font-medium">
         This mailbox was handed over. New mail arrives in the shared mailbox <LinkTo to="sharedMailbox" id={to.to}>{to.address}</LinkTo>.
       </p>
       <p>
-        Nobody can sign in here. The mail that is in it is kept. It counts in the subscription until {own ? "you delete it" : "it is deleted"}.
+        Nobody can sign in here. The mail that is in it is kept. It counts in the {word} until {own ? "you delete it" : "it is deleted"}.
       </p>
       {(to.old_mail === "waiting" || to.old_mail === "copying") && (
         <div className="space-y-1.5 pt-1">

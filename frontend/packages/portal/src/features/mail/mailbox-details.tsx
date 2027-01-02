@@ -29,13 +29,14 @@ import { AppPasswords } from "./app-passwords";
 import { HandedOverNote, HandOver, TakeBack } from "./handover";
 import { OwnerAccess } from "./invite";
 import { NewMailbox } from "./mailbox-list";
-import { Choice, CopyValue, NAME_OF_PERSON, NAME_OF_SHARED, PasswordChoice, OwnerPage, Webmail, chosenPassword, fromGigabytes, inGigabytes, newPassword, useIsCustomer } from "./parts";
+import { Choice, CopyValue, NAME_OF_PERSON, NAME_OF_SHARED, PasswordChoice, OwnerPage, Webmail, chosenPassword, fromGigabytes, inGigabytes, newPassword, useIsCustomer, usePlanWord } from "./parts";
 import { AndroidByHand, IphoneByHand, phonesCan } from "./phone-help";
 import { PhonesOf, useActiveSyncOffered } from "./phones";
 import { PasswordShown } from "./password-shown";
 import { LinkForOwner, SecurityLinkShown, TwoStepOf } from "./two-step";
 import { BelongsTo, CameFrom, Members, MembersWrite, WhatEnds, WhereToFind } from "./shared-details";
 import { MailboxBadge, MovingNote, REASONS } from "./states";
+import { Copies, InsideOnly } from "./supervision";
 import { STOP, SuspendDialog } from "./suspend-dialog";
 import type { Mailbox } from "../../lib/api-types";
 
@@ -131,6 +132,8 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
           {!shared && <OwnerAccess box={box} changed={changed} readOnly={fixed} />}
           <Aliases box={box} changed={changed} readOnly={fixed} rename={() => setOpen("address")} />
           {manage && !shared && <AutomaticReply box={box} changed={reload} readOnly={fixed} />}
+          <InsideOnly box={box} changed={changed} readOnly={fixed} />
+          {manage && <Copies box={box} readOnly={fixed} />}
           <BelongsTo box={box} />
           {/* Read again once a new password or a revocation has reached the mail server. */}
           {manage && !shared && <AppPasswords key={String(box.pending)} box={box} changed={changed} />}
@@ -214,6 +217,7 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
 /** Why the mailbox cannot do something at the moment, and what helps. */
 function Situation({ box, act }: { box: Mailbox; /** Opens a window about its address, if this person may. */ act?: (open: "free" | "create" | "link") => void }) {
   const own = useIsCustomer();
+  const word = usePlanWord();
   const shared = box.kind === "shared";
   const closed = shared ? "its members cannot open it or write as this address" : "nobody can sign in or send";
   const note = (tone: "error" | "warning", text: ReactNode, action?: ReactNode) => <Alert tone={tone} action={action}>{text}</Alert>;
@@ -225,7 +229,7 @@ function Situation({ box, act }: { box: Mailbox; /** Opens a window about its ad
       <>
         <p>
           This mailbox is being destroyed with all its mail. This cannot be undone. This usually takes 15 to 30 minutes
-          {!elsewhere && !box.address_released && ", and then its address is free"}. Until then it counts in the subscription.
+          {!elsewhere && !box.address_released && ", and then its address is free"}. Until then it counts in the {word}.
         </p>
         {elsewhere && <AddressNow box={box} />}
       </>,
@@ -238,7 +242,7 @@ function Situation({ box, act }: { box: Mailbox; /** Opens a window about its ad
         <p>
           This mailbox is deleted: {shared ? "its members cannot open it" : "nobody can sign in"}{!elsewhere && ", and mail to it is refused"}. It can be
           restored with all its mail{box.purge_at && ` until ${date(box.purge_at)}`}; then it is destroyed for good. Until then it counts as one of
-          the {shared && "shared "}mailboxes of the subscription.
+          the {shared && "shared "}mailboxes of the {word}.
         </p>
         <AddressNow box={box} />
       </>,
@@ -275,7 +279,7 @@ function Situation({ box, act }: { box: Mailbox; /** Opens a window about its ad
     return note(
       "error",
       <>
-        Nobody can sign in or send, because the subscription is not paid or the {own ? "account" : "customer"} is suspended. New mail still
+        Nobody can sign in or send, because the {word} is not paid or the {own ? "account" : "customer"} is suspended. New mail still
         arrives and is kept, and everything works again as soon as this is settled.
       </>,
     );
@@ -525,6 +529,7 @@ function OwnerSets() {
 }
 
 function EditMailbox({ box, changed, close }: Part & { close: () => void }) {
+  const word = usePlanWord();
   const notify = useNotice();
   const before = inGigabytes(box.quota_bytes);
   return (
@@ -550,7 +555,7 @@ function EditMailbox({ box, changed, close }: Part & { close: () => void }) {
       {(fields) => (
         <>
           <Field label="Name" name="display_name" defaultValue={box.display_name ?? ""} hint={box.kind === "shared" ? NAME_OF_SHARED : NAME_OF_PERSON} error={fields.display_name} maxLength={200} />
-          <Field label="Size in GB" name="size" type="number" min="0.01" step="0.01" inputMode="decimal" defaultValue={before} hint="Not less than what the mailbox holds already. The subscription limits the size." error={fields.quota_bytes} required />
+          <Field label="Size in GB" name="size" type="number" min="0.01" step="0.01" inputMode="decimal" defaultValue={before} hint={`Not less than what the mailbox holds already. The ${word} limits the size.`} error={fields.quota_bytes ?? fields.storage} required />
           <p className="text-muted-foreground">Another address: “Change address” on the page of the mailbox.</p>
         </>
       )}
@@ -634,6 +639,7 @@ function Suspend({ box, changed, close }: Part & { close: () => void }) {
 
 function Delete({ box, deleted, changed, close }: Part & { deleted: boolean; close: () => void }) {
   const [permanent, setPermanent] = useState(deleted);
+  const word = usePlanWord();
   const over = box.handed_over;
   return (
     <FormDialog
@@ -656,14 +662,14 @@ function Delete({ box, deleted, changed, close }: Part & { deleted: boolean; clo
               <Choice
                 name="how"
                 label="Delete, with 30 days to take it back"
-                hint={over ? "The mailbox counts in the subscription until then." : `${box.kind === "shared" ? "No member can open it" : "Nobody can sign in"}, and new mail is refused at once. The mail is kept for 30 days. The mailbox counts in the subscription until then.`}
+                hint={over ? `The mailbox counts in the ${word} until then.` : `${box.kind === "shared" ? "No member can open it" : "Nobody can sign in"}, and new mail is refused at once. The mail is kept for 30 days. The mailbox counts in the ${word} until then.`}
                 checked={!permanent}
                 onChange={() => setPermanent(false)}
               />
               <Choice
                 name="how"
                 label="Destroy now"
-                hint="All mail is gone at once. Nobody can bring it back, not even your support. The mailbox counts in the subscription for 15 to 30 minutes more."
+                hint={`All mail is gone at once. Nobody can bring it back, not even your support. The mailbox counts in the ${word} for 15 to 30 minutes more.`}
                 checked={permanent}
                 onChange={() => setPermanent(true)}
               />

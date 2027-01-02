@@ -23,7 +23,7 @@ import { Disclosure } from "../../ui/disclosure";
 import { BulkActions, BulkResults, MOST_AT_ONCE, type Outcome } from "./bulk";
 import { sharedPrice, type Person } from "./choosing";
 import { MAILBOX_STATUS, NoDomain, Storage } from "./mailbox-list";
-import { AddressField, NAME_OF_SHARED, addressesIn, fromGigabytes, typedAddress, useActiveDomains, useDomainOf, useIsCustomer, type Within } from "./parts";
+import { AddressField, NAME_OF_SHARED, addressesIn, fromGigabytes, typedAddress, useActiveDomains, useDomainOf, useIsCustomer, usePlanWord, type Within } from "./parts";
 import { PeoplePicker } from "./people-picker";
 import { MailboxBadge } from "./states";
 import { type CreateMailbox, type Mailbox, type Usage } from "../../lib/api-types";
@@ -130,6 +130,7 @@ function CreateShared({ customer, domain: fixed, close, created }: Pick<Within, 
   const notify = useNotice();
   const attempt = useAttempt();
   const usage = useSharedUsage();
+  const word = usePlanWord();
   const domains = useActiveDomains(customer);
   const { domain, onDomain } = useDomainOf(domains, fixed);
   const [chosen, setChosen] = useState<{ domain?: string; people: Person[] }>({ people: [] });
@@ -183,7 +184,7 @@ function CreateShared({ customer, domain: fixed, close, created }: Pick<Within, 
             <Checkbox name="sending" label="Members may write as this address" hint="When off, they can only read, sort and delete." defaultChecked />
             <Disclosure title="More settings" className="rounded-lg bg-transparent">
               <div className="space-y-5">
-                <Field label="Size in GB (optional)" name="size" type="number" min="0.01" step="0.01" inputMode="decimal" hint="Leave it empty for 1 GB. The subscription limits the size." error={fields.quota_bytes} />
+                <Field label="Size in GB (optional)" name="size" type="number" min="0.01" step="0.01" inputMode="decimal" hint={`Leave it empty for 1 GB. The ${word} limits the size.`} error={fields.quota_bytes ?? fields.storage} />
                 <Field label="Aliases (optional)" name="aliases" placeholder="help service" hint="Further names in the same domain, separated by spaces. Their mail arrives here too." error={fields.aliases} />
               </div>
             </Disclosure>

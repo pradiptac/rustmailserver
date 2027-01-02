@@ -98,6 +98,7 @@ function EditPlan({ plan, close, done }: { plan: Plan; close: () => void; done: 
 }
 
 function RetirePlan({ plan, close, done }: { plan: Plan; close: () => void; done: () => void }) {
+  const elsewhere = useMe().billing_elsewhere;
   const retire = plan.status === "active";
   return (
     <FormDialog
@@ -114,7 +115,10 @@ function RetirePlan({ plan, close, done }: { plan: Plan; close: () => void; done
       }}
     >
       <p>
-        {retire
+        {elsewhere ? (retire
+          ? "Nobody new can get this plan. Customers and resellers who have it keep it."
+          : "The plan can be given to customers and resellers again."
+        ) : retire
           ? "Nobody can order this plan any more, neither from you nor from your resellers. Customers who have it keep it, and it is still renewed."
           : "The plan can be ordered again, for as long as it has a price."}
       </p>
@@ -133,6 +137,8 @@ export function Plans() {
   const [open, setOpen] = useState<{ what: "create" } | { what: "edit" | "retire" | "price"; plan: Plan } | null>(null);
   const notify = useNotice();
   const close = () => setOpen(null);
+  // Another portal has the prices. Here a plan only says what is in it.
+  const sells = !me.billing_elsewhere;
   const changed = (message: string) => {
     void list.reload();
     notify(message);
@@ -165,7 +171,7 @@ export function Plans() {
       ? [{
           header: "Status",
           cell: (plan: Plan) => (
-            <StatusBadge value={plan.status} map={{ active: ["success", "For sale"], retired: ["neutral", "Retired"] }} />
+            <StatusBadge value={plan.status} map={{ active: ["success", sells ? "For sale" : "In use"], retired: ["neutral", "Retired"] }} />
           ),
         }]
       : [
@@ -178,7 +184,7 @@ export function Plans() {
           actions: true,
           cell: (plan: Plan) => (
             <span className="flex flex-wrap justify-end gap-1 lg:flex-nowrap">
-              {plan.status === "active" && (
+              {sells && plan.status === "active" && (
                 <Button variant="outline" size="sm" aria-label={`Set price for ${plan.name}`} onClick={() => setOpen({ what: "price", plan })}>
                   Set price
                 </Button>
@@ -202,7 +208,7 @@ export function Plans() {
     <>
       <PageHeader
         title="Plans"
-        hint={platform ? "What can be ordered. A plan is for sale once it has a price." : "What you can buy, and what it costs you without tax. What your customers pay, you decide under “My prices”."}
+        hint={!sells ? "What a customer gets. Your other portal has the prices, and gives a plan with its name or ID." : platform ? "What can be ordered. A plan is for sale once it has a price." : "What you can buy, and what it costs you without tax. What your customers pay, you decide under “My prices”."}
       >
         {platform && manage && (
           <Button onClick={() => setOpen({ what: "create" })}>
@@ -214,7 +220,7 @@ export function Plans() {
       <FilterBar>
         <SearchFilter filters={filters} label="Search plans" />
         {platform && (
-          <SelectFilter filters={filters} name="status" label="Status" options={[["active", "For sale"], ["retired", "Retired"]]} />
+          <SelectFilter filters={filters} name="status" label="Status" options={[["active", sells ? "For sale" : "In use"], ["retired", "Retired"]]} />
         )}
       </FilterBar>
       <DataTable
@@ -225,7 +231,7 @@ export function Plans() {
           filters.get("search") || filters.get("status")
             ? "No plan matches these filters."
             : platform
-              ? "A plan says how many mailboxes, domains and how much storage a customer gets. Create the first one, then give it a price."
+              ? `A plan says how many mailboxes, domains and how much storage a customer gets. Create the first one${sells ? ", then give it a price" : ""}.`
               : "Nothing is offered to you yet. Ask your provider which plans you can sell."
         }
       />
@@ -233,7 +239,7 @@ export function Plans() {
         <CreatePlan
           close={close}
           done={(plan) => {
-            changed(`${plan.name} was created. Give it a price, so that it can be ordered.`);
+            changed(`${plan.name} was created. ${sells ? "Give it a price, so that it can be ordered." : "You can give it to customers and resellers now."}`);
           }}
         />
       )}

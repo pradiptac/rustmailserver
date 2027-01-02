@@ -34,15 +34,15 @@ export async function pretend(port, portals, lies) {
 }
 
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"];
-/** `look(name, page)`: pictures into `folder` at three widths in both themes, and axe with `check`. */
-export function looks({ folder, check, WINDOW }) {
+/** `look(name, page)`: pictures into `folder` at these widths in both themes, and axe with `check`. */
+export function looks({ folder, check, WINDOW, widths = [1440, 768, 390] }) {
   const axe = check && readFileSync(createRequire(path.join(root, "frontend/package.json")).resolve("axe-core/axe.min.js"), "utf8");
   const found = new Map();
   let checks = 0;
   async function look(name, on) {
     if (!folder && !axe) return;
     const before = on.viewportSize();
-    for (const [scheme, width] of [["light", 1440], ["dark", 1440], ["light", 768], ["dark", 768], ["light", 390], ["dark", 390]]) {
+    for (const [scheme, width] of widths.flatMap((size) => [["light", size], ["dark", size]])) {
       await on.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
       await on.setViewportSize({ width, height: 900 });
       // Colours fade to the new theme, on a busy machine a little later.
@@ -62,6 +62,8 @@ export function looks({ folder, check, WINDOW }) {
       }
       if (folder) {
         mkdirSync(folder, { recursive: true });
+        // The menu stays at the top of the window, so in a picture of the whole page it has to be there.
+        if (!(await on.locator(WINDOW).count())) await on.evaluate(() => window.scrollTo(0, 0));
         await on.screenshot({ path: path.join(folder, `${name}-${width}-${scheme}.png`), fullPage: !(await on.locator(WINDOW).count()) });
       }
     }

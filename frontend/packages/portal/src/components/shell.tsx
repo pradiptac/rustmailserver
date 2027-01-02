@@ -5,8 +5,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { MyBrand } from "../lib/api-types";
-import { barFor, closedPage, currentItem, itemsOf, menuFor, searchFor, type Portal } from "../lib/portal";
+import { barFor, closedPage, currentItem, fromBefore, itemsOf, menuFor, searchFor, type Portal } from "../lib/portal";
 import { longDate } from "../lib/format";
+import { readBy } from "../lib/refusals";
 import { ROLES } from "../lib/roles";
 import { useSupport, viewer, type Viewer } from "../lib/support";
 import { anotherAccount, call, canSignOut, errorText, mfaSetupNeeded, refusedText, restore, signOut, useSessionState, type Me } from "../lib/session";
@@ -25,6 +26,7 @@ import { useKeptFocus } from "./focus";
 import { Footer } from "./footer";
 import { Forbidden } from "./forbidden";
 import { ErrorAlert } from "./form";
+import { FromBefore } from "./billing-elsewhere";
 import { Menu } from "./menu";
 import { Notices } from "./notice";
 import { Avatar } from "./person";
@@ -159,6 +161,7 @@ export function Shell({
       async (result) => {
         if (result.stage !== "active") return mfaSetupNeeded();
         setHome(await call<MyBrand>("GET", "/api/v1/me/brand"));
+        readBy(result);
         setMe(result);
         setError(null);
       },
@@ -280,6 +283,7 @@ export function Shell({
             {error && <ErrorAlert>{error}</ErrorAlert>}
             {above}
             <TwoStepSoon me={me} />
+            {!closed && fromBefore(portal, me, home, pathname) && <FromBefore me={me} />}
             <Notices>{closed ? leaving ? <Loading /> : <Forbidden page={closed} me={me} support={portal.support} /> : children}</Notices>
             <ConfirmPlace />
           </main>

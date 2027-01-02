@@ -7,7 +7,7 @@ import { DetailHeader, DetailPage, gone, Loaded } from "../../components/ui";
 import { date } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
-import { useApi } from "../../lib/use-api";
+import { useApi, useList } from "../../lib/use-api";
 import { Alert } from "../../ui/alert";
 import { Button } from "../../ui/button";
 import { BillingProfile } from "../billing/billing-profile";
@@ -18,6 +18,7 @@ import { Subscriptions } from "../billing/subscriptions";
 import { AliasList } from "../mail/alias-list";
 import { DomainList } from "../mail/domain-list";
 import { ForwarderList } from "../mail/forwarder-list";
+import { MailRulesOf } from "../mail/mail-rules";
 import { MailLists } from "../mail/lists";
 import { MailboxList } from "../mail/mailbox-list";
 import { PasswordHelp } from "../mail/password-help";
@@ -27,6 +28,9 @@ import { UsageOf } from "../usage/usage";
 import { AllowCustomerSending, BlockCustomerSending } from "../abuse/block";
 import { CustomerSendingBlocked } from "../abuse/sending";
 import { SignInRules } from "../security/sign-in-rules";
+import { CustomerPlan } from "../selling/customer-plan";
+import { FirstAdministrator } from "../selling/first-administrator";
+import { Stops } from "../selling/stops";
 import { Overview } from "./overview";
 import { StaffList } from "./staff";
 import { CloseTenant, EditTenant, EraseCustomer, MoveCustomer, RestoreTenant, SuspendTenant } from "./tenant-dialogs";
@@ -38,6 +42,9 @@ export function CustomerDetails({ id }: { id: string }) {
   const links = useLinks();
   const customer = useApi("/api/v1/customers/{id}", { path: { id } });
   const [open, setOpen] = useState<"edit" | "move" | "suspend" | "restore" | "close" | "block" | "allow" | "erase" | null>(null);
+  // Only what the platform sold itself has its documents and payments.
+  const papers = useList("/api/v1/invoices", me.billing_elsewhere && !me.opened && may(me, "billing:read") && customer.data && !customer.data.reseller ? { customer: id, limit: 1 } : null);
+  const old = papers.rows.length > 0;
   const dialog = { close: () => setOpen(null), done: customer.reload };
   const back = links.customers ? { href: links.customers, label: "Customers" } : undefined;
   // After its data was erased, nothing about it can be changed.
@@ -49,6 +56,7 @@ export function CustomerDetails({ id }: { id: string }) {
   const of = { kind: "customer", data } as const;
   const seller = data.reseller ? data.reseller === me.tenant.id : me.tenant.kind === "platform" && !me.opened;
   const billing = may(me, "billing:read");
+  const elsewhere = me.billing_elsewhere;
   return (
     <>
       <DetailHeader name={data.name} back={back}>
@@ -88,6 +96,7 @@ export function CustomerDetails({ id }: { id: string }) {
           label: "Overview",
           content: (
             <>
+              {data.status !== "closed" && <FirstAdministrator of={{ kind: "customer", id }} name={data.name} />}
               <Overview items={[
                   ["Status", <TenantState key="status" of={data} />],
                   // The API does not tell support staff of an opened customer who its reseller is.
@@ -95,12 +104,15 @@ export function CustomerDetails({ id }: { id: string }) {
                     "Reseller",
                     data.reseller_name ? <LinkTo key="reseller" to="reseller" id={data.reseller}>{data.reseller_name}</LinkTo> : "Direct customer",
                   ],
+                  data.external_id && ["Number in your portal", data.external_id],
                   ["Contact email", data.contact_email],
                   ["Contact phone", data.contact_phone],
                   ["Customer since", date(data.created_at)],
               ]} />
               {may(me, "mailboxes:manage") && data.status !== "closed" && <PasswordHelp customer={id} />}
-              {billing && <Subscriptions customer={id} section closed={data.status === "closed"} />}
+              {elsewhere && <CustomerPlan customer={data} changed={customer.reload} />}
+              {elsewhere && !me.opened && <Stops of={of} changed={customer.reload} />}
+              {billing && !elsewhere && <Subscriptions customer={id} section closed={data.status === "closed"} />}
             </>
           ),
         },
@@ -119,8 +131,21 @@ export function CustomerDetails({ id }: { id: string }) {
           ),
         },
         (may(me, "mailboxes:read") || may(me, "users:read")) && data.status !== "closed" && { id: "sign-in-rules", label: "Sign-in rules", content: <SignInRules customer={id} /> },
+        may(me, "mailboxes:read") && data.status !== "closed" && { id: "mail-rules", label: "Mail rules", content: <MailRulesOf customer={id} /> },
         may(me, "users:read") && { id: "staff", label: "Staff", content: <StaffList scope={{ kind: "customer", id }} section /> },
-        billing && (seller || !data.reseller) && {
+        // What was sold here before stays readable, if there is anything.
+        billing && elsewhere && !me.opened && old && {
+          id: "billing",
+          label: "Old bills",
+          content: (
+            <>
+              <Invoices customer={id} section />
+              <Payments customer={id} section />
+              <BillingProfile id={id} />
+            </>
+          ),
+        },
+        billing && !elsewhere && (seller || !data.reseller) && {
           id: "billing",
           label: "Billing",
           content: (

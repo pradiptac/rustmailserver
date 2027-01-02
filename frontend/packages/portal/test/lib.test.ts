@@ -6,7 +6,9 @@ import { brandColors } from "../src/lib/brand-colors.ts";
 import { ago, bytes, country, date, initials, money, network, paise, words } from "../src/lib/format.ts";
 import { networkError } from "../src/lib/networks.ts";
 import { messagesIn, periodsIn, rangeOf } from "../src/lib/periods.ts";
-import { barFor, type MenuItem } from "../src/lib/portal.ts";
+import { ApiFailure } from "../src/lib/failure.ts";
+import { barFor, closedPage, fromBefore, menuFor, type MenuItem } from "../src/lib/portal.ts";
+import { planRefusal } from "../src/lib/refusals.ts";
 import { safeNext } from "../src/lib/next-page.ts";
 import { grantFor, untilOf } from "../src/lib/support.ts";
 
@@ -145,6 +147,37 @@ test("the bar of phones has the first four pages that a person may see", () => {
   // The menu holds only what the person may see; the next ones move up, also out of a section.
   const icon = {} as MenuItem["icon"];
   assert.deepEqual(bar(item("/"), { label: "Mail", icon, items: [item("/b"), item("/d")] }, item("/x")), ["/", "/b", "/d"]);
+});
+
+test("another portal that sells takes the pages about money out of the menu", () => {
+  const item = (href: string, billing?: MenuItem["billing"], needs?: MenuItem["needs"]) => ({ label: href, href, billing, needs }) as MenuItem;
+  const portal = { menu: [item("/"), item("/prices", "here"), item("/invoices", "past"), item("/total", "elsewhere"), item("/plans", "here", ["plans:manage"])], inner: [item("/prices/new", "here")] } as unknown as Parameters<typeof menuFor>[0];
+  const me = (billing_elsewhere: boolean) => ({ billing_elsewhere, permissions: [], tenant: { kind: "reseller", id: "x" } }) as unknown as Parameters<typeof menuFor>[1];
+  const home = {} as Parameters<typeof menuFor>[2];
+  const menu = (elsewhere: boolean) => menuFor(portal, me(elsewhere), home).map((entry) => (entry as MenuItem).href);
+  assert.deepEqual(menu(false), ["/", "/prices", "/invoices"]);
+  assert.deepEqual(menu(true), ["/", "/total"]);
+  const closed = (elsewhere: boolean, page: string) => closedPage(portal, me(elsewhere), home, page);
+  assert.equal(closed(true, "/prices")?.moved, true, "says where billing is now");
+  assert.equal(closed(true, "/prices/new")?.moved, true);
+  assert.equal(closed(true, "/plans")?.moved, true, "nobody is told to ask for a role that does not help");
+  assert.equal(closed(false, "/plans")?.moved, false);
+  assert.equal(closed(true, "/invoices"), null, "old papers can still be read");
+  assert.equal(fromBefore(portal, me(true), home, "/invoices"), true);
+  assert.equal(fromBefore(portal, me(false), home, "/invoices"), false);
+  assert(closed(false, "/total"), "nobody sees a total while we sell");
+});
+
+test("refusals about a plan never speak of a subscription if another portal sells", () => {
+  const refused = (code: string, message: string) => new ApiFailure(409, code, message);
+  const ours = "The subscription of this customer is not paid. Nothing can be added until it is paid or a new one is ordered.";
+  const company = { elsewhere: true, customer: true };
+  assert.equal(planRefusal(refused("UNPAID", ours), { elsewhere: false, customer: true }), ours);
+  assert.match(planRefusal(refused("UNPAID", ours), company) ?? "", /^Your plan is not paid/);
+  assert.match(planRefusal(refused("UNPAID", ours), { elsewhere: true, customer: false }) ?? "", /^The plan is not paid/);
+  const exact = "The total of this reseller has not so much left.";
+  assert.equal(planRefusal(refused("LIMIT_REACHED", exact), company), exact, "what fits is said as the API says it");
+  assert.equal(planRefusal(refused("CONFLICT", ours), company), null);
 });
 
 test("one address is written without the size of its network, and countries have names", () => {

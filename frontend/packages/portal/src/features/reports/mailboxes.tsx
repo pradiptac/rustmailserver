@@ -9,6 +9,7 @@ import { LinkTo } from "../../lib/links";
 import { today } from "../../lib/periods";
 import { ApiFailure } from "../../lib/session";
 import { useList } from "../../lib/use-api";
+import { usePlanWord } from "../mail/parts";
 import { useFilters } from "../../lib/use-filters";
 import { Alert } from "../../ui/alert";
 import { NativeSelect } from "../../ui/input";
@@ -79,6 +80,7 @@ const DAY = 86_400_000;
 
 /** Mailboxes that are paid for but nobody opens. */
 export function UnusedMailboxes() {
+  const word = usePlanWord();
   const filters = useFilters();
   const chosen = filters.choice("for", TIMES.map(([value]) => value)) ?? "30";
   const since = new Date(Date.parse(today()) - Number(chosen) * DAY).toISOString().slice(0, 10);
@@ -89,7 +91,7 @@ export function UnusedMailboxes() {
   const tooEarly = list.error instanceof ApiFailure && Boolean(list.error.fields.unused_since);
   return (
     <>
-      <PageHeader title="Unused mailboxes" hint="Active mailboxes that nobody has opened for a while. Each counts in the subscription.">
+      <PageHeader title="Unused mailboxes" hint={`Active mailboxes that nobody has opened for a while. Each counts in the ${word}.`}>
         {!tooEarly && <ExportButton path="/api/v1/mailboxes/export" query={query} />}
       </PageHeader>
       <div role="search">

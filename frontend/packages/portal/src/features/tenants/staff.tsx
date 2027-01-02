@@ -27,14 +27,19 @@ const ROLE_HINTS: Record<Exclude<Role, "CUSTOMER_ADMIN">, string> = {
   RESELLER_STAFF: "Sees customers, domains and mailboxes. You choose what else.",
   CUSTOMER_STAFF: "Sees nothing at first. You choose what this person may do.",
 };
+/** If another portal sells, nobody has prices here. */
+const WITHOUT_PRICES: Partial<typeof ROLE_HINTS> = {
+  MASTER_RESELLER: "Manages the customers, resellers, staff and brand, and who gets how much of the total.",
+  RESELLER_ADMIN: "Manages the customers, staff and brand, and who gets how much of the total.",
+};
 /** What a role is for, next to its name in a choice. */
 export const roleHint = (role: Role, me: Me) =>
   // Below a reseller, that one orders and pays. The platform has both kinds of customers.
   role !== "CUSTOMER_ADMIN"
-    ? ROLE_HINTS[role]
+    ? (me.billing_elsewhere && WITHOUT_PRICES[role]) || ROLE_HINTS[role]
     : me.tenant.kind === "platform"
-      ? "Manages domains, mailboxes and staff, and the subscription if the customer buys from the platform."
-      : me.tenant.kind === "customer" && me.direct
+      ? me.billing_elsewhere ? "Manages domains, mailboxes and staff." : "Manages domains, mailboxes and staff, and the subscription if the customer buys from the platform."
+      : me.tenant.kind === "customer" && me.direct && !me.billing_elsewhere
         ? "Manages domains, mailboxes, staff and the subscription."
         : "Manages domains, mailboxes and staff.";
 

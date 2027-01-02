@@ -12,25 +12,39 @@ import { api } from "../lib/api";
 import { dateTime, words } from "../lib/format";
 import { ApiFailure, call, signedIn, type SignIn } from "../lib/session";
 import { useList } from "../lib/use-api";
+import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { CodeList, ConfirmSetup, EmailCode, type Setup } from "./mfa-setup";
 import { device } from "./sessions";
 
 function Password() {
   const notify = useNotice();
+  const { api_keys: keys } = useMe();
+  const setMe = useSetMe();
   const { onSubmit, pending, fields, message } = useSubmit(async (data) => {
     const password = text(data, "password");
     if (password !== text(data, "repeat")) {
       throw new ApiFailure(0, "MISMATCH", "", { repeat: "The two passwords are different." });
     }
-    signedIn(await api("post", "/api/v1/me/password", {
+    const { api_keys_ended: ended, ...signed } = await api("post", "/api/v1/me/password", {
       body: { current_password: text(data, "current"), password },
-    }));
-    notify("Your password was changed. All other sessions were ended.");
+    });
+    signedIn(signed);
+    notify(`Your password was changed. All other sessions were ended.${ended > 0 ? ` So ${ended === 1 ? "was 1 API key" : `were ${ended} API keys`}: give the programs new ones.` : ""}`);
     document.querySelector<HTMLFormElement>("#change-password")?.reset();
+    // The keys that were counted above are gone.
+    void api("get", "/api/v1/me").then(setMe, () => undefined);
   });
   return (
     <Card title="Password" hint="A new password ends all other sessions and revokes your API keys.">
+      {keys > 0 && (
+        <div className="mb-4">
+          <Alert tone="warning">
+            <p className="font-medium">{keys === 1 ? "1 API key of yours stops working" : `${keys} API keys of yours stop working`} at once.</p>
+            <p>Programs that use {keys === 1 ? "it" : "them"}, such as your own shop, cannot do anything until you give them new keys.</p>
+          </Alert>
+        </div>
+      )}
       <form method="post" id="change-password" onSubmit={onSubmit} className="max-w-md space-y-4">
         <ErrorAlert>{message}</ErrorAlert>
         <Field label="Current password" name="current" type="password" autoComplete="current-password" error={fields.current_password} required />

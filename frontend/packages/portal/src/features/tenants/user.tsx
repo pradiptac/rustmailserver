@@ -20,7 +20,7 @@ import { ApiKeys } from "../security/api-keys";
 import { AuditLog } from "../security/audit-log";
 import { USER_STATUS } from "./labels";
 import { Overview } from "./overview";
-import { PERMISSIONS } from "./permissions";
+import { permissionText } from "./permissions";
 import { roleHint } from "./staff";
 
 type Action = "rename" | "role" | "block" | "restore" | "again" | "cancel" | "mfa" | "sessions";
@@ -138,7 +138,7 @@ function Permissions({ user, done }: { user: User; done: () => unknown }) {
           <Card title="Permissions" hint={grantable.length > 0 ? roleHint(user.role, me) : "Besides what the role includes, this person may:"}>
             {grantable.length === 0 ? (
               <ul className="list-disc space-y-1 pl-5 text-sm">
-                {granted.map((permission) => <li key={permission}>{PERMISSIONS[permission]}</li>)}
+                {granted.map((permission) => <li key={permission}>{permissionText(permission, me)}</li>)}
               </ul>
             ) : (
               <PermissionForm key={granted.join()} user={user} granted={granted} grantable={grantable} done={async () => { await permissions.reload(); await done(); }} />
@@ -156,6 +156,7 @@ function PermissionForm({ user, granted, grantable, done }: {
   grantable: Permission[];
   done: () => unknown;
 }) {
+  const me = useMe();
   const notify = useNotice();
   const { onSubmit, pending, message, fields } = useSubmit(async (data) => {
     const chosen = grantable.filter((permission) => data.has(permission));
@@ -169,7 +170,7 @@ function PermissionForm({ user, granted, grantable, done }: {
       <fieldset className="grid min-w-0 gap-x-8 gap-y-3 sm:grid-cols-2">
         <legend className="mb-3 max-w-full text-sm font-medium break-words">{user.display_name} may also</legend>
         {grantable.map((permission) => (
-          <Checkbox key={permission} name={permission} label={PERMISSIONS[permission]} defaultChecked={granted.includes(permission)} />
+          <Checkbox key={permission} name={permission} label={permissionText(permission, me)} defaultChecked={granted.includes(permission)} />
         ))}
       </fieldset>
       <p className="text-sm text-muted-foreground">Whoever has at least one of them needs two-step sign-in.</p>

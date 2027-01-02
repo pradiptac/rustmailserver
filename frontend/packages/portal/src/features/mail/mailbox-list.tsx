@@ -34,6 +34,7 @@ import {
   typedAddress,
   useActiveDomains,
   useIsCustomer,
+  usePlanWord,
   type Within,
 } from "./parts";
 import { useActiveSyncOffered } from "./phones";
@@ -56,6 +57,7 @@ const ONLY = [
   ["two-step-missing", "Without two-step sign-in"],
   ["two-step-locked", "Waiting for two-step sign-in"],
   ["two-step-exempt", "Exempt from two-step sign-in"],
+  ["inside_only", "Only inside the company"],
 ] as const;
 export type TwoStepOnly = Extract<(typeof ONLY)[number][0], `two-step-${string}`>;
 const TWO_STEP = { "two-step-on": "on", "two-step-missing": "missing", "two-step-locked": "locked", "two-step-exempt": "exempt" } as const satisfies Record<TwoStepOnly, string>;
@@ -82,6 +84,7 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
     status: filters.choice(state, MAILBOX_STATUS.map(([value]) => value)),
     awaiting_password: only === "awaiting_password" || undefined,
     absence: only === "absence" || undefined,
+    inside_only: only === "inside_only" || undefined,
     two_step: only && only in TWO_STEP ? TWO_STEP[only as TwoStepOnly] : undefined,
   };
   const list = useList(
@@ -225,6 +228,7 @@ function CreateMailbox({ customer, domain, address: start, close, created }: New
   const activeSync = useActiveSyncOffered(domains.rows[0]?.customer);
   const attempt = useAttempt();
   const [made] = useState(newPassword);
+  const word = usePlanWord();
   return (
     <FormDialog
       title="Create mailbox"
@@ -269,8 +273,8 @@ function CreateMailbox({ customer, domain, address: start, close, created }: New
               min="0.01"
               step="0.01"
               inputMode="decimal"
-              hint="Leave it empty for 1 GB. The subscription limits the size."
-              error={fields.quota_bytes}
+              hint={`Leave it empty for 1 GB. The ${word} limits the size.`}
+              error={fields.quota_bytes ?? fields.storage}
             />
             <Disclosure title="More settings" className="rounded-lg bg-transparent">
               <div className="space-y-5">

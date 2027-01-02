@@ -1212,7 +1212,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Set a new password with a link from an email. Ends all sessions.",
+        "summary": "Set a new password with a link from an email. Ends all sessions and all API keys.",
         "operationId": "post_auth_password_reset",
         "requestBody": {
           "content": {
@@ -1225,7 +1225,15 @@
           "required": true
         },
         "responses": {
-          "204": {},
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PasswordReset"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2483,6 +2491,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "external_id",
+            "in": "query",
+            "description": "Exactly this number of another portal. Only for the platform.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2816,8 +2833,8 @@
         "tags": [
           "customers"
         ],
-        "summary": "Close a customer. Keeps all data, but ends the subscription.",
-        "description": "Not with an API key, because what was paid is lost.",
+        "summary": "Close a customer. Keeps all data, but ends the plan or subscription.",
+        "description": "With an API key only if another portal sells and bills, because what was paid is lost.\nRestoring does not bring the plan back.",
         "operationId": "post_customers_id_close",
         "parameters": [
           {
@@ -2871,6 +2888,9 @@
         "security": [
           {
             "access_token": []
+          },
+          {
+            "api_key": []
           }
         ]
       }
@@ -10537,6 +10557,17 @@
             "schema": {
               "$ref": "#/components/schemas/TwoStepFilter"
             }
+          },
+          {
+            "name": "inside_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
           }
         ],
         "responses": {
@@ -13694,7 +13725,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Change your own password. Ends all sessions and starts a new one here.",
+        "summary": "Change your own password. Ends all sessions and starts a new one here. All your API keys end\ntoo; `api_keys` of `GET /me` says before how many these are.",
         "operationId": "post_me_password",
         "requestBody": {
           "content": {
@@ -13711,7 +13742,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_SignIn"
+                  "$ref": "#/components/schemas/ApiResponse_PasswordChanged"
                 }
               }
             }
@@ -15390,6 +15421,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "external_id",
+            "in": "query",
+            "description": "Exactly this number of another portal. Only for the platform.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -15675,8 +15715,12 @@
         "security": [
           {
             "access_token": []
+          },
+          {
+            "api_key": []
           }
-        ]
+        ],
+        "description": "With an API key only if another portal sells and bills. Ends its total, which restoring does\nnot bring back."
       }
     },
     "/api/v1/resellers/{id}/restore": {
@@ -19292,6 +19336,1952 @@
           }
         }
       }
+    },
+    "/api/v1/customers/{id}/first-administrator": {
+      "post": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Invite the one who will administer a new customer.",
+        "description": "Only while nobody administers it yet. The same address again gets a new link and the answer\nis `200`; another address takes the place of an invitation that nobody has accepted. Also for\nAPI keys that may give plans, which can do nothing else with users.",
+        "operationId": "post_customers_id_first_administrator",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FirstAdministrator"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_User"
+                }
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_User"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/resellers/{id}/first-administrator": {
+      "post": {
+        "tags": [
+          "resellers"
+        ],
+        "summary": "Invite the one who will administer a new reseller. As for a customer.",
+        "operationId": "post_resellers_id_first_administrator",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FirstAdministrator"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_User"
+                }
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_User"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{id}/share": {
+      "put": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Give a customer a share of its reseller's total, or change it. At once, in both directions.",
+        "description": "Its plan is then the one of that total. More than the total has left is `LIMIT_REACHED`, less\nthan the customer uses is `DOES_NOT_FIT`; `fields` has the numbers. While the total is not\npaid, a share can only become smaller (`UNPAID`). The first share ends an open subscription\nand a block for not paying, except one that the platform set. Only with\n`BILLING_ELSEWHERE=on`.",
+        "operationId": "put_customers_id_share",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetShare"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_GivenPlan"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Take the share of a customer away. It cannot send then; its mail is kept and still arrives.",
+        "operationId": "delete_customers_id_share",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/resellers/{id}/shares": {
+      "get": {
+        "tags": [
+          "resellers"
+        ],
+        "summary": "Who has which part of a reseller's total: its customers and the resellers right below it,\nnewest first.",
+        "operationId": "get_resellers_id_shares",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_Share"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/resellers/{id}/total": {
+      "get": {
+        "tags": [
+          "resellers"
+        ],
+        "summary": "What a reseller may divide, and how much of it is given away.",
+        "operationId": "get_resellers_id_total",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ResellerTotal"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "resellers"
+        ],
+        "summary": "Give a reseller a total to divide, or change it. At once, in both directions.",
+        "description": "The platform does it for every reseller (`plans:assign`), a master for a reseller right below\nit and out of its own total. Another plan also goes to all shares. Less than what was given\naway is `DOES_NOT_FIT`, more than the master has left is `LIMIT_REACHED`; `fields` has the\nnumbers. Only with `BILLING_ELSEWHERE=on`.",
+        "operationId": "put_resellers_id_total",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetTotal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ResellerTotal"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "resellers"
+        ],
+        "summary": "Take the total of a reseller away. Only while nobody has a part of it.",
+        "operationId": "delete_resellers_id_total",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/selling-webhook": {
+      "get": {
+        "tags": [
+          "selling portal"
+        ],
+        "summary": "Where the selling portal is told what happened here, and how that goes.",
+        "description": "`receiver` is `null` as long as nobody has entered an address. Only for super administrators\nwho are signed in, as all routes of this address: API keys get `403`.",
+        "operationId": "get_selling_webhook",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SellingWebhook"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "selling portal"
+        ],
+        "summary": "Enter the address, or change it or the kinds of messages.",
+        "description": "`201` the first time, with the secret. Later `200`, and the secret stays; what waits goes to\nthe new address.",
+        "operationId": "put_selling_webhook",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetWebhook"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WebhookSet"
+                }
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WebhookSet"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "selling portal"
+        ],
+        "summary": "Remove the address. What waits is not sent any more.",
+        "operationId": "delete_selling_webhook",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OnlyConfirm"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/selling-webhook/deliveries": {
+      "get": {
+        "tags": [
+          "selling portal"
+        ],
+        "summary": "The messages of the last 30 days, newest first.",
+        "operationId": "get_selling_webhook_deliveries",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/State"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_Delivery"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/selling-webhook/deliveries/{id}/again": {
+      "post": {
+        "tags": [
+          "selling portal"
+        ],
+        "summary": "Send a message again, whatever became of it. It keeps its ID.",
+        "operationId": "post_selling_webhook_deliveries_id_again",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Delivery"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/selling-webhook/secret": {
+      "post": {
+        "tags": [
+          "selling portal"
+        ],
+        "summary": "Make a new secret.",
+        "description": "For 24 hours messages have two signatures, one with each. Once more in that time: the oldest\nends at once.",
+        "operationId": "post_selling_webhook_secret",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OnlyConfirm"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WebhookSecret"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/selling-webhook/test": {
+      "post": {
+        "tags": [
+          "selling portal"
+        ],
+        "summary": "Send a message of the kind `test`. It is tried once.",
+        "description": "Read the list of messages until its `state` is not `waiting` any more.",
+        "operationId": "post_selling_webhook_test",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Delivery"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{id}/plan": {
+      "get": {
+        "summary": "",
+        "operationId": "get_customers_id_plan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_GivenPlan"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "phase 15"
+        ]
+      },
+      "put": {
+        "summary": "",
+        "operationId": "put_customers_id_plan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_GivenPlan"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "phase 15"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanToGive"
+              }
+            }
+          },
+          "required": true
+        }
+      },
+      "delete": {
+        "summary": "",
+        "operationId": "delete_customers_id_plan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "phase 15"
+        ]
+      }
+    },
+    "/api/v1/customers/{id}/billing-block": {
+      "put": {
+        "summary": "",
+        "operationId": "put_customers_id_billing_block",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Customer"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "phase 15"
+        ]
+      },
+      "delete": {
+        "summary": "",
+        "operationId": "delete_customers_id_billing_block",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Customer"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "phase 15"
+        ]
+      }
+    },
+    "/api/v1/resellers/{id}/billing-block": {
+      "put": {
+        "summary": "",
+        "operationId": "put_resellers_id_billing_block",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Reseller"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "phase 15"
+        ]
+      },
+      "delete": {
+        "summary": "",
+        "operationId": "delete_resellers_id_billing_block",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Reseller"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "phase 15"
+        ]
+      }
+    },
+    "/api/v1/customers/{id}/mail-rules": {
+      "get": {
+        "summary": "",
+        "operationId": "get_customers_id_mail_rules",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailRules"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "phase 15"
+        ]
+      },
+      "put": {
+        "summary": "",
+        "operationId": "put_customers_id_mail_rules",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailRules"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "phase 15"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeMailRules"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/v1/customers/{id}/mail-rules/off": {
+      "post": {
+        "summary": "",
+        "operationId": "post_customers_id_mail_rules_off",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailRules"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "phase 15"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchOff"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/v1/customers/{id}/mail-rules/senders": {
+      "get": {
+        "summary": "",
+        "operationId": "get_customers_id_mail_rules_senders",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_RuleSender"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "phase 15"
+        ]
+      },
+      "post": {
+        "summary": "",
+        "operationId": "post_customers_id_mail_rules_senders",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RuleSender"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "phase 15"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddSender"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/v1/customers/{id}/mail-rules/senders/{sender}": {
+      "delete": {
+        "summary": "",
+        "operationId": "delete_customers_id_mail_rules_senders_sender",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sender",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "phase 15"
+        ]
+      }
+    },
+    "/api/v1/mailboxes/{id}/copies": {
+      "get": {
+        "summary": "",
+        "operationId": "get_mailboxes_id_copies",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailCopies"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "phase 15"
+        ]
+      },
+      "put": {
+        "summary": "",
+        "operationId": "put_mailboxes_id_copies",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailCopies"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "phase 15"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeCopies"
+              }
+            }
+          },
+          "required": true
+        }
+      }
     }
   },
   "components": {
@@ -19895,7 +21885,8 @@
           "permissions",
           "networks",
           "created_at",
-          "expires_at"
+          "expires_at",
+          "ends_soon"
         ],
         "properties": {
           "created_at": {
@@ -19950,6 +21941,10 @@
             "type": "string",
             "format": "uuid",
             "description": "Whom the key acts for."
+          },
+          "ends_soon": {
+            "type": "boolean",
+            "description": "It works and ends within 30 days. Its owner got an email."
           }
         }
       },
@@ -20418,7 +22413,7 @@
                   "string",
                   "null"
                 ],
-                "description": "Of the subscription that has not ended, as your seller calls it. Absent,\nlike its state, if there is none or you may not see bills."
+                "description": "Of the plan that another portal gave, or of the subscription that has not ended, as your\nseller calls it. Absent, like its state, if there is none or you may not see bills."
               },
               "reseller": {
                 "type": [
@@ -20464,6 +22459,21 @@
                     "type": "null"
                   }
                 ]
+              },
+              "billing_blocked_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Since then it is blocked because something is not paid: nobody can use the mailboxes, and\nmail that arrives is kept. Absent if you may not see bills."
+              },
+              "external_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Number of another portal. Only the platform sees it."
               }
             }
           }
@@ -21588,7 +23598,8 @@
               "pending",
               "quota_bytes",
               "created_at",
-              "awaiting_password"
+              "awaiting_password",
+              "inside_only"
             ],
             "properties": {
               "absence": {
@@ -21865,6 +23876,9 @@
                 ],
                 "format": "int64",
                 "description": "At the last check. Absent before the first."
+              },
+              "inside_only": {
+                "type": "boolean"
               }
             }
           }
@@ -21950,7 +23964,8 @@
               "may_use",
               "phones",
               "pending",
-              "ends_at"
+              "ends_at",
+              "copied_to"
             ],
             "properties": {
               "address": {
@@ -22040,6 +24055,12 @@
               },
               "webmail_url": {
                 "type": "string"
+              },
+              "copied_to": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CopiedTo"
+                }
               }
             }
           }
@@ -22350,7 +24371,9 @@
               "tenant",
               "mfa_enabled",
               "mfa_required",
-              "stage"
+              "stage",
+              "billing_elsewhere",
+              "api_keys"
             ],
             "properties": {
               "direct": {
@@ -22406,6 +24429,22 @@
                 ],
                 "format": "date-time",
                 "description": "The company will require two-step sign-in from this time on. Absent before it asks and\nafter the time has come."
+              },
+              "billing_elsewhere": {
+                "type": "boolean",
+                "description": "Another portal sells and bills: there are no orders, prices, wallets or renewals here."
+              },
+              "selling_portal_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Where you buy then, if the operator said so. Absent for whoever buys from a reseller."
+              },
+              "api_keys": {
+                "type": "integer",
+                "format": "int64",
+                "description": "How many of your API keys work. They all end when your password changes."
               }
             }
           }
@@ -23749,6 +25788,21 @@
                     "type": "null"
                   }
                 ]
+              },
+              "billing_blocked_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Since then it can give away nothing more of its total, because something is not paid. Its\ncustomers go on. Absent if you may not see bills."
+              },
+              "external_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Number of another portal. Only the platform sees it."
               }
             }
           }
@@ -25939,6 +27993,12 @@
               "null"
             ],
             "description": "Its owner does not need two-step sign-in, whatever the company asks for: a scanner, for\nexample, that only knows a password. Off again, the owner has the whole time once more."
+          },
+          "inside_only": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         }
       },
@@ -26188,6 +28248,13 @@
               "string",
               "null"
             ]
+          },
+          "external_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your own number for it, only for the platform. `null` removes it."
           }
         }
       },
@@ -26673,6 +28740,13 @@
             ],
             "format": "uuid",
             "description": "Your own tenant if absent."
+          },
+          "external_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your own number for it, only for the platform: 1 to 100 letters, digits and signs. A\nsecond request with the same one makes no second customer: `409`, and\n`fields.external_id` is the ID of the first."
           }
         }
       },
@@ -26946,6 +29020,13 @@
             ],
             "format": "uuid",
             "description": "Master reseller above. A master's own users may leave it out."
+          },
+          "external_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your own number for it, only for the platform: 1 to 100 letters, digits and signs. A\nsecond request with the same one makes no second reseller: `409`, and\n`fields.external_id` is the ID of the first."
           }
         }
       },
@@ -27061,7 +29142,7 @@
               "string",
               "null"
             ],
-            "description": "Of the subscription that has not ended, as your seller calls it. Absent,\nlike its state, if there is none or you may not see bills."
+            "description": "Of the plan that another portal gave, or of the subscription that has not ended, as your\nseller calls it. Absent, like its state, if there is none or you may not see bills."
           },
           "reseller": {
             "type": [
@@ -27107,6 +29188,21 @@
                 "type": "null"
               }
             ]
+          },
+          "billing_blocked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Since then it is blocked because something is not paid: nobody can use the mailboxes, and\nmail that arrives is kept. Absent if you may not see bills."
+          },
+          "external_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Number of another portal. Only the platform sees it."
           }
         }
       },
@@ -27989,7 +30085,12 @@
           "ADDRESS_TAKEN",
           "RATE_LIMITED",
           "SERVICE_UNAVAILABLE",
-          "INTERNAL"
+          "INTERNAL",
+          "LIMIT_REACHED",
+          "DOES_NOT_FIT",
+          "UNPAID",
+          "NO_PLAN",
+          "BILLING_ELSEWHERE"
         ]
       },
       "Figure": {
@@ -28962,7 +31063,8 @@
                 "permissions",
                 "networks",
                 "created_at",
-                "expires_at"
+                "expires_at",
+                "ends_soon"
               ],
               "properties": {
                 "created_at": {
@@ -29017,6 +31119,10 @@
                   "type": "string",
                   "format": "uuid",
                   "description": "Whom the key acts for."
+                },
+                "ends_soon": {
+                  "type": "boolean",
+                  "description": "It works and ends within 30 days. Its owner got an email."
                 }
               }
             }
@@ -29450,7 +31556,7 @@
                     "string",
                     "null"
                   ],
-                  "description": "Of the subscription that has not ended, as your seller calls it. Absent,\nlike its state, if there is none or you may not see bills."
+                  "description": "Of the plan that another portal gave, or of the subscription that has not ended, as your\nseller calls it. Absent, like its state, if there is none or you may not see bills."
                 },
                 "reseller": {
                   "type": [
@@ -29496,6 +31602,21 @@
                       "type": "null"
                     }
                   ]
+                },
+                "billing_blocked_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Since then it is blocked because something is not paid: nobody can use the mailboxes, and\nmail that arrives is kept. Absent if you may not see bills."
+                },
+                "external_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Number of another portal. Only the platform sees it."
                 }
               }
             }
@@ -30540,7 +32661,8 @@
                 "pending",
                 "quota_bytes",
                 "created_at",
-                "awaiting_password"
+                "awaiting_password",
+                "inside_only"
               ],
               "properties": {
                 "absence": {
@@ -30817,6 +32939,9 @@
                   ],
                   "format": "int64",
                   "description": "At the last check. Absent before the first."
+                },
+                "inside_only": {
+                  "type": "boolean"
                 }
               }
             }
@@ -31386,6 +33511,21 @@
                       "type": "null"
                     }
                   ]
+                },
+                "billing_blocked_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Since then it can give away nothing more of its total, because something is not paid. Its\ncustomers go on. Absent if you may not see bills."
+                },
+                "external_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Number of another portal. Only the platform sees it."
                 }
               }
             }
@@ -34024,7 +36164,8 @@
           "pending",
           "quota_bytes",
           "created_at",
-          "awaiting_password"
+          "awaiting_password",
+          "inside_only"
         ],
         "properties": {
           "absence": {
@@ -34301,6 +36442,9 @@
             ],
             "format": "int64",
             "description": "At the last check. Absent before the first."
+          },
+          "inside_only": {
+            "type": "boolean"
           }
         }
       },
@@ -34544,7 +36688,8 @@
           "may_use",
           "phones",
           "pending",
-          "ends_at"
+          "ends_at",
+          "copied_to"
         ],
         "properties": {
           "address": {
@@ -34634,6 +36779,12 @@
           },
           "webmail_url": {
             "type": "string"
+          },
+          "copied_to": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CopiedTo"
+            }
           }
         }
       },
@@ -35089,7 +37240,9 @@
           "tenant",
           "mfa_enabled",
           "mfa_required",
-          "stage"
+          "stage",
+          "billing_elsewhere",
+          "api_keys"
         ],
         "properties": {
           "direct": {
@@ -35145,6 +37298,22 @@
             ],
             "format": "date-time",
             "description": "The company will require two-step sign-in from this time on. Absent before it asks and\nafter the time has come."
+          },
+          "billing_elsewhere": {
+            "type": "boolean",
+            "description": "Another portal sells and bills: there are no orders, prices, wallets or renewals here."
+          },
+          "selling_portal_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where you buy then, if the operator said so. Absent for whoever buys from a reseller."
+          },
+          "api_keys": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many of your API keys work. They all end when your password changes."
           }
         }
       },
@@ -36446,7 +38615,8 @@
           "abuse:manage",
           "support:access",
           "backups:read",
-          "mail-log:read"
+          "mail-log:read",
+          "plans:assign"
         ]
       },
       "Phone": {
@@ -37400,6 +39570,21 @@
                 "type": "null"
               }
             ]
+          },
+          "billing_blocked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Since then it can give away nothing more of its total, because something is not paid. Its\ncustomers go on. Absent if you may not see bills."
+          },
+          "external_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Number of another portal. Only the platform sees it."
           }
         }
       },
@@ -38385,7 +40570,8 @@
             "format": "int64",
             "description": "Active ones whose period ends within the next 7 days and that go on."
           }
-        }
+        },
+        "description": "Plans that were given by another portal or by a reseller count as well, as active or blocked."
       },
       "SubscriptionPlan": {
         "allOf": [
@@ -38433,7 +40619,7 @@
       },
       "SubscriptionState": {
         "type": "string",
-        "description": "Of a subscription that has not ended.",
+        "description": "Of a subscription that has not ended. A plan from another portal is active or blocked.",
         "enum": [
           "pending",
           "active",
@@ -38553,6 +40739,17 @@
               {
                 "$ref": "#/components/schemas/WalletSummary",
                 "description": "Your own wallet. Only for resellers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OwnPlan",
+                "description": "Only for customers, if it was given one. There is no subscription then."
               },
               {
                 "type": "null"
@@ -39183,6 +41380,14 @@
           "storage_used_bytes": {
             "type": "integer",
             "format": "int64"
+          },
+          "storage_included_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The most that they may have together. Absent: only each mailbox has a limit."
           }
         }
       },
@@ -39495,6 +41700,1621 @@
           "address": {
             "type": "string",
             "description": "Of the mailbox."
+          }
+        }
+      },
+      "FirstAdministrator": {
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm",
+                "description": "Your own password, see `CONFIRMATION_NEEDED`. Not with an API key."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What stands before the `@` if absent."
+          },
+          "email": {
+            "type": "string"
+          }
+        }
+      },
+      "OwnPlan": {
+        "type": "object",
+        "description": "A plan without a price or an end here: another portal sold it, or the reseller gave it out of\nits total.",
+        "required": [
+          "plan_name",
+          "from",
+          "blocked"
+        ],
+        "properties": {
+          "blocked": {
+            "type": "boolean",
+            "description": "Not paid: nobody can send, and nothing can be added. Mail still arrives."
+          },
+          "from": {
+            "type": "string",
+            "description": "`platform` or `reseller`."
+          },
+          "plan_name": {
+            "type": "string"
+          }
+        }
+      },
+      "Amount": {
+        "type": "object",
+        "description": "Mailboxes and storage.",
+        "required": [
+          "mailboxes",
+          "storage_bytes"
+        ],
+        "properties": {
+          "mailboxes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "storage_bytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ApiResponse_GivenPlan": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "The plan that a customer was given.",
+            "required": [
+              "plan",
+              "mailboxes",
+              "from",
+              "since",
+              "blocked",
+              "use"
+            ],
+            "properties": {
+              "blocked": {
+                "type": "boolean",
+                "description": "Not paid: nobody can send, and nothing can be added. Mail still arrives."
+              },
+              "from": {
+                "$ref": "#/components/schemas/GivenBy"
+              },
+              "mailboxes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "All of them, not in addition to those of the plan."
+              },
+              "plan": {
+                "$ref": "#/components/schemas/NamedPlan"
+              },
+              "reseller": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "Whose total it is a share of."
+              },
+              "since": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "storage_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "Of the whole company. Absent: only each mailbox has a limit, that of the plan."
+              },
+              "use": {
+                "$ref": "#/components/schemas/InUse"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_ResellerTotal": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "What a reseller may divide.",
+            "required": [
+              "plan",
+              "mailboxes",
+              "storage_bytes",
+              "given",
+              "blocked",
+              "since"
+            ],
+            "properties": {
+              "blocked": {
+                "type": "boolean",
+                "description": "Not paid: nothing more can be given away. What was given goes on."
+              },
+              "given": {
+                "$ref": "#/components/schemas/Amount",
+                "description": "What its customers and the resellers right below it got, whether they use it or not."
+              },
+              "mailboxes": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "plan": {
+                "$ref": "#/components/schemas/NamedPlan",
+                "description": "Of every share: the largest mailbox, domains, aliases and so on."
+              },
+              "since": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "storage_bytes": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        }
+      },
+      "GivenBy": {
+        "type": "string",
+        "enum": [
+          "platform",
+          "reseller"
+        ]
+      },
+      "GivenPlan": {
+        "type": "object",
+        "description": "The plan that a customer was given.",
+        "required": [
+          "plan",
+          "mailboxes",
+          "from",
+          "since",
+          "blocked",
+          "use"
+        ],
+        "properties": {
+          "blocked": {
+            "type": "boolean",
+            "description": "Not paid: nobody can send, and nothing can be added. Mail still arrives."
+          },
+          "from": {
+            "$ref": "#/components/schemas/GivenBy"
+          },
+          "mailboxes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "All of them, not in addition to those of the plan."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/NamedPlan"
+          },
+          "reseller": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Whose total it is a share of."
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "storage_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Of the whole company. Absent: only each mailbox has a limit, that of the plan."
+          },
+          "use": {
+            "$ref": "#/components/schemas/InUse"
+          }
+        }
+      },
+      "InUse": {
+        "type": "object",
+        "description": "What counts towards the limits.",
+        "required": [
+          "mailboxes",
+          "storage_bytes",
+          "domains"
+        ],
+        "properties": {
+          "domains": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "mailboxes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "With shared ones beyond those that the plan includes, and deleted ones until they are\ndestroyed."
+          },
+          "storage_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What all mailboxes may hold together, not what is in them."
+          }
+        }
+      },
+      "ListResponse_Share": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A part of a total.",
+              "required": [
+                "kind",
+                "id",
+                "name",
+                "mailboxes",
+                "storage_bytes",
+                "use"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Of the customer or reseller."
+                },
+                "kind": {
+                  "$ref": "#/components/schemas/ShareKind"
+                },
+                "mailboxes": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "storage_bytes": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "use": {
+                  "$ref": "#/components/schemas/Amount",
+                  "description": "The least that it can have: what counts towards the limits of a customer, or what a\nreseller has given away itself."
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
+      "NamedPlan": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ResellerTotal": {
+        "type": "object",
+        "description": "What a reseller may divide.",
+        "required": [
+          "plan",
+          "mailboxes",
+          "storage_bytes",
+          "given",
+          "blocked",
+          "since"
+        ],
+        "properties": {
+          "blocked": {
+            "type": "boolean",
+            "description": "Not paid: nothing more can be given away. What was given goes on."
+          },
+          "given": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "What its customers and the resellers right below it got, whether they use it or not."
+          },
+          "mailboxes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/NamedPlan",
+            "description": "Of every share: the largest mailbox, domains, aliases and so on."
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "storage_bytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SetShare": {
+        "type": "object",
+        "required": [
+          "mailboxes",
+          "storage_bytes"
+        ],
+        "properties": {
+          "mailboxes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "All of them, not in addition to those of the plan."
+          },
+          "storage_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of all mailboxes together."
+          }
+        }
+      },
+      "SetTotal": {
+        "type": "object",
+        "required": [
+          "mailboxes",
+          "storage_bytes"
+        ],
+        "properties": {
+          "mailboxes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "For all customers and resellers below together."
+          },
+          "plan": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Says what else each customer gets: the largest mailbox, domains, aliases and so on. Only\na master can leave it out; then it is the plan of its own total."
+          },
+          "storage_bytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Share": {
+        "type": "object",
+        "description": "A part of a total.",
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "mailboxes",
+          "storage_bytes",
+          "use"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Of the customer or reseller."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ShareKind"
+          },
+          "mailboxes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "storage_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "use": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "The least that it can have: what counts towards the limits of a customer, or what a\nreseller has given away itself."
+          }
+        }
+      },
+      "ShareKind": {
+        "type": "string",
+        "enum": [
+          "customer",
+          "reseller"
+        ]
+      },
+      "ApiResponse_Delivery": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "at",
+              "resource",
+              "state",
+              "attempts"
+            ],
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When it happened."
+              },
+              "attempts": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "customer": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "finished_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The receiver gets this ID as well. It stays when the message is sent again."
+              },
+              "kind": {
+                "type": "string"
+              },
+              "last_attempt_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "next_attempt_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Only while it waits."
+              },
+              "problem": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "`status`, `redirect`, `timeout`, `unreachable`, `certificate`, `unknown_name`,\n`private_address`, `own_address`, `secret`, `receiver_removed` or `restored`."
+              },
+              "reseller": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "resource": {
+                "$ref": "#/components/schemas/Resource"
+              },
+              "state": {
+                "type": "string",
+                "description": "`waiting`, `delivered` or `given_up`."
+              },
+              "status": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "Of the last HTTP answer. Its text is not kept."
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_PasswordChanged": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SignIn"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "api_keys_ended"
+                ],
+                "properties": {
+                  "api_keys_ended": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "Programs that used them need new ones.",
+                    "minimum": 0
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "ApiResponse_PasswordReset": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "api_keys_ended"
+            ],
+            "properties": {
+              "api_keys_ended": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Programs that used them need new ones.",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_SellingWebhook": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "events"
+            ],
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "All kinds of messages that exist."
+              },
+              "receiver": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Receiver"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_WebhookSecret": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "secret",
+              "former_secret_until"
+            ],
+            "properties": {
+              "former_secret_until": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Until then messages have a signature with the former secret as well."
+              },
+              "secret": {
+                "type": "string",
+                "description": "Shown only now."
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_WebhookSet": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "receiver"
+            ],
+            "properties": {
+              "receiver": {
+                "$ref": "#/components/schemas/Receiver"
+              },
+              "secret": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Only the first time, and never again. The other portal checks with it that a message is\nfrom us."
+              }
+            }
+          }
+        }
+      },
+      "Delivery": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "at",
+          "resource",
+          "state",
+          "attempts"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it happened."
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "customer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The receiver gets this ID as well. It stays when the message is sent again."
+          },
+          "kind": {
+            "type": "string"
+          },
+          "last_attempt_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "next_attempt_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Only while it waits."
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`status`, `redirect`, `timeout`, `unreachable`, `certificate`, `unknown_name`,\n`private_address`, `own_address`, `secret`, `receiver_removed` or `restored`."
+          },
+          "reseller": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/Resource"
+          },
+          "state": {
+            "type": "string",
+            "description": "`waiting`, `delivered` or `given_up`."
+          },
+          "status": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Of the last HTTP answer. Its text is not kept."
+          }
+        }
+      },
+      "LastProblem": {
+        "type": "object",
+        "required": [
+          "at",
+          "problem"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "problem": {
+            "type": "string"
+          },
+          "status": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Of the HTTP answer, if there was one."
+          }
+        }
+      },
+      "ListResponse_Delivery": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "kind",
+                "at",
+                "resource",
+                "state",
+                "attempts"
+              ],
+              "properties": {
+                "at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "When it happened."
+                },
+                "attempts": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "customer": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "finished_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "The receiver gets this ID as well. It stays when the message is sent again."
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "last_attempt_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "next_attempt_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Only while it waits."
+                },
+                "problem": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "`status`, `redirect`, `timeout`, `unreachable`, `certificate`, `unknown_name`,\n`private_address`, `own_address`, `secret`, `receiver_removed` or `restored`."
+                },
+                "reseller": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "resource": {
+                  "$ref": "#/components/schemas/Resource"
+                },
+                "state": {
+                  "type": "string",
+                  "description": "`waiting`, `delivered` or `given_up`."
+                },
+                "status": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32",
+                  "description": "Of the last HTTP answer. Its text is not kept."
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
+      "PasswordChanged": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SignIn"
+          },
+          {
+            "type": "object",
+            "required": [
+              "api_keys_ended"
+            ],
+            "properties": {
+              "api_keys_ended": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Programs that used them need new ones.",
+                "minimum": 0
+              }
+            }
+          }
+        ]
+      },
+      "PasswordReset": {
+        "type": "object",
+        "required": [
+          "api_keys_ended"
+        ],
+        "properties": {
+          "api_keys_ended": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Programs that used them need new ones.",
+            "minimum": 0
+          }
+        }
+      },
+      "Receiver": {
+        "type": "object",
+        "required": [
+          "url",
+          "events",
+          "created_at",
+          "waiting",
+          "given_up"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "former_secret_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Until then messages are signed with the former secret as well."
+          },
+          "given_up": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Nobody took them for three days. Of the last 30 days."
+          },
+          "last_delivered_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "last_problem": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LastProblem",
+                "description": "Absent if something was delivered since."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "type": "string"
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Resource": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          }
+        }
+      },
+      "SellingWebhook": {
+        "type": "object",
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "All kinds of messages that exist."
+          },
+          "receiver": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Receiver"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SetWebhook": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "events": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Absent: all kinds, see `events` of the answer of `GET`."
+          },
+          "url": {
+            "type": "string",
+            "description": "With https and a name, no numbers. It must lead to a public address."
+          }
+        }
+      },
+      "WebhookSecret": {
+        "type": "object",
+        "required": [
+          "secret",
+          "former_secret_until"
+        ],
+        "properties": {
+          "former_secret_until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Until then messages have a signature with the former secret as well."
+          },
+          "secret": {
+            "type": "string",
+            "description": "Shown only now."
+          }
+        }
+      },
+      "WebhookSet": {
+        "type": "object",
+        "required": [
+          "receiver"
+        ],
+        "properties": {
+          "receiver": {
+            "$ref": "#/components/schemas/Receiver"
+          },
+          "secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only the first time, and never again. The other portal checks with it that a message is\nfrom us."
+          }
+        }
+      },
+      "PlanToGive": {
+        "type": "object",
+        "required": [
+          "plan"
+        ],
+        "properties": {
+          "plan": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "extra_mailboxes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "storage_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "State": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "delivered",
+          "given_up"
+        ]
+      },
+      "RulesState": {
+        "type": "string",
+        "enum": [
+          "active",
+          "pending",
+          "waiting"
+        ]
+      },
+      "MailFooter": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "everywhere": {
+            "type": "boolean"
+          }
+        }
+      },
+      "BlockedAttachments": {
+        "type": "object",
+        "required": [
+          "blocked"
+        ],
+        "properties": {
+          "blocked": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "FalseNameAction": {
+        "type": "string",
+        "enum": [
+          "warn",
+          "junk"
+        ]
+      },
+      "ProtectedName": {
+        "type": "object",
+        "required": [
+          "name",
+          "allowed"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "allowed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ProtectedNames": {
+        "type": "object",
+        "required": [
+          "action",
+          "people"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/FalseNameAction"
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProtectedName"
+            }
+          }
+        }
+      },
+      "SpamStrictness": {
+        "type": "string",
+        "enum": [
+          "gentle",
+          "normal",
+          "strict"
+        ]
+      },
+      "ChangeMailRules": {
+        "type": "object",
+        "required": [
+          "footer",
+          "attachments",
+          "names",
+          "spam"
+        ],
+        "properties": {
+          "footer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MailFooter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attachments": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BlockedAttachments"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "names": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProtectedNames"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spam": {
+            "$ref": "#/components/schemas/SpamStrictness"
+          }
+        }
+      },
+      "RuleSenders": {
+        "type": "object",
+        "required": [
+          "blocked",
+          "allowed"
+        ],
+        "properties": {
+          "blocked": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "allowed": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "MailRules": {
+        "type": "object",
+        "required": [
+          "spam",
+          "state",
+          "suggested_attachments",
+          "senders",
+          "inside_only",
+          "copied",
+          "may_change"
+        ],
+        "properties": {
+          "footer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MailFooter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attachments": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BlockedAttachments"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "names": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProtectedNames"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spam": {
+            "$ref": "#/components/schemas/SpamStrictness"
+          },
+          "senders": {
+            "$ref": "#/components/schemas/RuleSenders"
+          },
+          "inside_only": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "copied": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "may_change": {
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RulesState"
+          },
+          "suggested_attachments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "changed_at": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "RulePart": {
+        "type": "string",
+        "enum": [
+          "footer",
+          "attachments",
+          "names",
+          "spam",
+          "senders",
+          "copies"
+        ]
+      },
+      "SwitchOff": {
+        "type": "object",
+        "required": [
+          "part"
+        ],
+        "properties": {
+          "part": {
+            "$ref": "#/components/schemas/RulePart"
+          }
+        }
+      },
+      "RuleSenderKind": {
+        "type": "string",
+        "enum": [
+          "blocked",
+          "allowed"
+        ]
+      },
+      "RuleSender": {
+        "type": "object",
+        "required": [
+          "id",
+          "sender",
+          "kind",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sender": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RuleSenderKind"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AddSender": {
+        "type": "object",
+        "required": [
+          "sender",
+          "kind"
+        ],
+        "properties": {
+          "sender": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RuleSenderKind"
+          }
+        }
+      },
+      "Supervisor": {
+        "type": "object",
+        "required": [
+          "id",
+          "address",
+          "working"
+        ],
+        "properties": {
+          "working": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "address": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CopiedTo": {
+        "type": "object",
+        "required": [
+          "address",
+          "incoming",
+          "outgoing"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "incoming": {
+            "type": "boolean"
+          },
+          "outgoing": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MailCopies": {
+        "type": "object",
+        "required": [
+          "to",
+          "incoming",
+          "outgoing",
+          "state",
+          "may_change"
+        ],
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/RulesState"
+          },
+          "may_change": {
+            "type": "boolean"
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Supervisor"
+            }
+          },
+          "incoming": {
+            "type": "boolean"
+          },
+          "outgoing": {
+            "type": "boolean"
+          },
+          "since": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ChangeCopies": {
+        "type": "object",
+        "required": [
+          "to"
+        ],
+        "properties": {
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "incoming": {
+            "type": "boolean"
+          },
+          "outgoing": {
+            "type": "boolean"
+          },
+          "staff_told": {
+            "type": "boolean"
+          },
+          "confirm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Confirm"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ApiResponse_MailRules": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MailRules"
+          }
+        }
+      },
+      "ApiResponse_RuleSender": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RuleSender"
+          }
+        }
+      },
+      "ListResponse_RuleSender": {
+        "type": "object",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleSender"
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
+      "ApiResponse_MailCopies": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MailCopies"
           }
         }
       }

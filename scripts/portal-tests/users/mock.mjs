@@ -4,6 +4,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { phoneRoutes } from "./mock-phones.mjs";
+import { ruleRoutes } from "./mock-rules.mjs";
+import { sellingRoutes } from "./mock-selling.mjs";
 import { signInRoutes } from "./mock-sign-in.mjs";
 import { wrongAnswer, wrongRequest } from "./shape.mjs";
 
@@ -50,7 +52,7 @@ export async function mockApi(port, portals, problems) {
     const box = {
       id: randomUUID(), kind: "person", customer: CUSTOMER, customer_name: "Northwind Traders", domain: DOMAIN_ID, address: `${local}@${DOMAIN}`,
       display_name: null, aliases: [], status: "active", access: "full", allowed: { imap: true, pop3: false, manage_sieve: true, dav: true, active_sync: true, sending: true },
-      domain_suspended: false, moving: false, quota_bytes: GIB, used_bytes: null, checked_at: null, created_at: at(), two_step: "off", two_step_due_at: null, two_step_exempt: false, two_step_locked: false, networks_exempt: false, purge_at: null,
+      domain_suspended: false, moving: false, quota_bytes: GIB, used_bytes: null, checked_at: null, created_at: at(), two_step: "off", two_step_due_at: null, two_step_exempt: false, two_step_locked: false, networks_exempt: false, inside_only: false, purge_at: null,
       suspension_reason: null, awaiting_password: false, address_released: false, address_releasing: false, invitation: null, recovery: null,
       handed_over: null, absence: null, address_with: null, address_taken: false, came_from: null, busy: 0, members: null, people: [], ...more,
     };
@@ -124,7 +126,8 @@ export async function mockApi(port, portals, problems) {
     for (const [token, { box: of }] of links) if (of === box) links.delete(token);
     later(box);
   }
-  const change = (box, { display_name, quota_bytes, allowed, two_step_exempt, networks_exempt }) => {
+  const change = (box, { display_name, quota_bytes, allowed, two_step_exempt, networks_exempt, inside_only }) => {
+    if (inside_only !== undefined) rules.inside(box, inside_only);
     if (two_step_exempt !== undefined) Object.assign(box, { two_step_exempt, two_step_locked: false, two_step_due_at: null });
     if (networks_exempt !== undefined) Object.assign(box, { networks_exempt });
     if (quota_bytes > 5 * GIB) throw new Refused(422, "VALIDATION_FAILED", "The plan allows 5 GB for each mailbox.", { quota_bytes: "The plan allows 5 GB for each mailbox." });
@@ -176,7 +179,7 @@ export async function mockApi(port, portals, problems) {
     [`GET ${M}`](_, __, query) {
       const wanted = (box) =>
         (!query.kind || box.kind === query.kind) && (!query.status || box.status === query.status) && (!query.search || box.address.includes(query.search.toLowerCase()))
-        && (query.awaiting_password !== "true" || box.awaiting_password) && (query.absence !== "true" || box.absence?.enabled) && (!query.import || box.import === query.import)
+        && (query.awaiting_password !== "true" || box.awaiting_password) && (query.absence !== "true" || box.absence?.enabled) && (query.inside_only !== "true" || box.inside_only) && (!query.import || box.import === query.import)
         && (!query.two_step || { on: box.two_step === "on", locked: box.two_step_locked, exempt: box.two_step_exempt, missing: box.kind === "person" && box.two_step !== "on" && !box.two_step_locked && !box.two_step_exempt }[query.two_step])
         && (query.nearly_full !== "true" || (box.used_bytes ?? 0) >= 0.8 * box.quota_bytes);
       const all = boxes.filter(wanted);
@@ -353,21 +356,21 @@ export async function mockApi(port, portals, problems) {
     // What the start page and the menu ask besides: nothing is there.
     "GET /api/v1/imports": () => [200, [], { page: { next_cursor: null } }],
     "GET /api/v1/usage/total": () => [200, []],
-    "GET /api/v1/monitoring/figures": (_, __, { range }) => [200, { available: false, range, from: at(-7 * DAY), step_seconds: 3600, figures: [] }],
+    "GET /api/v1/monitoring/figures": (_, __, { range = "24h" }) => [200, { available: false, range, from: at(-7 * DAY), step_seconds: 3600, figures: [] }],
     "GET /api/v1/customers": () => [200, [], { page: { next_cursor: null } }],
     "GET /api/v1/abuse-cases": () => [200, [], { page: { next_cursor: null } }],
     "GET /api/v1/service-alerts": () => [200, [], { page: { next_cursor: null } }],
     "GET /api/v1/subscriptions": () => [200, [], { page: { next_cursor: null } }],
-    "GET /api/v1/summary": () => [200, {
+    "GET /api/v1/summary": (_, __, ___, who) => [200, selling.summary(who, {
       kind: "customer",
       usage: {
         mailboxes: boxes.length, mailboxes_included: 100, shared_mailboxes: 1, shared_mailboxes_included: 5, storage_used_bytes: GIB, storage_allotted_bytes: 40 * GIB,
         aliases: 2, aliases_included: 100, aliases_per_mailbox: 10, forwarders: 0, forwarders_included: 10, forwarders_per_domain: 10,
       },
-    }],
+    })],
     "GET /api/v1/me": (_, __, ___, who) => {
       const { name, role, kind, id, permissions } = PEOPLE[who];
-      return [200, { id: randomUUID(), email: ACCOUNTS[who].email, display_name: name, role, permissions, tenant: { kind, id: id ?? null }, tenant_name: kind === "customer" ? "Northwind Traders" : kind === "reseller" ? "Bluewave Hosting" : null, direct: kind === "platform" ? null : false, mfa_enabled: signIn.world.second.has(who), mfa_required: false, stage: "active", two_step_required_from: signIn.world.required_from }];
+      return [200, selling.me(who, { id: randomUUID(), email: ACCOUNTS[who].email, display_name: name, role, permissions, tenant: { kind, id: id ?? null }, tenant_name: kind === "customer" ? "Northwind Traders" : kind === "reseller" ? "Bluewave Hosting" : null, direct: kind === "platform" ? null : false, mfa_enabled: signIn.world.second.has(who), mfa_required: false, stage: "active", two_step_required_from: signIn.world.required_from })];
     },
     "GET /api/v1/me/brand": (_, __, ___, who) => [200, { ...look, portal_url: portals[PEOPLE[who].kind], webmail_url: "http://mail.bluewave.localhost:8090" }],
     "GET /api/v1/me/tenant": () => [200, { id: CUSTOMER, kind: "customer", name: "Northwind Traders", direct: false, contact_email: "neha@portal.test", contact_phone: null }],
@@ -446,13 +449,16 @@ export async function mockApi(port, portals, problems) {
     },
   };
   const look = { name: "Bluewave Mail", logo_url: null, colors: { color: "#0f6d8c", text_color: "#ffffff", light: { color: "#0f6d8c", text: "#ffffff" }, dark: { color: "#4fb3d1", text: "#06212b" } } };
-  const signIn = signInRoutes({ boxes, one, person, link, opened, links, mail, hint, shown, later, strong, holder, at, Refused, conflict, invalid, PEOPLE, ACCOUNTS, brand: look, WEBMAIL: "http://mail.bluewave.localhost:8090", CUSTOMER, phones: () => phones });
+  const signIn = signInRoutes({ boxes, one, person, link, opened, links, mail, hint, shown, later, strong, holder, at, Refused, conflict, invalid, PEOPLE, ACCOUNTS, brand: look, WEBMAIL: "http://mail.bluewave.localhost:8090", CUSTOMER, phones: () => phones, selling: () => selling, rules: () => rules });
   const phones = phoneRoutes({ boxes, person, later: (box) => shown(later(box)), confirm: signIn.confirm, session: signIn.session, at, conflict, missing, portal: portals.customer });
+  const selling = sellingRoutes({ boxes, at, Refused, invalid, conflict, missing, confirm: signIn.confirm, PEOPLE, CUSTOMER, RESELLER });
+  const rules = ruleRoutes({ boxes, one, at, Refused, invalid, conflict, confirm: signIn.confirm, PEOPLE, shown, domain: DOMAIN });
+  rules.fresh();
   /** People of a company with a rule about networks, who are somewhere else now. */
   const near = (who) => {
     if (signIn.world.elsewhere.has(who)) throw new Refused(401, "NETWORK_NOT_ALLOWED", "Your company allows signing in only from certain networks, and you are in another one. Ask an administrator of your company. If you are the only one, ask Acme Mail (help@acme.test).");
   };
-  const table = Object.entries({ ...routes, ...signIn.routes, ...phones.routes }).map(([name, run]) => {
+  const table = Object.entries({ ...routes, ...signIn.routes, ...phones.routes, ...selling.routes, ...rules.routes }).map(([name, run]) => {
     const [method, path] = name.split(" ");
     return { method, run, fixed: !path.includes("{"), pattern: new RegExp(`^${path.replaceAll(/\{\w+\}/g, "([^/]+)")}$`) };
   }).toSorted((a, b) => b.fixed - a.fixed);
@@ -495,6 +501,8 @@ export async function mockApi(port, portals, problems) {
     const body = text ? JSON.parse(text) : undefined;
     const route = table.find((one) => one.method === request.method && one.pattern.test(url.pathname));
     const who = request.headers.authorization?.replace("Bearer ", "");
+    // The portals ask this themselves, without a person. It has an answer of its own shape.
+    if (url.pathname === "/health/ready") return send(200, { status: "up" });
     try {
       if (!route) {
         problems.push(`${request.method} ${url.pathname}: the made-up API does not know this`);
@@ -513,5 +521,5 @@ export async function mockApi(port, portals, problems) {
     }
   });
   await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
-  return Object.assign(server, { signIn, phones, boxes });
+  return Object.assign(server, { signIn, phones, selling, rules, boxes, refused: (...all) => new Refused(...all) });
 }

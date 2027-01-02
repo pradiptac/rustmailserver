@@ -73,6 +73,29 @@ Figures first, then `Board`: charts and short lists, with "Needs attention" besi
 - **Mail in 7 days** in the admin portal comes from the monitoring. Without Prometheus the storage takes its place.
 - **"View all"** at the end of a short list leads to the page with all of them.
 
+## When another portal sells
+
+`GET /me` says with `billing_elsewhere` that orders, prices and payments are somewhere else ([13](13-billing.md)). While it is off, nothing of this is there.
+
+- **Menu:** each entry has `billing`. `here` is there only while we sell, and its address then says where billing is now (`components/billing-elsewhere.tsx`). `past` holds old papers: not in the menu any more, but it opens, with a note above it. `elsewhere` is there only while another portal sells.
+- **Words:** "plan" instead of "subscription" (`planWord`, `usePlanWord`), "total" of a reseller, "share" of a customer. Never "quota". No price, date of renewal or payment stands anywhere; `selling.mjs` reads every page of the three menus for such words.
+- **"Manage plan and billing"** leads to the other portal in a new tab, if the API names its address. Whoever buys from a reseller reads "Ask your provider", because that reseller bills in its own way.
+- **Old papers** (`OldRecords`) are on "Plan", "Total" and "Connection to your portal", and only if there are any.
+- **Refusals:** `lib/refusals.ts` has the words for `LIMIT_REACHED`, `DOES_NOT_FIT`, `UNPAID`, `NO_PLAN` and `BILLING_ELSEWHERE`. The API speaks of an order, which is wrong then. All forms and `errorText` use it.
+- **Total** (`/total` of a reseller, a tab of a reseller for those above): what was given and what is left, and who has got what. A form says while people type what would be left. A rounded size that nobody touched is sent as it was.
+- **New customer with a share:** two calls. If only the share is refused, the customer is there, the window says so and asks only for the share again.
+- **"Is anything stopped?"** on the page of a customer or reseller keeps three things apart: not paid, suspended by a person, stopped for abuse. Each ends by itself.
+- **Connection to your portal** (admin portal, `plans:assign`): the address for messages, a test that says what came of it, what was sent and why it did not arrive (`selling/events.ts`), and the keys that may give plans, with their end.
+- **Test:** `MOCK=yes node scripts/portal-tests/selling.mjs`, with a made-up API (`users/mock-selling.mjs`).
+
+## Mail rules
+
+- **One page for the company** (`mail/mail-rules.tsx`): footer, attachments, false names and the spam filter are saved together, because the API has one document. Senders are added one by one and count at once. After a change the page reads again until every mail server has it: "Saved. The mail server is taking it over". `waiting` says that nothing of the change holds yet.
+- **Nobody above the company writes its rules.** They see the same page to read, and switch parts off. The window says that the company gets an email.
+- **What people would otherwise learn too late** stands where they decide: a file in a ZIP file is not seen; the copy in "Sent" has no footer; "Only inside the company" loses mail that a filter passes on to outside, without a message.
+- **Copies to a supervisor** need the own password and a tick that the people were told. The page of the owner (`/mailbox/security`) always shows who gets them.
+- **Test:** `MOCK=yes node scripts/portal-tests/mail-rules.mjs`, with `users/mock-rules.mjs`.
+
 ## Version
 
 One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compares them. Raise it with every release and describe the change in `CHANGELOG.md` and `FEATURES.md`. The middle number is the development phase.

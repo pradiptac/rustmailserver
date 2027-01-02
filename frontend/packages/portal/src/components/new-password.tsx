@@ -71,7 +71,7 @@ export function NewPassword(props: {
   help: string;
   ways: WayOn[];
 }) {
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<{ keys: number } | null>(null);
   const [used, setUsed] = useState(false);
   const send = async (password: string) => {
     const token = new URLSearchParams(window.location.hash.slice(1)).get("token");
@@ -79,20 +79,25 @@ export function NewPassword(props: {
       setUsed(true);
       throw new ApiFailure(0, "INVALID_LINK", "This link is incomplete. Open it from the email again.");
     }
+    let keys = 0;
     try {
-      await publicCall(props.endpoint, { token, password });
+      const answer = await publicCall<{ api_keys_ended?: number } | undefined>(props.endpoint, { token, password });
+      keys = answer?.api_keys_ended ?? 0;
     } catch (failure) {
       if (failure instanceof ApiFailure && failure.code === "INVALID_LINK") setUsed(true);
       throw failure;
     }
     window.history.replaceState(null, "", window.location.pathname);
-    setDone(true);
+    setDone({ keys });
   };
 
   if (done) {
     return (
       <>
         <Alert role="status" tone="success">{props.done}</Alert>
+        {done.keys > 0 && (
+          <Alert tone="warning">{done.keys === 1 ? "1 API key of yours has" : `${done.keys} API keys of yours have`} stopped working. Programs that used {done.keys === 1 ? "it need a new one" : "them need new ones"}.</Alert>
+        )}
         <Link href={props.next.href} className={buttonLook({ size: "lg", className: "w-full" })} autoFocus>
           {props.next.label}
         </Link>

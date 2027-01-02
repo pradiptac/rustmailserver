@@ -38,6 +38,7 @@ function Ways({ contact }: { contact: Contact }) {
 /** Whom the person who is signed in can ask: whoever sells to them. */
 export function SupportContact() {
   const found = useApi("/api/v1/me/support");
+  const me = useMe();
   return (
     <>
       <PageHeader title="Support" hint="Whom you can ask if something does not work or you have a question." />
@@ -47,7 +48,7 @@ export function SupportContact() {
             {seller.contact && Object.values(seller.contact).some(Boolean) ? (
               <Ways contact={seller.contact} />
             ) : (
-              <p className="p-5 text-sm">{seller.name} has not entered a contact here. Use the one from your contract or your invoices.</p>
+              <p className="p-5 text-sm">{seller.name} has not entered a contact here. Use the one from your contract{me.billing_elsewhere ? "" : " or your invoices"}.</p>
             )}
           </Card>
         )}

@@ -10,6 +10,12 @@ export type MenuItem = {
   needs?: Permission[];
   /** For rules that permissions cannot express. */
   when?: (me: Viewer) => boolean;
+  /**
+   * What the page has to do with billing. `here`: only while we sell, otherwise it says where
+   * billing is. `past`: also afterwards, for what was there before, but not in the menu then.
+   * `elsewhere`: only while another portal sells.
+   */
+  billing?: "here" | "past" | "elsewhere";
   /** Leaves the portal. */
   external?: boolean;
   /** Replaces `href`, where the brand or the opened customer decides about the address. */
@@ -31,7 +37,7 @@ export type Portal = {
   /** For the bar at the bottom of phones: these addresses, the first four that the person may see. */
   bar: readonly string[];
   /** Pages that are not in the menu but need more than the entry they belong to. */
-  inner?: readonly Pick<MenuItem, "label" | "href" | "needs">[];
+  inner?: readonly Pick<MenuItem, "label" | "href" | "needs" | "billing">[];
   /** Page where support staff open a customer, if this portal has one. */
   support?: string;
   /** Pages for what the search field at the top finds. Without it there is none. */
@@ -43,9 +49,11 @@ export type Portal = {
 export type Brand = { name: string; logo: string | null };
 export const PRODUCT: Brand = { name: "ResellerMail", logo: null };
 
-const visible = (item: Pick<MenuItem, "needs" | "when">, me: Viewer) =>
+const now = ({ billing }: Pick<MenuItem, "billing">, me: Viewer) => !billing || (billing === "elsewhere") === me.billing_elsewhere;
+const allowed = (item: Pick<MenuItem, "needs" | "when">, me: Viewer) =>
   (item.needs ?? []).every((permission) => me.permissions.includes(permission)) &&
   (item.when?.(me) ?? true);
+const visible = (item: Pick<MenuItem, "needs" | "when" | "billing">, me: Viewer) => now(item, me) && allowed(item, me);
 
 /** The menu for one person, without sections that would be empty. */
 export function menuFor(portal: Portal, me: Viewer, home: MyBrand): (MenuItem | MenuSection)[] {
@@ -92,16 +100,25 @@ export const itemsOf = (menu: readonly (MenuItem | MenuSection)[]) =>
 export const currentItem = (menu: readonly (MenuItem | MenuSection)[], pathname: string) =>
   around(itemsOf(menu), pathname);
 
+type Page = Pick<MenuItem, "label" | "href" | "needs" | "when" | "billing">;
+const pageAt = (portal: Portal, me: Viewer, home: MyBrand, pathname: string): Page | undefined =>
+  around<Page>([...itemsOf(menuFor(portal, me, home)), ...itemsOf(portal.menu), ...(portal.inner ?? [])], pathname);
+
+/** Whether the page shows only what was there before another portal began to sell. */
+export const fromBefore = (portal: Portal, me: Viewer, home: MyBrand, pathname: string) =>
+  me.billing_elsewhere && pageAt(portal, me, home, pathname)?.billing === "past";
+
 /** The page, if this person may not open it: its name, and whether a permission is what is missing. */
 export function closedPage(portal: Portal, me: Viewer, home: MyBrand, pathname: string) {
-  const page: Pick<MenuItem, "label" | "href" | "needs" | "when"> | undefined = around(
-    [...itemsOf(menuFor(portal, me, home)), ...itemsOf(portal.menu), ...(portal.inner ?? [])],
-    pathname,
-  );
+  const page = pageAt(portal, me, home, pathname);
   if (!page || visible(page, me)) return null;
+  const may = allowed(page, me);
+  if (may && page.billing === "past") return null;
   return {
     label: page.label,
-    permission: !visible({ needs: page.needs }, me),
+    /** Another portal does this now, so no other role would help either. */
+    moved: me.billing_elsewhere && page.billing === "here",
+    permission: !allowed({ needs: page.needs }, me),
     /** Whether support staff see it once they opened a customer. */
     opens: isSupport(me) && visible(page, viewer(me, { id: "", customer: "", name: "", reason: "", until: 0 })),
   };

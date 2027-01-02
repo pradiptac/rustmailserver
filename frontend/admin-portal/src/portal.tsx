@@ -7,7 +7,7 @@ import { isSupport, type Viewer } from "@resellermail/portal/lib/support";
 import {
   Activity, ArrowRightLeft, AtSign, BellRing, Building2, ChartColumn, ChartLine, DatabaseBackup, Forward, Globe, HandCoins, HardDrive, Inbox,
   IndianRupee, KeyRound, LayoutDashboard,
-  ListOrdered, ListTree, Mail, MailPlus, MessagesSquare, Package, Palette, Percent, ReceiptIndianRupee, Repeat, ScrollText, Server, Settings,
+  ListOrdered, ListTree, Mail, MailPlus, MessagesSquare, Package, Palette, Percent, Plug, ReceiptIndianRupee, Repeat, ScrollText, Server, Settings, ShoppingCart,
   Shield, ShieldAlert, Signpost, SquareUser, Store, Tag, UserCog, Users, Wallet, CreditCard, Headset, LifeBuoy,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -100,14 +100,23 @@ const PORTAL: Portal = {
       label: "Billing",
       icon: IndianRupee,
       items: [
-        { label: "Plans", href: "/plans", icon: Package, needs: ["billing:read"] },
-        { label: "Prices", href: "/prices", icon: Tag, needs: ["billing:read"], when: notSupport },
-        { label: "Subscriptions", href: "/subscriptions", icon: Repeat, needs: ["billing:read"] },
-        { label: "Wallets", href: "/wallets", icon: Wallet, needs: ["billing:read"], when: notSupport },
-        { label: "Payments", href: "/payments", icon: CreditCard, needs: ["billing:read"] },
-        { label: "Payment requests", href: "/payment-requests", icon: HandCoins, needs: ["billing:read"] },
-        { label: "Invoices", href: "/invoices", icon: ReceiptIndianRupee, needs: ["billing:read"] },
-        { label: "Tax settings", href: "/tax-settings", icon: Percent, needs: ["billing:read"], when: notSupport },
+        { label: "Plans", href: "/plans", icon: Package, billing: "here", needs: ["billing:read"] },
+        { label: "Prices", href: "/prices", icon: Tag, billing: "here", needs: ["billing:read"], when: notSupport },
+        { label: "Subscriptions", href: "/subscriptions", icon: Repeat, billing: "past", needs: ["billing:read"] },
+        { label: "Wallets", href: "/wallets", icon: Wallet, billing: "past", needs: ["billing:read"], when: notSupport },
+        { label: "Payments", href: "/payments", icon: CreditCard, billing: "past", needs: ["billing:read"] },
+        { label: "Payment requests", href: "/payment-requests", icon: HandCoins, billing: "here", needs: ["billing:read"] },
+        { label: "Invoices", href: "/invoices", icon: ReceiptIndianRupee, billing: "past", needs: ["billing:read"] },
+        { label: "Tax settings", href: "/tax-settings", icon: Percent, billing: "past", needs: ["billing:read"], when: notSupport },
+      ],
+    },
+    {
+      label: "Selling",
+      icon: ShoppingCart,
+      items: [
+        { label: "Plans", href: "/plans", icon: Package, billing: "elsewhere", needs: ["billing:read"] },
+        // Only people can open it, and only those who may give plans.
+        { label: "Connection to your portal", href: "/connection", icon: Plug, billing: "elsewhere", needs: ["plans:assign"] },
       ],
     },
     {
@@ -146,7 +155,7 @@ const PORTAL: Portal = {
   inner: [
     { label: "New import", href: "/imports/new", needs: ["mailboxes:manage", "domains:read"] },
     { label: "Create many mailboxes", href: "/mailboxes/import", needs: ["mailboxes:manage"] },
-    { label: "New subscription", href: "/subscriptions/new", needs: ["billing:manage"] },
+    { label: "New subscription", href: "/subscriptions/new", billing: "here", needs: ["billing:manage"] },
   ],
 };
 

@@ -3,15 +3,17 @@ import { ROLES } from "../lib/roles";
 import { isSupport, type Viewer } from "../lib/support";
 import { Alert } from "../ui/alert";
 import { buttonLook } from "../ui/button";
+import { BillingMoved } from "./billing-elsewhere";
 import { PageHeader } from "./ui";
 
 /** In place of a page that the person may not open. The API would refuse all of it. */
 export function Forbidden({ page, me, support }: {
-  page: { label: string; permission: boolean; opens: boolean };
+  page: { label: string; permission: boolean; opens: boolean; moved: boolean };
   me: Viewer;
   /** Where support staff open a customer. */
   support?: string;
 }) {
+  if (page.moved) return <BillingMoved label={page.label} me={me} />;
   const staff = me.role === "RESELLER_STAFF" || me.role === "CUSTOMER_STAFF";
   return (
     <>
