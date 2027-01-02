@@ -236,9 +236,9 @@ type Group = keyof typeof ACTIONS;
 const ELSEWHERE: Record<"customer" | "reseller", { groups: readonly Group[]; actions: readonly string[] }> = {
   customer: {
     groups: ["Abuse", "Brand", "Mail servers", "Mail queue", "After a restore"],
-    actions: ["reseller.", "customer.moved_away", "plan.", "price.", "tax_settings.", "wallet.", "payment.unmatched", "usage.", "customer.list_exported", "mail_imports."],
+    actions: ["reseller.", "customer.moved_away", "plan.", "price.", "tax_settings.", "wallet.", "payment.unmatched", "usage.", "customer.list_exported", "mail_imports.", "selling_webhook."],
   },
-  reseller: { groups: ["Mail servers", "Mail queue", "After a restore"], actions: ["plan.", "tax_settings.", "payment.unmatched", "mail_imports."] },
+  reseller: { groups: ["Mail servers", "Mail queue", "After a restore"], actions: ["plan.", "tax_settings.", "payment.unmatched", "mail_imports.", "selling_webhook."] },
 };
 
 /** The groups of the filter for the log of a customer, of a reseller with its customers, or of everything. */

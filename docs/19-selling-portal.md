@@ -47,7 +47,7 @@ curl -sS "$API/plans" -H "Authorization: Bearer $KEY"
 - The answer is in `data`. Lists have `page.next_cursor`: if it is not `null`, ask again with `?cursor=` and this value.
 - Bytes are bytes: 1 GB is 1073741824. Times are in UTC.
 - Ignore fields that you do not know. New ones can come at any time.
-- At most 300 requests in a minute with one key, and 200 new customers or resellers in an hour. Then `429` with the header `Retry-After`: wait so many seconds.
+- At most 300 requests in a minute with one key, and in an hour 200 new customers or resellers and 100 invitations. Then `429` with the header `Retry-After`: wait so many seconds.
 - Use a time limit of 30 seconds, and check our certificate.
 
 ### When no answer comes
